@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#4dabf7"/>
+    <stop offset="1" stop-color="#d0ebff"/>
+  </linearGradient>
+  <radialGradient id="pip" cx="38%" cy="32%" r="70%">
+    <stop offset="0" stop-color="#b2f2dd"/>
+    <stop offset=".5" stop-color="#20c997"/>
+    <stop offset="1" stop-color="#087f5b"/>
+  </radialGradient>
+</defs>
+<rect width="640" height="360" fill="url(#sky)"/>
+<circle cx="540" cy="70" r="34" fill="#fff3bf"/>
+<g fill="#fff" opacity=".9">
+  <ellipse cx="120" cy="70" rx="50" ry="18"/><ellipse cx="152" cy="58" rx="34" ry="18"/>
+  <ellipse cx="400" cy="48" rx="42" ry="15"/><ellipse cx="428" cy="38" rx="28" ry="14"/>
+</g>
+<path d="M0 230 Q90 170 180 220 T360 210 T540 200 T640 215 L640 360 L0 360Z" fill="#9fd4a8"/>
+<!-- ground with a slope and a gap -->
+<path d="M0 290 L170 290 L260 250 L330 250 L330 360 L0 360Z" fill="#8b5a33"/>
+<path d="M0 290 L170 290 L260 250 L330 250" fill="none" stroke="#3fae49" stroke-width="12" stroke-linejoin="round"/>
+<path d="M0 290 L170 290 L260 250 L330 250" fill="none" stroke="#6fd46f" stroke-width="4" stroke-linejoin="round"/>
+<path d="M430 290 L640 290 L640 360 L430 360Z" fill="#8b5a33"/>
+<path d="M430 290 L640 290" stroke="#3fae49" stroke-width="12"/>
+<path d="M430 290 L640 290" stroke="#6fd46f" stroke-width="4"/>
+<!-- spikes in the gap -->
+<g fill="#cfd4da" stroke="#6c757d" stroke-width="2">
+  <path d="M340 360 L352 336 L364 360Z"/><path d="M364 360 L376 336 L388 360Z"/><path d="M388 360 L400 336 L412 360Z"/>
+</g>
+<!-- crate -->
+<g transform="translate(40 230)">
+  <rect width="58" height="58" fill="#c7873f"/>
+  <rect x="2" y="2" width="54" height="54" fill="none" stroke="#7a4b1c" stroke-width="4"/>
+  <path d="M6 6 L52 52 M52 6 L6 52" stroke="#7a4b1c" stroke-width="4"/>
+</g>
+<!-- enemy square -->
+<g transform="translate(520 250)">
+  <rect width="44" height="40" fill="#7048e8"/>
+  <rect y="34" width="44" height="6" fill="#5f3dc4"/>
+  <circle cx="13" cy="15" r="6" fill="#fff"/><circle cx="31" cy="15" r="6" fill="#fff"/>
+  <circle cx="11" cy="16" r="3"/><circle cx="29" cy="16" r="3"/>
+  <path d="M6 6 L19 10 M38 6 L25 10" stroke="#000" stroke-width="3"/>
+</g>
+<!-- stars -->
+<g fill="#ffd43b" stroke="#f08c00" stroke-width="2">
+  <path d="M380 150 l6 13 14 2 -10 10 3 14 -13 -7 -13 7 3 -14 -10 -10 14 -2z"/>
+  <path d="M470 120 l5 10 11 2 -8 8 2 11 -10 -5 -10 5 2 -11 -8 -8 11 -2z"/>
+</g>
+<!-- goal flag -->
+<rect x="606" y="170" width="5" height="120" fill="#343a40"/>
+<path d="M611 175 Q630 182 640 190 L640 198 Q630 204 611 210Z" fill="#e03131"/>
+<!-- Pip mid-jump with motion arc -->
+<path d="M250 230 Q330 90 420 210" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round" opacity=".8"/>
+<ellipse cx="330" cy="248" rx="26" ry="5" fill="rgba(0,0,0,.15)"/>
+<circle cx="330" cy="140" r="40" fill="url(#pip)"/>
+<path d="M305 140 A28 28 0 0 1 318 115" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="6" stroke-linecap="round"/>
+<ellipse cx="333" cy="131" rx="9" ry="11" fill="#fff"/><ellipse cx="353" cy="131" rx="9" ry="11" fill="#fff"/>
+<ellipse cx="337" cy="133" rx="4.5" ry="6" fill="#212529"/><ellipse cx="357" cy="133" rx="4.5" ry="6" fill="#212529"/>
+</svg>

@@ -86,6 +86,19 @@ WorkGames.games = [
     trending: true,
   },
   {
+    id: 'pip-roll',
+    title: 'Pip Roll',
+    description:
+      'Roll Pip the ball through eight physics levels: climb on crates, stomp patrolling squares, ride moving platforms, bounce on springs and dodge spikes on the way to the flag.',
+    genre: 'arcade',
+    tags: ['Platformer', 'Physics'],
+    players: '1 Player',
+    playtime: '2–4 min a level',
+    controls: 'Arrow keys or A/D to roll, Space / W / ↑ to jump, R to retry',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'snake',
     title: 'Snake',
     description:
