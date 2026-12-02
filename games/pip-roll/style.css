@@ -1,0 +1,70 @@
+/* Pip Roll. Everything is scoped under pr- classes. */
+.pr-levels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 1rem;
+}
+
+.pr-level {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pr-level:hover:not(:disabled) {
+  border-color: #20c997;
+  background: rgba(32, 201, 151, 0.12);
+}
+
+.pr-level:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pr-level__num {
+  font-size: 1.4rem;
+  font-weight: 900;
+}
+
+.pr-level__name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.pr-level__stars {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.pr-level__stars i,
+.pr-stars span {
+  color: rgba(255, 255, 255, 0.2);
+  font-style: normal;
+}
+
+.pr-level__stars i.is-on,
+.pr-stars span.is-on {
+  color: #ffd43b;
+}
+
+.pr-stars {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 0.5rem;
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+@media (max-width: 600px) {
+  .pr-levels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
