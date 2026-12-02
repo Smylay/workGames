@@ -1,0 +1,91 @@
+/* Launch Lab shop. Everything is scoped under ll- classes. */
+.ll-cash {
+  margin: 0 0 0.6rem;
+  color: #ffd166;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.ll-shop {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 1rem;
+  text-align: left;
+}
+
+.ll-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "name cost"
+    "info info"
+    "dots dots";
+  gap: 3px 8px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.ll-item:hover:not(:disabled):not(.is-poor) {
+  border-color: #ffd166;
+  background: rgba(255, 209, 102, 0.1);
+}
+
+.ll-item.is-poor {
+  opacity: 0.55;
+}
+
+.ll-item.is-max {
+  border-color: rgba(70, 211, 105, 0.5);
+  cursor: default;
+}
+
+.ll-item__name {
+  grid-area: name;
+  font-weight: 800;
+}
+
+.ll-item__info {
+  grid-area: info;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.ll-item__cost {
+  grid-area: cost;
+  color: #ffd166;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.ll-item.is-max .ll-item__cost {
+  color: var(--positive);
+}
+
+.ll-dots {
+  grid-area: dots;
+  display: flex;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.ll-dots span {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.ll-dots span.is-on {
+  background: #ffd166;
+}
+
+@media (max-width: 520px) {
+  .ll-shop {
+    grid-template-columns: 1fr;
+  }
+}

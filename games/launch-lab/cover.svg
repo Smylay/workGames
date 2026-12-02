@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2f6fd0"/>
+    <stop offset="1" stop-color="#bfe3ff"/>
+  </linearGradient>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="640" height="360" fill="url(#sky)"/>
+<g fill="#fff" opacity=".9">
+  <ellipse cx="120" cy="70" rx="56" ry="20"/><ellipse cx="156" cy="60" rx="38" ry="18"/>
+  <ellipse cx="520" cy="110" rx="64" ry="22"/><ellipse cx="560" cy="98" rx="40" ry="18"/>
+</g>
+<path d="M0 270C80 230 160 250 240 236S400 214 480 236 600 248 640 232V360H0Z" fill="#7fb3d5"/>
+<path d="M0 292C100 270 200 286 300 276S480 262 640 280V360H0Z" fill="#5f9e6e"/>
+<rect y="306" width="640" height="10" fill="#4f8a3a"/>
+<rect y="316" width="640" height="44" fill="#6b4f35"/>
+<!-- flight path -->
+<path d="M96 268C200 120 330 70 420 120" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="4 12" stroke-linecap="round" opacity=".85"/>
+<!-- cannon -->
+<rect x="40" y="288" width="96" height="20" fill="#5a6270"/>
+<g transform="translate(88 282) rotate(-48)"><rect x="-16" y="-16" width="74" height="32" fill="#2f3540"/><rect x="50" y="-18" width="14" height="36" fill="#e50914"/></g>
+<circle cx="88" cy="282" r="20" fill="#20242c"/>
+<!-- smoke -->
+<g fill="#ddd" opacity=".8"><circle cx="138" cy="220" r="14"/><circle cx="124" cy="234" r="10"/><circle cx="150" cy="238" r="8"/></g>
+<!-- booster blast -->
+<g filter="url(#glow)"><path d="M392 150l-22 18 6-24-26-2 24-10-10-22 22 14z" fill="#ff9f1c"/></g>
+<!-- dummy -->
+<g transform="translate(432 128) rotate(-28)" stroke-linecap="round">
+  <g stroke="#e8b800" stroke-width="9"><path d="M-5 10l-12 16M5 10l12 16M-8-8l-18 8M8-8l20-4"/></g>
+  <ellipse cx="0" cy="0" rx="13" ry="18" fill="#ffd23f" stroke="#1b1b1b" stroke-width="2.5"/>
+  <circle cx="0" cy="-28" r="10" fill="#ffd23f" stroke="#1b1b1b" stroke-width="2.5"/>
+  <path d="M0 0h8a8 8 0 0 1-8 8z M0 0h-8a8 8 0 0 1 8-8z" fill="#1b1b1b"/>
+</g>
+<!-- trampoline + balloon + coins -->
+<g><path d="M520 306l4-22M580 306l-4-22" stroke="#1d3557" stroke-width="5"/><ellipse cx="550" cy="284" rx="40" ry="7" fill="#4cc9f0"/></g>
+<g><path d="M300 236v34" stroke="#fff" stroke-width="1.5"/><ellipse cx="300" cy="214" rx="18" ry="22" fill="#f72585"/><ellipse cx="293" cy="206" rx="4" ry="7" fill="#fff" opacity=".5"/></g>
+<g fill="#ffd166" stroke="#c9a227" stroke-width="2"><circle cx="470" cy="180" r="9"/><circle cx="496" cy="194" r="9"/><circle cx="522" cy="206" r="9"/></g>
+<!-- distance marker -->
+<g font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="14" fill="#fff" text-anchor="middle">
+  <rect x="249" y="316" width="2" height="12"/><text x="250" y="346">250 m</text>
+  <rect x="449" y="316" width="2" height="12"/><text x="450" y="346">500 m</text>
+</g>
+</svg>

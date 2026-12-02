@@ -163,6 +163,19 @@ WorkGames.games = [
     trending: true,
   },
   {
+    id: 'launch-lab',
+    title: 'Launch Lab',
+    description:
+      'Fire a crash-test dummy from a cannon and see how far it flies. Hit trampolines and boost pads, dodge the mud, and spend your cash on bigger cannons and jetpacks.',
+    genre: 'arcade',
+    tags: ['Launch', 'Upgrades'],
+    players: '1 Player',
+    playtime: '1–2 min a launch',
+    controls: 'Click or Space, Shift / ↑ for jetpack',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'four-in-a-row',
     title: 'Four in a Row',
     description: 'Drop discs into the grid and be the first to line up four: across, down or diagonally.',
