@@ -72,7 +72,12 @@
    * Canvas showing a fixed-size world (e.g. 960×540) scaled to fit below the top bar.
    * Call view.begin() at the start of each frame, then draw in world coordinates.
    */
-  function viewport(root, signal, { width, height, insetTop = 56, padding = 12, background = '#000' }) {
+  /**
+   * fit: 'contain' (default) letterboxes the fixed world; 'height' fills the height and shows a
+   * wider slice of the world on wider screens (view.width grows, never below `width`), for
+   * scrolling games.
+   */
+  function viewport(root, signal, { width, height, insetTop = 56, padding = 12, insetBottom = padding, background = '#000', fit = 'contain' }) {
     const canvas = h('canvas', { class: 'kit-canvas' });
     root.append(canvas);
     const ctx = canvas.getContext('2d');
@@ -85,9 +90,10 @@
       canvas.width = Math.max(1, Math.round(view.cssWidth * view.ratio));
       canvas.height = Math.max(1, Math.round(view.cssHeight * view.ratio));
       const availableWidth = Math.max(1, view.cssWidth - padding * 2);
-      const availableHeight = Math.max(1, view.cssHeight - insetTop - padding);
+      const availableHeight = Math.max(1, view.cssHeight - insetTop - insetBottom);
       view.scale = Math.min(availableWidth / width, availableHeight / height);
-      view.offsetX = (view.cssWidth - width * view.scale) / 2;
+      view.width = fit === 'height' ? Math.max(width, availableWidth / view.scale) : width;
+      view.offsetX = (view.cssWidth - view.width * view.scale) / 2;
       view.offsetY = insetTop + (availableHeight - height * view.scale) / 2;
     }
 

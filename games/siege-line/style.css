@@ -1,0 +1,223 @@
+/* Siege Line. Everything is scoped under sl- classes. */
+.sl-minimap {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 12;
+  width: min(360px, 40vw);
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  transform: translateX(-50%);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sl-banner {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  z-index: 12;
+  padding: 0.45em 1em;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.sl-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 14px;
+  height: 112px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(14, 16, 24, 0.92), #07080c);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-x: auto;
+}
+
+.sl-group {
+  display: flex;
+  gap: 8px;
+}
+
+.sl-group--cmd {
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.sl-group--upgrades {
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.sl-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 112px;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.sl-cmd:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.sl-cmd.is-active {
+  border-color: #fff;
+  background: #fff;
+  color: #000;
+}
+
+.sl-cmd--retreat.is-active { background: #ffd166; border-color: #ffd166; }
+.sl-cmd--attack.is-active { background: #ff4d6d; border-color: #ff4d6d; color: #fff; }
+
+.sl-cmd kbd,
+.sl-card__key {
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: 700 0.7rem/1.4 ui-monospace, Menlo, Consolas, monospace;
+  opacity: 0.7;
+}
+
+.sl-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  justify-items: center;
+  width: 86px;
+  padding: 6px 4px 5px;
+  overflow: hidden;
+  border: 1px solid rgba(76, 201, 240, 0.35);
+  border-radius: 8px;
+  background: rgba(76, 201, 240, 0.08);
+  color: #4cc9f0;
+  transition: border-color 0.15s, background-color 0.15s, transform 0.1s;
+}
+
+.sl-card:hover {
+  border-color: #4cc9f0;
+  background: rgba(76, 201, 240, 0.16);
+}
+
+.sl-card:active {
+  transform: translateY(1px);
+}
+
+.sl-card.is-disabled {
+  opacity: 0.45;
+}
+
+.sl-card__progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 4px;
+  background: #4cc9f0;
+}
+
+.sl-card__icon svg {
+  width: 38px;
+  height: 34px;
+}
+
+.sl-card__name {
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.sl-card__cost {
+  color: #ffd166;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.sl-card__key {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  color: #fff;
+}
+
+.sl-card__count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #ffd166;
+  color: #000;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.sl-upgrade {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 150px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 209, 102, 0.06);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.sl-upgrade:hover:not(:disabled) {
+  border-color: #ffd166;
+}
+
+.sl-upgrade.is-disabled {
+  opacity: 0.5;
+}
+
+.sl-upgrade.is-owned {
+  border-color: rgba(70, 211, 105, 0.6);
+  color: var(--positive);
+  cursor: default;
+}
+
+.sl-upgrade__cost {
+  color: #ffd166;
+}
+
+.sl-upgrade.is-owned .sl-upgrade__cost {
+  color: var(--positive);
+}
+
+.sl-speed {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sl-speed .sl-upgrade__cost {
+  color: #fff;
+}
+
+@media (max-width: 900px) {
+  .sl-group--upgrades {
+    display: none;
+  }
+}

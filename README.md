@@ -87,7 +87,7 @@ WorkGames.registerGame('my-game', {
 | --- | --- |
 | `kit.overlay(root)` | Start, pause and game-over panel with buttons, stats and option pickers (mode, difficulty) |
 | `kit.hud(root, items)` | Score / time readouts in the top-right corner |
-| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen |
+| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen. `fit: 'height'` shows a wider slice on wide screens (for scrolling games); `insetBottom` leaves room for a control bar |
 | `kit.loop(signal, step)` | Animation loop that calls `step(dt)` every frame and stops when the game closes |
 | `kit.keyboard(signal, onKey)` / `kit.swipe(el, signal, fn)` | Keyboard and touch input |
 | `kit.screen(root, ...children)` | Centred layout for board/card games built from HTML |
