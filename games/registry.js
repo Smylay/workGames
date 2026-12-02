@@ -86,6 +86,19 @@ WorkGames.games = [
     rank: 1,
   },
   {
+    id: 'daily-grind',
+    title: 'Daily Grind',
+    description:
+      'Click the cup to brew, hire interns and baristas, open cafés and ship beans worldwide. Your coffee empire keeps brewing while you’re away.',
+    genre: 'arcade',
+    tags: ['Idle', 'Clicker'],
+    players: '1 Player',
+    playtime: 'Any time',
+    controls: 'Mouse, Space to brew',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'number-merge',
     title: 'Number Merge',
     description:
