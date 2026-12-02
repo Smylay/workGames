@@ -21,6 +21,11 @@
   background: #0f131c;
 }
 
+/* Never squash panel sections into each other; the panel scrolls instead. */
+.aw-side > * {
+  flex-shrink: 0;
+}
+
 .aw-title {
   margin: 0;
   font-size: 1.15rem;
@@ -268,7 +273,7 @@
 
 .aw-row {
   display: grid;
-  grid-template-columns: 96px repeat(30, minmax(20px, 1fr));
+  grid-template-columns: 96px repeat(var(--steps, 30), minmax(20px, 1fr));
   gap: 2px;
   margin-bottom: 2px;
 }
@@ -488,4 +493,139 @@
   .aw-side {
     max-height: 40vh;
   }
+}
+
+/* ------------------------------------------------------------------ Random Lab */
+.aw-zoom {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aw-zoom[hidden] {
+  display: none;
+}
+
+.aw-zoom .aw-ctrl {
+  background: rgba(15, 19, 28, 0.85);
+}
+
+.aw-zoom__hint {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 19, 28, 0.7);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.aw-list__item--lab {
+  border-color: rgba(99, 230, 190, 0.5);
+  background: rgba(99, 230, 190, 0.08);
+}
+
+.aw-list__item--lab .aw-list__num {
+  background: #63e6be;
+  color: #0b0e15;
+}
+
+/* The lab form needs a wider panel and its full height (the kit default caps content). */
+.kit-panel:has(.aw-lab) {
+  width: min(860px, 100%);
+  padding: 1.4rem 1.6rem 1.3rem;
+}
+
+.kit-content:has(.aw-lab) {
+  max-height: none;
+  overflow: visible;
+}
+
+.aw-lab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 20px;
+  margin-bottom: 0.8rem;
+  text-align: left;
+}
+
+.aw-lab__col {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+@media (max-width: 760px) {
+  .aw-lab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.aw-lab__row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.aw-lab__label {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.aw-lab__value {
+  min-width: 6.5em;
+  color: #ffd166;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-align: right;
+}
+
+.aw-lab input[type='range'] {
+  width: 100%;
+  accent-color: #63e6be;
+}
+
+.aw-lab__seed,
+.aw-lab__code {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  font: 700 0.9rem ui-monospace, Consolas, monospace;
+}
+
+.aw-lab__code.is-bad {
+  border-color: #ff6b6b;
+}
+
+.aw-lab .kit-seg {
+  grid-column: 2 / 4;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.aw-lab .kit-seg__btn {
+  padding: 0.3em 0.7em;
+  font-size: 0.8rem;
+}
+
+.aw-lab__preview {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.aw-lab__info {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: center;
 }
