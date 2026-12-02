@@ -60,6 +60,19 @@ WorkGames.games = [
     trending: true,
   },
   {
+    id: 'last-light',
+    title: 'Last Light',
+    description:
+      'Night falls and the swarm closes in. Your weapons fire on their own: pick upgrades as you level up and survive until dawn.',
+    genre: 'arcade',
+    tags: ['Survival', 'Roguelite'],
+    players: '1 Player',
+    playtime: '10 min',
+    controls: 'WASD / arrow keys or hold the mouse',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'space-rocks',
     title: 'Space Rocks',
     description:

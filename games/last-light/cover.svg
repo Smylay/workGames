@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <radialGradient id="light" cx="50%" cy="54%" r="55%">
+    <stop offset="0" stop-color="#3b4a2f"/>
+    <stop offset=".35" stop-color="#1b2a1d"/>
+    <stop offset="1" stop-color="#05060c"/>
+  </radialGradient>
+  <radialGradient id="lantern" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#ffe8a3" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#ffd166" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <g id="ghost"><path d="M-12 10Q-13-12 0-12Q13-12 12 10L8 6 4 10 0 6-4 10-8 6Z"/><circle cx="-4" cy="-3" r="2" fill="#1a0010"/><circle cx="4" cy="-3" r="2" fill="#1a0010"/></g>
+</defs>
+<rect width="640" height="360" fill="url(#light)"/>
+<circle cx="320" cy="195" r="150" fill="url(#lantern)"/>
+<!-- enemies closing in -->
+<g filter="url(#glow)">
+  <g fill="#b5e48c"><use href="#ghost" transform="translate(150 120) scale(1.4)"/><use href="#ghost" transform="translate(110 250) scale(1.2)"/><use href="#ghost" transform="translate(520 90) scale(1.3)"/><use href="#ghost" transform="translate(560 230) scale(1.5)"/><use href="#ghost" transform="translate(470 300) scale(1.1)"/></g>
+  <g fill="#9be7ff"><use href="#ghost" transform="translate(210 70)"/><use href="#ghost" transform="translate(420 60)"/><use href="#ghost" transform="translate(80 170)"/><use href="#ghost" transform="translate(600 160)"/><use href="#ghost" transform="translate(250 310)"/><use href="#ghost" transform="translate(380 320)"/></g>
+  <g fill="#f4a261"><use href="#ghost" transform="translate(470 180) scale(2.1)"/></g>
+  <g fill="#cdb4db"><path d="M150 300q8-8 14-2 6-6 14 2-8 2-14 6-6-4-14-6z"/><path d="M180 290q8-8 14-2 6-6 14 2-8 2-14 6-6-4-14-6z"/></g>
+</g>
+<!-- orbit shards -->
+<g fill="#e6fcf5" filter="url(#glow)">
+  <path d="M320 120l5 10-5 10-5-10z"/><path d="M392 195l-10 5-10-5 10-5z"/><path d="M320 270l5-10-5-10-5 10z"/><path d="M248 195l10 5 10-5-10-5z"/>
+</g>
+<circle cx="320" cy="195" r="75" fill="none" stroke="#c3f0ca" stroke-width="1.5" stroke-dasharray="3 8" opacity=".5"/>
+<!-- spark bolts and chain lightning -->
+<g fill="#7cf6ff" filter="url(#glow)"><circle cx="380" cy="150" r="4"/><circle cx="430" cy="128" r="4"/><circle cx="240" cy="160" r="4"/></g>
+<path d="M340 180L400 172 440 186 468 176" fill="none" stroke="#ffe066" stroke-width="3" filter="url(#glow)"/>
+<!-- frost ring -->
+<circle cx="320" cy="195" r="118" fill="none" stroke="#a5d8ff" stroke-width="4" opacity=".45"/>
+<!-- hero -->
+<g transform="translate(320 195)">
+  <ellipse cx="0" cy="18" rx="13" ry="5" fill="#000" opacity=".4"/>
+  <path d="M-11 18L-9-4Q0-14 9-4L11 18Z" fill="#3d5a80"/>
+  <circle cx="0" cy="-12" r="7.5" fill="#f2e9e4"/>
+  <path d="M-8.5-14a8.5 8.5 0 0 1 17 0z" fill="#22223b"/>
+  <path d="M8-2L14 3" stroke="#d4a373" stroke-width="2"/>
+  <rect x="11" y="3" width="7" height="10" fill="#ffd166" filter="url(#glow)"/>
+</g>
+<!-- gems -->
+<g fill="#74c0fc"><path d="M270 240l4 5-4 5-4-5z"/><path d="M360 250l4 5-4 5-4-5z"/><path d="M300 140l4 5-4 5-4-5z"/></g>
+<path d="M392 230l4 5-4 5-4-5z" fill="#69db7c"/>
+<!-- xp bar -->
+<rect x="0" y="0" width="640" height="10" fill="#000" opacity=".6"/>
+<rect x="0" y="0" width="410" height="10" fill="#4dabf7"/>
+</svg>

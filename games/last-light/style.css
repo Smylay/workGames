@@ -1,0 +1,125 @@
+/* Last Light. Everything is scoped under lt- classes. */
+.lt-xp {
+  position: absolute;
+  top: 52px;
+  left: 0;
+  right: 0;
+  z-index: 11;
+  height: 14px;
+  background: rgba(0, 0, 0, 0.65);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+}
+
+.lt-xp__fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #4dabf7, #74c0fc);
+  box-shadow: 0 0 10px #4dabf7;
+  transition: width 0.15s;
+}
+
+.lt-xp__label {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translateX(-50%);
+}
+
+.lt-choices {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 0.5rem;
+}
+
+.lt-choice {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  grid-template-areas:
+    "key dot name"
+    "key dot info";
+  align-items: center;
+  gap: 2px 10px;
+  padding: 12px 14px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+  transition: border-color 0.12s, background-color 0.12s, transform 0.12s;
+}
+
+.lt-choice:hover,
+.lt-choice:focus-visible {
+  border-color: #ffd166;
+  background: rgba(255, 209, 102, 0.12);
+  transform: translateX(3px);
+}
+
+.lt-choice__key {
+  grid-area: key;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 6px;
+  font-weight: 800;
+}
+
+.lt-choice__dot {
+  grid-area: dot;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 10px currentColor;
+}
+
+.lt-choice__name {
+  grid-area: name;
+  font-weight: 800;
+}
+
+.lt-choice__name em {
+  color: #ffd166;
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lt-choice__info {
+  grid-area: info;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.lt-choice--passive .lt-choice__name em {
+  color: #b197fc;
+}
+
+.lt-build {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.lt-build li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lt-build .lt-choice__dot {
+  width: 10px;
+  height: 10px;
+}
