@@ -1,0 +1,182 @@
+/* Word Guess. Everything is scoped under wg- classes. */
+.wg,
+.wg-dist {
+  --wg-correct: #14b8a6;
+  --wg-present: #f59e0b;
+  --wg-absent: #3a3f58;
+}
+
+.wg {
+  --wg-tile: min(60px, calc((100vh - 330px) / 6), 17vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.wg-mode {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.wg-board {
+  display: grid;
+  gap: 6px;
+}
+
+.wg-row {
+  display: grid;
+  grid-template-columns: repeat(5, var(--wg-tile));
+  gap: 6px;
+}
+
+.wg-row.is-shake {
+  animation: wg-shake 0.4s ease;
+}
+
+.wg-tile {
+  display: grid;
+  place-items: center;
+  width: var(--wg-tile);
+  height: var(--wg-tile);
+  border: 2px solid #2f3550;
+  border-radius: 6px;
+  color: #fff;
+  font-size: calc(var(--wg-tile) * 0.52);
+  font-weight: 800;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.wg-tile.is-filled {
+  border-color: #6b7394;
+}
+
+.wg-tile.is-pop {
+  animation: wg-pop 0.1s ease;
+}
+
+.wg-tile.is-flipping {
+  animation: wg-flip 0.52s ease both;
+}
+
+.wg-tile.is-correct,
+.wg-tile.is-present,
+.wg-tile.is-absent {
+  border-color: transparent;
+}
+
+.wg-tile.is-correct { background: var(--wg-correct); }
+.wg-tile.is-present { background: var(--wg-present); }
+.wg-tile.is-absent { background: var(--wg-absent); }
+
+.wg-row.is-win .wg-tile {
+  animation: wg-bounce 0.5s ease both;
+}
+
+.wg-row.is-win .wg-tile:nth-child(2) { animation-delay: 0.08s; }
+.wg-row.is-win .wg-tile:nth-child(3) { animation-delay: 0.16s; }
+.wg-row.is-win .wg-tile:nth-child(4) { animation-delay: 0.24s; }
+.wg-row.is-win .wg-tile:nth-child(5) { animation-delay: 0.32s; }
+
+.wg-keyboard {
+  display: grid;
+  gap: 6px;
+  width: min(500px, 96vw);
+}
+
+.wg-keyrow {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+
+.wg-key {
+  flex: 1 1 0;
+  max-width: 44px;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: #5b6280;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  transition: background-color 0.2s;
+}
+
+.wg-key--wide {
+  flex-grow: 1.6;
+  max-width: 70px;
+  font-size: 0.75rem;
+}
+
+.wg-key:hover {
+  filter: brightness(1.15);
+}
+
+.wg-key.is-correct { background: var(--wg-correct); }
+.wg-key.is-present { background: var(--wg-present); }
+.wg-key.is-absent { background: #262a3d; color: #8a90a8; }
+
+.wg-dist {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 1.25rem;
+  text-align: left;
+}
+
+.wg-dist__title {
+  margin: 0 0 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.wg-dist__row {
+  display: grid;
+  grid-template-columns: 1em 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.wg-dist__bar {
+  min-width: 1.6em;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--wg-absent);
+  text-align: right;
+}
+
+.wg-dist__bar.is-last {
+  background: var(--wg-correct);
+}
+
+@keyframes wg-flip {
+  0% { transform: rotateX(0); }
+  50% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+
+@keyframes wg-pop {
+  50% { transform: scale(1.1); }
+}
+
+@keyframes wg-shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@keyframes wg-bounce {
+  40% { transform: translateY(-14px); }
+  70% { transform: translateY(2px); }
+}
