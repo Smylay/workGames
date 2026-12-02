@@ -233,6 +233,19 @@ WorkGames.games = [
     isNew: true,
   },
   {
+    id: 'atom-works',
+    title: 'Atom Works',
+    description:
+      'Build a tiny factory of robot arms, program their moves, and assemble molecules from incoming atoms. Then make it faster, cheaper and smaller.',
+    genre: 'puzzle',
+    tags: ['Programming', 'Engineering'],
+    players: '1 Player',
+    playtime: '10–30 min a puzzle',
+    controls: 'Mouse, R L E C G D to program',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'tic-tac-toe',
     title: 'Tic-Tac-Toe',
     description: 'Three in a row wins. Play a friend on the same screen or take on the computer.',
