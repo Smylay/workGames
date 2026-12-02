@@ -1,0 +1,116 @@
+/* Ruin Runner. Everything is scoped under .rr / rr- classes. */
+.rr {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #10251a;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rr-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.rr-danger {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(170, 20, 20, 0.85) 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+
+.rr-powers {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.rr-power {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 120px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  border-left: 4px solid;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.rr-power--magnet { border-color: #ff4d6d; }
+.rr-power--boost { border-color: #ff9f1c; }
+.rr-power--shield { border-color: #4cc9f0; }
+
+.rr-flash {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  padding: 0.3em 0.9em;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: clamp(1.2rem, 3vw, 2rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.95);
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+
+.rr-flash.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.rr-flash--warn { color: #ff8787; }
+.rr-flash--go { color: #ffd166; }
+.rr-flash--magnet { color: #ff8fa3; }
+.rr-flash--boost { color: #ffb84d; }
+.rr-flash--shield { color: #74c0fc; }
+
+.rr-hint {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  padding: 0.35em 1em;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.9);
+  color: #2b1d00;
+  font-size: 1.1rem;
+  font-weight: 900;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.rr-hint.is-on {
+  opacity: 1;
+}
+
+.rr-help {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.rr-help b {
+  display: inline-block;
+  min-width: 2.2em;
+  color: #ffd166;
+}

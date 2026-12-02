@@ -33,6 +33,19 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'ruin-runner',
+    title: 'Ruin Runner',
+    description:
+      'Sprint along crumbling temple walkways high above the jungle with a boulder at your heels. Turn at junctions, jump gaps, slide under beams and grab the coins.',
+    genre: 'arcade',
+    tags: ['Endless runner', '3D'],
+    players: '1 Player',
+    playtime: '2–5 min',
+    controls: 'Arrow keys or WASD (Space jumps), or swipe',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'apex-circuit',
     title: 'Apex Circuit',
     description:
