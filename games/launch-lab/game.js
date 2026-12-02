@@ -1,5 +1,7 @@
 // Launch Lab: fire a crash-test dummy out of a cannon and see how far it goes. Boosters,
-// trampolines and a jetpack help; mud and spikes don't. Spend the cash on upgrades.
+// trampolines and a jetpack help; mud and spikes don't. The sky has four altitude bands, each
+// with its own boosts and hazards, and both get stronger (and nastier) the higher you fly.
+// Spend the cash on upgrades: every level is a big jump, and priced to match.
 WorkGames.registerGame('launch-lab', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
@@ -14,17 +16,39 @@ WorkGames.registerGame('launch-lab', {
     const GRAVITY = 980;
     const CANNON = { x: 60, y: 34 }; // muzzle pivot in world coords (y up)
     const STOP_SPEED = 18;
+    // Every level is a big step up and costs several runs' earnings. `show` formats a value.
+    const mps = (v) => `${Math.round(v / PX_PER_M)} m/s`;
     const UPGRADES = {
-      cannon: { name: 'Cannon', info: 'Launch speed', base: 60, values: [900, 1080, 1260, 1460, 1680, 1920] },
-      aero: { name: 'Aerodynamics', info: 'Less air drag', base: 80, values: [0.11, 0.088, 0.07, 0.055, 0.043, 0.033] },
-      boost: { name: 'Boosters', info: 'Mid-air boosts per launch', base: 100, values: [1, 2, 3, 4, 5, 6] },
-      bounce: { name: 'Springs', info: 'Bouncier landings', base: 90, values: [0.42, 0.5, 0.57, 0.63, 0.68, 0.72] },
-      jetpack: { name: 'Jetpack', info: 'Seconds of thrust (hold Shift / ↑)', base: 150, values: [0, 1, 1.8, 2.6, 3.4, 4.2] },
-      luck: { name: 'Lucky Charm', info: 'More helpful objects, fewer hazards', base: 120, values: [0, 1, 2, 3, 4, 5] },
+      cannon: { name: 'Cannon', info: 'Launch speed', price: 1, values: [900, 1150, 1450, 1800, 2250, 2800, 3500], show: mps },
+      aero: { name: 'Aerodynamics', info: 'Air drag (lower is better)', price: 0.9, values: [0.11, 0.08, 0.057, 0.04, 0.028, 0.019, 0.012], show: (v) => `${Math.round((v / 0.11) * 100)}%` },
+      boost: { name: 'Boosters', info: 'Mid-air boosts per launch × strength', price: 1.1, values: [1, 1, 2, 2, 3, 3, 4], show: (v, lv) => `${v} × ${mps(BOOST_POWER[lv])}` },
+      bounce: { name: 'Springs', info: 'Energy kept on landing', price: 0.8, values: [0.42, 0.5, 0.57, 0.63, 0.68, 0.72, 0.76], show: (v) => `${Math.round(v * 100)}%` },
+      jetpack: { name: 'Jetpack', info: 'Thrust time (hold Shift / ↑)', price: 1.2, values: [0, 0.8, 1.4, 2, 2.7, 3.4, 4.2], show: (v) => `${v} s` },
+      shield: { name: 'Crash Cage', info: 'Hazard hits absorbed per launch', price: 0.9, values: [0, 1, 2, 3, 4, 5, 6], show: (v) => `${v}` },
+      luck: { name: 'Lucky Charm', info: 'Share of helpful objects', price: 0.8, values: [0, 1, 2, 3, 4, 5, 6], show: (v) => `${60 + v * 5}%` },
     };
-    const MAX_LEVEL = 5;
+    const BOOST_POWER = [620, 760, 920, 1100, 1300, 1550, 1850]; // by Boosters level
+    const MAX_LEVEL = 6;
+    // Price of buying level n+1, before each upgrade's own price factor. Set from simulated
+    // earnings so each purchase takes about three runs at that stage of the game.
+    const LEVEL_COST = [700, 2600, 7500, 15000, 24000, 34000];
     const distanceOf = (x) => Math.max(0, Math.floor((x - CANNON.x) / PX_PER_M));
-    const costOf = (id, level) => Math.round(UPGRADES[id].base * Math.pow(2.3, level));
+    const costOf = (id, level) => {
+      const raw = LEVEL_COST[level] * UPGRADES[id].price;
+      const unit = raw < 1000 ? 10 : raw < 10000 ? 50 : 500;
+      return Math.round(raw / unit) * unit;
+    };
+
+    // Altitude bands (world px, y up). Higher bands have stronger boosts and nastier hazards.
+    // density is the expected number of objects per 400 × 400 px of sky.
+    const BANDS = [
+      { name: 'Low air', lo: 70, hi: 480, density: 0.7, good: ['balloon', 'balloon', 'coins'], bad: ['bird'] },
+      { name: 'Clouds', lo: 480, hi: 1440, density: 0.6, good: ['gust', 'gust', 'coins'], bad: ['storm'] },
+      { name: 'Jet stream', lo: 1440, hi: 3200, density: 0.55, good: ['rocket', 'rocket', 'gems'], bad: ['drone'] },
+      { name: 'Edge of space', lo: 3200, hi: 32000, density: 0.5, good: ['warp', 'warp', 'gems'], bad: ['junk', 'junk'] },
+    ];
+    // Air objects: radius, and for the risky rings how often they are unstable (red).
+    const RING = { gust: { r: 40 }, rocket: { r: 44, period: 1.6, danger: 0.3 }, warp: { r: 50, period: 1.3, danger: 0.45 } };
 
     // ================================================================ persistent progress
     let save = { cash: 0, best: 0, runs: 0, levels: {}, ...storage.get('save', {}) };
@@ -58,7 +82,11 @@ WorkGames.registerGame('launch-lab', {
     let camY = 0;
     let boostsLeft = 0;
     let fuel = 0;
+    let shields = 0;
     let coins = 0;
+    let gems = 0;
+    let botJet = false; // debug autoplay holds the jetpack
+    let bandReached = -1;
     let maxHeight = 0;
     let bounces = 0;
     let endReason = '';
@@ -71,26 +99,51 @@ WorkGames.registerGame('launch-lab', {
     const sy = (y) => GROUND - (y - camY);
 
     // ---------------------------------------------------------------- objects
+    let nextAirX = 0;
     function spawnObjects(untilX) {
       const luck = stat('luck');
+      const goodShare = 0.6 + luck * 0.05;
       while (nextSpawnX < untilX) {
         const x = nextSpawnX;
-        nextSpawnX += rand(260, 700) * (1 - luck * 0.05);
-        const good = 0.62 + luck * 0.06;
-        const roll = Math.random();
-        if (roll < good) {
-          const kinds = ['trampoline', 'trampoline', 'boostpad', 'mine', 'balloon', 'coins'];
+        nextSpawnX += rand(260, 700) * (1 - luck * 0.04);
+        if (Math.random() < goodShare + 0.02) {
+          const kinds = ['trampoline', 'trampoline', 'boostpad', 'mine', 'coins'];
           const kind = kinds[Math.floor(Math.random() * kinds.length)];
-          if (kind === 'balloon') objects.push({ kind, x, y: rand(140, 520), r: 26 });
-          else if (kind === 'coins') {
-            const y0 = rand(60, 420);
-            for (let i = 0; i < 5; i++) objects.push({ kind: 'coin', x: x + i * 34, y: y0 + Math.sin(i) * 20, r: 11 });
+          if (kind === 'coins') {
+            const y0 = rand(40, 70);
+            for (let i = 0; i < 5; i++) objects.push({ kind: 'coin', x: x + i * 34, y: y0 + Math.sin(i) * 14, r: 11 });
           } else objects.push({ kind, x, y: 0, w: kind === 'mine' ? 30 : 70 });
         } else {
           const kind = Math.random() < 0.55 ? 'mud' : 'spikes';
           objects.push({ kind, x, y: 0, w: kind === 'mud' ? 110 : 54 });
         }
       }
+      // Air: every band gets boosts and hazards along the whole course.
+      while (nextAirX < untilX) {
+        const x0 = nextAirX;
+        nextAirX += 400;
+        if (x0 < 700) continue; // keep the launch area clear
+        for (const band of BANDS) {
+          const perSeg = (band.density * (band.hi - band.lo)) / 400;
+          let n = Math.floor(perSeg) + (Math.random() < perSeg % 1 ? 1 : 0);
+          while (n-- > 0) {
+            const x = x0 + rand(0, 400);
+            const y = rand(band.lo, band.hi);
+            const kind = Math.random() < goodShare ? pick(band.good) : pick(band.bad);
+            if (kind === 'coins' || kind === 'gems') {
+              const gem = kind === 'gems';
+              for (let i = 0; i < (gem ? 3 : 5); i++) objects.push({ kind: gem ? 'gem' : 'coin', x: x + i * 38, y: y + Math.sin(i) * 18, r: gem ? 13 : 11 });
+            } else objects.push({ kind, x, y, r: RING[kind] ? RING[kind].r : kind === 'storm' ? 54 : kind === 'balloon' ? 26 : 24, phase: Math.random() });
+          }
+        }
+      }
+    }
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+    /** Risky rings flip between stable (green) and unstable (red). */
+    function ringHot(o) {
+      const spec = RING[o.kind];
+      return !!spec.danger && ((time / spec.period + o.phase) % 1) < spec.danger;
     }
 
     function resetRun() {
@@ -99,12 +152,16 @@ WorkGames.registerGame('launch-lab', {
       particles = [];
       floaters = [];
       nextSpawnX = 520;
+      nextAirX = 0;
       spawnObjects(2500);
       camX = 0;
       camY = 0;
       boostsLeft = stat('boost');
       fuel = stat('jetpack');
+      shields = stat('shield');
+      bandReached = -1;
       coins = 0;
+      gems = 0;
       maxHeight = 0;
       bounces = 0;
       endReason = '';
@@ -141,8 +198,9 @@ WorkGames.registerGame('launch-lab', {
     function useBooster() {
       if (boostsLeft <= 0 || dummy.rolling) return;
       boostsLeft -= 1;
-      dummy.vy = Math.max(dummy.vy, 0) + 620;
-      dummy.vx += 260;
+      const p = BOOST_POWER[level('boost')];
+      dummy.vy = Math.max(dummy.vy, 0) + p;
+      dummy.vx += p * 0.42;
       dummy.spin += 6;
       burst(dummy.x, dummy.y, '#ff6b35', 22, 220);
       float('BOOST!', '#ff9f1c');
@@ -164,7 +222,7 @@ WorkGames.registerGame('launch-lab', {
     // ---------------------------------------------------------------- physics
     function stepFlight(dt) {
       const d = dummy;
-      const jet = fuel > 0 && (keys.isDown('ShiftLeft', 'ShiftRight', 'ArrowUp', 'KeyW') || pointerHeld) && !d.rolling;
+      const jet = fuel > 0 && (botJet || keys.isDown('ShiftLeft', 'ShiftRight', 'ArrowUp', 'KeyW') || pointerHeld) && !d.rolling;
       if (jet) {
         fuel = Math.max(0, fuel - dt);
         d.vx += 320 * dt;
@@ -179,21 +237,19 @@ WorkGames.registerGame('launch-lab', {
       d.y += d.vy * dt;
       d.angle += d.spin * dt;
       maxHeight = Math.max(maxHeight, d.y);
+      const band = BANDS.findIndex((b) => d.y >= b.lo && d.y < b.hi);
+      if (band > bandReached) {
+        bandReached = band;
+        float(BANDS[band].name.toUpperCase(), '#ffffff');
+      }
 
       // Air objects.
       for (const o of objects) {
-        if (o.used) continue;
-        if (o.kind === 'balloon' && Math.hypot(o.x - d.x, o.y - d.y) < o.r + 16) {
-          o.used = true;
-          d.vy = Math.max(d.vy, 0) + 780;
-          d.vx += 120;
-          burst(o.x, o.y, '#f72585', 16, 160);
-          float('POP!', '#f72585');
-        } else if (o.kind === 'coin' && Math.hypot(o.x - d.x, o.y - d.y) < o.r + 18) {
-          o.used = true;
-          coins += 1;
-          burst(o.x, o.y, '#ffd166', 6, 90);
-        }
+        if (o.used || o.y === 0) continue;
+        if (Math.abs(o.x - d.x) > 70 || Math.hypot(o.x - d.x, o.y - d.y) > o.r + 16) continue;
+        o.used = true;
+        airHit(o, d);
+        if (state !== 'flying') return;
       }
 
       // Ground.
@@ -269,6 +325,96 @@ WorkGames.registerGame('launch-lab', {
       }
     }
 
+    /** A hazard: the crash cage absorbs it if it has charges left. */
+    function hazard(o, d, text, apply) {
+      if (shields > 0) {
+        shields -= 1;
+        burst(d.x, d.y, '#74c0fc', 24, 220);
+        float('CAGE SAVED YOU', '#74c0fc');
+        return;
+      }
+      apply();
+      d.spin = rand(-14, 14);
+      shakeFor = 0.35;
+      float(text, '#ff6b6b');
+    }
+
+    function airHit(o, d) {
+      switch (o.kind) {
+        case 'coin':
+          coins += 1;
+          burst(o.x, o.y, '#ffd166', 6, 90);
+          break;
+        case 'gem':
+          gems += 1;
+          burst(o.x, o.y, '#9b5de5', 10, 140);
+          float('+$75', '#c77dff');
+          break;
+        case 'balloon':
+          d.vy = Math.max(d.vy, 0) + 700;
+          d.vx += 120;
+          burst(o.x, o.y, '#f72585', 16, 160);
+          float('POP!', '#f72585');
+          break;
+        case 'gust':
+          d.vx += 650;
+          d.vy = Math.max(d.vy, 0) + 260;
+          burst(o.x, o.y, '#e9ecef', 18, 200);
+          float('TAILWIND!', '#e9ecef');
+          break;
+        case 'rocket':
+        case 'warp': {
+          const big = o.kind === 'warp';
+          if (ringHot(o)) {
+            burst(o.x, o.y, '#ff4d4d', 40, 360);
+            hazard(o, d, big ? 'WARP MELTDOWN!' : 'RING EXPLODED!', () => {
+              d.vx *= big ? 0.2 : 0.35;
+              d.vy = big ? -1400 : -900;
+            });
+          } else {
+            d.vx += big ? 2600 : 1300;
+            d.vy = Math.max(d.vy, 0) + (big ? 320 : 460);
+            burst(o.x, o.y, big ? '#4cc9f0' : '#46d369', 34, 320);
+            float(big ? 'WARP!' : 'ROCKET RING!', big ? '#4cc9f0' : '#46d369');
+          }
+          break;
+        }
+        case 'bird':
+          burst(o.x, o.y, '#f8f9fa', 14, 140);
+          hazard(o, d, 'BIRD STRIKE!', () => {
+            d.vx *= 0.6;
+            d.vy = Math.min(d.vy, -150);
+          });
+          break;
+        case 'storm':
+          burst(o.x, o.y, '#ffe066', 26, 260);
+          hazard(o, d, 'ZAPPED!', () => {
+            d.vx *= 0.45;
+            d.vy = Math.min(d.vy, -450);
+          });
+          break;
+        case 'drone':
+          burst(o.x, o.y, '#adb5bd', 26, 260);
+          hazard(o, d, 'DRONE CRASH!', () => {
+            d.vx *= 0.3;
+            d.vy = Math.min(d.vy, -700);
+            boostsLeft = Math.max(0, boostsLeft - 1);
+          });
+          break;
+        case 'junk':
+          burst(o.x, o.y, '#ced4da', 40, 300);
+          hazard(o, d, 'SPACE JUNK!', () => {
+            d.vx *= 0.05;
+            d.vy = -1200;
+            boostsLeft = 0;
+            fuel = 0;
+          });
+          break;
+      }
+    }
+
+    const earningsOf = (distance, height) => Math.floor(distance * 0.5 + height * 0.3 + coins * 15 + gems * 75 + bounces * 2);
+
     function finishRun() {
       state = 'done';
       endTimer = 1.1;
@@ -277,7 +423,7 @@ WorkGames.registerGame('launch-lab', {
     function results() {
       const distance = distanceOf(dummy.x);
       const height = Math.floor(maxHeight / PX_PER_M);
-      const earned = Math.floor(distance * 0.5 + height * 0.3 + coins * 15 + bounces * 2);
+      const earned = earningsOf(distance, height);
       const record = distance > save.best;
       if (record) save.best = distance;
       save.cash += earned;
@@ -288,8 +434,8 @@ WorkGames.registerGame('launch-lab', {
         title: `${distance.toLocaleString('en-US')} m`,
         stats: [
           ['Max height', `${height} m`],
-          ['Coins', coins],
-          ['Earned', `$${earned}`],
+          ['Coins / gems', `${coins} / ${gems}`],
+          ['Earned', `$${earned.toLocaleString('en-US')}`],
         ],
       });
     }
@@ -323,6 +469,7 @@ WorkGames.registerGame('launch-lab', {
               },
               h('span', { class: 'll-item__name' }, u.name),
               h('span', { class: 'll-item__info' }, u.info),
+              h('span', { class: 'll-item__value' }, maxed ? u.show(u.values[lv], lv) : `${u.show(u.values[lv], lv)} → ${u.show(u.values[lv + 1], lv + 1)}`),
               h('span', { class: 'll-dots' }, Array.from({ length: MAX_LEVEL }, (_, i) => h('span', { class: i < lv ? 'is-on' : '' }))),
               h('span', { class: 'll-item__cost' }, maxed ? 'Maxed' : `$${cost.toLocaleString('en-US')}`),
             );
@@ -437,14 +584,27 @@ WorkGames.registerGame('launch-lab', {
 
     // ================================================================ drawing
     const clouds = Array.from({ length: 14 }, () => ({ x: Math.random() * 3000, y: rand(60, 900), s: rand(0.6, 1.4) }));
+    const stars = Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() < 0.2 ? 2 : 1 }));
+
+    function mix(a, b, t) {
+      const pa = parseInt(a.slice(1), 16);
+      const pb = parseInt(b.slice(1), 16);
+      const c = [16, 8, 0].map((sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t));
+      return `rgb(${c[0]},${c[1]},${c[2]})`;
+    }
 
     function drawBackground() {
       const sky = g.createLinearGradient(0, 0, 0, H);
       const high = clamp(camY / 2500, 0, 1);
-      sky.addColorStop(0, high > 0.5 ? '#0b1a3e' : '#3a7bd5');
-      sky.addColorStop(1, '#bfe3ff');
+      const space = clamp((camY - 2500) / 3000, 0, 1);
+      sky.addColorStop(0, space > 0 ? mix('#0b1a3e', '#02030a', space) : high > 0.5 ? '#0b1a3e' : '#3a7bd5');
+      sky.addColorStop(1, mix('#bfe3ff', '#1b2a4e', space));
       g.fillStyle = sky;
       g.fillRect(0, 0, W, H);
+      if (camY > 1800) {
+        g.fillStyle = `rgba(255,255,255,${clamp((camY - 1800) / 2000, 0, 0.9)})`;
+        for (const st of stars) g.fillRect((((st.x - camX * 0.05) % W) + W) % W, (st.y + camY * 0.02) % H, st.s, st.s);
+      }
       g.fillStyle = 'rgba(255,255,255,0.85)';
       for (const c of clouds) {
         const x = (((c.x - camX * 0.3) % 3000) + 3000) % 3000 - 200;
@@ -511,6 +671,11 @@ WorkGames.registerGame('launch-lab', {
         const x = sx(o.x);
         if (x < -80 || x > W + 80) continue;
         const y = sy(o.y);
+        if (y < -90 || y > H + 90) continue;
+        if (o.y > 0 && !(o.kind === 'balloon' || o.kind === 'coin')) {
+          drawAirObject(o, x, y);
+          continue;
+        }
         if (o.kind === 'trampoline') {
           const squash = typeof o.used === 'number' && o.used > 0 ? 8 : 0;
           g.strokeStyle = '#1d3557';
@@ -587,6 +752,142 @@ WorkGames.registerGame('launch-lab', {
           g.strokeStyle = '#c9a227';
           g.lineWidth = 2;
           g.stroke();
+        }
+      }
+    }
+
+    function drawRing(o, x, y, color, glow) {
+      const r = o.r;
+      g.save();
+      g.globalAlpha = o.used ? 0.25 : 1;
+      g.shadowColor = glow;
+      g.shadowBlur = 12;
+      g.lineWidth = 7;
+      g.strokeStyle = color;
+      g.beginPath();
+      g.ellipse(x, y, r * 0.42, r, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.shadowBlur = 0;
+      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,255,255,0.8)';
+      g.beginPath();
+      g.ellipse(x, y, r * 0.42 - 5, r - 5, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
+
+    function drawAirObject(o, x, y) {
+      if (o.used && !RING[o.kind]) return;
+      switch (o.kind) {
+        case 'gem': {
+          g.fillStyle = '#c77dff';
+          g.beginPath();
+          g.moveTo(x, y - 14);
+          g.lineTo(x + 11, y - 3);
+          g.lineTo(x, y + 14);
+          g.lineTo(x - 11, y - 3);
+          g.closePath();
+          g.fill();
+          g.fillStyle = 'rgba(255,255,255,0.55)';
+          g.beginPath();
+          g.moveTo(x, y - 14);
+          g.lineTo(x + 4, y - 3);
+          g.lineTo(x - 4, y - 3);
+          g.closePath();
+          g.fill();
+          break;
+        }
+        case 'gust': {
+          drawRing(o, x, y, '#e9ecef', '#ffffff');
+          g.strokeStyle = 'rgba(255,255,255,0.6)';
+          g.lineWidth = 2;
+          for (const k of [-14, 0, 14]) {
+            g.beginPath();
+            g.moveTo(x - 46, y + k);
+            g.quadraticCurveTo(x - 30, y + k - 6, x - 18, y + k);
+            g.stroke();
+          }
+          break;
+        }
+        case 'rocket':
+        case 'warp': {
+          const hot = ringHot(o);
+          const safe = o.kind === 'warp' ? '#4cc9f0' : '#46d369';
+          const color = hot ? (Math.floor(time * 12) % 2 ? '#ff4d4d' : '#b3001b') : safe;
+          drawRing(o, x, y, color, hot ? '#ff0000' : safe);
+          if (!o.used) {
+            g.fillStyle = hot ? '#ffb3b3' : '#ffffff';
+            g.font = '900 13px Arial, sans-serif';
+            g.textAlign = 'center';
+            g.fillText(hot ? 'UNSTABLE' : o.kind === 'warp' ? 'WARP' : 'BOOST', x, y - o.r - 10);
+          }
+          break;
+        }
+        case 'bird': {
+          const flap = Math.sin(time * 14 + o.phase * 6) * 8;
+          g.strokeStyle = '#212529';
+          g.lineWidth = 3;
+          g.lineCap = 'round';
+          for (const dx of [-18, 0, 16]) {
+            const by = y + (dx === 0 ? -8 : 6);
+            g.beginPath();
+            g.moveTo(x + dx - 10, by - flap);
+            g.quadraticCurveTo(x + dx - 4, by - 4, x + dx, by);
+            g.quadraticCurveTo(x + dx + 4, by - 4, x + dx + 10, by - flap);
+            g.stroke();
+          }
+          break;
+        }
+        case 'storm': {
+          g.fillStyle = '#495057';
+          for (const [dx, dy, rr] of [[-28, 4, 24], [0, -8, 30], [28, 4, 22], [0, 10, 26]]) {
+            g.beginPath();
+            g.arc(x + dx, y + dy, rr, 0, Math.PI * 2);
+            g.fill();
+          }
+          if (Math.floor(time * 3 + o.phase * 7) % 3 === 0) {
+            g.strokeStyle = '#ffe066';
+            g.lineWidth = 3;
+            g.beginPath();
+            g.moveTo(x - 4, y + 22);
+            g.lineTo(x + 6, y + 36);
+            g.lineTo(x - 2, y + 38);
+            g.lineTo(x + 8, y + 56);
+            g.stroke();
+          }
+          break;
+        }
+        case 'drone': {
+          g.fillStyle = '#343a40';
+          g.fillRect(x - 16, y - 6, 32, 12);
+          g.strokeStyle = '#adb5bd';
+          g.lineWidth = 3;
+          for (const dx of [-22, 22]) {
+            g.beginPath();
+            g.moveTo(x + dx - 12 * Math.cos(time * 30), y - 10);
+            g.lineTo(x + dx + 12 * Math.cos(time * 30), y - 10);
+            g.stroke();
+          }
+          g.fillStyle = Math.floor(time * 5) % 2 ? '#ff4d4d' : '#7a1f1f';
+          g.beginPath();
+          g.arc(x, y, 3, 0, Math.PI * 2);
+          g.fill();
+          break;
+        }
+        case 'junk': {
+          g.save();
+          g.translate(x, y);
+          g.rotate(time * 0.8 + o.phase * 6);
+          g.fillStyle = '#6c757d';
+          g.fillRect(-10, -10, 20, 20);
+          g.fillStyle = '#1c7ed6';
+          g.fillRect(-30, -6, 18, 12);
+          g.fillRect(12, -6, 18, 12);
+          g.strokeStyle = '#dee2e6';
+          g.lineWidth = 2;
+          g.strokeRect(-10, -10, 20, 20);
+          g.restore();
+          break;
         }
       }
     }
@@ -723,6 +1024,23 @@ WorkGames.registerGame('launch-lab', {
         g.fillStyle = '#ffb703';
         g.fillRect(140, H - 30, 110 * (fuel / stat('jetpack')), 10);
       }
+      if (stat('shield') > 0) {
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.fillRect(14, H - 92, 250, 32);
+        g.fillStyle = '#fff';
+        g.font = '700 12px Arial, sans-serif';
+        g.textAlign = 'left';
+        g.fillText('CAGE', 24, H - 71);
+        for (let i = 0; i < stat('shield'); i++) {
+          g.strokeStyle = '#74c0fc';
+          g.lineWidth = 2;
+          g.fillStyle = i < shields ? '#74c0fc' : 'transparent';
+          g.beginPath();
+          g.arc(78 + i * 18, H - 76, 6, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+        }
+      }
       const speed = dummy ? Math.round(Math.hypot(dummy.vx, dummy.vy) / PX_PER_M) : 0;
       g.fillStyle = 'rgba(0,0,0,0.45)';
       g.fillRect(W - 134, H - 54, 120, 40);
@@ -762,7 +1080,49 @@ WorkGames.registerGame('launch-lab', {
     });
 
     if (/[?&]debug\b/.test(location.search)) {
-      window.__launchLab = { get state() { return state; }, get dummy() { return dummy; }, get save() { return save; }, get objects() { return objects; }, get aimAngle() { return aimAngle; }, get power() { return power; } };
+      window.__launchLab = {
+        get state() { return state; },
+        get dummy() { return dummy; },
+        get save() { return save; },
+        get objects() { return objects; },
+        get aimAngle() { return aimAngle; },
+        get power() { return power; },
+        UPGRADES,
+        costOf,
+        MAX_LEVEL,
+        /** Fly one launch headlessly with the given upgrade levels (balance testing). */
+        simulate(levels, { angle = 0.82, pow = 1 } = {}) {
+          const real = save;
+          save = { ...save, levels: { ...levels } };
+          resetRun();
+          aimAngle = angle;
+          power = pow;
+          fire();
+          botJet = true;
+          let t = 0;
+          const dt = 1 / 240;
+          while (state === 'flying' && t < 400) {
+            if (dummy.vy < 0 && boostsLeft > 0 && !dummy.rolling) useBooster();
+            stepFlight(dt);
+            t += dt;
+            time += dt;
+            if (Math.floor(t * 240) % 24 === 0) {
+              spawnObjects(dummy.x + W * 2);
+              objects = objects.filter((o) => o.x > dummy.x - W);
+              particles.length = 0;
+              floaters.length = 0;
+            }
+          }
+          const distance = distanceOf(dummy.x);
+          const height = Math.floor(maxHeight / PX_PER_M);
+          const out = { distance, height, earned: earningsOf(distance, height), coins, gems, t: Math.round(t), shieldsLeft: shields };
+          botJet = false;
+          save = real;
+          resetRun();
+          state = 'menu';
+          return out;
+        },
+      };
     }
     return () => {
       persist();
