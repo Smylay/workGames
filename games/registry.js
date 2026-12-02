@@ -230,6 +230,19 @@ WorkGames.games = [
     controls: 'Mouse or 1–9 keys',
   },
   {
+    id: 'ace-high',
+    title: 'Ace High',
+    description:
+      'A poker roguelike. Play hands to beat each table’s target score, then spend your winnings on charms that bend the scoring rules. Eight rounds, three tables each, and a boss at the end of every round.',
+    genre: 'board',
+    tags: ['Cards', 'Roguelike'],
+    players: '1 Player',
+    playtime: '20–45 min a run',
+    controls: 'Mouse, or 1–9 to pick cards, Enter play, D discard',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'word-scramble',
     title: 'Word Scramble',
     description: 'Unscramble the letters to find as many words as you can before the clock runs out.',
