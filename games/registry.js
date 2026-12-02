@@ -47,6 +47,19 @@ WorkGames.games = [
     trending: true,
   },
   {
+    id: 'siege-line',
+    title: 'Siege Line',
+    description:
+      'Train miners to dig gold, raise an army of brawlers, archers, guards and brutes, then march on the enemy castle before it marches on yours.',
+    genre: 'arcade',
+    tags: ['Strategy', 'Battle'],
+    players: '1 Player',
+    playtime: '8–20 min',
+    controls: 'Mouse, 1–5 to train, R / D / A for orders',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'space-rocks',
     title: 'Space Rocks',
     description:
