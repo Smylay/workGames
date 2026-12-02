@@ -163,6 +163,8 @@
       (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         const target = event.target;
+        // Typing in a form field (e.g. a text box in an overlay) is left entirely to the field.
+        if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
         if (target instanceof HTMLButtonElement && (event.code === 'Space' || event.code === 'Enter')) return;
         if (SCROLL_KEYS.has(event.code)) event.preventDefault();
         held.add(event.code);

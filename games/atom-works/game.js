@@ -8,8 +8,9 @@ WorkGames.registerGame('atom-works', {
 
     // ================================================================ hex geometry
     // Axial coordinates (q, r), pointy-top hexes. Directions run clockwise on screen.
-    const COLS = 13;
-    const ROWS = 9;
+    // Board size, timeline length and arm limit depend on the puzzle (the Random Lab is huge).
+    let COLS = 13;
+    let ROWS = 9;
     const D = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]; // E SE SW W NW NE
     const key = (q, r) => `${q},${r}`;
     const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -30,12 +31,15 @@ WorkGames.registerGame('atom-works', {
     };
 
     // ================================================================ rules & content
-    const STEPS = 30; // timeline length
+    let STEPS = 30; // timeline length
     const MAX_LEN = 3;
     const CYCLE_LIMIT = 4000;
     const HISTORY_LIMIT = 600; // cycles kept for stepping back
-    const ARM_COLORS = ['#ffd166', '#4cc9f0', '#f72585', '#80ed99', '#b197fc', '#ff9f1c', '#e9ecef', '#ff6b6b', '#63e6be', '#ffa8a8'];
-    const MAX_ARMS = ARM_COLORS.length;
+    const ARM_COLORS = [
+      '#ffd166', '#4cc9f0', '#f72585', '#80ed99', '#b197fc', '#ff9f1c', '#e9ecef', '#ff6b6b',
+      '#63e6be', '#ffa8a8', '#a9e34b', '#74c0fc', '#e599f7', '#ffe066', '#ff8787', '#96f2d7',
+    ];
+    let MAX_ARMS = 10;
     const ELEMENTS = {
       H: { name: 'Hydrogen', fill: '#f1f3f5', text: '#212529' },
       O: { name: 'Oxygen', fill: '#ff6b6b', text: '#2b0000' },
@@ -618,7 +622,15 @@ WorkGames.registerGame('atom-works', {
       h('span', { class: 'aw-palette__hint' }, 'Click a timeline cell and type. Hover a letter for its meaning.'),
     );
     const timeline = h('div', { class: 'aw-timeline' });
-    const boardWrap = h('div', { class: 'aw-boardwrap' }, canvas);
+    const zoomBar = h(
+      'div',
+      { class: 'aw-zoom', hidden: true },
+      h('button', { class: 'aw-ctrl', type: 'button', title: 'Zoom out (−)', onclick: () => zoomBy(1 / 1.25) }, '−'),
+      h('button', { class: 'aw-ctrl', type: 'button', title: 'Zoom in (+)', onclick: () => zoomBy(1.25) }, '+'),
+      h('button', { class: 'aw-ctrl', type: 'button', title: 'Fit everything on screen (0)', onclick: () => ((cam.fit = true), applyView()) }, 'Fit'),
+      h('span', { class: 'aw-zoom__hint' }, 'Drag empty space to pan · scroll to zoom'),
+    );
+    const boardWrap = h('div', { class: 'aw-boardwrap' }, canvas, zoomBar);
     const main = h('section', { class: 'aw-main' }, boardWrap, palette, timeline);
     const app = h('div', { class: 'aw' }, side, main);
     root.append(app);
@@ -918,10 +930,12 @@ WorkGames.registerGame('atom-works', {
       const prev = storage.get(`best:${puzzle.id}`, null);
       const best = prev ? { cycles: Math.min(prev.cycles, result.cycles), cost: Math.min(prev.cost, result.cost), area: Math.min(prev.area, result.area) } : result;
       storage.set(`best:${puzzle.id}`, best);
-      const solvedSet = new Set(storage.get('solved', []));
-      solvedSet.add(puzzle.id);
-      storage.set('solved', [...solvedSet]);
-      const next = PUZZLES[PUZZLES.indexOf(puzzle) + 1];
+      if (!puzzle.lab) {
+        const solvedSet = new Set(storage.get('solved', []));
+        solvedSet.add(puzzle.id);
+        storage.set('solved', [...solvedSet]);
+      }
+      const next = puzzle.lab ? null : PUZZLES[PUZZLES.indexOf(puzzle) + 1];
       const mark = (k) => (prev && result[k] < prev[k] ? ' ★' : '');
       overlay.show({
         kicker: 'Puzzle solved',
@@ -936,6 +950,7 @@ WorkGames.registerGame('atom-works', {
         buttons: [
           ...(next ? [{ label: `Next: ${next.name}`, primary: true, onClick: () => loadPuzzle(next) }] : []),
           { label: 'Keep improving', primary: !next, onClick: () => (overlay.hide(), stopSim()) },
+          ...(puzzle.lab ? [{ label: 'New lab puzzle', onClick: () => showLab(puzzle.settings) }] : []),
           { label: 'All puzzles', onClick: showPuzzles },
         ],
       });
@@ -944,6 +959,13 @@ WorkGames.registerGame('atom-works', {
     // ================================================================ puzzles
     function loadPuzzle(p) {
       puzzle = p;
+      COLS = p.cols || 13;
+      ROWS = p.rows || 9;
+      STEPS = p.steps || 30;
+      MAX_ARMS = p.maxArms || 10;
+      timeline.style.setProperty('--steps', String(STEPS));
+      zoomBar.hidden = !p.lab;
+      cam.fit = true;
       storage.set('last', p.id);
       const saved = storage.get(`sol:${p.id}`, null);
       const ok = saved && Array.isArray(saved.arms) && Array.isArray(saved.glyphs) && Array.isArray(saved.tracks);
@@ -988,6 +1010,14 @@ WorkGames.registerGame('atom-works', {
           );
         }),
       );
+      const lab = h(
+        'button',
+        { class: `aw-list__item aw-list__item--lab${puzzle && puzzle.lab ? ' is-current' : ''}`, type: 'button', onclick: () => showLab(puzzle && puzzle.lab ? puzzle.settings : null) },
+        h('span', { class: 'aw-list__num' }, '∞'),
+        h('span', { class: 'aw-list__name' }, 'Random Lab'),
+        h('span', { class: 'aw-list__best' }, 'Endless puzzles from a seed, on a huge table with every part'),
+      );
+      list.prepend(lab);
       overlay.show({
         title: 'Atom Works',
         text: 'Place arms and glyphs, program each arm’s looping timeline, and press Run. Atoms arrive on the green inputs; deliver finished molecules to the gold outputs.',
@@ -1026,10 +1056,408 @@ WorkGames.registerGame('atom-works', {
       });
     }
 
+
+    // ================================================================ Random Lab
+    // Puzzles generated from a seed. Everything below uses 32-bit integer maths and a fixed
+    // order of operations, so the same seed and settings give the same puzzle on any machine.
+    const LAB_COLS = 80;
+    const LAB_ROWS = 60;
+    const LAB_VERSION = 1;
+    const INPUT_STYLES = { a: 'Single atoms', f: 'Fragments', m: 'Messy fragments' };
+    const COMPLEXITY_NAMES = ['Chain', 'Branched', 'Tangled', 'Ringed', 'Wild'];
+    const LAB_LIMITS = { atoms: [2, 16], complexity: [1, 5], elements: [1, 4], count: [1, 12] };
+    const VALENCE = { C: 4, N: 3, O: 2, H: 1 };
+    const PALETTE = ['C', 'H', 'O', 'N'];
+
+    function cyrb128(str) {
+      let h1 = 1779033703;
+      let h2 = 3144134277;
+      let h3 = 1013904242;
+      let h4 = 2773480762;
+      for (let i = 0; i < str.length; i++) {
+        const k = str.charCodeAt(i);
+        h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+        h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+        h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+        h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+      }
+      h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+      h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+      h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+      h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+      h1 ^= h2 ^ h3 ^ h4;
+      h2 ^= h1;
+      h3 ^= h1;
+      h4 ^= h1;
+      return [h1 >>> 0, h2 >>> 0, h3 >>> 0, h4 >>> 0];
+    }
+
+    /** sfc32: a small, fast PRNG. Returns integers in [0, n). */
+    function makeRng(text) {
+      let [a, b, c, d] = cyrb128(text);
+      const next = () => {
+        a >>>= 0;
+        b >>>= 0;
+        c >>>= 0;
+        d >>>= 0;
+        let t = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = (c << 21) | (c >>> 11);
+        d = (d + 1) | 0;
+        t = (t + d) | 0;
+        c = (c + t) | 0;
+        return t >>> 0;
+      };
+      for (let i = 0; i < 12; i++) next();
+      const int = (n) => next() % n; // tiny modulo bias is irrelevant here, and it's exact integer maths
+      return { int, chance: (percent) => int(100) < percent, pick: (list) => list[int(list.length)] };
+    }
+
+    const cleanSeed = (seed) => String(seed || '').replace(/[~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'lab';
+    const clampSetting = (k, v) => Math.min(LAB_LIMITS[k][1], Math.max(LAB_LIMITS[k][0], Math.round(Number(v) || LAB_LIMITS[k][0])));
+    function normalizeSettings(st) {
+      return {
+        seed: cleanSeed(st.seed),
+        atoms: clampSetting('atoms', st.atoms),
+        complexity: clampSetting('complexity', st.complexity),
+        elements: clampSetting('elements', st.elements),
+        input: INPUT_STYLES[st.input] ? st.input : 'a',
+        count: clampSetting('count', st.count),
+      };
+    }
+    const labCode = (st) => [st.seed, st.atoms, st.complexity, st.elements, st.input, st.count].join('~');
+    function parseLabCode(code) {
+      const parts = String(code || '').trim().split('~');
+      if (parts.length !== 6) return null;
+      const [seed, atoms, complexity, elements, input, count] = parts;
+      if (!INPUT_STYLES[input]) return null;
+      return normalizeSettings({ seed, atoms, complexity, elements, input, count });
+    }
+
+    /** Rotate a piece's atom offsets by n × 60° about its first atom. */
+    function rotatePiece(atoms, n) {
+      return atoms.map(([q, r, el]) => [...rotN([q, r], n), el]);
+    }
+
+    /**
+     * The target molecule: grown atom by atom on the hex lattice from a seed. Higher complexity
+     * branches more, allows atoms to touch without bonding, and closes rings.
+     */
+    function generateMolecule(st) {
+      const rng = makeRng(`atomworks-lab-v${LAB_VERSION}|${labCode(st)}`);
+      const cx = st.complexity - 1;
+      const branchPct = [10, 30, 50, 70, 90][cx];
+      const ringPct = [0, 20, 40, 65, 90][cx];
+      const maxDeg = [2, 3, 3, 4, 4][cx];
+      const target = st.atoms <= 3 ? st.atoms : st.atoms - rng.int(Math.ceil(st.atoms * 0.35));
+      const cells = [[0, 0]];
+      const deg = [0];
+      const bonds = [];
+      const at = new Map([[key(0, 0), 0]]);
+      let last = 0;
+      for (let guard = 0; cells.length < target && guard < 2000; guard++) {
+        const from = rng.chance(branchPct) ? rng.int(cells.length) : last;
+        if (deg[from] >= maxDeg) {
+          last = rng.int(cells.length);
+          continue;
+        }
+        const cell = add(cells[from], D[rng.int(6)]);
+        if (at.has(key(...cell))) continue;
+        const touching = D.map((v) => at.get(key(...add(cell, v)))).filter((i) => i !== undefined && i !== from);
+        if (cx === 0 && touching.length) continue; // the simplest setting keeps a clean chain
+        const idx = cells.length;
+        cells.push(cell);
+        deg.push(0);
+        at.set(key(...cell), idx);
+        bonds.push([from, idx]);
+        deg[from] += 1;
+        deg[idx] += 1;
+        for (const o of touching) {
+          if (deg[o] < maxDeg && deg[idx] < maxDeg && rng.chance(ringPct)) {
+            bonds.push([o, idx]);
+            deg[o] += 1;
+            deg[idx] += 1;
+          }
+        }
+        last = idx;
+      }
+      // Elements: any element whose valence covers the atom's bonds (C always does).
+      const palette = PALETTE.slice(0, st.elements);
+      const els = deg.map((d) => {
+        const fits = palette.filter((e) => VALENCE[e] >= d);
+        if (d === 1 && fits.includes('H') && rng.chance(55)) return 'H';
+        return rng.pick(fits);
+      });
+      return { atoms: cells.map(([q, r], i) => [q, r, els[i]]), bonds };
+    }
+
+    /** Split the target into input pieces according to the input style. */
+    function generateInputs(st, mol) {
+      const rng = makeRng(`atomworks-lab-inputs-v${LAB_VERSION}|${labCode(st)}`);
+      if (st.input === 'a') {
+        const used = PALETTE.filter((e) => mol.atoms.some((a) => a[2] === e));
+        return used.map((el) => ({ atoms: [[0, 0, el]], bonds: [] }));
+      }
+      // Fragments: keep a random subset of bonds, capping fragment size; the rest the player makes.
+      const maxSize = [2, 2, 3, 3, 4][st.complexity - 1];
+      const parent = mol.atoms.map((_, i) => i);
+      const sizeOf = mol.atoms.map(() => 1);
+      const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+      const order = mol.bonds.map((_, i) => i);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = rng.int(i + 1);
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      const kept = [];
+      for (const bi of order) {
+        const [a, b] = mol.bonds[bi];
+        const ra = find(a);
+        const rb = find(b);
+        if (ra === rb) kept.push(bi);
+        else if (sizeOf[ra] + sizeOf[rb] <= maxSize && rng.chance(80)) {
+          parent[rb] = ra;
+          sizeOf[ra] += sizeOf[rb];
+          kept.push(bi);
+        }
+      }
+      const groups = new Map();
+      mol.atoms.forEach((_, i) => {
+        const root = find(i);
+        if (!groups.has(root)) groups.set(root, []);
+        groups.get(root).push(i);
+      });
+      const pieces = [];
+      const seen = new Set();
+      for (const members of groups.values()) {
+        const base = mol.atoms[members[0]];
+        let atoms = members.map((i) => [mol.atoms[i][0] - base[0], mol.atoms[i][1] - base[1], mol.atoms[i][2]]);
+        const local = new Map(members.map((m, k) => [m, k]));
+        const bonds = kept.map((bi) => mol.bonds[bi]).filter(([a, b]) => local.has(a) && local.has(b)).map(([a, b]) => [local.get(a), local.get(b)]);
+        if (st.complexity >= 3) atoms = rotatePiece(atoms, rng.int(6));
+        if (st.input === 'm') {
+          // Messy: one extra blank atom stuck on, to strip off (or recycle with a duplicator).
+          const occupied = new Set(atoms.map(([q, r]) => key(q, r)));
+          const host = rng.int(atoms.length);
+          const spots = D.map((v) => add(atoms[host], v)).filter(([q, r]) => !occupied.has(key(q, r)));
+          if (spots.length) {
+            const [q, r] = rng.pick(spots);
+            atoms.push([q, r, 'Z']);
+            bonds.push([host, atoms.length - 1]);
+          }
+        }
+        const sig = JSON.stringify([atoms, bonds]);
+        if (seen.has(sig)) continue; // identical pieces share one input
+        seen.add(sig);
+        pieces.push({ atoms, bonds });
+      }
+      return pieces;
+    }
+
+    /** Build a full Random Lab puzzle (deterministic for the settings). */
+    function labPuzzle(settings) {
+      const st = normalizeSettings(settings);
+      const mol = generateMolecule(st);
+      const pieces = generateInputs(st, mol);
+      const axial = (col, row) => [col - (row >> 1), row];
+      // Stack the inputs on the left with clear rows between them, centred on the middle row.
+      const spans = pieces.map((p) => {
+        const rs = p.atoms.map((a) => a[1]);
+        return [Math.min(...rs), Math.max(...rs)];
+      });
+      const total = spans.reduce((s, [a, b]) => s + (b - a + 1), 0) + 3 * (pieces.length - 1);
+      let row = Math.floor(LAB_ROWS / 2 - total / 2);
+      const inputs = pieces.map((p, i) => {
+        const [lo, hi] = spans[i];
+        const anchorRow = row - lo;
+        row += hi - lo + 1 + 3;
+        const [q, r] = axial(28, anchorRow);
+        return { q, r, atoms: p.atoms, bonds: p.bonds };
+      });
+      const [oq, or] = axial(48, LAB_ROWS / 2);
+      const elements = [...new Set(mol.atoms.map((a) => a[2]))].join(' ');
+      return {
+        id: `lab:${labCode(st)}`,
+        lab: true,
+        settings: st,
+        code: labCode(st),
+        name: `Lab · ${st.seed}`,
+        text: `A ${mol.atoms.length}-atom molecule (${elements}) with ${mol.bonds.length} bond${mol.bonds.length === 1 ? '' : 's'}, from ${INPUT_STYLES[st.input].toLowerCase()}. Every part is available. Puzzle code: ${labCode(st)}`,
+        inputs,
+        outputs: [{ q: oq, r: or, atoms: mol.atoms, bonds: mol.bonds, count: st.count }],
+        parts: Object.keys(PARTS),
+        cols: LAB_COLS,
+        rows: LAB_ROWS,
+        steps: 60,
+        maxArms: ARM_COLORS.length,
+      };
+    }
+
+    const SEED_WORDS = ['amber', 'basil', 'cobalt', 'delta', 'ember', 'fable', 'garnet', 'harbor', 'indigo', 'juniper', 'krypton', 'lumen', 'maple', 'nectar', 'onyx', 'pepper', 'quartz', 'raven', 'saffron', 'tundra', 'umber', 'velvet', 'willow', 'xenon', 'yarrow', 'zephyr'];
+    const randomSeed = () => `${SEED_WORDS[Math.floor(Math.random() * SEED_WORDS.length)]}-${SEED_WORDS[Math.floor(Math.random() * SEED_WORDS.length)]}-${Math.floor(Math.random() * 1000)}`;
+
+    /** Draw a piece scaled to fit a box on any 2D context (used for previews). */
+    function drawPreview(ctx, pieces, w, hh) {
+      ctx.clearRect(0, 0, w, hh);
+      ctx.fillStyle = '#121824';
+      ctx.fillRect(0, 0, w, hh);
+      const all = pieces.flatMap(({ piece, dx, scale }) => piece.atoms.map(([q, r]) => [SQ3 * (q + r / 2) * scale + dx.x, 1.5 * r * scale + dx.y]));
+      const xs = all.map((p) => p[0]);
+      const ys = all.map((p) => p[1]);
+      const bw = Math.max(...xs) - Math.min(...xs) + 2.4;
+      const bh = Math.max(...ys) - Math.min(...ys) + 2.4;
+      const k = Math.min(w / bw, hh / bh, 34);
+      const offX = w / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * k;
+      const offY = hh / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * k;
+      for (const { piece, dx, scale, alpha } of pieces) {
+        const pt = ([q, r]) => [offX + (SQ3 * (q + r / 2) * scale + dx.x) * k, offY + (1.5 * r * scale + dx.y) * k];
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#e9ecef';
+        ctx.lineWidth = Math.max(2, k * 0.18 * scale);
+        ctx.lineCap = 'round';
+        for (const [i, j] of piece.bonds) {
+          ctx.beginPath();
+          ctx.moveTo(...pt(piece.atoms[i]));
+          ctx.lineTo(...pt(piece.atoms[j]));
+          ctx.stroke();
+        }
+        for (const a of piece.atoms) {
+          const [x, y] = pt(a);
+          const e = ELEMENTS[a[2]];
+          ctx.fillStyle = e.fill;
+          ctx.beginPath();
+          ctx.arc(x, y, k * 0.55 * scale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = e.text;
+          ctx.font = `800 ${Math.round(k * 0.55 * scale)}px Arial, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(e.label || a[2], x, y + 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function showLab(initial) {
+      running = false;
+      let st = normalizeSettings(initial || storage.get('labSettings', null) || { seed: randomSeed(), atoms: 6, complexity: 2, elements: 3, input: 'a', count: 4 });
+      const preview = h('canvas', { class: 'aw-lab__preview', width: 720, height: 520 });
+      const info = h('p', { class: 'aw-lab__info' });
+      const codeEl = h('input', { class: 'aw-lab__code', type: 'text', spellcheck: 'false', 'aria-label': 'Puzzle code' });
+      const seedEl = h('input', { class: 'aw-lab__seed', type: 'text', spellcheck: 'false', maxlength: '40', 'aria-label': 'Seed' });
+      const sliders = {};
+      const valueEls = {};
+      const describe = {
+        atoms: (v) => `up to ${v}`,
+        complexity: (v) => COMPLEXITY_NAMES[v - 1],
+        elements: (v) => PALETTE.slice(0, v).join(' '),
+        count: (v) => `${v} to make`,
+      };
+      const slider = (k, label) => {
+        sliders[k] = h('input', { type: 'range', min: LAB_LIMITS[k][0], max: LAB_LIMITS[k][1], step: 1 });
+        valueEls[k] = h('span', { class: 'aw-lab__value' });
+        sliders[k].addEventListener('input', () => update({ [k]: Number(sliders[k].value) }));
+        return h('label', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, label), sliders[k], valueEls[k]);
+      };
+      const styleBtns = Object.entries(INPUT_STYLES).map(([k, name]) =>
+        h('button', { class: 'kit-seg__btn', type: 'button', role: 'radio', onclick: () => update({ input: k }) }, name),
+      );
+      function update(patch, fromCode = false) {
+        st = normalizeSettings({ ...st, ...patch });
+        if (document.activeElement !== seedEl) seedEl.value = st.seed;
+        for (const k of Object.keys(sliders)) {
+          sliders[k].value = String(st[k]);
+          valueEls[k].textContent = describe[k](st[k]);
+        }
+        Object.keys(INPUT_STYLES).forEach((k, i) => styleBtns[i].setAttribute('aria-checked', String(k === st.input)));
+        if (!fromCode) codeEl.value = labCode(st);
+        // Preview: the target big, the input pieces small along the bottom.
+        const pz = labPuzzle(st);
+        const target = pz.outputs[0];
+        const items = [{ piece: target, dx: { x: 0, y: 0 }, scale: 1, alpha: 1 }];
+        const tys = target.atoms.map((a) => 1.5 * a[1]);
+        const baseY = Math.max(...tys) + 4;
+        const txs = target.atoms.map((a) => SQ3 * (a[0] + a[1] / 2));
+        let x = Math.min(...txs);
+        for (const inp of pz.inputs) {
+          const ixs = inp.atoms.map((a) => SQ3 * (a[0] + a[1] / 2) * 0.6);
+          items.push({ piece: inp, dx: { x: x - Math.min(...ixs), y: baseY }, scale: 0.6, alpha: 0.85 });
+          x += Math.max(...ixs) - Math.min(...ixs) + 2;
+        }
+        drawPreview(preview.getContext('2d'), items, preview.width, preview.height);
+        const tgt = pz.outputs[0];
+        info.textContent = `${tgt.atoms.length} atoms · ${tgt.bonds.length} bonds · ${pz.inputs.length} input${pz.inputs.length === 1 ? '' : 's'} (shown small below)`;
+      }
+      seedEl.addEventListener('input', () => update({ seed: seedEl.value }));
+      codeEl.addEventListener('input', () => {
+        const parsed = parseLabCode(codeEl.value);
+        codeEl.classList.toggle('is-bad', !parsed);
+        if (parsed) update(parsed, true);
+      });
+      const codeRow = h(
+        'div',
+        { class: 'aw-lab__row' },
+        h('span', { class: 'aw-lab__label' }, 'Code'),
+        codeEl,
+        h(
+          'button',
+          {
+            class: 'aw-ctrl',
+            type: 'button',
+            title: 'Copy the puzzle code to share it',
+            onclick: () => {
+              codeEl.select();
+              if (navigator.clipboard) navigator.clipboard.writeText(codeEl.value).catch(() => {});
+              else document.execCommand('copy');
+            },
+          },
+          'Copy',
+        ),
+      );
+      const form = h(
+        'div',
+        { class: 'aw-lab' },
+        h(
+          'div',
+          { class: 'aw-lab__col' },
+          h(
+            'div',
+            { class: 'aw-lab__row' },
+            h('span', { class: 'aw-lab__label' }, 'Seed'),
+            seedEl,
+            h('button', { class: 'aw-ctrl', type: 'button', title: 'A new random seed', onclick: () => update({ seed: randomSeed() }) }, 'Random'),
+          ),
+          slider('atoms', 'Atoms'),
+          slider('complexity', 'Complexity'),
+          slider('elements', 'Elements'),
+          h('div', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, 'Inputs'), h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Input style' }, styleBtns)),
+          slider('count', 'Make'),
+        ),
+        h('div', { class: 'aw-lab__col' }, preview, info, codeRow),
+      );
+      overlay.show({
+        title: 'Random Lab',
+        text: 'A molecule generated from a seed. The same seed and settings give the same puzzle on any computer: share the code, or paste someone else’s.',
+        content: form,
+        buttons: [
+          {
+            label: 'Build it',
+            primary: true,
+            onClick: () => {
+              storage.set('labSettings', st);
+              loadPuzzle(labPuzzle(st));
+            },
+          },
+          { label: 'Back', onClick: showPuzzles },
+        ],
+      });
+      update({});
+    }
+
     // ================================================================ rendering (DOM)
     function render() {
       if (!puzzle) return;
-      titleEl.textContent = `${PUZZLES.indexOf(puzzle) + 1}. ${puzzle.name}`;
+      titleEl.textContent = puzzle.lab ? puzzle.name : `${PUZZLES.indexOf(puzzle) + 1}. ${puzzle.name}`;
       textEl.textContent = puzzle.text;
       goalEl.replaceChildren(
         ...puzzle.outputs.map((out, i) => h('span', {}, `Make ${sim ? `${sim.produced[i]}/` : ''}${out.count}${puzzle.outputs.length > 1 ? ` at output ${i + 1}` : ''}`)),
@@ -1142,10 +1570,64 @@ WorkGames.registerGame('atom-works', {
       canvas.height = Math.max(1, Math.floor(hh * ratio));
       canvas.style.width = `${w}px`;
       canvas.style.height = `${hh}px`;
-      size = Math.max(9, Math.min((w - 16) / (SQ3 * (COLS + 0.5)), (hh - 16) / (1.5 * (ROWS - 1) + 2)));
-      ox = (w - SQ3 * size * (COLS + 0.5)) / 2 + (SQ3 * size) / 2;
-      oy = (hh - size * (1.5 * (ROWS - 1) + 2)) / 2 + size;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
+      applyView();
+    }
+
+    // Big boards get a camera: x/y is the world point (at zoom 1) shown at the centre.
+    const BASE = 26;
+    const cam = { x: 0, y: 0, zoom: 1, fit: true };
+    const ZOOM_MIN = 0.3;
+    const ZOOM_MAX = 2.2;
+    const worldXY = (q, r) => [SQ3 * BASE * (q + r / 2), 1.5 * BASE * r];
+
+    function applyView() {
+      const w = boardWrap.clientWidth;
+      const hh = boardWrap.clientHeight;
+      if (!puzzle || !puzzle.lab) {
+        size = Math.max(9, Math.min((w - 16) / (SQ3 * (COLS + 0.5)), (hh - 16) / (1.5 * (ROWS - 1) + 2)));
+        ox = (w - SQ3 * size * (COLS + 0.5)) / 2 + (SQ3 * size) / 2;
+        oy = (hh - size * (1.5 * (ROWS - 1) + 2)) / 2 + size;
+        return;
+      }
+      if (cam.fit && w > 0 && hh > 0) fitCamera(w, hh);
+      // Keep the centre of the view over the table so you can't get lost in empty space.
+      cam.x = Math.min(SQ3 * BASE * (COLS - 0.5), Math.max(0, cam.x));
+      cam.y = Math.min(1.5 * BASE * (ROWS - 1), Math.max(0, cam.y));
+      size = BASE * cam.zoom;
+      ox = w / 2 - cam.x * cam.zoom;
+      oy = hh / 2 - cam.y * cam.zoom;
+    }
+
+    /** Frame the inputs, outputs and every placed part. */
+    function fitCamera(w, hh) {
+      cam.fit = false;
+      const cells = [...puzzle.inputs, ...puzzle.outputs].flatMap(pieceCells);
+      for (const a of design ? design.arms : []) cells.push([a.q, a.r]);
+      for (const gl of design ? design.glyphs : []) cells.push(...glyphCells(gl));
+      for (const t of design ? design.tracks : []) cells.push(...t.cells);
+      const pts = cells.map(([q, r]) => worldXY(q, r));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const pad = BASE * 4;
+      const bw = Math.max(...xs) - Math.min(...xs) + pad * 2;
+      const bh = Math.max(...ys) - Math.min(...ys) + pad * 2;
+      cam.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(w / bw, hh / bh)));
+      cam.x = (Math.max(...xs) + Math.min(...xs)) / 2;
+      cam.y = (Math.max(...ys) + Math.min(...ys)) / 2;
+    }
+
+    function zoomBy(factor, sx, sy) {
+      if (!puzzle || !puzzle.lab) return;
+      const w = boardWrap.clientWidth;
+      const hh = boardWrap.clientHeight;
+      if (sx == null) [sx, sy] = [w / 2, hh / 2];
+      const wx = (sx - w / 2) / cam.zoom + cam.x;
+      const wy = (sy - hh / 2) / cam.zoom + cam.y;
+      cam.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, cam.zoom * factor));
+      cam.x = wx - (sx - w / 2) / cam.zoom;
+      cam.y = wy - (sy - hh / 2) / cam.zoom;
+      applyView();
     }
     const ro = new ResizeObserver(() => resize());
     ro.observe(boardWrap);
@@ -1344,9 +1826,15 @@ WorkGames.registerGame('atom-works', {
     function draw() {
       if (!puzzle) return;
       g.clearRect(0, 0, boardWrap.clientWidth, boardWrap.clientHeight);
-      // Table.
-      for (let r = 0; r < ROWS; r++) {
-        for (let col = 0; col < COLS; col++) {
+      // Table (only the cells on screen).
+      const vw = boardWrap.clientWidth;
+      const vh = boardWrap.clientHeight;
+      const r0 = Math.max(0, Math.floor((-size - oy) / (1.5 * size)));
+      const r1 = Math.min(ROWS - 1, Math.ceil((vh + size - oy) / (1.5 * size)));
+      const c0 = Math.max(0, Math.floor((-size - ox) / (SQ3 * size) - 1));
+      const c1 = Math.min(COLS - 1, Math.ceil((vw + size - ox) / (SQ3 * size)));
+      for (let r = r0; r <= r1; r++) {
+        for (let col = c0; col <= c1; col++) {
           const q = col - (r >> 1);
           const [x, y] = px(q, r);
           hexPath(x, y, size * 0.97);
@@ -1520,12 +2008,28 @@ WorkGames.registerGame('atom-works', {
 
     // ================================================================ input
     let hover = null;
-    let drag = null; // { part, start: [q, r], moved } or { track: true }
+    let drag = null; // { part, start: [q, r], moved } or { track: true } or { pan: true, ... }
+    const startPan = (e, deselect) => {
+      canvas.setPointerCapture(e.pointerId);
+      drag = { pan: true, x0: e.clientX, y0: e.clientY, cx: cam.x, cy: cam.y, moved: false, deselect };
+    };
     canvas.addEventListener(
       'pointerdown',
       (e) => {
+        const lab = puzzle && puzzle.lab;
+        // Big boards: middle-drag always pans; so does dragging empty space (or anything while running).
+        if (lab && (e.button === 1 || (e.button === 0 && sim))) {
+          e.preventDefault();
+          return startPan(e, false);
+        }
         if (e.button !== 0 || sim) return;
         const c = toCell(e);
+        if (lab && !placing && (!c || !partAt(c[0], c[1]))) {
+          selected = null;
+          cursor = null;
+          render();
+          return startPan(e, true);
+        }
         if (!c) {
           selected = null;
           placing = null;
@@ -1553,6 +2057,15 @@ WorkGames.registerGame('atom-works', {
       'pointermove',
       (e) => {
         hover = toCell(e);
+        if (drag && drag.pan) {
+          const dx = e.clientX - drag.x0;
+          const dy = e.clientY - drag.y0;
+          if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+          cam.x = drag.cx - dx / cam.zoom;
+          cam.y = drag.cy - dy / cam.zoom;
+          applyView();
+          return;
+        }
         if (!drag || !hover) return;
         if (drag.track) return trackPoint(hover[0], hover[1], false);
         if (hover[0] !== drag.start[0] || hover[1] !== drag.start[1]) drag.moved = true;
@@ -1575,6 +2088,16 @@ WorkGames.registerGame('atom-works', {
       { signal },
     );
     canvas.addEventListener('pointerleave', () => (hover = null), { signal });
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!puzzle || !puzzle.lab) return;
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top);
+      },
+      { signal, passive: false },
+    );
     canvas.addEventListener(
       'contextmenu',
       (e) => {
@@ -1653,6 +2176,9 @@ WorkGames.registerGame('atom-works', {
       }
       if (k === 'KeyS') return event.shiftKey ? stepBack() : stepOnce();
       if (k === 'KeyH') return showHelp();
+      if (puzzle.lab && (k === 'Equal' || k === 'NumpadAdd')) return zoomBy(1.25);
+      if (puzzle.lab && (k === 'Minus' || k === 'NumpadSubtract')) return zoomBy(1 / 1.25);
+      if (puzzle.lab && (k === 'Digit0' || k === 'Numpad0')) return (cam.fit = true), applyView();
       if (selected && !sim) {
         if (k === 'KeyQ') rotateSelected(event.shiftKey ? -1 : 1);
         else if (k === 'BracketLeft') setLength(-1);
@@ -1694,12 +2220,29 @@ WorkGames.registerGame('atom-works', {
       storage.set('version', 2);
     }
     const lastId = storage.get('last', null);
-    loadPuzzle(PUZZLES.find((p) => p.id === lastId) || PUZZLES[0]);
+    const lastLab = typeof lastId === 'string' && lastId.startsWith('lab:') ? parseLabCode(lastId.slice(4)) : null;
+    loadPuzzle(lastLab ? labPuzzle(lastLab) : PUZZLES.find((p) => p.id === lastId) || PUZZLES[0]);
     showPuzzles();
 
     if (/[?&]debug\b/.test(location.search)) {
       window.__atomWorks = {
         PUZZLES,
+        labPuzzle,
+        labCode,
+        parseLabCode,
+        showLab,
+        get cam() {
+          return cam;
+        },
+        loadLab(settings, solution) {
+          loadPuzzle(labPuzzle(settings));
+          if (solution) {
+            design = JSON.parse(JSON.stringify({ arms: [], glyphs: [], tracks: [], ...solution }));
+            for (const arm of design.arms) arm.prog = Array.from({ length: STEPS }, (_, i) => arm.prog[i] || '');
+            saveDesign();
+            render();
+          }
+        },
         load(id, solution) {
           loadPuzzle(PUZZLES.find((p) => p.id === id));
           design = JSON.parse(JSON.stringify({ arms: [], glyphs: [], tracks: [], ...solution }));
