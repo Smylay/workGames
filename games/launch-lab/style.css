@@ -20,6 +20,7 @@
   grid-template-areas:
     "name cost"
     "info info"
+    "value value"
     "dots dots";
   gap: 3px 8px;
   padding: 10px;
@@ -55,6 +56,14 @@
   font-size: 0.75rem;
 }
 
+.ll-item__value {
+  grid-area: value;
+  color: #9fd8ff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 .ll-item__cost {
   grid-area: cost;
   color: #ffd166;
@@ -62,7 +71,15 @@
   font-weight: 800;
 }
 
-.ll-item.is-max .ll-item__cost {
+.ll-item.is-max .ll-item__value {
+  grid-area: value;
+  color: #9fd8ff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ll-item__cost {
   color: var(--positive);
 }
 
