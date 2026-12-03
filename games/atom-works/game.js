@@ -85,7 +85,7 @@ WorkGames.registerGame('atom-works', {
       O: { name: 'Pivot counter-clockwise', cls: 'pivot', tip: 'Turns the held molecule 60° counter-clockwise around the gripper. The arm itself doesn’t move.' },
       F: { name: 'Track forward', cls: 'track', tip: 'Moves the arm’s base one cell forward along its track (in the direction it was drawn). On a loop it wraps around.' },
       B: { name: 'Track back', cls: 'track', tip: 'Moves the arm’s base one cell back along its track.' },
-      X: { name: 'Reset', cls: 'reset', tip: 'Drops everything and snaps the arm back to its starting position, rotation, length and track spot, all in one cycle.' },
+      X: { name: 'Reset', cls: 'reset', tip: 'Drops everything, then undoes the arm’s moves since the start (or its last X) the shortest way, one move per cycle: rotation, length, then track. The extra cycles show faded after it. Put it at the end of a row so every loop starts from the same place.' },
       Y: { name: 'Repeat', cls: 'repeat', tip: 'Replays this arm’s instructions since the start (or its last X / Y), running on into the next slots, which show faded. Type Y several times in a row (Y Y Y) to repeat that many times.' },
       W: { name: 'Wait for an atom', cls: 'wait', tip: 'This arm stays on this step until a loose (unheld) atom is under one of its grippers. Other arms keep going. Use it before G to pick up atoms whenever they arrive.' },
       V: { name: 'Wait until taken', cls: 'wait', tip: 'This arm stays on this step until no loose atom is under its grippers, e.g. until another arm has picked up what it dropped.' },
@@ -130,7 +130,7 @@ WorkGames.registerGame('atom-works', {
       {
         id: 'relay',
         name: 'Long Haul',
-        text: 'The output is far away. Lay a track and let an arm ride it (F and B), or hand atoms along a chain of arms. X sends an arm straight home.',
+        text: 'The output is far away. Lay a track and let an arm ride it (F and B), or hand atoms along a chain of arms. X walks an arm back home, one cell per cycle.',
         inputs: [single(0, 4, 'N')],
         outputs: [{ ...single(9, 4, 'N'), count: 4 }],
         parts: ['arm', 'piston', 'track'],
@@ -336,17 +336,82 @@ WorkGames.registerGame('atom-works', {
     };
     const usedLength = (ops) => ops.reduce((last, ins, i) => (ins ? i + 1 : last), 0);
 
+    /** What expanding a reset needs to know about an arm. Without one, a plain arm off track. */
+    function armContext(a) {
+      const ti = a ? trackAt(a.q, a.r) : -1;
+      const t = ti >= 0 ? design.tracks[ti] : null;
+      return {
+        piston: !!(a && PARTS[a.type].piston),
+        len: a ? a.len : 1,
+        track: t ? { length: t.cells.length, loop: isLoop(t) } : null,
+        tpos: t ? t.cells.findIndex(([q, r]) => q === a.q && r === a.r) : -1,
+      };
+    }
+
     /**
-     * Expand repeats. Y replays the instructions since the start of the program (or the last X
-     * or Y), beginning in its own slot and running on into the slots after it. Those slots show
-     * the repeated instructions faded; a real instruction placed under them is a conflict.
+     * The moves that undo ops[from..to): the shortest way back to the rotation, length and
+     * track spot the arm had at `from`. Moves that would do nothing (past a track end, beyond
+     * the piston's reach) are skipped, exactly as the simulation skips them.
      */
-    function expandProgram(prog) {
+    function undoMoves(ops, from, to, ctx) {
+      let turn = 0;
+      let len = ctx.len;
+      let tpos = ctx.tpos;
+      const n = ctx.track ? ctx.track.length : 0;
+      for (let k = from; k < to; k++) {
+        const ins = ops[k];
+        if (ins === 'R') turn = (turn + 1) % 6;
+        else if (ins === 'L') turn = (turn + 5) % 6;
+        else if ((ins === 'E' || ins === 'C') && ctx.piston) {
+          const next = len + (ins === 'E' ? 1 : -1);
+          if (next >= 1 && next <= MAX_LEN) len = next;
+        } else if ((ins === 'F' || ins === 'B') && ctx.track) {
+          let next = tpos + (ins === 'F' ? 1 : -1);
+          if (ctx.track.loop) next = (next + n) % n;
+          if (next >= 0 && next < n) tpos = next;
+        }
+      }
+      const out = [];
+      const repeat = (letter, times) => {
+        for (let k = 0; k < times; k++) out.push(letter);
+      };
+      repeat(turn <= 3 ? 'L' : 'R', turn <= 3 ? turn : 6 - turn);
+      repeat(len > ctx.len ? 'C' : 'E', Math.abs(len - ctx.len));
+      let back = tpos - ctx.tpos; // track cells to go back
+      if (ctx.track && ctx.track.loop) {
+        back = ((back % n) + n) % n;
+        if (back > n / 2) back -= n;
+      }
+      repeat(back > 0 ? 'B' : 'F', Math.abs(back));
+      return out;
+    }
+
+    /**
+     * Expand repeats and resets.
+     * Y replays the instructions since the start of the program (or the last X or Y), beginning
+     * in its own slot and running on into the slots after it.
+     * X drops everything, then undoes the arm's moves since the start (or the last X), one move
+     * per cycle: the first in its own slot, the rest in the slots after it.
+     * Expanded slots show faded; a real instruction placed under them is a conflict.
+     */
+    function expandProgram(prog, ctx = armContext(null)) {
       const ops = prog.slice();
       const ghost = new Set();
+      const resetGhost = new Set();
+      const resetMove = new Map(); // X slot -> the undo move made in that same cycle
       let problem = null;
       let segStart = 0;
+      let resetStart = 0;
       let lastBlock = null;
+      const fill = (i, list) => {
+        list.forEach((ins, k) => {
+          const j = i + k;
+          if (prog[j] && !problem) problem = { step: j, text: `Step ${j + 1} is underneath the reset at step ${i}. Clear it or move the reset.` };
+          ops[j] = ins;
+          ghost.add(j);
+          resetGhost.add(j);
+        });
+      };
       for (let i = 0; i < ops.length; i++) {
         const ins = ops[i];
         if (ins === 'Y' && !ghost.has(i)) {
@@ -373,14 +438,18 @@ WorkGames.registerGame('atom-works', {
           }
           segStart = i + total;
           i = segStart - 1;
-        } else if (ins === 'X') {
-          segStart = i + 1;
+        } else if (ins === 'X' && !ghost.has(i)) {
+          const undo = undoMoves(ops, resetStart, i, ctx);
+          if (undo.length) resetMove.set(i, undo[0]);
+          fill(i + 1, undo.slice(1));
+          segStart = resetStart = i + Math.max(1, undo.length);
           lastBlock = null;
+          i = segStart - 1;
         }
       }
-      return { ops, ghost, problem };
+      return { ops, ghost, resetGhost, resetMove, problem };
     }
-    const periodOf = (arms) => Math.max(1, ...arms.map((a) => usedLength(expandProgram(a.prog).ops)));
+    const periodOf = (arms) => Math.max(1, ...arms.map((a) => usedLength(expandProgram(a.prog, armContext(a)).ops)));
     const costOf = (d) =>
       d.arms.reduce((s, a) => s + PARTS[a.type].cost, 0) +
       d.glyphs.reduce((s, gl) => s + PARTS[gl.type].cost, 0) +
@@ -422,7 +491,7 @@ WorkGames.registerGame('atom-works', {
     /** Why the machine can't start (a repeat conflict), or ''. */
     function programProblem() {
       for (let i = 0; i < design.arms.length; i++) {
-        const { problem } = expandProgram(design.arms[i].prog);
+        const { problem } = expandProgram(design.arms[i].prog, armContext(design.arms[i]));
         if (problem) return `Arm ${i + 1}: ${problem.text}`;
       }
       return '';
@@ -438,9 +507,8 @@ WorkGames.registerGame('atom-works', {
         arms: design.arms.map((a) => {
           const ti = trackAt(a.q, a.r);
           const tpos = ti >= 0 ? design.tracks[ti].cells.findIndex(([q, r]) => q === a.q && r === a.r) : -1;
-          const home = { q: a.q, r: a.r, dir: a.dir, len: a.len, tpos };
-          const { ops } = expandProgram(a.prog);
-          return { type: a.type, ops, pc: 0, waiting: false, ins: '', q: a.q, r: a.r, dir: a.dir, len: a.len, track: ti, tpos, home, held: PARTS[a.type].grippers.map(() => null) };
+          const { ops, resetMove } = expandProgram(a.prog, armContext(a));
+          return { type: a.type, ops, resetMove, pc: 0, waiting: false, ins: '', q: a.q, r: a.r, dir: a.dir, len: a.len, track: ti, tpos, held: PARTS[a.type].grippers.map(() => null) };
         }),
         glyphs: design.glyphs.map((gl) => ({ ...gl, cells: glyphCells(gl) })),
         tracks: design.tracks.map((t) => ({ cells: t.cells.map((c) => c.slice()), loop: isLoop(t) })),
@@ -582,7 +650,8 @@ WorkGames.registerGame('atom-works', {
 
       // 2. Plan every arm's motion.
       const plans = sim.arms.map((arm) => {
-        const ins = arm.ins;
+        // A reset's own slot makes the first of its undo moves.
+        const ins = arm.ins === 'X' ? arm.resetMove.get(arm.pc) || '' : arm.ins;
         const from = armState(arm);
         let plan = null;
         if (ins === 'R' || ins === 'L') plan = { kind: 'rot', sign: ins === 'R' ? 1 : -1, center: [arm.q, arm.r] };
@@ -596,7 +665,6 @@ WorkGames.registerGame('atom-works', {
           if (t.loop) next = (next + t.cells.length) % t.cells.length;
           if (next >= 0 && next < t.cells.length) plan = { kind: 'lin', delta: sub(t.cells[next], [arm.q, arm.r]), tpos: next };
         } else if (ins === 'P' || ins === 'O') plan = { kind: 'pivot', sign: ins === 'P' ? 1 : -1 };
-        else if (ins === 'X') plan = { kind: 'reset' };
         return { from, plan };
       });
 
@@ -611,7 +679,7 @@ WorkGames.registerGame('atom-works', {
           }
         }),
       );
-      const moves = (ai) => !!plans[ai].plan && plans[ai].plan.kind !== 'reset';
+      const moves = (ai) => !!plans[ai].plan;
       for (const [id, list] of holders) {
         const arms = [...new Set(list.map((x) => x.arm))];
         const atom = sim.atoms.get(id);
@@ -635,7 +703,7 @@ WorkGames.registerGame('atom-works', {
         if (!plan) return;
         const grips = armGrippers(arm);
         const moved = new Set();
-        if (plan.kind !== 'reset') {
+        {
           arm.held.forEach((id, gi) => {
             if (id == null) return;
             for (const aid of moleculeOf(id)) {
@@ -658,8 +726,6 @@ WorkGames.registerGame('atom-works', {
           arm.q += plan.delta[0];
           arm.r += plan.delta[1];
           arm.tpos = plan.tpos;
-        } else if (plan.kind === 'reset') {
-          Object.assign(arm, { q: arm.home.q, r: arm.home.r, dir: arm.home.dir, len: arm.home.len, tpos: arm.home.tpos });
         }
       });
       for (const [id, [q, r]] of pending) {
@@ -1384,7 +1450,7 @@ WorkGames.registerGame('atom-works', {
           h('table', {}, h('tbody', {}, rows.map(([a, b]) => h('tr', {}, h('th', {}, a), h('td', {}, b))))),
           h('ul', { class: 'aw-help__instr' }, instr),
           h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed atom moves together with everything bonded to it. Glyphs may share cells and act in this order: neutralize, duplicate, charge, fuse, bond, unbond, dispose. Crashes: two atoms in one cell, an atom pushed off the table, or one molecule moved by two arms.'),
-          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Several Ys in a row (Y Y Y) repeat the block that many times. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
+          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Several Ys in a row (Y Y Y) repeat the block that many times. Reset (X) drops, then walks the arm back to where it started one move per cycle (also shown faded), so a long trip along a track costs a long trip back. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
           h('p', {}, 'Metals climb a ladder: iron (Fe) → copper (Cu) → silver (Ag) → gold (Au). A Charger spends a loose spark (✦) to raise the metal on its big end one rung. A Fuser melts two loose, identical metals into one of the next rung on its third cell. A Neutralizer turns any loose H, O, C, N or S on it into a blank (Z).'),
         ),
         buttons: [{ label: back ? 'Back' : 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
@@ -1913,7 +1979,7 @@ WorkGames.registerGame('atom-works', {
         Array.from({ length: STEPS }, (_, i) => h('span', { class: `aw-cell aw-cell--head${i >= period ? ' is-out' : ''}` }, i + 1)),
       );
       const rows = design.arms.map((arm, ai) => {
-        const { ops, ghost, problem } = expandProgram(arm.prog);
+        const { ops, ghost, resetGhost, problem } = expandProgram(arm.prog, armContext(arm));
         const now = pcOf(ai);
         const waiting = sim && sim.arms[ai] && sim.arms[ai].waiting;
         const runLength = usedLength(ops);
@@ -1935,7 +2001,7 @@ WorkGames.registerGame('atom-works', {
               {
                 class: `aw-cell${shown ? ` aw-ins--${INSTR[shown].cls}` : ''}${isGhost ? ' is-ghost' : ''}${conflict ? ' is-conflict' : ''}${cursor && cursor.arm === ai && cursor.step === si ? ' is-cursor' : ''}${si === now ? (waiting ? ' is-now is-waiting' : ' is-now') : ''}${si >= period ? ' is-out' : ''}`,
                 type: 'button',
-                title: conflict ? problem.text : isGhost ? `${INSTR[shown].name} (from the repeat): ${INSTR[shown].tip}` : ins ? `${INSTR[ins].name} (${ins}): ${INSTR[ins].tip}` : 'Empty: the arm does nothing this step.',
+                title: conflict ? problem.text : isGhost ? `${INSTR[shown].name} (${resetGhost.has(si) ? 'part of the reset, one move per cycle back to the start' : 'from the repeat'}): ${INSTR[shown].tip}` : ins ? `${INSTR[ins].name} (${ins}): ${INSTR[ins].tip}` : 'Empty: the arm does nothing this step.',
                 onclick: () => {
                   if (sim) return;
                   cursor = { arm: ai, step: si };
@@ -2143,7 +2209,6 @@ WorkGames.registerGame('atom-works', {
       const base = [fb[0] + (tb[0] - fb[0]) * t, fb[1] + (tb[1] - fb[1]) * t];
       let turn = 0;
       if (plan && plan.kind === 'rot') turn = plan.sign;
-      else if (plan && plan.kind === 'reset') turn = ((((to.dir - from.dir) % 6) + 9) % 6) - 3;
       return { base, angle: ((from.dir + turn * t) * Math.PI) / 3, len: from.len + (to.len - from.len) * t };
     }
 

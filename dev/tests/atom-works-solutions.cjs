@@ -45,7 +45,8 @@ module.exports = {
   },
   methane: {
     glyphs: [glyph('bonder', 2, 4, 0)],
-    arms: [arm('arm', 5, 4, 2, 2, 'GR__P_____PP____P_____RRDX'), arm('arm', 1, 5, 2, 1, 'GRRRDXGRRRDXGRRRDXGRRRDX')],
+    // Hydrogen arm: input and bonder are one turn apart, so G L D X delivers every 4 cycles.
+    arms: [arm('arm', 5, 4, 2, 2, 'GRP___PP__P___RRDX'), arm('arm', 0, 4, 1, 2, 'GLDXGLDXGLDXGLDX')],
   },
   ring: {
     glyphs: [glyph('bonder', 3, 4, 5), glyph('bonder', 3, 5, 4)],
