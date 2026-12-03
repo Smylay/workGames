@@ -59,6 +59,20 @@ To do:
 - [ ] Sound: gunfire, flamers and the swarm.
 - [ ] A fast-forward speed above 3× for late Endless waves.
 
+## Throughput
+
+Done:
+
+- [x] Traffic logistics incremental on seeded towns (small, medium, large; river or not; shareable town codes)
+- [x] Twelve goods across raw sites, factories, markets and a rail yard; routes with vans, haulers, express vans and freighters; site upgrades
+- [x] Town traffic with a morning and evening rush; signs, traffic lights with a full phase editor, roundabouts, turn lanes, widened roads and bought bypasses and bridges
+- [x] Regional goals that open districts, then endless growth goals
+
+To do:
+
+- [ ] **Human balance pass.** Prices, truck costs and goals were tuned with a scripted run through the first goal only. Goals 2 onwards and the late-game cash curve haven't been played.
+- [ ] Performance check on a large town with a big fleet on a slow office PC.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -66,9 +80,9 @@ To do:
 - [x] Rolling-ball physics platformer: Pip Roll
 - [x] Arcade jet-combat roguelite: Contrail
 - [x] Horde tower defence on fixed paths: Swarmbreak
+- [x] Logistics: Throughput (traffic and supply chains in a growing town)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
-- [ ] Logistics puzzle (Factorio-lite or Mini Motorways style): connect producers to consumers as demand grows
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
 
 ## Housekeeping

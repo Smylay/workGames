@@ -33,6 +33,18 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'throughput',
+    title: 'Throughput',
+    description:
+      'Truck goods from forests, farms and mines to the factories and markets of a seeded town, through roads you share with its rush-hour traffic. Earn from every delivery, then beat the queues with signs, traffic lights you program phase by phase, roundabouts, turn lanes, wider roads and new bridges.',
+    genre: 'puzzle',
+    tags: ['Logistics', 'Traffic', 'Incremental'],
+    players: '1 Player',
+    playtime: '20–90 min',
+    controls: 'Drag or WASD to pan, wheel to zoom. Click a site, then New route, then where the goods go. Click junctions and roads to change them. 1–7 tools, Space pause, O overview, P projects, F fleet, Esc cancel',
+    isNew: true,
+  },
+  {
     id: 'swarmbreak',
     title: 'Swarmbreak',
     description:

@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#a9bd8d"/>
+    <stop offset="1" stop-color="#8ea873"/>
+  </linearGradient>
+  <g id="car"><rect x="-6" y="-3.2" width="12" height="6.4" rx="1.4"/></g>
+  <g id="truck">
+    <rect x="-11" y="-4.2" width="22" height="8.4" rx="1" fill="#1f262f"/>
+    <rect x="-10.4" y="-3.6" width="16" height="7.2" fill="currentColor"/>
+    <rect x="6.4" y="-3.6" width="4" height="7.2" fill="#e8edf2"/>
+  </g>
+</defs>
+<rect width="640" height="360" fill="url(#dusk)"/>
+<!-- fields -->
+<g opacity=".55">
+  <rect x="18" y="20" width="120" height="70" fill="#c6c88c" transform="rotate(-8 78 55)"/>
+  <rect x="470" y="250" width="150" height="80" fill="#b8c78e" transform="rotate(6 545 290)"/>
+  <rect x="500" y="22" width="120" height="66" fill="#9fb57a" transform="rotate(4 560 55)"/>
+</g>
+<!-- river -->
+<path d="M-20 300 C 90 260 150 330 260 300 S 420 250 660 290" fill="none" stroke="#c8bf98" stroke-width="46" stroke-linecap="round"/>
+<path d="M-20 300 C 90 260 150 330 260 300 S 420 250 660 290" fill="none" stroke="#5b9bcb" stroke-width="34" stroke-linecap="round"/>
+<!-- trees -->
+<g fill="#4f7a3e">
+  <circle cx="40" cy="140" r="11"/><circle cx="58" cy="152" r="9"/><circle cx="30" cy="160" r="10"/>
+  <circle cx="600" cy="150" r="11"/><circle cx="584" cy="168" r="9"/><circle cx="612" cy="176" r="10"/>
+  <circle cx="420" cy="40" r="9"/><circle cx="440" cy="30" r="10"/>
+</g>
+<!-- roads -->
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#4c5158" stroke-width="31">
+    <path d="M-20 175 H660"/>
+    <path d="M320 -20 V380"/>
+    <path d="M150 175 C 150 110 190 70 250 60 H320"/>
+    <path d="M320 175 C 400 175 470 220 480 300"/>
+  </g>
+  <g stroke="#72777e" stroke-width="28">
+    <path d="M-20 175 H660"/>
+    <path d="M320 -20 V380"/>
+    <path d="M150 175 C 150 110 190 70 250 60 H320"/>
+    <path d="M320 175 C 400 175 470 220 480 300"/>
+  </g>
+  <path d="M320 260 V340" stroke="#c9c2b2" stroke-width="40"/>
+  <path d="M320 250 V350" stroke="#72777e" stroke-width="28"/>
+  <g stroke="rgba(240,236,220,.75)" stroke-width="1.6" stroke-dasharray="11 12">
+    <path d="M-20 175 H286 M354 175 H660"/>
+    <path d="M320 -20 V141 M320 209 V380"/>
+  </g>
+</g>
+<!-- houses -->
+<g>
+  <rect x="200" y="112" width="22" height="16" fill="#c98b6b"/><rect x="200" y="112" width="22" height="8" fill="#a7684b"/>
+  <rect x="230" y="114" width="18" height="14" fill="#c2b195"/><rect x="230" y="114" width="18" height="7" fill="#9c8b70"/>
+  <rect x="356" y="110" width="20" height="16" fill="#ad9fbe"/><rect x="356" y="110" width="20" height="8" fill="#8a7d9b"/>
+  <rect x="384" y="112" width="22" height="14" fill="#d9b77a"/><rect x="384" y="112" width="22" height="7" fill="#b39155"/>
+  <rect x="356" y="200" width="20" height="16" fill="#c98b6b"/><rect x="356" y="200" width="20" height="8" fill="#a7684b"/>
+  <rect x="256" y="200" width="22" height="16" fill="#c2b195"/><rect x="256" y="200" width="22" height="8" fill="#9c8b70"/>
+  <rect x="226" y="200" width="20" height="16" fill="#d9b77a"/><rect x="226" y="200" width="20" height="8" fill="#b39155"/>
+  <rect x="80" y="196" width="20" height="16" fill="#ad9fbe"/><rect x="80" y="196" width="20" height="8" fill="#8a7d9b"/>
+</g>
+<!-- sites -->
+<g>
+  <rect x="34" y="34" width="86" height="58" fill="#c9b866" stroke="#4a4a40" stroke-width="2"/>
+  <g fill="#b9a64f"><rect x="70" y="34" width="50" height="10"/><rect x="70" y="54" width="50" height="10"/><rect x="70" y="74" width="50" height="10"/></g>
+  <rect x="40" y="40" width="24" height="26" fill="#9b3d32"/>
+  <rect x="470" y="70" width="100" height="62" fill="#a8a69f" stroke="#4a4a40" stroke-width="2"/>
+  <rect x="490" y="78" width="72" height="46" fill="#7b7f86"/>
+  <g fill="#e0a15e"><rect x="494" y="82" width="20" height="38"/><rect x="518" y="82" width="20" height="38"/><rect x="542" y="82" width="16" height="38"/></g>
+  <circle cx="556" cy="122" r="6" fill="#4b4e53"/>
+</g>
+<!-- the junction with lights -->
+<circle cx="320" cy="175" r="18" fill="#72777e"/>
+<g>
+  <rect x="294" y="196" width="7" height="17" rx="1.5" fill="#1b1f24"/>
+  <circle cx="297.5" cy="200" r="2.3" fill="#3ddc6e"/><circle cx="297.5" cy="205" r="2.3" fill="#3ddc6e"/><circle cx="297.5" cy="210" r="2.3" fill="#ff4b3e"/>
+  <rect x="339" y="137" width="7" height="17" rx="1.5" fill="#1b1f24"/>
+  <circle cx="342.5" cy="141" r="2.3" fill="#3ddc6e"/><circle cx="342.5" cy="146" r="2.3" fill="#3ddc6e"/><circle cx="342.5" cy="151" r="2.3" fill="#ff4b3e"/>
+  <rect x="266" y="152" width="17" height="7" rx="1.5" fill="#1b1f24"/>
+  <circle cx="270" cy="155.5" r="2.3" fill="#ff4b3e"/><circle cx="275" cy="155.5" r="2.3" fill="#ff4b3e"/><circle cx="280" cy="155.5" r="2.3" fill="#ff4b3e"/>
+</g>
+<!-- traffic: a queue waiting on red (east-west), trucks moving north-south -->
+<g>
+  <use href="#car" x="262" y="182" fill="#3b5d8a"/>
+  <use href="#car" x="246" y="182" fill="#d9d4c7"/>
+  <use href="#car" x="230" y="182" fill="#9a3b3b"/>
+  <use href="#car" x="214" y="182" fill="#c9b458"/>
+  <use href="#car" x="198" y="182" fill="#5d6b7a"/>
+  <use href="#car" x="182" y="182" fill="#eeeeee"/>
+  <use href="#car" x="166" y="182" fill="#36463a"/>
+  <use href="#car" x="381" y="168" fill="#8a5a9a"/>
+  <use href="#car" x="397" y="168" fill="#b86b3c"/>
+  <use href="#car" x="413" y="168" fill="#2c2f36"/>
+  <use href="#car" x="429" y="168" fill="#3b5d8a"/>
+  <g transform="translate(313 110) rotate(-90)" color="#e0a15e"><use href="#truck"/></g>
+  <g transform="translate(313 78) rotate(-90)" color="#e0a15e"><use href="#truck"/></g>
+  <g transform="translate(327 236) rotate(90)" color="#a3a9b1"><use href="#truck"/></g>
+  <g transform="translate(327 300) rotate(90)" color="#e0a15e"><use href="#truck"/></g>
+  <g transform="translate(196 69) rotate(-28)" color="#d9b43c"><use href="#truck"/></g>
+  <use href="#car" x="450" y="246" fill="#d9d4c7" transform="rotate(58 450 246)"/>
+</g>
+</svg>
