@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1b2440"/>
+    <stop offset="1" stop-color="#4a3560"/>
+  </linearGradient>
+  <linearGradient id="earth" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#a8723f"/>
+    <stop offset="1" stop-color="#6e4526"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#ffdc78" stop-opacity=".7"/>
+    <stop offset="1" stop-color="#ffdc78" stop-opacity="0"/>
+  </radialGradient>
+  <g id="t">
+    <rect x="-5" y="-4" width="4" height="4" fill="#7a3b12"/>
+    <rect x="2" y="-4" width="4" height="4" fill="#7a3b12"/>
+    <ellipse cx="0" cy="-13" rx="9" ry="10" fill="#ff922b"/>
+    <ellipse cx="2" cy="-16" rx="4" ry="4" fill="#ffc078"/>
+    <circle cx="4" cy="-16" r="3" fill="#fff"/><circle cx="5" cy="-16" r="1.6" fill="#111"/>
+    <ellipse cx="-1" cy="-25" rx="3" ry="6" fill="#51cf66" transform="rotate(-25 -1 -25)"/>
+  </g>
+</defs>
+<rect width="640" height="360" fill="url(#sky)"/>
+<g fill="rgba(255,255,255,.05)"><circle cx="120" cy="90" r="70"/><circle cx="420" cy="60" r="90"/><circle cx="600" cy="140" r="60"/></g>
+<!-- upper ledge with a dug hole -->
+<path d="M0 170 L250 170 L250 200 L0 200Z" fill="url(#earth)"/>
+<path d="M272 170 L420 170 L420 200 L272 200Z" fill="url(#earth)"/>
+<path d="M0 170 L250 170 M272 170 L420 170" stroke="#5fae4f" stroke-width="5"/>
+<!-- bridge of bricks -->
+<g fill="#d6b070" stroke="#a87f45" stroke-width="1">
+  <rect x="420" y="166" width="14" height="4"/><rect x="428" y="162" width="14" height="4"/><rect x="436" y="158" width="14" height="4"/>
+  <rect x="444" y="154" width="14" height="4"/><rect x="452" y="150" width="14" height="4"/><rect x="460" y="146" width="14" height="4"/>
+</g>
+<!-- lower ground and exit -->
+<path d="M0 300 L640 300 L640 360 L0 360Z" fill="url(#earth)"/>
+<path d="M0 300 L640 300" stroke="#5fae4f" stroke-width="5"/>
+<path d="M0 230 L0 300" stroke="none"/>
+<circle cx="560" cy="270" r="50" fill="url(#glow)"/>
+<path d="M534 300 L534 266 A26 26 0 0 1 586 266 L586 300Z" fill="#6d4c2f"/>
+<path d="M544 300 L544 268 A16 16 0 0 1 576 268 L576 300Z" fill="#1a120c"/>
+<text x="560" y="228" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="16" fill="#ffd43b">HOME</text>
+<!-- hatch -->
+<rect x="40" y="96" width="70" height="26" fill="#5c3d2e"/><rect x="52" y="118" width="46" height="8" fill="#2b1b14"/>
+<!-- trundlers -->
+<g transform="translate(70 170) scale(1.6)"><use href="#t"/></g>
+<g transform="translate(130 170) scale(1.6)"><use href="#t"/></g>
+<g transform="translate(200 170) scale(1.6)"><use href="#t"/></g>
+<!-- digger falling through the hole -->
+<g transform="translate(261 236) scale(1.6)"><use href="#t"/></g>
+<!-- glider -->
+<g transform="translate(330 120) scale(1.6)">
+  <path d="M-16 -30 Q0 -44 16 -30Z" fill="#51cf66"/><line x1="0" y1="-30" x2="0" y2="-20" stroke="#2b8a3e" stroke-width="1.5"/>
+  <use href="#t"/>
+</g>
+<!-- stopper -->
+<g transform="translate(380 170) scale(1.6)">
+  <ellipse cx="0" cy="-13" rx="9" ry="10" fill="#ff6b6b"/>
+  <path d="M-10 -12 L-15 -18 M10 -12 L15 -18" stroke="#fff" stroke-width="2"/>
+  <rect x="-5" y="-4" width="4" height="4" fill="#7a3b12"/><rect x="2" y="-4" width="4" height="4" fill="#7a3b12"/>
+  <circle cx="3" cy="-16" r="3" fill="#fff"/><circle cx="3" cy="-16" r="1.6" fill="#111"/>
+</g>
+<!-- bridger on the bridge -->
+<g transform="translate(466 146) scale(1.6)"><use href="#t"/><rect x="5" y="-12" width="7" height="4" fill="#d6b070"/></g>
+<!-- walkers heading home below -->
+<g transform="translate(470 300) scale(1.6)"><use href="#t"/></g>
+<g transform="translate(510 300) scale(1.6)"><use href="#t"/></g>
+</svg>
