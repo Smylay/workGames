@@ -1,0 +1,173 @@
+/* Trundlers. Everything is scoped under tr- classes. */
+.tr-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tr-skills,
+.tr-ctrls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tr-skill {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 0 6px;
+  min-width: 92px;
+  padding: 5px 8px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+
+.tr-skill:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.tr-skill.is-selected {
+  border-color: #ffd43b;
+  background: rgba(255, 212, 59, 0.15);
+}
+
+.tr-skill:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tr-skill__icon {
+  grid-row: 1 / 3;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ff922b;
+}
+
+.tr-skill__icon--climber { box-shadow: inset 0 -5px 0 #74c0fc; }
+.tr-skill__icon--glider { box-shadow: inset 0 6px 0 #51cf66; }
+.tr-skill__icon--popper { background: radial-gradient(circle, #ffd43b 30%, #ff6b35 70%); }
+.tr-skill__icon--stopper { background: #ff6b6b; border-radius: 4px; }
+.tr-skill__icon--bridger { background: repeating-linear-gradient(135deg, #d6b070 0 4px, #a87f45 4px 6px); border-radius: 3px; }
+.tr-skill__icon--tunneler { background: linear-gradient(90deg, #8b5a33 50%, #ced4da 50%); }
+.tr-skill__icon--digger { background: linear-gradient(180deg, #8b5a33 50%, #ced4da 50%); }
+
+.tr-skill__name {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.tr-skill__count {
+  color: #ffd43b;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.tr-skill__key {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.tr-ctrl {
+  padding: 0.4em 0.75em;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.tr-ctrl:hover {
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.tr-ctrl.is-on {
+  border-color: #ffd43b;
+  color: #ffd43b;
+}
+
+.tr-ctrl--danger:hover {
+  border-color: #ff6b6b;
+  color: #ff8787;
+}
+
+.tr-rate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.tr-rate__value {
+  display: inline-block;
+  min-width: 1.2em;
+  color: #ffd43b;
+  text-align: center;
+}
+
+.tr-tools {
+  margin: 0 0 1rem;
+  color: #ffd43b;
+  font-weight: 700;
+}
+
+.tr-levels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 1rem;
+}
+
+.tr-level {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tr-level:hover:not(:disabled) {
+  border-color: #ff922b;
+  background: rgba(255, 146, 43, 0.12);
+}
+
+.tr-level:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tr-level__num {
+  font-size: 1.4rem;
+  font-weight: 900;
+}
+
+.tr-level__name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tr-level__best {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}

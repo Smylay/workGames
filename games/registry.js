@@ -247,6 +247,19 @@ WorkGames.games = [
     controls: 'Click or arrow keys',
   },
   {
+    id: 'trundlers',
+    title: 'Trundlers',
+    description:
+      'A stream of little blobs marches blindly forward. Hand out jobs (dig, tunnel, bridge, climb, glide, stop or pop) to carve a path and lead enough of them home.',
+    genre: 'puzzle',
+    tags: ['Puzzle', 'Strategy'],
+    players: '1 Player',
+    playtime: '2–6 min a level',
+    controls: 'Mouse; 1–7 pick a job, P pause, F fast, N pop all, arrows scroll',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'sudoku',
     title: 'Sudoku',
     description:
