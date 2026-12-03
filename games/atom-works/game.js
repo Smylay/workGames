@@ -73,6 +73,9 @@ WorkGames.registerGame('atom-works', {
       F: { name: 'Track forward', cls: 'track' },
       B: { name: 'Track back', cls: 'track' },
       X: { name: 'Reset: drop and return to start', cls: 'reset' },
+      W: { name: 'Wait until a loose atom is under a gripper', cls: 'wait' },
+      V: { name: 'Wait until no loose atom is under a gripper (e.g. until another arm takes it)', cls: 'wait' },
+      Y: { name: 'Repeat everything since the start (or the last X / Y)', cls: 'repeat' },
     };
 
     // Puzzle pieces: atoms are [dq, dr, element] offsets from (q, r); bonds index atoms.
@@ -205,7 +208,48 @@ WorkGames.registerGame('atom-works', {
       for (const p of [...puzzle.inputs, ...puzzle.outputs]) for (const [q, r] of pieceCells(p)) set.add(key(q, r));
       return set;
     };
-    const periodOf = (arms) => Math.max(1, ...arms.map((a) => a.prog.reduce((last, ins, i) => (ins ? i + 1 : last), 0)));
+    const usedLength = (ops) => ops.reduce((last, ins, i) => (ins ? i + 1 : last), 0);
+
+    /**
+     * Expand repeats. Y replays the instructions since the start of the program (or the last X
+     * or Y), beginning in its own slot and running on into the slots after it. Those slots show
+     * the repeated instructions faded; a real instruction placed under them is a conflict.
+     */
+    function expandProgram(prog) {
+      const ops = prog.slice();
+      const ghost = new Set();
+      let problem = null;
+      let segStart = 0;
+      let lastBlock = null;
+      for (let i = 0; i < ops.length; i++) {
+        const ins = ops[i];
+        if (ins === 'Y' && !ghost.has(i)) {
+          let first = segStart;
+          while (first < i && !ops[first]) first++;
+          // A repeat straight after another repeat plays the same block again.
+          const block = first < i ? ops.slice(first, i) : lastBlock || [];
+          lastBlock = block;
+          if (!block.length) {
+            problem = problem || { step: i, text: `Nothing to repeat before step ${i + 1}.` };
+            ops[i] = '';
+            continue;
+          }
+          for (let k = 0; k < block.length; k++) {
+            const j = i + k;
+            if (k > 0 && ops[j] && !problem) problem = { step: j, text: `Step ${j + 1} is underneath the repeat at step ${i + 1}. Clear it or move the repeat.` };
+            ops[j] = block[k];
+            ghost.add(j);
+          }
+          segStart = i + block.length;
+          i = segStart - 1;
+        } else if (ins === 'X') {
+          segStart = i + 1;
+          lastBlock = null;
+        }
+      }
+      return { ops, ghost, problem };
+    }
+    const periodOf = (arms) => Math.max(1, ...arms.map((a) => usedLength(expandProgram(a.prog).ops)));
     const costOf = (d) =>
       d.arms.reduce((s, a) => s + PARTS[a.type].cost, 0) +
       d.glyphs.reduce((s, gl) => s + PARTS[gl.type].cost, 0) +
@@ -244,13 +288,28 @@ WorkGames.registerGame('atom-works', {
     }
 
     // ================================================================ simulation
+    /** Why the machine can't start (a repeat conflict), or ''. */
+    function programProblem() {
+      for (let i = 0; i < design.arms.length; i++) {
+        const { problem } = expandProgram(design.arms[i].prog);
+        if (problem) return `Arm ${i + 1}: ${problem.text}`;
+      }
+      return '';
+    }
+
     function startSim() {
+      const problem = programProblem();
+      if (problem) {
+        flashMsg(problem);
+        return false;
+      }
       sim = {
         arms: design.arms.map((a) => {
           const ti = trackAt(a.q, a.r);
           const tpos = ti >= 0 ? design.tracks[ti].cells.findIndex(([q, r]) => q === a.q && r === a.r) : -1;
           const home = { q: a.q, r: a.r, dir: a.dir, len: a.len, tpos };
-          return { type: a.type, prog: a.prog.slice(), q: a.q, r: a.r, dir: a.dir, len: a.len, track: ti, tpos, home, held: PARTS[a.type].grippers.map(() => null) };
+          const { ops } = expandProgram(a.prog);
+          return { type: a.type, ops, pc: 0, waiting: false, ins: '', q: a.q, r: a.r, dir: a.dir, len: a.len, track: ti, tpos, home, held: PARTS[a.type].grippers.map(() => null) };
         }),
         glyphs: design.glyphs.map((gl) => ({ ...gl, cells: glyphCells(gl) })),
         tracks: design.tracks.map((t) => ({ cells: t.cells.map((c) => c.slice()), loop: isLoop(t) })),
@@ -264,6 +323,7 @@ WorkGames.registerGame('atom-works', {
         done: false,
         area: new Set(),
         spawnedOnce: new Set(),
+        stuck: 0,
       };
       for (const gl of sim.glyphs) for (const [q, r] of gl.cells) sim.area.add(key(q, r));
       for (const t of sim.tracks) for (const [q, r] of t.cells) sim.area.add(key(q, r));
@@ -274,6 +334,7 @@ WorkGames.registerGame('atom-works', {
       anim = 1;
       message = '';
       msgTimer = 0;
+      return true;
     }
 
     function spawnInputs() {
@@ -356,13 +417,29 @@ WorkGames.registerGame('atom-works', {
 
     /** Run one cycle. Returns the motion needed to animate it. */
     function cycle() {
-      const step = sim.cycle % sim.period;
-      const tr = { arms: [], moves: new Map(), removed: [], step, flashes: [] };
+      // Every arm has its own program counter. Without waits they all move in step.
+      const tr = { arms: [], moves: new Map(), removed: [], pcs: sim.arms.map((a) => a.pc), flashes: [] };
       for (const a of sim.atoms.values()) a.born = false;
+
+      // 0. Waits: W needs a loose (unheld) atom under a gripper, V needs none.
+      // A waiting arm does nothing this cycle and stays on the same step.
+      const heldBefore = heldAtoms();
+      for (const arm of sim.arms) {
+        const ins = arm.ops[arm.pc] || '';
+        arm.waiting = false;
+        arm.ins = ins;
+        if (ins === 'W' || ins === 'V') {
+          const spots = armGrippers(arm).map(([q, r]) => atomAt(q, r));
+          const loose = spots.some((a) => a && !heldBefore.has(a.id));
+          const ok = ins === 'W' ? loose : !loose;
+          arm.waiting = !ok;
+          arm.ins = '';
+        }
+      }
 
       // 1. Grabs and drops.
       for (const arm of sim.arms) {
-        const ins = arm.prog[step];
+        const ins = arm.ins;
         if (ins === 'G') {
           armGrippers(arm).forEach(([q, r], gi) => {
             if (arm.held[gi] != null) return;
@@ -374,7 +451,7 @@ WorkGames.registerGame('atom-works', {
 
       // 2. Plan every arm's motion.
       const plans = sim.arms.map((arm) => {
-        const ins = arm.prog[step];
+        const ins = arm.ins;
         const from = armState(arm);
         let plan = null;
         if (ins === 'R' || ins === 'L') plan = { kind: 'rot', sign: ins === 'R' ? 1 : -1, center: [arm.q, arm.r] };
@@ -528,9 +605,18 @@ WorkGames.registerGame('atom-works', {
         sim.produced[oi] += 1;
       }
 
-      // 7. Inputs refill.
+      // 7. Inputs refill, and each arm that isn't waiting moves on to its next step.
       spawnInputs();
       sim.cycle += 1;
+      for (const arm of sim.arms) if (!arm.waiting) arm.pc = (arm.pc + 1) % sim.period;
+      if (sim.arms.length && sim.arms.every((arm) => arm.waiting)) {
+        sim.stuck += 1;
+        if (sim.stuck >= 3) {
+          const arm = sim.arms[0];
+          crash('Every arm is waiting, so the machine is stuck', arm.q, arm.r);
+          return tr;
+        }
+      } else sim.stuck = 0;
       touchArea();
       if (puzzle.outputs.every((out, i) => sim.produced[i] >= out.count)) {
         sim.done = true;
@@ -856,7 +942,7 @@ WorkGames.registerGame('atom-works', {
       if (sim && (sim.done || sim.crash)) return stopSim();
       if (!sim) {
         if (!design.arms.length) return flashMsg('Place an arm first.');
-        startSim();
+        if (!startSim()) return;
       }
       running = !running;
       render();
@@ -865,7 +951,7 @@ WorkGames.registerGame('atom-works', {
     function stepOnce() {
       if (!sim) {
         if (!design.arms.length) return flashMsg('Place an arm first.');
-        startSim();
+        if (!startSim()) return;
       }
       if (sim.done || sim.crash) return;
       running = false;
@@ -886,7 +972,7 @@ WorkGames.registerGame('atom-works', {
     function finishNow() {
       if (!sim) {
         if (!design.arms.length) return flashMsg('Place an arm first.');
-        startSim();
+        if (!startSim()) return;
       }
       running = false;
       while (!sim.done && !sim.crash) {
@@ -1051,6 +1137,7 @@ WorkGames.registerGame('atom-works', {
           h('table', {}, h('tbody', {}, rows.map(([a, b]) => h('tr', {}, h('th', {}, a), h('td', {}, b))))),
           h('ul', { class: 'aw-help__instr' }, instr),
           h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed atom moves together with everything bonded to it. Glyphs may share cells and act in this order: duplicate, bond, unbond, dispose. Crashes: two atoms in one cell, an atom pushed off the table, or one molecule moved by two arms.'),
+          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Y right after a repeat plays the same block again. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
         ),
         buttons: [{ label: back ? 'Back' : 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
       });
@@ -1511,26 +1598,39 @@ WorkGames.registerGame('atom-works', {
     }
 
     function renderTimeline() {
-      const step = sim && transition ? transition.step : sim ? sim.cycle % sim.period : -1;
+      // Each arm row highlights its own current step (waits can put arms out of step).
+      const pcOf = (ai) => (!sim ? -1 : transition && transition.pcs ? transition.pcs[ai] : sim.arms[ai] ? sim.arms[ai].pc : -1);
       const period = periodOf(design.arms);
       const header = h(
         'div',
         { class: 'aw-row aw-row--head' },
-        h('span', { class: 'aw-row__label' }, 'Step'),
-        Array.from({ length: STEPS }, (_, i) => h('span', { class: `aw-cell aw-cell--head${i === step ? ' is-now' : ''}${i >= period ? ' is-out' : ''}` }, i + 1)),
+        h('span', { class: 'aw-row__label' }, period > STEPS ? `Step (${period} long)` : 'Step'),
+        Array.from({ length: STEPS }, (_, i) => h('span', { class: `aw-cell aw-cell--head${i >= period ? ' is-out' : ''}` }, i + 1)),
       );
-      const rows = design.arms.map((arm, ai) =>
-        h(
+      const rows = design.arms.map((arm, ai) => {
+        const { ops, ghost, problem } = expandProgram(arm.prog);
+        const now = pcOf(ai);
+        const waiting = sim && sim.arms[ai] && sim.arms[ai].waiting;
+        const runLength = usedLength(ops);
+        return h(
           'div',
           { class: 'aw-row' },
-          h('span', { class: 'aw-row__label', title: PARTS[arm.type].name }, h('i', { style: `background:${ARM_COLORS[ai]}` }), `${ai + 1} ${PARTS[arm.type].name}`),
+          h(
+            'span',
+            { class: 'aw-row__label', title: `${PARTS[arm.type].name}${runLength > STEPS ? ` · its program runs ${runLength} steps with repeats` : ''}` },
+            h('i', { style: `background:${ARM_COLORS[ai]}` }),
+            `${ai + 1} ${PARTS[arm.type].name}`,
+          ),
           arm.prog.map((ins, si) => {
+            const shown = ins || (ghost.has(si) ? ops[si] : '');
+            const isGhost = !ins && ghost.has(si);
+            const conflict = problem && problem.step === si;
             const cell = h(
               'button',
               {
-                class: `aw-cell${ins ? ` aw-ins--${INSTR[ins].cls}` : ''}${cursor && cursor.arm === ai && cursor.step === si ? ' is-cursor' : ''}${si === step ? ' is-now' : ''}${si >= period ? ' is-out' : ''}`,
+                class: `aw-cell${shown ? ` aw-ins--${INSTR[shown].cls}` : ''}${isGhost ? ' is-ghost' : ''}${conflict ? ' is-conflict' : ''}${cursor && cursor.arm === ai && cursor.step === si ? ' is-cursor' : ''}${si === now ? (waiting ? ' is-now is-waiting' : ' is-now') : ''}${si >= period ? ' is-out' : ''}`,
                 type: 'button',
-                title: ins ? INSTR[ins].name : 'Wait',
+                title: conflict ? problem.text : isGhost ? `${INSTR[shown].name} (from the repeat)` : ins ? INSTR[ins].name : 'Wait',
                 onclick: () => {
                   if (sim) return;
                   cursor = { arm: ai, step: si };
@@ -1539,7 +1639,7 @@ WorkGames.registerGame('atom-works', {
                   render();
                 },
               },
-              ins,
+              shown,
             );
             cell.addEventListener('contextmenu', (e) => {
               e.preventDefault();
@@ -1551,8 +1651,8 @@ WorkGames.registerGame('atom-works', {
             });
             return cell;
           }),
-        ),
-      );
+        );
+      });
       timeline.replaceChildren(header, ...rows);
       if (!design.arms.length) timeline.append(h('p', { class: 'aw-hint aw-hint--pad' }, 'Place an arm to give it a timeline.'));
     }
@@ -2256,14 +2356,15 @@ WorkGames.registerGame('atom-works', {
         get design() {
           return design;
         },
+        expandProgram,
         run(maxCycles = 800) {
-          startSim();
+          if (!startSim()) return { done: false, problem: message };
           while (!sim.done && !sim.crash && sim.cycle < maxCycles) cycle();
           return { done: sim.done, crash: sim.crash, cycle: sim.cycle, produced: sim.produced, area: sim.area.size, cost: costOf(design) };
         },
         /** Molecules after each of the first n cycles (* = held). For designing puzzles. */
         trace(n = 30) {
-          startSim();
+          if (!startSim()) return [message];
           const out = [];
           for (let i = 0; i < n && !sim.crash && !sim.done; i++) {
             cycle();
