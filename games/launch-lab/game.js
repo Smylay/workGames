@@ -21,17 +21,18 @@ WorkGames.registerGame('launch-lab', {
     const UPGRADES = {
       cannon: { name: 'Cannon', info: 'Launch speed', price: 1, values: [900, 1150, 1450, 1800, 2250, 2800, 3500], show: mps },
       aero: { name: 'Aerodynamics', info: 'Air drag (lower is better)', price: 0.9, values: [0.11, 0.08, 0.057, 0.04, 0.028, 0.019, 0.012], show: (v) => `${Math.round((v / 0.11) * 100)}%` },
-      boost: { name: 'Boosters', info: 'Mid-air boosts per launch × strength', price: 1.1, values: [1, 1, 2, 2, 3, 3, 4], show: (v, lv) => `${v} × ${mps(BOOST_POWER[lv])}` },
+      boost: { name: 'Slingshot', info: 'Boost pellets per launch × strength', price: 1.1, values: [1, 1, 2, 2, 3, 3, 4], show: (v, lv) => `${v} × ${mps(BOOST_POWER[lv])}` },
       bounce: { name: 'Springs', info: 'Energy kept on landing', price: 0.8, values: [0.42, 0.5, 0.57, 0.63, 0.68, 0.72, 0.76], show: (v) => `${Math.round(v * 100)}%` },
-      jetpack: { name: 'Jetpack', info: 'Thrust time (hold Shift / ↑)', price: 1.2, values: [0, 0.8, 1.4, 2, 2.7, 3.4, 4.2], show: (v) => `${v} s` },
+      jetpack: { name: 'Jetpack', info: 'Thrust time (hold Shift)', price: 1.2, values: [0, 0.8, 1.4, 2, 2.7, 3.4, 4.2], show: (v) => `${v} s` },
       shield: { name: 'Crash Cage', info: 'Hazard hits absorbed per launch', price: 0.9, values: [0, 1, 2, 3, 4, 5, 6], show: (v) => `${v}` },
       luck: { name: 'Lucky Charm', info: 'Share of helpful objects', price: 0.8, values: [0, 1, 2, 3, 4, 5, 6], show: (v) => `${60 + v * 5}%` },
     };
     const BOOST_POWER = [620, 760, 920, 1100, 1300, 1550, 1850]; // by Boosters level
     const MAX_LEVEL = 6;
     // Price of buying level n+1, before each upgrade's own price factor. Set from simulated
-    // earnings so each purchase takes about three runs at that stage of the game.
-    const LEVEL_COST = [700, 2600, 7500, 15000, 24000, 34000];
+    // earnings so each purchase takes about three runs at that stage of the game. Raised 15% when
+    // the sky got less crowded (fewer hazards means longer runs) to keep the same pace.
+    const LEVEL_COST = [800, 3000, 8600, 17200, 27600, 39000];
     const distanceOf = (x) => Math.max(0, Math.floor((x - CANNON.x) / PX_PER_M));
     const costOf = (id, level) => {
       const raw = LEVEL_COST[level] * UPGRADES[id].price;
@@ -42,10 +43,10 @@ WorkGames.registerGame('launch-lab', {
     // Altitude bands (world px, y up). Higher bands have stronger boosts and nastier hazards.
     // density is the expected number of objects per 400 × 400 px of sky.
     const BANDS = [
-      { name: 'Low air', lo: 70, hi: 480, density: 0.7, good: ['balloon', 'balloon', 'coins'], bad: ['bird'] },
-      { name: 'Clouds', lo: 480, hi: 1440, density: 0.6, good: ['gust', 'gust', 'coins'], bad: ['storm'] },
-      { name: 'Jet stream', lo: 1440, hi: 3200, density: 0.55, good: ['rocket', 'rocket', 'gems'], bad: ['drone'] },
-      { name: 'Edge of space', lo: 3200, hi: 32000, density: 0.5, good: ['warp', 'warp', 'gems'], bad: ['junk', 'junk'] },
+      { name: 'Low air', lo: 70, hi: 480, density: 0.4, good: ['balloon', 'balloon', 'coins'], bad: ['bird'] },
+      { name: 'Clouds', lo: 480, hi: 1440, density: 0.34, good: ['gust', 'gust', 'coins'], bad: ['storm'] },
+      { name: 'Jet stream', lo: 1440, hi: 3200, density: 0.31, good: ['rocket', 'rocket', 'gems'], bad: ['drone'] },
+      { name: 'Edge of space', lo: 3200, hi: 32000, density: 0.28, good: ['warp', 'warp', 'gems'], bad: ['junk', 'junk'] },
     ];
     // Air objects: radius, and for the risky rings how often they are unstable (red).
     const RING = { gust: { r: 40 }, rocket: { r: 44, period: 1.6, danger: 0.3 }, warp: { r: 50, period: 1.3, danger: 0.45 } };
@@ -53,9 +54,36 @@ WorkGames.registerGame('launch-lab', {
     // height in px, matching drawObjects. The dummy's body is drawn about 14 px around a point
     // 14 px above dummy.y; its hitbox is that plus 4 px of slack. Hazards (mud, spikes) still need
     // a real landing, so grazing them is a lucky escape rather than an unfair hit.
-    const GROUND_PADS = { trampoline: { hw: 36, h: 18 }, boostpad: { hw: 35, h: 6 }, mine: { hw: 13, h: 20 } };
+    const GROUND_PADS = {
+      trampoline: { hw: 36, h: 18 },
+      boostpad: { hw: 35, h: 6 },
+      mine: { hw: 13, h: 20 },
+      // Rare ones (see RARE). The geyser's box is its steam column.
+      geyser: { hw: 24, h: 130 },
+      ramp: { hw: 62, h: 38 },
+      relay: { hw: 34, h: 48 },
+    };
     const DUMMY_MID = 14;
+    const RAMP_ANGLE = 0.6; // radians, about 34°
+    const RELAY_ANGLE = 0.85; // about 49°
     const DUMMY_R = 18;
+    // Rare ground boosters: one every few hundred metres, marked by a light beam and an arrow at
+    // the screen edge so there's time to steer for them. weight = share of rare spawns.
+    const RARE = {
+      geyser: { label: 'GEYSER', color: '#8ce0ff', weight: 0.4 },
+      ramp: { label: 'STUNT RAMP', color: '#ffd166', weight: 0.35 },
+      relay: { label: 'RELAY CANNON', color: '#ff8fab', weight: 0.25 },
+    };
+    // In-air steering (WASD / arrows). It moves the dummy but never touches its momentum.
+    // W and D lean up to `up` / `ahead` px off the natural flight path and settle back when
+    // released, so holding them can't stretch a run. S and A drift down / back (px/s) for as
+    // long as they're held: they only ever cost height or distance, to line up with a booster.
+    const DRIFT = { up: 90, ahead: 110, down: 260, back: 160, ease: 6 };
+    // The slingshot drone hovers at a fixed spot on screen and flings boosts at the dummy.
+    // A shot hits if you click within hitR px of the dummy's chest, and is a bullseye (stronger
+    // boost) within bullseyeR, which is the size of the target printed on it. The pellet flies to
+    // the point you clicked, measured from the dummy, so what you click is what you hit.
+    const SLING = { x: 66, y: H - 150, speed: 2400, hitR: 28, bullseyeR: 8, bullseye: 1.45 };
 
     // ================================================================ persistent progress
     let save = { cash: 0, best: 0, runs: 0, levels: {}, ...storage.get('save', {}) };
@@ -93,6 +121,14 @@ WorkGames.registerGame('launch-lab', {
     let coins = 0;
     let gems = 0;
     let botJet = false; // debug autoplay holds the jetpack
+    let botSteer = null; // debug: { x, y } steering held by tests and the balance bot
+    let pellets = []; // slingshot shots in flight
+    let aimPt = null; // pointer position in canvas coords, once the mouse has moved over it
+    let captured = null; // { o, t, speed } while a relay cannon holds the dummy
+    let drift = { x: 0, y: 0 }; // S / A drift, px/s
+    let lean = { x: 0, y: 0 }; // W / D offset from the flight path, px
+    let raresHit = 0;
+    let nextRareX = 0;
     let bandReached = -1;
     let maxHeight = 0;
     let bounces = 0;
@@ -112,8 +148,12 @@ WorkGames.registerGame('launch-lab', {
       const goodShare = 0.6 + luck * 0.05;
       while (nextSpawnX < untilX) {
         const x = nextSpawnX;
-        nextSpawnX += rand(260, 700) * (1 - luck * 0.04);
-        if (Math.random() < goodShare + 0.02) {
+        nextSpawnX += rand(420, 1000) * (1 - luck * 0.04);
+        if (x >= nextRareX) {
+          // A few hundred metres apart at first, spreading out on long runs so they stay rare.
+          nextRareX = x + rand(350, 750) * PX_PER_M * (1 + distanceOf(x) / 2000);
+          objects.push({ kind: pickRare(), x, y: 0, w: 80, rare: true });
+        } else if (Math.random() < goodShare + 0.02) {
           const kinds = ['trampoline', 'trampoline', 'boostpad', 'mine', 'coins'];
           const kind = kinds[Math.floor(Math.random() * kinds.length)];
           if (kind === 'coins') {
@@ -146,6 +186,11 @@ WorkGames.registerGame('launch-lab', {
       }
     }
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    function pickRare() {
+      let r = Math.random();
+      for (const [kind, spec] of Object.entries(RARE)) if ((r -= spec.weight) < 0) return kind;
+      return 'geyser';
+    }
 
     /** Risky rings flip between stable (green) and unstable (red). */
     function ringHot(o) {
@@ -158,8 +203,14 @@ WorkGames.registerGame('launch-lab', {
       objects = [];
       particles = [];
       floaters = [];
+      pellets = [];
+      captured = null;
+      drift = { x: 0, y: 0 };
+      lean = { x: 0, y: 0 };
+      raresHit = 0;
       nextSpawnX = 520;
       nextAirX = 0;
+      nextRareX = CANNON.x + rand(150, 300) * PX_PER_M;
       spawnObjects(2500);
       camX = 0;
       camY = 0;
@@ -186,7 +237,7 @@ WorkGames.registerGame('launch-lab', {
         state = 'power';
         powerT = 0;
       } else if (state === 'power') fire();
-      else if (state === 'flying') useBooster();
+      else if (state === 'flying') sling(aimPt);
     }
 
     function fire() {
@@ -202,16 +253,72 @@ WorkGames.registerGame('launch-lab', {
       burst(dummy.x, dummy.y, '#9a9a9a', 18, 120);
     }
 
-    function useBooster() {
-      if (boostsLeft <= 0 || dummy.rolling) return;
+    /** Screen position of the dummy's chest (the printed target). */
+    const chest = () => ({ x: sx(dummy.x), y: sy(dummy.y) - DUMMY_MID });
+
+    /**
+     * Fling a boost pellet from the drone at a point on screen (canvas coords). Whether it hits
+     * is decided by where that point is relative to the dummy right now; the pellet then flies to
+     * that same spot on the dummy, so the shot lands where you clicked even if the dummy moves.
+     * With no pointer yet (keyboard only), it aims at the middle of the dummy.
+     */
+    function sling(at) {
+      if (state !== 'flying' || boostsLeft <= 0 || captured) return;
       boostsLeft -= 1;
-      const p = BOOST_POWER[level('boost')];
+      const c = chest();
+      const target = at || { x: c.x + 3, y: c.y + 12 };
+      const off = { x: target.x - c.x, y: target.y - c.y };
+      const miss = Math.hypot(off.x, off.y);
+      const from = { x: SLING.x + 22, y: SLING.y - 18 };
+      const travel = Math.max(0.06, Math.hypot(target.x - from.x, target.y - from.y) / SLING.speed);
+      pellets.push({ from, off, t: 0, travel, hit: miss <= SLING.hitR, bullseye: miss <= SLING.bullseyeR, trail: [] });
+      slingKick = 0.15;
+      updateHud();
+    }
+
+    /** A pellet reached the dummy. */
+    function applyBoost(bullseye) {
+      const p = BOOST_POWER[level('boost')] * (bullseye ? SLING.bullseye : 1);
+      dummy.rolling = false;
       dummy.vy = Math.max(dummy.vy, 0) + p;
       dummy.vx += p * 0.42;
       dummy.spin += 6;
-      burst(dummy.x, dummy.y, '#ff6b35', 22, 220);
-      float('BOOST!', '#ff9f1c');
-      updateHud();
+      burst(dummy.x, dummy.y + DUMMY_MID, '#ff6b35', bullseye ? 40 : 22, bullseye ? 320 : 220);
+      if (bullseye) {
+        burst(dummy.x, dummy.y + DUMMY_MID, '#ffe066', 24, 260);
+        float('BULLSEYE!', '#ffe066');
+        shakeFor = Math.max(shakeFor, 0.2);
+      } else float('BOOST!', '#ff9f1c');
+    }
+
+    function updatePellets(dt) {
+      for (const pl of pellets) {
+        pl.t += dt;
+        if (pl.done) {
+          // A miss carries on past the dummy in a straight line and fades.
+          pl.x += pl.vx * dt;
+          pl.y += pl.vy * dt;
+        } else {
+          const k = Math.min(1, pl.t / pl.travel);
+          const c = chest();
+          // From the drone (fixed on screen) to the aimed spot on the dummy (moves with it).
+          pl.x = pl.from.x + (c.x + pl.off.x - pl.from.x) * k;
+          pl.y = pl.from.y + (c.y + pl.off.y - pl.from.y) * k;
+          if (k >= 1) {
+            pl.done = true;
+            if (pl.hit) {
+              if (state === 'flying' && !captured) applyBoost(pl.bullseye);
+            } else {
+              pl.vx = (pl.x - pl.from.x) / pl.travel;
+              pl.vy = (pl.y - pl.from.y) / pl.travel;
+              floaters.push({ text: 'MISS', color: '#dee2e6', x: dummy.x, y: dummy.y + 40, t: 0 });
+            }
+          }
+        }
+        pl.trail.push({ x: pl.x, y: pl.y });
+        if (pl.trail.length > 6) pl.trail.shift();
+      }
+      pellets = pellets.filter((pl) => !pl.done || (!pl.hit && pl.t < pl.travel + 0.3));
     }
 
     function burst(x, y, color, count, speed) {
@@ -227,14 +334,56 @@ WorkGames.registerGame('launch-lab', {
     }
 
     // ---------------------------------------------------------------- physics
+    /** Held steering keys as { x, y } in -1..1 (y up). */
+    function steering() {
+      if (botSteer) return botSteer;
+      return {
+        x: (keys.isDown('KeyD', 'ArrowRight') ? 1 : 0) - (keys.isDown('KeyA', 'ArrowLeft') ? 1 : 0),
+        y: (keys.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (keys.isDown('KeyS', 'ArrowDown') ? 1 : 0),
+      };
+    }
+
     function stepFlight(dt) {
       const d = dummy;
-      const jet = fuel > 0 && (botJet || keys.isDown('ShiftLeft', 'ShiftRight', 'ArrowUp', 'KeyW') || pointerHeld) && !d.rolling;
+      if (captured) {
+        // Inside a relay cannon: hold still while it swings round, then fire.
+        captured.t -= dt;
+        d.x = captured.o.x + 8;
+        d.y = 30;
+        if (captured.t <= 0) {
+          const o = captured.o;
+          // Fires you again like the lab cannon at full power, or keeps your speed if that's more.
+          const speed = Math.max(captured.speed, stat('cannon'));
+          d.x = o.x + Math.cos(RELAY_ANGLE) * 46;
+          d.y = 30 + Math.sin(RELAY_ANGLE) * 46;
+          d.vx = Math.cos(RELAY_ANGLE) * speed;
+          d.vy = Math.sin(RELAY_ANGLE) * speed;
+          d.spin = 9;
+          captured = null;
+          burst(d.x, d.y, '#ffd166', 30, 300);
+          burst(d.x, d.y, '#9a9a9a', 16, 140);
+          shakeFor = 0.3;
+        }
+        return;
+      }
+      const jet = fuel > 0 && (botJet || keys.isDown('ShiftLeft', 'ShiftRight')) && !d.rolling;
       if (jet) {
         fuel = Math.max(0, fuel - dt);
         d.vx += 320 * dt;
         d.vy += 1250 * dt;
         if (Math.random() < 0.7) particles.push({ x: d.x - 8, y: d.y - 10, vx: rand(-60, 20) - d.vx * 0.1, vy: rand(-260, -160), life: 0.3, color: '#ffb703' });
+      }
+      const steer = steering();
+      const free = !d.rolling;
+      const ease = Math.min(1, DRIFT.ease * dt);
+      const leanTo = { x: free && steer.x > 0 ? DRIFT.ahead : 0, y: free && steer.y > 0 ? DRIFT.up : 0 };
+      const driftTo = { x: free && steer.x < 0 ? -Math.min(DRIFT.back, Math.max(0, d.vx - 60)) : 0, y: free && steer.y < 0 ? -DRIFT.down : 0 };
+      for (const k of ['x', 'y']) {
+        const next = lean[k] + (leanTo[k] - lean[k]) * ease;
+        d[k] += next - lean[k];
+        lean[k] = next;
+        drift[k] += (driftTo[k] - drift[k]) * ease;
+        d[k] += drift[k] * dt;
       }
       d.vy -= GRAVITY * dt;
       const drag = Math.exp(-stat('aero') * dt);
@@ -260,7 +409,7 @@ WorkGames.registerGame('launch-lab', {
       }
 
       // Helpful ground objects: any touch counts, including a low skim that never lands.
-      if (d.y < DUMMY_R + 20) {
+      if (d.y < GROUND_PADS.geyser.h + DUMMY_R) {
         for (const o of objects) {
           const pad = GROUND_PADS[o.kind];
           if (!pad || o.used || Math.abs(o.x - d.x) > pad.hw + DUMMY_R) continue;
@@ -316,11 +465,35 @@ WorkGames.registerGame('launch-lab', {
       }
     }
 
-    /** Trampoline, boost pad or mine: same effects as before, just easier to touch. */
+    /** Trampoline, boost pad, mine or one of the rare boosters. */
     function groundBoost(o, d) {
       d.rolling = false;
       bounces += 1;
-      if (o.kind === 'trampoline') {
+      const speed = Math.hypot(d.vx, d.vy);
+      if (RARE[o.kind]) raresHit += 1;
+      if (o.kind === 'geyser') {
+        o.used = true;
+        d.vy = 1500;
+        d.vx = Math.max(d.vx, 300);
+        burst(o.x, 30, '#e7f8ff', 50, 420);
+        float('GEYSER!', RARE.geyser.color);
+        shakeFor = 0.3;
+      } else if (o.kind === 'ramp') {
+        o.used = true;
+        const s = Math.max(speed, 800) + 500;
+        d.vx = Math.cos(RAMP_ANGLE) * s;
+        d.vy = Math.sin(RAMP_ANGLE) * s;
+        d.y = Math.max(d.y, 0);
+        burst(o.x + 50, 40, '#ffd166', 34, 300);
+        float('RAMP JUMP!', RARE.ramp.color);
+      } else if (o.kind === 'relay') {
+        o.used = true;
+        captured = { o, t: 0.55, speed };
+        d.vx = 0;
+        d.vy = 0;
+        d.spin = 0;
+        float('RELAY CANNON!', RARE.relay.color);
+      } else if (o.kind === 'trampoline') {
         d.vy = Math.max(900, Math.abs(d.vy) * 1.1);
         d.vx *= 1.06;
         o.used = 0.3;
@@ -519,23 +692,23 @@ WorkGames.registerGame('launch-lab', {
     }
 
     // ================================================================ input
-    let pointerHeld = false;
     const keys = kit.keyboard(signal, (event) => {
       if (event.code === 'Escape') {
         if (state === 'flying' || state === 'aim' || state === 'power') pause();
         return;
       }
+      // Space / Enter: set the angle, then the power; in flight, sling a boost at the pointer.
       if ((event.code === 'Space' || event.code === 'Enter') && !event.repeat && !overlay.visible) primary();
     });
+    view.canvas.addEventListener('pointermove', (event) => (aimPt = view.toWorld(event.clientX, event.clientY)), { signal });
     view.canvas.addEventListener(
       'pointerdown',
-      () => {
-        pointerHeld = true;
+      (event) => {
+        aimPt = view.toWorld(event.clientX, event.clientY);
         if (!overlay.visible) primary();
       },
       { signal },
     );
-    window.addEventListener('pointerup', () => (pointerHeld = false), { signal });
     kit.onHide(signal, () => (state === 'flying' || state === 'aim' || state === 'power') && pause());
 
     let pausedFrom = null;
@@ -554,8 +727,12 @@ WorkGames.registerGame('launch-lab', {
 
     // ================================================================ update
     let shakeFor = 0;
+    let slingKick = 0; // the drone's recoil after a shot
     function update(dt) {
       time += dt;
+      slingKick = Math.max(0, slingKick - dt);
+      updatePellets(dt);
+      view.canvas.style.cursor = state === 'flying' ? 'crosshair' : '';
       for (const p of particles) {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -577,6 +754,11 @@ WorkGames.registerGame('launch-lab', {
       } else if (state === 'flying') {
         const steps = Math.ceil(dt / (1 / 240));
         for (let i = 0; i < steps && state === 'flying'; i++) stepFlight(dt / steps);
+        // Little puffs of air from the side you're steering away from.
+        const steer = steering();
+        if ((steer.x || steer.y) && !dummy.rolling && !captured && Math.random() < 0.6) {
+          particles.push({ x: dummy.x - steer.x * 16, y: dummy.y + DUMMY_MID - steer.y * 16, vx: dummy.vx * 0.9 - steer.x * 160 + rand(-30, 30), vy: dummy.vy * 0.9 - steer.y * 160 + rand(-30, 30), life: 0.22, color: '#e9f5ff' });
+        }
         spawnObjects(dummy.x + W * 2);
         objects = objects.filter((o) => o.x > dummy.x - W);
         updateHud();
@@ -684,11 +866,31 @@ WorkGames.registerGame('launch-lab', {
     }
 
     function drawObjects() {
+      // Light beams over the rare boosters, behind everything else.
+      for (const o of objects) {
+        if (!o.rare || o.used) continue;
+        const x = sx(o.x);
+        const top = sy(0);
+        if (x < -60 || x > W + 60 || top < -40) continue;
+        const beam = g.createLinearGradient(0, top, 0, top - 460);
+        const pulse = 0.22 + Math.sin(time * 4 + o.x) * 0.08;
+        beam.addColorStop(0, RARE[o.kind].color);
+        beam.addColorStop(1, 'rgba(255,255,255,0)');
+        g.save();
+        g.globalAlpha = pulse;
+        g.fillStyle = beam;
+        g.fillRect(x - 20, top - 460, 40, 460);
+        g.restore();
+      }
       for (const o of objects) {
         const x = sx(o.x);
         if (x < -80 || x > W + 80) continue;
         const y = sy(o.y);
-        if (y < -90 || y > H + 90) continue;
+        if (y < -90 || y > H + 150) continue;
+        if (o.rare) {
+          drawRare(o, x, y);
+          continue;
+        }
         if (o.y > 0 && !(o.kind === 'balloon' || o.kind === 'coin')) {
           drawAirObject(o, x, y);
           continue;
@@ -770,6 +972,215 @@ WorkGames.registerGame('launch-lab', {
           g.lineWidth = 2;
           g.stroke();
         }
+      }
+    }
+
+    function drawRare(o, x, y) {
+      const color = RARE[o.kind].color;
+      if (o.kind === 'geyser') {
+        // Steam column (the touch box), then the vent.
+        const live = !o.used;
+        for (let i = 0; i < (live ? 9 : 3); i++) {
+          const k = ((time * (live ? 1.6 : 0.6) + i / 9) % 1 + 1) % 1;
+          const py = y - 10 - k * (live ? 130 : 50);
+          g.fillStyle = `rgba(235,248,255,${(1 - k) * (live ? 0.75 : 0.35)})`;
+          g.beginPath();
+          g.arc(x + Math.sin(i * 2.3 + time * 3) * 7 * k, py, 9 + k * 14, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = '#5c5f66';
+        g.beginPath();
+        g.moveTo(x - 30, y);
+        g.lineTo(x - 13, y - 13);
+        g.lineTo(x + 13, y - 13);
+        g.lineTo(x + 30, y);
+        g.closePath();
+        g.fill();
+        g.fillStyle = live ? color : '#3a3d42';
+        g.fillRect(x - 11, y - 15, 22, 4);
+      } else if (o.kind === 'ramp') {
+        g.fillStyle = '#6b4f35';
+        g.fillRect(x + 50, y - 36, 8, 36);
+        g.fillRect(x, y - 18, 7, 18);
+        g.fillStyle = o.used ? '#8a7a5a' : color;
+        g.beginPath();
+        g.moveTo(x - 62, y);
+        g.lineTo(x + 62, y - 38);
+        g.lineTo(x + 62, y - 30);
+        g.lineTo(x - 50, y);
+        g.closePath();
+        g.fill();
+        // Hazard stripes along the deck.
+        g.strokeStyle = '#1b1b1b';
+        g.lineWidth = 3;
+        for (let k = -40; k <= 50; k += 18) {
+          const t = (k + 62) / 124;
+          g.beginPath();
+          g.moveTo(x + k, y - t * 38);
+          g.lineTo(x + k + 6, y - t * 38 + 6);
+          g.stroke();
+        }
+      } else if (o.kind === 'relay') {
+        const holding = captured && captured.o === o;
+        const shake = holding ? Math.sin(time * 60) * 2 : 0;
+        g.save();
+        g.translate(x + shake, y - 30);
+        g.rotate(-RELAY_ANGLE);
+        g.fillStyle = o.used && !holding ? '#7b7f86' : color;
+        g.fillRect(-12, -15, 58, 30);
+        g.fillStyle = '#ffffff';
+        g.fillRect(8, -15, 7, 30);
+        g.fillRect(24, -15, 7, 30);
+        g.fillStyle = '#2f3540';
+        g.fillRect(40, -17, 10, 34);
+        g.restore();
+        g.fillStyle = '#3d4350';
+        g.beginPath();
+        g.moveTo(x - 30, y);
+        g.lineTo(x - 18, y - 32);
+        g.lineTo(x + 18, y - 32);
+        g.lineTo(x + 30, y);
+        g.closePath();
+        g.fill();
+        g.fillStyle = '#20242c';
+        g.beginPath();
+        g.arc(x, y - 30, 12, 0, Math.PI * 2);
+        g.fill();
+      }
+      if (!o.used) {
+        g.fillStyle = color;
+        g.font = '900 13px Arial, sans-serif';
+        g.textAlign = 'center';
+        g.fillText(RARE[o.kind].label, x, y - (o.kind === 'geyser' ? 150 : 76));
+      }
+    }
+
+    /** An arrow at the right edge pointing at the next rare booster, so there's time to steer. */
+    function drawRareArrow() {
+      if (state !== 'flying' || dummy.y > 1000) return; // out of reach from up high
+      let next = null;
+      for (const o of objects) if (o.rare && !o.used && sx(o.x) > W - 30 && (!next || o.x < next.x)) next = o;
+      if (!next) return;
+      const m = Math.round((next.x - dummy.x) / PX_PER_M);
+      if (m > 220) return;
+      const text = `${RARE[next.kind].label} ${m} m`;
+      const y = clamp(sy(0) - 34, 70, H - 78);
+      g.font = '900 13px Arial, sans-serif';
+      const w = g.measureText(text).width + 34;
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.fillRect(W - w - 12, y - 14, w, 26);
+      g.fillStyle = RARE[next.kind].color;
+      g.textAlign = 'right';
+      g.fillText(text, W - 34, y + 4);
+      g.beginPath();
+      g.moveTo(W - 26, y - 7);
+      g.lineTo(W - 15, y);
+      g.lineTo(W - 26, y + 7);
+      g.closePath();
+      g.fill();
+    }
+
+    /** The slingshot drone, its aim line and the pellets in flight (all in screen space). */
+    function drawSling() {
+      if (state !== 'flying' && state !== 'done') return;
+      const x = SLING.x - slingKick * 50;
+      const y = SLING.y + Math.sin(time * 3) * 4;
+      const fork = { x: x + 22, y: y - 18 };
+      const c = chest();
+      const aim = aimPt || c;
+      const loaded = boostsLeft > 0 && state === 'flying';
+      if (loaded && aimPt) {
+        const onTarget = Math.hypot(aimPt.x - c.x, aimPt.y - c.y);
+        const tint = onTarget <= SLING.bullseyeR ? '#ff4d4d' : onTarget <= SLING.hitR ? '#ffd166' : 'rgba(255,255,255,0.7)';
+        g.strokeStyle = 'rgba(255,255,255,0.35)';
+        g.lineWidth = 2;
+        g.setLineDash([5, 9]);
+        g.beginPath();
+        g.moveTo(fork.x, fork.y);
+        g.lineTo(aimPt.x, aimPt.y);
+        g.stroke();
+        g.setLineDash([]);
+        g.strokeStyle = tint;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(aimPt.x, aimPt.y, 11, 0, Math.PI * 2);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          g.moveTo(aimPt.x + dx * 6, aimPt.y + dy * 6);
+          g.lineTo(aimPt.x + dx * 16, aimPt.y + dy * 16);
+        }
+        g.stroke();
+      }
+      // Drone body and rotors.
+      g.strokeStyle = '#2f3540';
+      g.lineWidth = 3;
+      for (const dx of [-16, 16]) {
+        const spin = Math.cos(time * 40 + dx) * 13;
+        g.beginPath();
+        g.moveTo(x + dx - spin, y - 14);
+        g.lineTo(x + dx + spin, y - 14);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(x + dx, y - 14);
+        g.lineTo(x + dx, y - 7);
+        g.stroke();
+      }
+      g.fillStyle = '#e9ecef';
+      g.fillRect(x - 22, y - 8, 44, 16);
+      g.fillStyle = '#e50914';
+      g.fillRect(x - 22, y - 2, 44, 4);
+      g.fillStyle = '#2f3540';
+      g.beginPath();
+      g.arc(x - 10, y + 2, 4, 0, Math.PI * 2);
+      g.fill();
+      // The slingshot, turned towards the aim point.
+      g.save();
+      g.translate(fork.x, fork.y);
+      g.rotate(Math.atan2(aim.y - fork.y, aim.x - fork.x));
+      g.strokeStyle = '#8b5a2b';
+      g.lineWidth = 4;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(-12, 0);
+      g.lineTo(0, 0);
+      g.lineTo(9, -9);
+      g.moveTo(0, 0);
+      g.lineTo(9, 9);
+      g.stroke();
+      const pull = loaded && slingKick <= 0 ? -10 : 2;
+      g.strokeStyle = '#1b1b1b';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(9, -9);
+      g.lineTo(pull, 0);
+      g.lineTo(9, 9);
+      g.stroke();
+      if (loaded && slingKick <= 0) {
+        g.fillStyle = '#ff9f1c';
+        g.beginPath();
+        g.arc(pull, 0, 5, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+      g.lineCap = 'butt';
+      // Pellets in flight.
+      for (const pl of pellets) {
+        pl.trail.forEach((p, i) => {
+          g.fillStyle = `rgba(255,159,28,${(i + 1) / (pl.trail.length * 2.5)})`;
+          g.beginPath();
+          g.arc(p.x, p.y, 3 + i * 0.5, 0, Math.PI * 2);
+          g.fill();
+        });
+        const fade = pl.done ? Math.max(0, 1 - (pl.t - pl.travel) / 0.3) : 1;
+        g.globalAlpha = fade;
+        g.fillStyle = '#ff9f1c';
+        g.beginPath();
+        g.arc(pl.x, pl.y, 6, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#fff3bf';
+        g.beginPath();
+        g.arc(pl.x, pl.y, 2.5, 0, Math.PI * 2);
+        g.fill();
+        g.globalAlpha = 1;
       }
     }
 
@@ -959,7 +1370,7 @@ WorkGames.registerGame('launch-lab', {
     }
 
     function drawDummy() {
-      if (!dummy || state === 'aim' || state === 'power') return;
+      if (!dummy || state === 'aim' || state === 'power' || captured) return;
       const x = sx(dummy.x);
       const y = sy(dummy.y) - 14;
       g.save();
@@ -1058,6 +1469,15 @@ WorkGames.registerGame('launch-lab', {
           g.stroke();
         }
       }
+      if (save.runs <= 5 && state === 'flying') {
+        const tip = 'WASD: steer    Shift: jetpack    Click the dummy: sling a boost';
+        g.font = '700 13px Arial, sans-serif';
+        g.textAlign = 'center';
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.fillRect(W / 2 - g.measureText(tip).width / 2 - 12, H - 40, g.measureText(tip).width + 24, 26);
+        g.fillStyle = '#fff';
+        g.fillText(tip, W / 2, H - 22);
+      }
       const speed = dummy ? Math.round(Math.hypot(dummy.vx, dummy.vy) / PX_PER_M) : 0;
       g.fillStyle = 'rgba(0,0,0,0.45)';
       g.fillRect(W - 134, H - 54, 120, 40);
@@ -1080,7 +1500,9 @@ WorkGames.registerGame('launch-lab', {
       drawCannon();
       drawDummy();
       drawEffects();
+      drawSling();
       g.restore();
+      drawRareArrow();
       drawGauges();
     }
 
@@ -1093,7 +1515,7 @@ WorkGames.registerGame('launch-lab', {
     state = 'menu';
     updateHud();
     showShop({
-      text: 'Fire the crash-test dummy as far as you can. Click or press Space to set the angle, again to set the power. In the air, click/Space fires a booster and Shift or ↑ burns jetpack fuel. Spend your cash on upgrades.',
+      text: 'Fire the crash-test dummy as far as you can. Space or click sets the angle, then the power. In the air, WASD steers, Shift burns the jetpack, and clicking the dummy slings it a boost (hit its chest target for a bullseye).',
     });
 
     if (/[?&]debug\b/.test(location.search)) {
@@ -1104,15 +1526,28 @@ WorkGames.registerGame('launch-lab', {
         get objects() { return objects; },
         get aimAngle() { return aimAngle; },
         get power() { return power; },
+        get pellets() { return pellets; },
+        get boostsLeft() { return boostsLeft; },
+        get fuel() { return fuel; },
+        get floaters() { return floaters.map((f) => f.text); },
         UPGRADES,
         costOf,
         MAX_LEVEL,
+        SLING,
+        /** Page (client) coordinates of a point given relative to the dummy's chest, for clicks. */
+        clientAtDummy(dx = 0, dy = 0) {
+          const rect = view.canvas.getBoundingClientRect();
+          const c = chest();
+          return { x: rect.left + view.offsetX + (c.x + dx) * view.scale, y: rect.top + view.offsetY + (c.y + dy) * view.scale };
+        },
         /**
          * Hitbox probe: fly the dummy from a given state over the given ground objects (no random
          * spawns) for `seconds`, then return what it hit and the callouts it got.
          */
-        probe(start, ground, seconds = 1) {
+        probe(start, ground, seconds = 1, { steer = null } = {}) {
+          const shop = overlay.visible;
           resetRun();
+          botSteer = steer;
           objects = ground.map((o) => ({ y: 0, ...o }));
           nextSpawnX = Infinity;
           nextAirX = Infinity;
@@ -1123,13 +1558,15 @@ WorkGames.registerGame('launch-lab', {
             stepFlight(dt);
             time += dt;
           }
-          const out = { hits: objects.filter((o) => o.used).map((o) => o.kind), callouts: floaters.map((f) => f.text), endReason, x: Math.round(dummy.x), y: Math.round(dummy.y), vy: Math.round(dummy.vy) };
+          const out = { hits: objects.filter((o) => o.used).map((o) => o.kind), callouts: floaters.map((f) => f.text), endReason, x: Math.round(dummy.x), y: Math.round(dummy.y), vx: Math.round(dummy.vx), vy: Math.round(dummy.vy) };
+          botSteer = null;
           resetRun();
           state = 'menu';
+          if (shop) showShop();
           return out;
         },
         /** Fly one launch headlessly with the given upgrade levels (balance testing). */
-        simulate(levels, { angle = 0.82, pow = 1 } = {}) {
+        simulate(levels, { angle = 0.82, pow = 1, steer = null, bullseyes = 0 } = {}) {
           const real = save;
           save = { ...save, levels: { ...levels } };
           resetRun();
@@ -1137,10 +1574,15 @@ WorkGames.registerGame('launch-lab', {
           power = pow;
           fire();
           botJet = true;
+          botSteer = steer;
           let t = 0;
           const dt = 1 / 240;
           while (state === 'flying' && t < 400) {
-            if (dummy.vy < 0 && boostsLeft > 0 && !dummy.rolling) useBooster();
+            // A slingshot hit as soon as it starts falling; `bullseyes` is the share that are bullseyes.
+            if (dummy.vy < 0 && boostsLeft > 0 && !dummy.rolling && !captured) {
+              boostsLeft -= 1;
+              applyBoost(Math.random() < bullseyes);
+            }
             stepFlight(dt);
             t += dt;
             time += dt;
@@ -1153,8 +1595,9 @@ WorkGames.registerGame('launch-lab', {
           }
           const distance = distanceOf(dummy.x);
           const height = Math.floor(maxHeight / PX_PER_M);
-          const out = { distance, height, earned: earningsOf(distance, height), coins, gems, t: Math.round(t), shieldsLeft: shields };
+          const out = { distance, height, earned: earningsOf(distance, height), coins, gems, t: Math.round(t), shieldsLeft: shields, rares: raresHit };
           botJet = false;
+          botSteer = null;
           save = real;
           resetRun();
           state = 'menu';
