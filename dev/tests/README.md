@@ -33,7 +33,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `run-all.cjs` | Runs every `t-*.cjs` and prints a pass/fail table |
 | `atom-works-solutions.cjs` | A reference solution for each of the 25 Atom Works puzzles |
 | `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
-| `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette |
+| `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots and GIF export |
+| `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
 | `t-random-lab*.cjs` | Random Lab: validity across 1,134 settings, the same puzzle in the browser and in Node, inputs near the target, pan and zoom |
 | other `t-*.cjs` | One or two per game, named after it |
 

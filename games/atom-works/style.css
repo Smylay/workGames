@@ -514,6 +514,99 @@
   cursor: default;
 }
 
+/* Saved designs (slots) for the current puzzle. */
+.aw-slotrow {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.aw-slotbox {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.aw-slots,
+.aw-slotname {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35em 0.5em;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  background: #171e2b;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.aw-slots:hover,
+.aw-slots:focus,
+.aw-slotname:focus {
+  border-color: rgba(255, 255, 255, 0.6);
+  outline: none;
+}
+
+.aw-slots option {
+  background: #171e2b;
+}
+
+.aw-ctrls--tight {
+  gap: 5px;
+}
+
+.aw-ctrls--tight .aw-ctrl {
+  padding: 0.35em 0.55em;
+  font-size: 0.8rem;
+}
+
+.aw-ctrl--gif {
+  border-color: rgba(70, 211, 105, 0.6);
+  color: #8ce99a;
+}
+
+.aw-slothint {
+  font-size: 0.75rem;
+}
+
+/* GIF export. The overlay panel widens to show the preview at a useful size. */
+.kit-panel:has(.aw-gifbox) {
+  width: min(720px, 100%);
+}
+
+.kit-content:has(.aw-gifbox) {
+  max-height: none;
+}
+
+.aw-gifbar {
+  width: 100%;
+  height: 10px;
+  margin-bottom: 0.5rem;
+  accent-color: #46d369;
+}
+
+.aw-gifbox {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.aw-gif {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 46vh;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.aw-gifnote {
+  max-width: 34rem;
+}
+
 .aw-help {
   text-align: left;
   font-size: 0.82rem;
