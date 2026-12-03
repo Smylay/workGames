@@ -15,6 +15,7 @@ Done:
 - [x] Placing and dragging show a ghost of the whole part, which the wheel or Q turns before it goes down
 - [x] Sulfur, the metal ladder (iron → copper → silver → gold) and sparks, plus Charger, Fuser and Neutralizer glyphs
 - [x] 25 puzzles
+- [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
 
 To do:
 
@@ -39,7 +40,7 @@ To do:
 
 ## Housekeeping
 
-- [ ] **Keep the regression tests.** The Playwright scripts that check every game, plus the 25 Atom Works reference solutions, live only in the Claude session's scratch folder, and are lost when it ends. Commit them under something like `dev/tests/` (it needs Node, but only for development; the games themselves stay Node-free).
+- [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.
 - [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
 - [ ] Test the 3D games (Apex Circuit, Ruin Runner) on a real GPU. They were only checked in headless software rendering.
 - [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.
