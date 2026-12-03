@@ -18,6 +18,14 @@ run('aw-flow', async (page, { shot }) => {
     ['GRYYL', null, 'underneath'],
     ['GRYL', null, 'underneath'],
     ['Y', null, 'Nothing to repeat'],
+    // Reset on a plain arm: drop, then undo the turns the shortest way, one per cycle.
+    ['GRRDX', 'GRRDXL', null],
+    ['GRRRRRDX', 'GRRRRRDX', null],
+    ['GRX', 'GRX', null],
+    ['GRRRDXGRRRDX', 'GRRRDXLLGRRRDXLL', 'underneath the reset'],
+    ['GRRRDX__GRRRDX', 'GRRRDXLLGRRRDXLL', null],
+    ['GRYX', null, 'underneath the repeat'],
+    ['GRY_X', 'GRGRXL', null],
   ];
   const exp = await page.evaluate((cases) => cases.map(([p]) => {
     const r = window.__atomWorks.expandProgram(p.split('').map((c) => (c === '_' ? '' : c)));
@@ -26,10 +34,34 @@ run('aw-flow', async (page, { shot }) => {
   let bad = 0;
   cases.forEach(([p, want, problem], i) => {
     const got = exp[i];
-    const ok = problem ? got.problem && got.problem.includes(problem) : got.ops === want.replace(/_/g, '_') && !got.problem;
+    const ok = (problem ? got.problem && got.problem.includes(problem) : !got.problem) && (!want || problem || got.ops === want);
     if (!ok) bad++;
     console.log(`${ok ? 'ok ' : 'BAD'} expand ${p.padEnd(10)} -> ${got.ops}${got.problem ? `  (${got.problem})` : ''}`);
   });
+
+  // Reset on a track and a piston: the moves back are worked out from the arm itself.
+  const ctxCases = await page.evaluate(() => {
+    const A = window.__atomWorks;
+    const out = (prog, ctx) => {
+      const r = A.expandProgram(prog.split('').map((c) => (c === '_' ? '' : c)), ctx);
+      return r.ops.map((c, i) => (r.resetMove.has(i) ? `X(${r.resetMove.get(i)})` : c || '_')).join('').replace(/_+$/, '');
+    };
+    const line = { piston: false, len: 1, track: { length: 8, loop: false }, tpos: 0 };
+    const loop = { piston: false, len: 1, track: { length: 8, loop: true }, tpos: 0 };
+    const piston = { piston: true, len: 1, track: null, tpos: -1 };
+    return {
+      line: out('GFFFFFDX', line), // 5 cells out, 5 back
+      lineEnd: out('GFFFFFFFFFFDX', line), // runs off the end after 7: only 7 back
+      loop: out('GFFFFFFDX', loop), // 6 round an 8-cell loop: 2 forward is shorter
+      piston: out('GEERDX', piston), // retract twice, then turn back
+    };
+  });
+  const wantCtx = { line: 'GFFFFFDX(B)BBBB', lineEnd: 'GFFFFFFFFFFDX(B)BBBBBB', loop: 'GFFFFFFDX(F)F', piston: 'GEERDX(L)CC' };
+  for (const [k, v] of Object.entries(ctxCases)) {
+    const ok = v === wantCtx[k];
+    if (!ok) bad++;
+    console.log(`${ok ? 'ok ' : 'BAD'} reset ${k.padEnd(8)} -> ${v}${ok ? '' : `  (want ${wantCtx[k]})`}`);
+  }
 
   // 2. Repeat in a real solution: Hydrogen Pair with arm 1 written as GRRRDLLL + Y.
   const h2 = JSON.parse(JSON.stringify(SOL.h2));
@@ -89,5 +121,14 @@ run('aw-flow', async (page, { shot }) => {
   await page.getByRole('button', { name: 'Finish' }).click();
   await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Puzzle solved');
   console.log('UI hand-off solved:', (await page.locator('.kit-overlay:not([hidden]) .kit-stats').innerText()).replace(/\s+/g, ' '));
+  // A reset shows its walk back as faded cells too.
+  await page.keyboard.press('Escape');
+  await page.evaluate((s) => window.__atomWorks.load('delivery', s), { arms: [arm('arm', 3, 4, 3, 2, 'GRRRDX')] });
+  await sleep(100);
+  const resetRow = page.locator('.aw-row:not(.aw-row--head)').nth(0);
+  console.log('reset ghost cells:', await resetRow.locator('.aw-cell.is-ghost').count(), '| tooltip:', await resetRow.locator('.aw-cell.is-ghost').first().getAttribute('title'));
+  await shot('reset-ghosts');
+  const rd = await page.evaluate(() => window.__atomWorks.run(400));
+  console.log('delivery with GRRRDX:', JSON.stringify({ done: rd.done, cycle: rd.cycle }), '(GRRRDLLL takes 29)');
   if (bad) throw new Error(bad + ' expansion cases wrong');
 }, { query: '?debug' });

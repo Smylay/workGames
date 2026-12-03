@@ -16,6 +16,7 @@ Done:
 - [x] Sulfur, the metal ladder (iron → copper → silver → gold) and sparks, plus Charger, Fuser and Neutralizer glyphs
 - [x] 25 puzzles
 - [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
+- [x] Reset (X) walks the arm back one move per cycle (shown faded), the way Opus Magnum does it, not an instant snap home
 
 To do:
 
