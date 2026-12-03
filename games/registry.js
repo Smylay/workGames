@@ -267,7 +267,7 @@ WorkGames.games = [
     tags: ['Programming', 'Engineering'],
     players: '1 Player',
     playtime: '10–40 min a puzzle',
-    controls: 'Mouse; type R L E C G D P O F B X to program; Ctrl+Z undo',
+    controls: 'Mouse; type R L E C G D P O F B X W V Y to program; Ctrl+Z undo',
     isNew: true,
     trending: true,
   },

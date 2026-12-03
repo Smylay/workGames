@@ -262,6 +262,8 @@
 .aw-ins--pivot { background: #f783ac; }
 .aw-ins--track { background: #66d9e8; }
 .aw-ins--reset { background: #ced4da; }
+.aw-ins--wait { background: #ffe066; }
+.aw-ins--repeat { background: #a9e34b; }
 .aw-ins--clear { background: #495057; color: #fff; }
 .aw-ins--edit { background: #343a40; color: #fff; font-size: 0.75rem; padding: 0 8px; }
 
@@ -322,7 +324,9 @@
 .aw-cell.aw-ins--drop,
 .aw-cell.aw-ins--pivot,
 .aw-cell.aw-ins--track,
-.aw-cell.aw-ins--reset {
+.aw-cell.aw-ins--reset,
+.aw-cell.aw-ins--wait,
+.aw-cell.aw-ins--repeat {
   border-color: transparent;
   color: #0b0e15;
 }
@@ -334,6 +338,30 @@
 .aw-cell.aw-ins--pivot { background: #f783ac; }
 .aw-cell.aw-ins--track { background: #66d9e8; }
 .aw-cell.aw-ins--reset { background: #ced4da; }
+.aw-cell.aw-ins--wait { background: #ffe066; }
+.aw-cell.aw-ins--repeat { background: #a9e34b; }
+
+/* Instructions a repeat will play, shown faded in the slots it runs into. */
+.aw-cell.is-ghost {
+  opacity: 0.4;
+  font-style: italic;
+}
+
+.aw-cell.is-conflict {
+  outline: 2px solid #ff4d4d;
+  outline-offset: -2px;
+}
+
+.aw-cell.is-waiting {
+  box-shadow: inset 0 -3px 0 #ff9f1c;
+  animation: aw-wait 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes aw-wait {
+  to {
+    filter: brightness(1.4);
+  }
+}
 
 .aw-cell:not(.aw-cell--head):hover {
   border-color: rgba(255, 255, 255, 0.5);
