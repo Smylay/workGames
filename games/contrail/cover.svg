@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#173a6b"/>
+    <stop offset=".55" stop-color="#4f86c0"/>
+    <stop offset=".82" stop-color="#cfe0ee"/>
+    <stop offset="1" stop-color="#e9eef0"/>
+  </linearGradient>
+  <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2f6f98"/>
+    <stop offset="1" stop-color="#123a57"/>
+  </linearGradient>
+  <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#fffbe9"/>
+    <stop offset=".3" stop-color="#fff0c2" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#ffe6a6" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="trail" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+    <stop offset=".6" stop-color="#fff" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#fff" stop-opacity=".95"/>
+  </linearGradient>
+  <linearGradient id="smoke" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#e6e9ec" stop-opacity="0"/>
+    <stop offset="1" stop-color="#e6e9ec" stop-opacity=".85"/>
+  </linearGradient>
+  <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#e3e8ee"/>
+    <stop offset="1" stop-color="#8f9aa8"/>
+  </linearGradient>
+  <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
+  <filter id="cloud" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+  <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+
+<rect width="640" height="360" fill="url(#sky)"/>
+<circle cx="520" cy="86" r="90" fill="url(#sun)"/>
+
+<!-- far clouds -->
+<g fill="#fff" opacity=".7" filter="url(#cloud)">
+  <ellipse cx="90" cy="214" rx="120" ry="18"/>
+  <ellipse cx="560" cy="226" rx="140" ry="16"/>
+  <ellipse cx="330" cy="238" rx="90" ry="10"/>
+</g>
+
+<!-- sea and islands -->
+<rect y="250" width="640" height="110" fill="url(#sea)"/>
+<path d="M0 262 Q40 236 92 244 Q130 228 168 246 Q190 252 214 262 Z" fill="#4d7a45"/>
+<path d="M60 256 Q96 240 128 248 L150 262 L40 262 Z" fill="#6f9a4e"/>
+<path d="M392 262 Q430 222 474 232 Q500 214 536 234 Q574 242 610 262 Z" fill="#4f6d47"/>
+<path d="M452 250 Q480 236 506 240 Q522 232 540 244 L560 262 L440 262 Z" fill="#7a8f5a"/>
+<g stroke="#ffffff" stroke-opacity=".18" stroke-width="2" stroke-linecap="round">
+  <path d="M40 290h60M170 306h90M330 284h70M480 318h110M250 336h60M80 330h40"/>
+</g>
+
+<!-- enemy jet going down, trailing smoke -->
+<path d="M150 112 C 210 118, 262 140, 300 176" fill="none" stroke="#3b3f45" stroke-opacity=".45" stroke-width="12" stroke-linecap="round" filter="url(#soft)"/>
+<path d="M150 112 C 210 118, 262 140, 300 176" fill="none" stroke="#5a5f66" stroke-opacity=".55" stroke-width="5" stroke-linecap="round"/>
+<g transform="translate(304 180) rotate(52)">
+  <path d="M-12 0 L10 -2 L16 0 L10 2 Z" fill="#3a3f47"/>
+  <path d="M-2 0 L-8 -10 L-4 -10 L4 0 L-4 10 L-8 10 Z" fill="#4a5058"/>
+</g>
+<circle cx="306" cy="182" r="9" fill="#ffb347" filter="url(#glow)"/>
+<circle cx="306" cy="182" r="4" fill="#fff4d6"/>
+
+<!-- missile smoke curving in from the left -->
+<path d="M-10 200 C 80 196, 120 150, 148 116" fill="none" stroke="url(#smoke)" stroke-width="7" stroke-linecap="round" filter="url(#soft)"/>
+
+<!-- hero jet's two contrails, sweeping across the frame -->
+<path d="M-20 70 C 120 54, 260 92, 372 156" fill="none" stroke="url(#trail)" stroke-width="6" stroke-linecap="round" filter="url(#soft)"/>
+<path d="M-20 98 C 116 88, 250 128, 358 178" fill="none" stroke="url(#trail)" stroke-width="6" stroke-linecap="round" filter="url(#soft)"/>
+
+<!-- hero jet, banking right, seen from above and behind -->
+<g transform="translate(408 172) rotate(24)">
+  <!-- wings -->
+  <path d="M-6 -4 L-34 -46 L-24 -48 L18 -6 Z" fill="url(#body)"/>
+  <path d="M-6 4 L-30 40 L-21 42 L18 6 Z" fill="#7d8896"/>
+  <!-- tailplanes -->
+  <path d="M-44 -2 L-58 -20 L-52 -21 L-36 -3 Z" fill="#c9d1d9"/>
+  <path d="M-44 2 L-56 16 L-50 17 L-36 3 Z" fill="#7d8896"/>
+  <!-- fins -->
+  <path d="M-40 -4 L-54 -10 L-50 -12 L-34 -6 Z" fill="#4cc9f0"/>
+  <!-- fuselage -->
+  <path d="M-52 -5 L30 -6 Q56 -4 66 0 Q56 4 30 6 L-52 5 Z" fill="url(#body)"/>
+  <path d="M20 -4 Q36 -4 42 0 Q36 4 20 4 Z" fill="#15202e"/>
+  <path d="M-22 -6 L4 -6 L4 -3 L-22 -3 Z" fill="#4cc9f0"/>
+  <!-- afterburners -->
+  <circle cx="-56" cy="-3" r="5" fill="#ffb070" filter="url(#glow)"/>
+  <circle cx="-56" cy="3" r="5" fill="#ffb070" filter="url(#glow)"/>
+</g>
+
+<!-- near cloud wisps -->
+<g fill="#fff" opacity=".55" filter="url(#cloud)">
+  <ellipse cx="600" cy="150" rx="70" ry="14"/>
+  <ellipse cx="40" cy="150" rx="60" ry="10"/>
+</g>
+</svg>
