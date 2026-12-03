@@ -20,7 +20,7 @@ run(
 
     // How to fly, then back.
     await page.getByRole('button', { name: 'How to fly' }).click();
-    assert(await page.getByText('Fire missile or special').isVisible(), 'controls list');
+    assert(await page.getByText('Fire missile or special').isVisible() && (await page.getByText('Close the throttle and airbrake').isVisible()), 'controls list');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // New run: only the Wren is unlocked at first.
@@ -51,19 +51,47 @@ run(
     const saved = await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:run')).inSortie);
     assert(saved === true, 'the run is marked as mid-sortie while flying');
 
-    // Controls: S pulls up by default, Shift boosts, R / T / F / Space work.
+    // Controls: S pulls up by default, A/D roll (and stay rolled), Shift/B move a throttle that holds.
+    const level = () =>
+      C(page, () => {
+        const P = window.__contrail.player;
+        P.quat.set(0, 0, 0, 1);
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        P.pos.y = Math.max(P.pos.y, 1500);
+      });
+    const rightWingY = () => C(page, () => { const P = window.__contrail.player; return P.fwd.clone().cross(P.up).y; });
     const y0 = await C(page, () => window.__contrail.player.pos.y);
     await page.keyboard.down('KeyS');
     await sleep(1200);
     await page.keyboard.up('KeyS');
     const y1 = await C(page, () => window.__contrail.player.pos.y);
     assert(y1 > y0 + 20, `S climbs (${y0.toFixed(0)} → ${y1.toFixed(0)})`);
-    const v0 = await C(page, () => window.__contrail.player.speed);
+    await level();
+    // (Headless software rendering runs slower than real time, so check direction, not angle.)
+    await page.keyboard.down('KeyD');
+    await sleep(900);
+    await page.keyboard.up('KeyD');
+    const bank1 = await rightWingY();
+    assert(bank1 < -0.2, `D rolls right (right wing y ${bank1.toFixed(2)})`);
+    await sleep(1000);
+    const bank2 = await rightWingY();
+    assert(bank2 < bank1 + 0.05, `nothing levels the wings (right wing y ${bank1.toFixed(2)} → ${bank2.toFixed(2)})`);
+    await level();
+    const t0 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
     await page.keyboard.down('ShiftLeft');
     await sleep(1500);
     await page.keyboard.up('ShiftLeft');
-    const v1 = await C(page, () => window.__contrail.player.speed);
-    assert(v1 > v0 + 20, `afterburner (${v0.toFixed(0)} → ${v1.toFixed(0)})`);
+    await sleep(500);
+    const t1 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed, boosting: window.__contrail.player.boosting }));
+    assert(t1.throttle > t0.throttle + 0.2, `Shift opens the throttle (${t0.throttle.toFixed(2)} → ${t1.throttle.toFixed(2)})`);
+    assert(t1.speed > t0.speed + 20 && t1.boosting, `afterburner holds after letting go (${t0.speed.toFixed(0)} → ${t1.speed.toFixed(0)}, boosting ${t1.boosting})`);
+    await shot('afterburner');
+    await page.keyboard.down('KeyB');
+    await sleep(1200);
+    await page.keyboard.up('KeyB');
+    const t2 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
+    assert(t2.throttle < t1.throttle - 0.4 && t2.speed < t1.speed - 30, `B closes the throttle and brakes (${t1.throttle.toFixed(2)} → ${t2.throttle.toFixed(2)}, ${t1.speed.toFixed(0)} → ${t2.speed.toFixed(0)})`);
+    await level();
     await page.keyboard.press('KeyR');
     assert((await C(page, () => window.__contrail.player.weapon)) === 'sp', 'R selects the special');
     await page.keyboard.press('KeyR');
@@ -78,6 +106,17 @@ run(
     await C(page, () => window.__contrail.simulate(12, { auto: false, god: true }));
     await page.keyboard.press('KeyT');
     assert(await C(page, () => !!window.__contrail.player.target), 'T picks a target');
+    // Right click changes target and doesn't fire.
+    const rc = await C(page, () => {
+      const A = window.__contrail;
+      A.player.target = null;
+      return A.player.missiles;
+    });
+    const box = await page.locator('.ct-canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+    await sleep(100);
+    const rc2 = await C(page, () => ({ target: !!window.__contrail.player.target, missiles: window.__contrail.player.missiles }));
+    assert(rc2.target && rc2.missiles === rc, `right click picks a target without firing (${JSON.stringify(rc2)})`);
     await page.keyboard.press('KeyP');
     assert((await C(page, () => window.__contrail.state)) === 'paused', 'P pauses');
     await shot('paused');
