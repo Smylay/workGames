@@ -457,8 +457,181 @@ WorkGames.registerGame('atom-works', {
     const isLoop = (t) => t.cells.length >= 3 && hexDist(t.cells[0], t.cells[t.cells.length - 1]) === 1;
     const trackAt = (q, r) => design.tracks.findIndex((t) => t.cells.some(([tq, tr]) => tq === q && tr === r));
 
+    // ================================================================ solution slots
+    // Each puzzle keeps several designs, for example a fast one and a cheap one.
+    // storage slots:<puzzle id> = { active, seq, list: [{ id, name, design, score }] }
+    // score is that design's last solve: { cycles, cost, area, hash } (hash = the design then).
+    const MAX_SLOTS = 12;
+    const NAME_MAX = 28;
+    let slots = { active: 0, seq: 2, list: [] };
+    const slotUndo = new Map(); // slot id → { undo, redo }, kept while the puzzle stays open
+    const emptyDesign = () => ({ arms: [], glyphs: [], tracks: [] });
+    const activeSlot = () => slots.list[slots.active];
+
+    function readSlots(p) {
+      const s = storage.get(`slots:${p.id}`, null) || {};
+      let list = Array.isArray(s.list) ? s.list.filter((x) => x && typeof x === 'object').slice(0, MAX_SLOTS) : [];
+      if (!list.length) {
+        // Before slots, each puzzle kept one design under sol:<id>. It becomes the first slot.
+        const old = storage.get(`sol:${p.id}`, null);
+        list = [{ id: 1, name: 'Design 1', design: old, score: null }];
+        if (old) {
+          storage.set(`slots:${p.id}`, { active: 0, seq: 2, list });
+          storage.remove(`sol:${p.id}`);
+        }
+      }
+      let seq = Math.max(1, Number(s.seq) || 1);
+      for (const x of list) {
+        if (!Number.isInteger(x.id)) x.id = seq;
+        seq = Math.max(seq, x.id + 1);
+        x.name = String(x.name || 'Design').slice(0, NAME_MAX);
+        if (!x.score || typeof x.score !== 'object') x.score = null;
+      }
+      return { active: Math.min(list.length - 1, Math.max(0, Number(s.active) | 0)), seq, list };
+    }
+
+    const saveSlots = () => storage.set(`slots:${puzzle.id}`, slots);
     function saveDesign() {
-      storage.set(`sol:${puzzle.id}`, design);
+      activeSlot().design = design;
+      saveSlots();
+    }
+
+    /** A saved design made safe for the current puzzle: full-length programs, nothing on inputs or outputs. */
+    function normalizeDesign(saved) {
+      const d = saved && typeof saved === 'object' && Array.isArray(saved.arms) ? saved : emptyDesign();
+      if (!Array.isArray(d.glyphs)) d.glyphs = [];
+      if (!Array.isArray(d.tracks)) d.tracks = [];
+      for (const arm of d.arms) arm.prog = Array.from({ length: STEPS }, (_, i) => (arm.prog && arm.prog[i]) || '');
+      // Drop anything a changed puzzle layout has made invalid.
+      const reserved = reservedCells();
+      const clear = (cells) => cells.every(([q, r]) => inBoard(q, r) && !reserved.has(key(q, r)));
+      d.arms = d.arms.filter((a) => PARTS[a.type] && clear([[a.q, a.r]]));
+      d.glyphs = d.glyphs.filter((gl) => PARTS[gl.type] && clear(glyphCells(gl)));
+      d.tracks = d.tracks.filter((t) => Array.isArray(t.cells) && clear(t.cells));
+      return d;
+    }
+
+    /** Make the active slot's design the live one, with its own undo history. */
+    function openSlot() {
+      const slot = activeSlot();
+      design = normalizeDesign(slot.design);
+      slot.design = design;
+      const memo = slotUndo.get(slot.id);
+      undoStack = memo ? memo.undo : [];
+      redoStack = memo ? memo.redo : [];
+      selected = null;
+      placing = null;
+      cursor = null;
+      trackDraft = null;
+    }
+
+    function switchSlot(i) {
+      if (i === slots.active || !slots.list[i]) return;
+      if (sim) stopSim();
+      slotUndo.set(activeSlot().id, { undo: undoStack, redo: redoStack });
+      slots.active = i;
+      openSlot();
+      saveSlots();
+      renderSlots();
+      render();
+    }
+
+    function addSlot(copy) {
+      if (slots.list.length >= MAX_SLOTS) return flashMsg(`A puzzle keeps at most ${MAX_SLOTS} designs. Delete one first.`);
+      const from = activeSlot();
+      const names = new Set(slots.list.map((x) => x.name));
+      let name = copy ? `${from.name} copy`.slice(0, NAME_MAX) : '';
+      for (let n = 1; !name || names.has(name); n++) name = copy ? `${from.name.slice(0, NAME_MAX - 8)} copy ${n + 1}` : `Design ${n}`;
+      const slot = { id: slots.seq++, name, design: copy ? JSON.parse(JSON.stringify(design)) : emptyDesign(), score: copy && from.score ? { ...from.score } : null };
+      slots.list.splice(slots.active + 1, 0, slot);
+      switchSlot(slots.active + 1);
+      flashMsg(copy ? `Copied to “${name}”.` : `Started “${name}”. Your other designs are in the list.`);
+    }
+
+    function renameSlot() {
+      const slot = activeSlot();
+      const input = h('input', { class: 'aw-slotname', type: 'text', maxlength: String(NAME_MAX), 'aria-label': 'Design name' });
+      input.value = slot.name;
+      let done = false;
+      const finish = (keep) => {
+        if (done) return;
+        done = true;
+        const name = input.value.trim().slice(0, NAME_MAX);
+        if (keep && name && name !== slot.name) {
+          slot.name = name;
+          saveSlots();
+        }
+        renderSlots();
+      };
+      input.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.key === 'Enter') finish(true);
+          else if (e.key === 'Escape') finish(false);
+        },
+        { signal },
+      );
+      input.addEventListener('blur', () => finish(true), { signal });
+      slotBox.replaceChildren(input);
+      input.focus();
+      input.select();
+    }
+
+    function deleteSlot() {
+      if (slots.list.length < 2) return flashMsg('This is your only design. Use Clear to empty it.');
+      const slot = activeSlot();
+      running = false;
+      overlay.show({
+        title: `Delete “${slot.name}”?`,
+        text: 'The design is removed for good. Undo can’t bring it back.',
+        buttons: [
+          { label: 'Keep it', primary: true, onClick: () => overlay.hide() },
+          { label: 'Delete', onClick: () => (overlay.hide(), removeSlot(slot.id)) },
+        ],
+      });
+    }
+
+    function removeSlot(id) {
+      const i = slots.list.findIndex((x) => x.id === id);
+      if (i < 0 || slots.list.length < 2) return;
+      if (sim) stopSim();
+      const [gone] = slots.list.splice(i, 1);
+      slotUndo.delete(id);
+      slots.active = Math.min(i, slots.list.length - 1);
+      openSlot();
+      saveSlots();
+      renderSlots();
+      render();
+      flashMsg(`Deleted “${gone.name}”.`);
+    }
+
+    /** Short fingerprint of a design, to tell whether a slot's score still matches it. */
+    function designHash(d) {
+      const text = JSON.stringify(d);
+      let x = 2166136261;
+      for (let i = 0; i < text.length; i++) x = Math.imul(x ^ text.charCodeAt(i), 16777619);
+      return (x >>> 0).toString(36);
+    }
+
+    const scoreText = (sc) => `${sc.cycles} cycles · ${sc.cost} cost · ${sc.area} area`;
+
+    function renderSlots() {
+      const select = h(
+        'select',
+        { class: 'aw-slots', 'aria-label': 'Saved designs for this puzzle', title: 'Saved designs for this puzzle', onchange: (e) => switchSlot(Number(e.target.value)) },
+        slots.list.map((x, i) => h('option', { value: String(i) }, `${x.name}${x.score ? ` · ${x.score.cycles} cyc` : ''}`)),
+      );
+      select.value = String(slots.active);
+      slotBox.replaceChildren(select);
+      slotDelBtn.disabled = slots.list.length < 2;
+      slotNewBtn.disabled = slotCopyBtn.disabled = slots.list.length >= MAX_SLOTS;
+      renderSlotHint();
+    }
+
+    function renderSlotHint() {
+      const slot = activeSlot();
+      const sc = slot && slot.score;
+      slotHint.textContent = !sc ? 'Not solved with this design yet.' : sc.hash === designHash(design) ? `Solved: ${scoreText(sc)}` : `Changed since it solved (${scoreText(sc)})`;
     }
 
     // ---------------------------------------------------------------- undo / redo
@@ -893,7 +1066,7 @@ WorkGames.registerGame('atom-works', {
 
     // ================================================================ DOM
     const canvas = h('canvas', { class: 'aw-board' });
-    const g = canvas.getContext('2d');
+    let g = canvas.getContext('2d'); // swapped for an offscreen one while recording a GIF
     const titleEl = h('h2', { class: 'aw-title' });
     const textEl = h('p', { class: 'aw-text' });
     const goalEl = h('div', { class: 'aw-goal' });
@@ -909,6 +1082,12 @@ WorkGames.registerGame('atom-works', {
     const undoBtn = h('button', { class: 'aw-ctrl', type: 'button', onclick: () => undo(), title: 'Undo (Ctrl+Z)' }, '↶');
     const redoBtn = h('button', { class: 'aw-ctrl', type: 'button', onclick: () => redo(), title: 'Redo (Ctrl+Y)' }, '↷');
     const clearBtn = h('button', { class: 'aw-ctrl aw-ctrl--danger', type: 'button', onclick: () => clearDesign(), title: 'Remove every part (undoable)' }, 'Clear');
+    const slotBox = h('div', { class: 'aw-slotbox' });
+    const slotHint = h('p', { class: 'aw-hint aw-slothint' });
+    const slotNewBtn = h('button', { class: 'aw-ctrl', type: 'button', onclick: () => addSlot(false), title: 'Start another, empty design for this puzzle' }, 'New');
+    const slotCopyBtn = h('button', { class: 'aw-ctrl', type: 'button', onclick: () => addSlot(true), title: 'Copy this design into a new slot, to try a variation' }, 'Copy');
+    const slotDelBtn = h('button', { class: 'aw-ctrl aw-ctrl--danger', type: 'button', onclick: () => deleteSlot(), title: 'Delete this design (asks first)' }, 'Delete');
+    const gifBtn = h('button', { class: 'aw-ctrl aw-ctrl--gif', type: 'button', onclick: () => makeGif(), title: 'Replay this design from the start and save it as an animated GIF' }, 'GIF');
     const side = h(
       'aside',
       { class: 'aw-side' },
@@ -921,6 +1100,17 @@ WorkGames.registerGame('atom-works', {
       h('div', { class: 'aw-runrow' }, runBtn),
       h('div', { class: 'aw-ctrls' }, backBtn, stepBtn, finishBtn, resetBtn, speedBtn),
       statusEl,
+      h('h3', { class: 'aw-sub' }, 'Designs'),
+      h('div', { class: 'aw-slotrow' }, slotBox, gifBtn),
+      h(
+        'div',
+        { class: 'aw-ctrls aw-ctrls--tight' },
+        slotNewBtn,
+        slotCopyBtn,
+        h('button', { class: 'aw-ctrl', type: 'button', onclick: () => renameSlot(), title: 'Rename this design' }, 'Rename'),
+        slotDelBtn,
+      ),
+      slotHint,
       h(
         'div',
         { class: 'aw-ctrls' },
@@ -1328,6 +1518,9 @@ WorkGames.registerGame('atom-works', {
       const prev = storage.get(`best:${puzzle.id}`, null);
       const best = prev ? { cycles: Math.min(prev.cycles, result.cycles), cost: Math.min(prev.cost, result.cost), area: Math.min(prev.area, result.area) } : result;
       storage.set(`best:${puzzle.id}`, best);
+      activeSlot().score = { ...result, hash: designHash(design) };
+      saveSlots();
+      renderSlots();
       if (!puzzle.lab) {
         const solvedSet = new Set(storage.get('solved', []));
         solvedSet.add(puzzle.id);
@@ -1344,10 +1537,11 @@ WorkGames.registerGame('atom-works', {
           ['Cost', `${result.cost}${mark('cost')}`],
           ['Area', `${result.area}${mark('area')}`],
         ],
-        content: h('p', { class: 'aw-best' }, `Your bests: ${best.cycles} cycles · ${best.cost} cost · ${best.area} area`),
+        content: h('p', { class: 'aw-best' }, `Your bests: ${best.cycles} cycles · ${best.cost} cost · ${best.area} area. Saved as the score of “${activeSlot().name}”.`),
         buttons: [
           ...(next ? [{ label: `Next: ${next.name}`, primary: true, onClick: () => loadPuzzle(next) }] : []),
           { label: 'Keep improving', primary: !next, onClick: () => (overlay.hide(), stopSim()) },
+          { label: 'Save as GIF', onClick: () => makeGif() },
           ...(puzzle.lab ? [{ label: 'New lab puzzle', onClick: () => showLab(puzzle.settings) }] : []),
           { label: 'All puzzles', onClick: showPuzzles },
         ],
@@ -1365,28 +1559,17 @@ WorkGames.registerGame('atom-works', {
       zoomBar.hidden = !p.lab;
       cam.fit = true;
       storage.set('last', p.id);
-      const saved = storage.get(`sol:${p.id}`, null);
-      const ok = saved && Array.isArray(saved.arms) && Array.isArray(saved.glyphs) && Array.isArray(saved.tracks);
-      design = ok ? saved : { arms: [], glyphs: [], tracks: [] };
-      for (const arm of design.arms) arm.prog = Array.from({ length: STEPS }, (_, i) => (arm.prog && arm.prog[i]) || '');
-      // Drop anything a changed puzzle layout has made invalid.
-      const reserved = reservedCells();
-      const clear = (cells) => cells.every(([q, r]) => inBoard(q, r) && !reserved.has(key(q, r)));
-      design.arms = design.arms.filter((a) => PARTS[a.type] && clear([[a.q, a.r]]));
-      design.glyphs = design.glyphs.filter((gl) => PARTS[gl.type] && clear(glyphCells(gl)));
-      design.tracks = design.tracks.filter((t) => Array.isArray(t.cells) && clear(t.cells));
+      if (gifJob) gifJob.cancelled = true;
+      slots = readSlots(p);
+      slotUndo.clear();
+      openSlot();
       sim = null;
       history = [];
       running = false;
-      selected = null;
-      placing = null;
-      cursor = null;
-      trackDraft = null;
       message = '';
-      undoStack = [];
-      redoStack = [];
       overlay.hide();
       resize();
+      renderSlots();
       render();
     }
 
@@ -1440,6 +1623,8 @@ WorkGames.registerGame('atom-works', {
         ['Edit steps', 'Insert adds a step · Shift+Delete removes one · Ctrl+C / Ctrl+V copy an arm’s program'],
         ['Run', 'Space run/pause · S step · Shift+S step back · Ctrl+Enter finish · Esc reset'],
         ['Undo', 'Ctrl+Z · Ctrl+Y redo'],
+        ['Designs', 'Each puzzle keeps up to 12 designs: New starts an empty one, Copy duplicates the open one so you can try a variation. Each remembers its last solve.'],
+        ['GIF', 'Replays the open design from the start and saves it as an animated GIF to download. Copy puts a still of the last frame on the clipboard.'],
       ];
       const instr = Object.entries(INSTR).map(([k, ins]) => h('li', {}, h('b', { class: `aw-key aw-ins--${ins.cls}` }, k), ins.name));
       overlay.show({
@@ -1960,6 +2145,8 @@ WorkGames.registerGame('atom-works', {
       backBtn.disabled = !sim || !history.length;
       undoBtn.disabled = !!sim || !undoStack.length;
       redoBtn.disabled = !!sim || !redoStack.length;
+      gifBtn.disabled = !design.arms.length || !!gifJob;
+      if (!sim) renderSlotHint();
       const parts = [];
       if (sim) parts.push(h('span', {}, `Cycle ${sim.cycle}`));
       if (message) parts.push(h('span', { class: sim && sim.crash ? 'is-bad' : '' }, message));
@@ -2382,10 +2569,10 @@ WorkGames.registerGame('atom-works', {
 
     function draw() {
       if (!puzzle) return;
-      g.clearRect(0, 0, boardWrap.clientWidth, boardWrap.clientHeight);
+      const vw = viewW || boardWrap.clientWidth;
+      const vh = viewH || boardWrap.clientHeight;
+      g.clearRect(0, 0, vw, vh);
       // Table (only the cells on screen).
-      const vw = boardWrap.clientWidth;
-      const vh = boardWrap.clientHeight;
       const r0 = Math.max(0, Math.floor((-size - oy) / (1.5 * size)));
       const r1 = Math.min(ROWS - 1, Math.ceil((vh + size - oy) / (1.5 * size)));
       const c0 = Math.max(0, Math.floor((-size - ox) / (SQ3 * size) - 1));
@@ -2563,6 +2750,299 @@ WorkGames.registerGame('atom-works', {
         } else if (drag && drag.part && (drag.moved || drag.rot)) {
           drawGhost(dragTarget(hover).turned, drag.part);
         }
+      }
+    }
+
+    // ================================================================ GIF export
+    // Replays the current design from cycle 0 on an offscreen canvas and encodes it with
+    // games/_shared/gif.js. The live board is left alone: the recording's sim, design and view
+    // are swapped in around each batch of frames and swapped back out before anything else runs.
+    const GIF_MAX_W = 640;
+    const GIF_MAX_H = 420;
+    const GIF_MIN_W = 440;
+    const GIF_FOOT = 26;
+    const GIF_MAX_CYCLES = 200;
+    const GIF_BG = '#0b0e15';
+    let viewW = 0; // the view size draw() uses while drawing a GIF frame (0 = the board's)
+    let viewH = 0;
+    let gifJob = null; // { cancelled } while recording
+    let gifUrl = null;
+    let lastGif = null;
+    signal.addEventListener('abort', () => {
+      if (gifJob) gifJob.cancelled = true;
+      if (gifUrl) URL.revokeObjectURL(gifUrl);
+    });
+
+    /** Run fn with a recording's sim, design and view in place of the live ones. */
+    function withRec(rec, fn) {
+      const live = { sim, transition, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history };
+      ({ sim, transition, anim, g, size, ox, oy } = rec);
+      viewW = rec.w;
+      viewH = rec.h;
+      design = rec.design;
+      running = false;
+      try {
+        return fn();
+      } finally {
+        rec.sim = sim;
+        rec.transition = transition;
+        rec.anim = anim;
+        ({ sim, transition, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history } = live);
+      }
+    }
+
+    /** A replay of `snapshot` from the start, drawn with the given view. */
+    function newReplay(snapshot, view) {
+      const rec = { design: snapshot, sim: null, transition: null, anim: 1, sub: 0, ...view };
+      withRec(rec, () => startSim());
+      return rec;
+    }
+
+    /** Move a replay on one frame (F frames per cycle). False once the run is over. */
+    function replayNext(rec, F) {
+      return withRec(rec, () => {
+        if (transition && rec.sub < F) {
+          rec.sub += 1;
+          anim = rec.sub / F;
+          return true;
+        }
+        if (sim.done || sim.crash || sim.cycle >= GIF_MAX_CYCLES) return false;
+        transition = cycle();
+        rec.sub = 1;
+        anim = 1 / F;
+        return true;
+      });
+    }
+
+    // Yield to the page between batches. A message, unlike setTimeout, isn't slowed to once a
+    // second when the tab is in the background.
+    const nextTick = () =>
+      new Promise((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => (channel.port1.close(), resolve());
+        channel.port2.postMessage(0);
+      });
+
+    async function makeGif() {
+      if (gifJob || !puzzle) return;
+      if (!design.arms.length) return flashMsg('Place an arm first.');
+      const problem = programProblem();
+      if (problem) return flashMsg(problem);
+      const job = { cancelled: false };
+      gifJob = job;
+      running = false;
+      render();
+      const bar = h('progress', { class: 'aw-gifbar', max: '1', value: '0' });
+      const label = h('p', { class: 'aw-hint' }, 'Running the design…');
+      overlay.show({
+        kicker: 'Save as GIF',
+        title: 'Recording',
+        text: 'Replaying this design from the start. Your board stays as it is.',
+        content: h('div', {}, bar, label),
+        buttons: [{ label: 'Cancel', onClick: () => ((job.cancelled = true), overlay.hide()) }],
+      });
+      try {
+        await kit.script('games/_shared/gif.js');
+        const res = await recordGif(job, (value, text) => {
+          bar.value = value;
+          label.textContent = text;
+        });
+        if (res && !job.cancelled) showGif(res);
+      } catch (err) {
+        if (!job.cancelled) {
+          overlay.show({
+            title: 'Couldn’t make the GIF',
+            text: String((err && err.message) || err),
+            buttons: [{ label: 'Close', primary: true, onClick: () => overlay.hide() }],
+          });
+        }
+      } finally {
+        if (gifJob === job) gifJob = null;
+        render();
+      }
+    }
+
+    async function recordGif(job, progress) {
+      const snapshot = JSON.parse(JSON.stringify(design));
+      const at = puzzle;
+      const stop = () => job.cancelled || puzzle !== at || signal.aborted;
+      let deadline = performance.now() + 25;
+      const breathe = async () => {
+        if (performance.now() < deadline) return;
+        await nextTick();
+        deadline = performance.now() + 25;
+      };
+
+      // 1. Run it once to learn its length and how far atoms and arms reach (in hex-size units).
+      const unit = { g: h('canvas').getContext('2d'), size: 1, ox: 0, oy: 0, w: 1, h: 1 };
+      const probe = newReplay(snapshot, unit);
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      const see = ([x, y]) => {
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x);
+        y1 = Math.max(y1, y);
+      };
+      const reach = () =>
+        withRec(probe, () => {
+          const t = Math.min(1, anim);
+          sim.arms.forEach((arm, i) => {
+            const pose = armPose(arm, i, t);
+            see(pose.base);
+            for (const off of PARTS[arm.type].grippers) {
+              const a = pose.angle + (off * Math.PI) / 3;
+              see([pose.base[0] + Math.cos(a) * pose.len * SQ3, pose.base[1] + Math.sin(a) * pose.len * SQ3]);
+            }
+          });
+          for (const a of sim.atoms.values()) see(atomPos(a, t));
+        });
+      withRec(probe, () => {
+        const cells = [...puzzle.inputs, ...puzzle.outputs].flatMap(pieceCells);
+        for (const gl of design.glyphs) cells.push(...glyphCells(gl));
+        for (const t of design.tracks) cells.push(...t.cells);
+        for (const a of design.arms) cells.push([a.q, a.r]);
+        for (const [q, r] of cells) see(px(q, r));
+      });
+      reach();
+      while (replayNext(probe, 2)) {
+        reach();
+        await breathe();
+        if (stop()) return null;
+      }
+      const end = probe.sim;
+      const cycles = end.cycle;
+
+      // 2. Frame it: hex size so the whole run fits, plus a caption strip.
+      x0 -= 1.3;
+      x1 += 1.3;
+      y0 -= 1.8; // room for the ONCE / OUT labels above a cell
+      y1 += 1.3;
+      const s = Math.max(5, Math.min(26, GIF_MAX_W / (x1 - x0), GIF_MAX_H / (y1 - y0)));
+      const W = Math.max(GIF_MIN_W, Math.ceil((x1 - x0) * s));
+      const BH = Math.ceil((y1 - y0) * s);
+      const H = BH + GIF_FOOT;
+      const canvas = h('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const view = { g: ctx, size: s, ox: (W - (x1 - x0) * s) / 2 - x0 * s, oy: -y0 * s, w: W, h: BH };
+      const F = cycles <= 40 ? 6 : cycles <= 100 ? 4 : 3; // frames per cycle; a cycle lasts 0.24 s
+      const delay = 24 / F;
+      const goal = at.outputs.reduce((n, o) => n + o.count, 0);
+      const name = at.lab ? at.name : `${PUZZLES.indexOf(at) + 1}. ${at.name}`;
+      const ending = end.done
+        ? { text: `Solved · ${cycles} cycles · ${costOf(snapshot)} cost · ${end.area.size} area`, color: '#46d369' }
+        : end.crash
+          ? { text: `Crashed at cycle ${cycles}: ${end.crash.text}`, color: '#ff6b6b' }
+          : { text: `First ${cycles} cycles (not finished)`, color: '#ffd166' };
+
+      const paint = (rec, last) => {
+        ctx.clearRect(0, 0, W, H);
+        withRec(rec, () => draw());
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = GIF_BG;
+        ctx.fillRect(0, 0, W, BH);
+        ctx.globalCompositeOperation = 'source-over';
+        const made = rec.sim.produced.reduce((n, v) => n + v, 0);
+        const right = last ? ending : { text: `Cycle ${rec.sim.cycle} · made ${made}/${goal}`, color: '#e9ecef' };
+        ctx.fillStyle = '#0f131c';
+        ctx.fillRect(0, BH, W, GIF_FOOT);
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        ctx.fillRect(0, BH, W, 1);
+        ctx.font = '700 12px Arial, sans-serif';
+        ctx.textBaseline = 'middle';
+        const mid = BH + GIF_FOOT / 2 + 1;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = right.color;
+        ctx.fillText(right.text, W - 10, mid);
+        let left = `ATOM WORKS · ${name}`;
+        const room = W - 30 - ctx.measureText(right.text).width;
+        while (left.length > 12 && ctx.measureText(left).width > room) left = `${left.slice(0, -2)}…`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#9aa7bd';
+        ctx.fillText(left, 10, mid);
+        return ctx.getImageData(0, 0, W, H).data;
+      };
+      const total = 1 + cycles * F;
+
+      // 3. Pick the palette from every other frame, then 4. encode every frame.
+      const pal = WorkGames.gif.palette();
+      let rec = newReplay(snapshot, view);
+      let n = 0;
+      let more = true;
+      while (more) {
+        more = replayNext(rec, F);
+        if (n % 2 === 0 || !more) pal.add(paint(rec, !more), 2);
+        n += 1;
+        progress((0.3 * n) / total, `Choosing colours… ${Math.round((100 * n) / total)}%`);
+        await breathe();
+        if (stop()) return null;
+      }
+      const seeds = [GIF_BG, '#0f131c', '#171e2b', '#121824', '#46d369', '#ffd166', '#e9ecef', '#ff4d4d', '#ff6b6b', '#2b3245', '#1d2333', '#9aa7bd', '#ffffff'];
+      seeds.push(...ARM_COLORS, ...Object.values(GLYPH_COLORS));
+      for (const e of Object.values(ELEMENTS)) seeds.push(e.fill, e.text);
+      const enc = WorkGames.gif.encoder(W, H, pal.build(seeds));
+      rec = newReplay(snapshot, view);
+      enc.add(paint(rec, false), 60); // hold the start for a moment
+      n = 1;
+      more = true;
+      while (more) {
+        more = replayNext(rec, F);
+        enc.add(paint(rec, !more), delay);
+        n += 1;
+        progress(0.3 + (0.7 * n) / total, `Encoding frame ${n} of ${total}…`);
+        await breathe();
+        if (stop()) return null;
+      }
+      enc.hold(250); // and the end
+      const blob = enc.finish();
+      const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      return { blob, png, name, w: W, h: H, frames: enc.frames, cycles, done: end.done, crash: !!end.crash, summary: ending.text, fileName: `atom-works-${slug}-${cycles}-cycles.gif` };
+    }
+
+    function showGif(res) {
+      lastGif = res;
+      if (gifUrl) URL.revokeObjectURL(gifUrl);
+      gifUrl = URL.createObjectURL(res.blob);
+      const kb = res.blob.size < 1e6 ? `${Math.max(1, Math.round(res.blob.size / 1024))} KB` : `${(res.blob.size / 1048576).toFixed(1)} MB`;
+      const note = h('p', { class: 'aw-hint aw-gifnote' }, 'Browsers can only copy still pictures, so Copy puts the last frame on the clipboard. To share the animation, download the GIF and attach the file.');
+      overlay.show({
+        kicker: 'GIF ready',
+        title: res.name,
+        text: res.summary,
+        content: h(
+          'div',
+          { class: 'aw-gifbox' },
+          h('img', { class: 'aw-gif', src: gifUrl, width: String(res.w), height: String(res.h), alt: `Replay of the design: ${res.summary}` }),
+          h('p', { class: 'aw-hint' }, `${res.w}×${res.h} · ${res.frames} frames · ${kb}`),
+          note,
+        ),
+        buttons: [
+          { label: 'Download GIF', primary: true, onClick: () => downloadGif(res) },
+          { label: 'Copy still', onClick: () => copyStill(res, note) },
+          { label: 'Close', onClick: () => overlay.hide() },
+        ],
+      });
+    }
+
+    function downloadGif(res) {
+      const a = h('a', { href: gifUrl, download: res.fileName, hidden: true });
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+
+    async function copyStill(res, note) {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === 'undefined') throw new Error('this browser can’t copy pictures');
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': res.png })]);
+        note.textContent = 'Copied the last frame as a picture. For the animation, use Download GIF.';
+      } catch (err) {
+        note.textContent = `Couldn’t copy: ${(err && err.message) || err}. Use Download GIF instead.`;
       }
     }
 
@@ -2831,6 +3311,16 @@ WorkGames.registerGame('atom-works', {
         get design() {
           return design;
         },
+        get slots() {
+          return slots;
+        },
+        get lastGif() {
+          return lastGif;
+        },
+        get recording() {
+          return !!gifJob;
+        },
+        makeGif,
         expandProgram,
         run(maxCycles = 800) {
           if (!startSim()) return { done: false, problem: message };

@@ -17,12 +17,12 @@ Done:
 - [x] 25 puzzles
 - [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
 - [x] Reset (X) walks the arm back one move per cycle (shown faded), the way Opus Magnum does it, not an instant snap home
+- [x] Solution slots: up to 12 designs per puzzle (new, copy, rename, delete), each with its last solve
+- [x] GIF export: replay a design and download it as an animated GIF. Copy gives a still PNG, since browsers can't put an animated GIF on the clipboard
 
 To do:
 
 - [ ] **Score histograms.** After a solve, show where your cycles, cost and area sit. Since everything is offline, this would compare against your own past solves and a few built-in reference scores, not other players.
-- [ ] **Replay / GIF export.** Record a solve and save it as an animated GIF or WebM to share.
-- [ ] **Solution slots.** Keep several designs per puzzle, for example a fast one and a cheap one.
 - [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if atom, skip next") is not built.
 - [ ] **Lab daily seed.** One seed per date, so everyone in the office gets the same puzzle that day.
 - [ ] **Random Lab chemistry.** The generator still only builds H / O / C / N molecules. Let it use sulfur, metals and sparks, as a setting.
