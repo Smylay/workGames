@@ -41,7 +41,7 @@ WorkGames.games = [
     tags: ['Flight combat', 'Roguelite', '3D'],
     players: '1 Player',
     playtime: '5–45 min',
-    controls: 'W/S pitch, A/D turn, Shift boost, Space missile, J or click gun, R special, T target, F flares',
+    controls: 'W/S pitch, A/D roll, Q/E rudder, Shift throttle up, B throttle down and airbrake, Space missile, J or left click gun, right click or T target, R special, F flares',
     isNew: true,
   },
   {

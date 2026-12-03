@@ -19,8 +19,9 @@ WorkGames.registerGame('contrail', {
     const GUN_RATE = 22; // rounds per second
     const GUN_DMG = 4.5;
     const MISSILE = { range: 3000, cone: 0.5, lockTime: 0.35, dmg: 100, speed: 560, turn: 1.4, life: 6.5, reload: 1.6 };
-    const ENEMY_MISSILE = { speed: 470, turn: 1.35, dmg: 30, life: 7.5, range: 2700 };
-    const SAM_MISSILE = { speed: 430, turn: 1.2, dmg: 38, life: 9, range: 4300 };
+    const ENEMY_MISSILE = { speed: 470, turn: 0.8, dmg: 30, life: 7.5, range: 2700 };
+    const ALLY_MISSILE_TURN = 1.35; // wingmen's missiles keep the old, sharper tracking
+    const SAM_MISSILE = { speed: 430, turn: 0.85, dmg: 38, life: 9, range: 4300 };
     const FLARE_RECHARGE = 9;
     const OUT_OF_AREA_TIME = 10;
 
@@ -1205,80 +1206,82 @@ WorkGames.registerGame('contrail', {
     const keysDown = (...codes) => keys.isDown(...codes);
     const mouse = { gun: false, fire: false };
     let autopilot = false; // debug/test: the player flies itself
+    let debugStick = null; // debug/test: { pitch, roll, yaw } in -1..1 instead of the keyboard
+    // Throttle: it stays where you leave it. Shift opens it, B closes it and airbrakes.
+    // Above AB_ZONE is afterburner, which burns the boost gauge.
+    const AB_ZONE = 0.85;
+    const CRUISE_THROTTLE = 0.7;
+
+    /** Swing the nose towards a direction without changing the roll (used on the player). */
+    function nudgeNose(u, dir, rate, dt) {
+      const ang = Math.acos(clamp(u.fwd.dot(dir), -1, 1));
+      tmpV2.crossVectors(u.fwd, dir);
+      if (ang < 1e-4 || tmpV2.lengthSq() < 1e-8) return;
+      tmpQ.setFromAxisAngle(tmpV2.normalize(), Math.min(ang, rate * dt));
+      u.quat.premultiply(tmpQ).normalize();
+      syncAxes(u);
+    }
 
     function flyPlayer(dt) {
       const u = player;
       if (u.gone) return;
       if (u.dying) return fallDown(u, dt);
       const st = stats;
-      let pitch = 0;
-      let turn = 0;
-      let yaw = 0;
-      let boost = keysDown('ShiftLeft', 'ShiftRight');
-      let brake = keysDown('KeyZ');
       const up = keysDown('KeyW', 'ArrowUp');
       const down = keysDown('KeyS', 'ArrowDown');
-      pitch = prefs.pitch === 'flight' ? (down ? 1 : 0) - (up ? 1 : 0) : (up ? 1 : 0) - (down ? 1 : 0);
-      turn = (keysDown('KeyD', 'ArrowRight') ? 1 : 0) - (keysDown('KeyA', 'ArrowLeft') ? 1 : 0);
-      yaw = (keysDown('KeyE') ? 1 : 0) - (keysDown('KeyQ') ? 1 : 0);
+      let pitch = prefs.pitch === 'flight' ? (down ? 1 : 0) - (up ? 1 : 0) : (up ? 1 : 0) - (down ? 1 : 0);
+      let roll = (keysDown('KeyD', 'ArrowRight') ? 1 : 0) - (keysDown('KeyA', 'ArrowLeft') ? 1 : 0);
+      let yaw = (keysDown('KeyE') ? 1 : 0) - (keysDown('KeyQ') ? 1 : 0);
+      let brake = keysDown('KeyB');
+      if (debugStick) ({ pitch = 0, roll = 0, yaw = 0 } = debugStick);
+      if (keysDown('ShiftLeft', 'ShiftRight')) u.throttle = Math.min(1, u.throttle + dt * 0.7);
+      if (brake) u.throttle = Math.max(0, u.throttle - dt * 0.9);
       if (autopilot) {
         const a = autopilotSteer(dt);
-        boost = a.boost;
+        u.throttle = a.boost ? 1 : CRUISE_THROTTLE;
         brake = false;
         steer(u, a.dir, 1.25 * st.turn, dt);
-        pitch = 0;
-        turn = 0;
-        yaw = 0;
+        pitch = roll = yaw = 0;
       }
-      u.boosting = boost && u.boost > 0.02;
+      const burner = u.throttle > AB_ZONE;
+      u.boosting = burner && !brake && u.boost > 0;
+      u.braking = brake;
       const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.6, 1.1);
       if (!autopilot) {
-        u.pitchRate += (pitch * 1.3 * man - u.pitchRate) * Math.min(1, dt * 7);
-        u.turnRate = (u.turnRate || 0) + (turn * 0.8 * man - (u.turnRate || 0)) * Math.min(1, dt * 6);
-        u.yawRate = (u.yawRate || 0) + (yaw * 0.32 - (u.yawRate || 0)) * Math.min(1, dt * 6);
-        syncAxes(u);
-        // Pitch about the wings, turn about the world's vertical, rudder about the roof.
+        // Fully manual: pitch about the wings, roll about the nose, rudder about the roof.
+        // Nothing levels the wings for you: to turn, roll towards the turn and pull.
+        u.pitchRate += (pitch * 1.35 * man - u.pitchRate) * Math.min(1, dt * 7);
+        u.rollRate += (roll * 2.6 * (0.6 + 0.4 * st.turn) - u.rollRate) * Math.min(1, dt * 8);
+        u.yawRate += (yaw * 0.32 - u.yawRate) * Math.min(1, dt * 6);
         tmpQ.setFromAxisAngle(LOCAL_RIGHT, u.pitchRate * dt);
+        u.quat.multiply(tmpQ);
+        tmpQ.setFromAxisAngle(LOCAL_FWD, u.rollRate * dt);
         u.quat.multiply(tmpQ);
         tmpQ.setFromAxisAngle(LOCAL_UP, -u.yawRate * dt);
         u.quat.multiply(tmpQ);
-        tmpQ.setFromAxisAngle(UP, -u.turnRate * dt);
-        u.quat.premultiply(tmpQ);
-        // Bank towards the turn; level out when the stick is centred (not mid-loop).
-        syncAxes(u);
-        tmpV.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
-        if (Math.abs(u.fwd.y) < 0.93 && (turn !== 0 || Math.abs(pitch) < 0.3)) {
-          const bank = Math.atan2(-tmpV.y, u.up.y);
-          const want = turn * 1.1;
-          const rollRate = clamp((want - bank) * 3.2, -3, 3);
-          tmpQ.setFromAxisAngle(LOCAL_FWD, rollRate * dt);
-          u.quat.multiply(tmpQ);
-        }
         u.quat.normalize();
         syncAxes(u);
       }
       // Ceiling: push the nose down.
-      if (u.pos.y > CEILING && u.fwd.y > 0) {
-        tmpV.set(u.fwd.x, 0, u.fwd.z).normalize();
-        steer(u, tmpV, 0.8, dt);
-      }
-      // Speed: cruise, boost or brake; diving speeds you up, climbing slows you down.
-      const cruise = 250 * st.speed;
-      const target = u.boosting ? 390 * st.speed : brake ? 165 : cruise;
-      const accel = u.speed < target ? (u.boosting ? 140 : 60) : brake ? 150 : 70;
+      if (u.pos.y > CEILING && u.fwd.y > 0) nudgeNose(u, tmpV.set(u.fwd.x, 0, u.fwd.z).normalize(), 0.8, dt);
+      // Speed follows the throttle; diving speeds you up, climbing slows you down.
+      const idle = 140 * st.speed;
+      const mil = 280 * st.speed;
+      const target = u.boosting ? 390 * st.speed : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
+      const accel = u.speed < target ? (u.boosting ? 140 : 60) : brake ? 160 : 55;
       u.speed += clamp(target - u.speed, -accel * dt, accel * dt);
       u.speed -= u.fwd.y * 85 * dt;
       u.speed = clamp(u.speed, 115, 560);
+      // The gauge only refills with the throttle out of the afterburner zone.
       if (u.boosting) u.boost = Math.max(0, u.boost - dt / st.boostDur);
-      else u.boost = Math.min(1, u.boost + dt * st.boostRegen);
+      else if (!burner) u.boost = Math.min(1, u.boost + dt * st.boostRegen);
       if (u.speed < 130) {
         // Too slow: the nose drops.
-        tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize();
-        steer(u, tmpV, 0.6, dt);
+        nudgeNose(u, tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize(), 0.6, dt);
       }
       u.vel.copy(u.fwd).multiplyScalar(u.speed);
       u.pos.addScaledVector(u.vel, dt);
-      u.g = Math.abs(u.pitchRate) + Math.abs(u.turnRate || 0) * 0.6;
+      u.g = Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5;
       // Field repair mod.
       if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
       // The ground and the sea.
@@ -1483,7 +1486,7 @@ WorkGames.registerGame('contrail', {
         const slow = tg === player ? stats.stealth * stats.jam : 1;
         u.ai.lock += dt / slow;
         if (u.ai.lock > 1.1) {
-          launchMissile(u, tg, { speed: ENEMY_MISSILE.speed, turn: ENEMY_MISSILE.turn * (0.85 + u.skill * 0.25), dmg: red ? ENEMY_MISSILE.dmg : 90, life: ENEMY_MISSILE.life, kind: red ? 'enemy' : 'ally' });
+          launchMissile(u, tg, { speed: ENEMY_MISSILE.speed, turn: (red ? ENEMY_MISSILE.turn : ALLY_MISSILE_TURN) * (0.85 + u.skill * 0.25), dmg: red ? ENEMY_MISSILE.dmg : 90, life: ENEMY_MISSILE.life, kind: red ? 'enemy' : 'ally' });
           u.ai.lock = 0;
           u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? 1 : 1 / wingBoost) + Math.random() * 3;
           if (!red && Math.random() < 0.35) radio(u.name, 'Fox two!');
@@ -1577,6 +1580,7 @@ WorkGames.registerGame('contrail', {
       const from = o.from || owner.pos.clone().addScaledVector(owner.up || UP, -2).addScaledVector(V().crossVectors(owner.up || UP, owner.fwd || LOCAL_FWD).normalize(), (owner.pylon = -(owner.pylon || 1)) * 4);
       const mesh = new THREE.Mesh(missileGeo, missileMat);
       entityGroup.add(mesh);
+      const hostile = o.kind === 'enemy' || o.kind === 'sam';
       const m = {
         pos: from,
         dir: (o.dir || owner.fwd).clone(),
@@ -1590,6 +1594,10 @@ WorkGames.registerGame('contrail', {
         team: owner.team,
         target,
         kind: o.kind,
+        // Enemy missiles aim less far ahead and need a closer pass to go off, so a well-timed
+        // hard break (missile on your beam, then pull as it closes) beats most of them.
+        lead: o.lead !== undefined ? o.lead : hostile ? 0.5 : 1,
+        fuse: o.fuse !== undefined ? o.fuse : hostile ? 8 : 16, // proximity fuse beyond the target's radius
         trail: 0,
         mesh,
         seen: new Set(),
@@ -1628,12 +1636,13 @@ WorkGames.registerGame('contrail', {
         else if (tg) {
           const dist = tg.pos.distanceTo(m.pos);
           const tgo = clamp(dist / Math.max(200, m.speed), 0, 3);
-          tmpV.copy(tg.pos).addScaledVector(tg.vel, tgo).sub(m.pos).normalize();
+          tmpV.copy(tg.pos).addScaledVector(tg.vel, tgo * m.lead).sub(m.pos).normalize();
           const ang = Math.acos(clamp(m.dir.dot(tmpV), -1, 1));
           if (ang > 1.45 && m.armed < 0) {
             m.target = null; // overshot: it can't turn back
             if (m.owner === player) sortie.mout.lost += 1;
             if (m.owner === player && tg.alive) say('Missed', '#c9d1d9', 1);
+            if (tg === player) say('Evaded', '#46d369', 1);
           } else if (ang > 1e-4) {
             tmpV2.crossVectors(m.dir, tmpV).normalize();
             m.dir.applyAxisAngle(tmpV2, Math.min(ang, (m.armed > 0 ? 0.3 : 1) * m.turn * dt)).normalize();
@@ -1654,7 +1663,7 @@ WorkGames.registerGame('contrail', {
         if (m.armed <= 0) {
           for (const u of units) {
             if (!u.alive || u.dying || u.team === m.team || u === m.dodgedBy) continue;
-            const fuse = u.radius + (u === m.target ? 16 : 6);
+            const fuse = u.radius + (u === m.target ? m.fuse : 6);
             if (segDist(prev, m.pos, u.pos) < fuse) {
               // Aces usually jink out of missiles that come at them from the front.
               if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && Math.random() < 0.35 + 0.5 * u.skill) {
@@ -2178,7 +2187,7 @@ WorkGames.registerGame('contrail', {
       const start = V(0, 1600, -7600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { boost: 1, missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, turnRate: 0, yawRate: 0, g: 0 });
+      Object.assign(player, { boost: 1, missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -2691,6 +2700,44 @@ WorkGames.registerGame('contrail', {
         }
       }
 
+      // Horizon line, so you can tell which way is up with nothing levelling the wings.
+      // Any point level with the camera projects onto the horizon, whatever its distance.
+      if (p.alive && Math.abs(camFwd.y) < 0.97) {
+        const hd = tmpV2.set(camFwd.x, 0, camFwd.z).normalize();
+        const c = toScreen(tmpV.copy(camera.position).addScaledVector(hd, 1000), w, hh);
+        const r = c && toScreen(tmpV.copy(camera.position).addScaledVector(hd, 1000).add(V(-hd.z, 0, hd.x).multiplyScalar(300)), w, hh);
+        const g = r && toScreen(tmpV.copy(camera.position).addScaledVector(hd, 1000).add(V(0, -300, 0)), w, hh);
+        if (g) {
+          let dx = r.x - c.x;
+          let dy = r.y - c.y;
+          const len = Math.hypot(dx, dy) || 1;
+          dx /= len;
+          dy /= len;
+          // Ticks point at the ground: upside down, they point up the screen.
+          let nx = -dy;
+          let ny = dx;
+          if (nx * (g.x - c.x) + ny * (g.y - c.y) < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          const gap = small ? 34 : 50;
+          const seg = small ? 46 : 80;
+          hg.strokeStyle = 'rgba(70, 211, 105, 0.6)';
+          hg.lineWidth = 1.5;
+          hg.beginPath();
+          for (const sgn of [-1, 1]) {
+            const ax = c.x + dx * gap * sgn;
+            const ay = c.y + dy * gap * sgn;
+            const bx2 = c.x + dx * (gap + seg) * sgn;
+            const by2 = c.y + dy * (gap + seg) * sgn;
+            hg.moveTo(ax, ay);
+            hg.lineTo(bx2, by2);
+            hg.lineTo(bx2 + nx * 7, by2 + ny * 7);
+          }
+          hg.stroke();
+        }
+      }
+
       // Nose marker.
       if (p.alive) {
         const nose = toScreen(tmpV.copy(p.pos).addScaledVector(p.fwd, 1500), w, hh);
@@ -2726,6 +2773,23 @@ WorkGames.registerGame('contrail', {
       const midY = hh / 2;
       hudText(`${spd}`, w / 2 - (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'right', 700);
       hudText('KM/H', w / 2 - (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'right');
+      // Throttle gauge: a vertical bar beside the speed, with the afterburner zone marked.
+      const tx = w / 2 - (small ? 90 : 150) + 8;
+      const th = 64;
+      const ty = midY - th / 2;
+      hg.fillStyle = 'rgba(0,0,0,0.4)';
+      hg.fillRect(tx, ty, 5, th);
+      hg.fillStyle = p.boosting ? HUD_BLUE : p.throttle > AB_ZONE ? HUD_AMBER : HUD_GREEN;
+      hg.fillRect(tx, ty + th * (1 - p.throttle), 5, th * p.throttle);
+      hg.strokeStyle = 'rgba(255,255,255,0.45)';
+      hg.lineWidth = 1;
+      hg.strokeRect(tx + 0.5, ty + 0.5, 4, th - 1);
+      hg.beginPath();
+      hg.moveTo(tx - 2, ty + th * (1 - AB_ZONE) + 0.5);
+      hg.lineTo(tx + 7, ty + th * (1 - AB_ZONE) + 0.5);
+      hg.stroke();
+      const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : p.throttle > AB_ZONE ? 'AB EMPTY' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
+      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking || (p.throttle > AB_ZONE && !p.boosting) ? HUD_AMBER : HUD_GREEN, 9, 'right');
       hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
       hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
 
@@ -3152,7 +3216,7 @@ WorkGames.registerGame('contrail', {
       (e) => {
         if (state !== 'flying') return;
         if (e.button === 0) mouse.gun = true;
-        else if (e.button === 2) pendingFire = true;
+        else if (e.button === 2) cycleTarget();
       },
       { signal },
     );
@@ -3611,14 +3675,16 @@ WorkGames.registerGame('contrail', {
     function showHelp(back) {
       const rows = [
         ['W / S or ↑ / ↓', prefs.pitch === 'flight' ? 'Nose down / pull up' : 'Pull up / nose down'],
-        ['A / D or ← / →', 'Bank and turn'],
+        ['A / D or ← / →', 'Roll left / right (roll, then pull to turn)'],
         ['Q / E', 'Rudder (fine aim)'],
-        ['Shift / Z', 'Afterburner / airbrake'],
-        ['Space or right click', 'Fire missile or special'],
+        ['Shift (hold)', 'Open the throttle. It stays put; the top is afterburner'],
+        ['B (hold)', 'Close the throttle and airbrake'],
+        ['Space', 'Fire missile or special'],
         ['J or left click (hold)', 'Gun'],
         ['R', 'Switch missiles / special'],
-        ['T', 'Next target'],
+        ['T or right click', 'Next target'],
         ['F', 'Flares (spoof missiles locked on you)'],
+        ['MISSILE warning', 'Turn so it comes from the side, then break hard as it closes in'],
         ['C', 'Chase or nose camera'],
         ['P or Esc', 'Pause · M mutes'],
       ];
@@ -3757,6 +3823,20 @@ WorkGames.registerGame('contrail', {
         },
         set autopilot(v) {
           autopilot = v;
+        },
+        /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
+        set stick(v) {
+          debugStick = v;
+        },
+        /** Fire an enemy ('enemy') or SAM ('sam') missile at the player from a world position. */
+        shootAtPlayer(from, kind = 'enemy', o = {}) {
+          const P = kind === 'sam' ? SAM_MISSILE : ENEMY_MISSILE;
+          const pos = V(from[0], from[1], from[2]);
+          const shooter = units.find((u) => u.team === 'red' && u.alive) || { team: 'red', pos };
+          const dir = tmpV.copy(player.pos).sub(pos).normalize().clone();
+          const m = launchMissile(shooter, player, { speed: P.speed, turn: P.turn, dmg: P.dmg, life: P.life, kind, from: pos, dir, ...o });
+          if (kind !== 'sam') m.speed = 260; // launched from a fighter, not from the ground
+          return missiles.length;
         },
         set god(v) {
           godMode = v;
