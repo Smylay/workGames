@@ -766,7 +766,7 @@ WorkGames.registerGame('ruin-runner', {
       camYaw += diff * blend;
       const fx = -Math.sin(camYaw);
       const fz = -Math.cos(camYaw);
-      const dying = state === 'dying' && run.death.kind === 'fell';
+      const dying = state === 'dying' && run.death && run.death.kind === 'fell';
       // Lift the camera while the boulder is close so it never blocks the view.
       const lift = (1 - Math.min(1, Math.max(0, run.chase) * 2)) * 1.6;
       const want = tmp.set(x - fx * 6.5, (dying ? 3.6 : 3.4 + lift + run.y * 0.4), z - fz * 6.5);
@@ -859,12 +859,16 @@ WorkGames.registerGame('ruin-runner', {
         const r = run;
         const seg = curSeg();
         if (seg.len - r.s < Math.max(14, r.speed * 0.6) && !r.queuedTurn) steer(seg.turn);
+        // Walls the runner is level with, or will be before a lane change finishes: don't cross their lanes yet.
+        const crossTime = (LANE_W * 2) / 14;
+        const close = seg.obstacles.filter((o) => o.kind === 'wall' && o.s - r.s > -(o.len / 2 + 0.5) && o.s - r.s < o.len / 2 + 0.5 + r.speed * crossTime);
+        const pathClear = (to) => close.every((o) => !o.lanes.some((l) => l !== r.lane && l >= Math.min(r.lane, to) && l <= Math.max(r.lane, to)));
         for (const o of seg.obstacles) {
           const d = o.s - r.s;
           if (d < -1 || d > r.speed * 0.9 + 6) continue;
           if (o.kind === 'wall' && o.lanes.includes(r.lane)) {
-            const free = [0, 1, 2].filter((l) => !o.lanes.includes(l)).sort((a, b) => Math.abs(a - r.lane) - Math.abs(b - r.lane));
-            r.lane = free[0];
+            const free = [0, 1, 2].filter((l) => !o.lanes.includes(l) && pathClear(l)).sort((a, b) => Math.abs(a - r.lane) - Math.abs(b - r.lane));
+            if (free.length) r.lane = free[0];
           }
           if ((o.kind === 'gap' || o.kind === 'roots' || (o.kind === 'rubble' && o.lanes.includes(r.lane))) && d < r.speed * 0.2 + (o.len || 1) / 2 + 0.6 && d > 0) jump();
           if (o.kind === 'beam' && d < r.speed * 0.18 + 0.8 && d > 0) {

@@ -15,6 +15,6 @@
 ## Workflow
 
 - One branch and one PR per game or feature, branched from `origin/main`. The owner merges.
-- Test in headless Chromium with Playwright against `file://…/index.html`, the same way the user opens it. Check for page errors and external requests, and take screenshots of new UI.
-- Atom Works: every puzzle needs a reference solution that the simulator solves. Run all of them after any engine change.
+- Tests live in `dev/tests/` (see its README). They use headless Chromium against `file://…/index.html`, the same way the user opens it, and fail on page errors or outside requests. Run `node dev/tests/run-all.cjs` before a PR, add or extend a test for what you change, and look at the screenshots of new UI.
+- Atom Works: every puzzle needs a reference solution in `dev/tests/atom-works-solutions.cjs`. `dev/tests/t-atom-works-puzzles.cjs` checks that the simulator solves all of them; run it after any engine change.
 - `ROADMAP.md` is the running to-do list. Read it at the start of a session, and update it in the PR that finishes an item.

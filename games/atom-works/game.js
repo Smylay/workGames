@@ -1589,27 +1589,82 @@ WorkGames.registerGame('atom-works', {
       return pieces;
     }
 
+    const LAB_WORK_GAP = 4; // hex steps from every input atom to the nearest target atom: 3 clear cells to work in
+    const LAB_PIECE_GAP = 3; // hex steps between atoms of different inputs: 2 clear cells
+    const LAB_SEARCH = 18; // how far from the target to look for input spots, in rows and columns
+    // Its own copy of the hex distance, so this section stays self-contained (the tests lift it out to run in Node).
+    const labDist = (a, b) => {
+      const dq = a[0] - b[0];
+      const dr = a[1] - b[1];
+      return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) >> 1;
+    };
+
+    /**
+     * Put the target in the middle of the table and each input at the nearest free spot to it,
+     * filling the left side first. Integer maths and a fixed search order, so it is deterministic.
+     */
+    function layoutLab(mol, pieces) {
+      const x2 = ([q, r]) => 2 * q + r; // horizontal position in half-cells
+      const midRow = LAB_ROWS >> 1;
+      const midX2 = LAB_COLS; // the middle column, in half-cells
+      const trs = mol.atoms.map((a) => a[1]);
+      const txs = mol.atoms.map(x2);
+      const or = midRow - ((Math.min(...trs) + Math.max(...trs)) >> 1);
+      const oq = (midX2 - or - ((Math.min(...txs) + Math.max(...txs)) >> 1)) >> 1;
+      const target = mol.atoms.map(([q, r]) => [oq + q, or + r]);
+      const targetX2Sum = Math.min(...target.map(x2)) + Math.max(...target.map(x2));
+      const targetRow2 = Math.min(...target.map((c) => c[1])) + Math.max(...target.map((c) => c[1]));
+      const onBoard = ([q, r]) => r >= 0 && r < LAB_ROWS && q + (r >> 1) >= 0 && q + (r >> 1) < LAB_COLS;
+      const distMemo = new Map();
+      const distToTarget = (c) => {
+        const k = key(c[0], c[1]);
+        if (!distMemo.has(k)) distMemo.set(k, Math.min(...target.map((t) => labDist(c, t))));
+        return distMemo.get(k);
+      };
+      const blocked = new Set(); // cells too close to an input already placed
+      const inputs = [];
+      for (const p of pieces) {
+        let best = null;
+        for (let r = midRow - LAB_SEARCH; r <= midRow + LAB_SEARCH; r++) {
+          for (let col = (LAB_COLS >> 1) - LAB_SEARCH; col <= (LAB_COLS >> 1) + LAB_SEARCH; col++) {
+            const q = col - (r >> 1);
+            const cells = p.atoms.map(([dq, dr]) => [q + dq, r + dr]);
+            if (!cells.every(onBoard) || cells.some((c) => blocked.has(key(c[0], c[1])))) continue;
+            const d = Math.min(...cells.map(distToTarget));
+            if (d < LAB_WORK_GAP) continue;
+            // Nearest first; the right-hand side counts as two steps further; then level with the target, then left, then top.
+            const right = Math.min(...cells.map(x2)) + Math.max(...cells.map(x2)) > targetX2Sum ? 2 : 0;
+            const level = Math.abs(Math.min(...cells.map((c) => c[1])) + Math.max(...cells.map((c) => c[1])) - targetRow2);
+            const score = [d + right, level, x2([q, r]), r];
+            if (!best || lexLess(score, best.score)) best = { q, r, cells, score };
+          }
+        }
+        for (const c of best.cells) for (const [bq, br] of ringCells(c, LAB_PIECE_GAP - 1)) blocked.add(key(bq, br));
+        inputs.push({ q: best.q, r: best.r, atoms: p.atoms, bonds: p.bonds });
+      }
+      return { oq, or, inputs };
+    }
+
+    /** True if list a sorts before list b, comparing item by item. */
+    function lexLess(a, b) {
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+      return false;
+    }
+
+    /** Every cell within n steps of c. */
+    function ringCells(c, n) {
+      const out = [];
+      for (let dq = -n; dq <= n; dq++)
+        for (let dr = Math.max(-n, -dq - n); dr <= Math.min(n, -dq + n); dr++) out.push([c[0] + dq, c[1] + dr]);
+      return out;
+    }
+
     /** Build a full Random Lab puzzle (deterministic for the settings). */
     function labPuzzle(settings) {
       const st = normalizeSettings(settings);
       const mol = generateMolecule(st);
       const pieces = generateInputs(st, mol);
-      const axial = (col, row) => [col - (row >> 1), row];
-      // Stack the inputs on the left with clear rows between them, centred on the middle row.
-      const spans = pieces.map((p) => {
-        const rs = p.atoms.map((a) => a[1]);
-        return [Math.min(...rs), Math.max(...rs)];
-      });
-      const total = spans.reduce((s, [a, b]) => s + (b - a + 1), 0) + 3 * (pieces.length - 1);
-      let row = Math.floor(LAB_ROWS / 2 - total / 2);
-      const inputs = pieces.map((p, i) => {
-        const [lo, hi] = spans[i];
-        const anchorRow = row - lo;
-        row += hi - lo + 1 + 3;
-        const [q, r] = axial(28, anchorRow);
-        return { q, r, atoms: p.atoms, bonds: p.bonds };
-      });
-      const [oq, or] = axial(48, LAB_ROWS / 2);
+      const { oq, or, inputs } = layoutLab(mol, pieces);
       const elements = [...new Set(mol.atoms.map((a) => a[2]))].join(' ');
       return {
         id: `lab:${labCode(st)}`,

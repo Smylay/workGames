@@ -1,0 +1,42 @@
+# Regression tests
+
+These are browser tests for development only. Playing the games never needs any of this, and nothing in `index.html` loads it.
+
+Each test opens `index.html` straight from disk in headless Chromium, the same way players open it. It plays or pokes one game and fails on any of these:
+
+- a console error;
+- a page error;
+- an outside network request;
+- a thrown check.
+
+## Run
+
+You need Node 18+ and Playwright with its Chromium:
+
+```
+npm install --no-save playwright
+npx playwright install chromium
+node dev/tests/run-all.cjs              # everything (about 10 minutes)
+node dev/tests/run-all.cjs atom lab     # only files with "atom" or "lab" in the name
+node dev/tests/t-atom-works-puzzles.cjs # one test
+```
+
+`npm install` here only downloads Playwright into `node_modules/`, which git ignores. It changes nothing in the game.
+
+Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test saves `<name>-FAILED.png`. Look at the screenshots after a UI change: a test can pass and still look wrong.
+
+## What's here
+
+| File | Covers |
+| --- | --- |
+| `harness.cjs` | Shared `run(name, fn, options)` helper plus `sleep()` |
+| `run-all.cjs` | Runs every `t-*.cjs` and prints a pass/fail table |
+| `atom-works-solutions.cjs` | A reference solution for each of the 25 Atom Works puzzles |
+| `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
+| `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette |
+| `t-random-lab*.cjs` | Random Lab: validity across 1,134 settings, the same puzzle in the browser and in Node, inputs near the target, pan and zoom |
+| other `t-*.cjs` | One or two per game, named after it |
+
+Atom Works and some other games expose test hooks (for example `window.__atomWorks`) only when the URL has `?debug`. Tests pass `{ query: '?debug' }` to use them.
+
+After you change Atom Works puzzles or the simulator, run `t-atom-works-puzzles.cjs`. It fails if any puzzle stops being solvable by its reference solution.
