@@ -33,6 +33,18 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'swarmbreak',
+    title: 'Swarmbreak',
+    description:
+      'Hundreds of small creatures flood the roads towards your base, with armoured brutes in among them. Line the route with chainguns, flamers, mortars and lightning, and grind the swarm into goo. Campaign, Endless and a roguelite Swarm Run.',
+    genre: 'arcade',
+    tags: ['Tower defence', 'Horde', 'Roguelite'],
+    players: '1 Player',
+    playtime: '5–30 min',
+    controls: 'Click a tower (or 1–6) then an open tile to build. Click a tower to upgrade (U), change targeting (T) or sell (Delete). Space sends the next wave, F speed, P or Esc pause',
+    isNew: true,
+  },
+  {
     id: 'contrail',
     title: 'Contrail',
     description:
