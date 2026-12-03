@@ -46,7 +46,17 @@ WorkGames.registerGame('atom-works', {
       C: { name: 'Carbon', fill: '#495057', text: '#f8f9fa' },
       N: { name: 'Nitrogen', fill: '#4dabf7', text: '#001b33' },
       Z: { name: 'Blank', fill: '#adb5bd', text: '#343a40', label: '?' },
+      S: { name: 'Sulfur', fill: '#ffe066', text: '#3d2e00' },
+      Fe: { name: 'Iron', fill: '#868e96', text: '#101113', metal: true },
+      Cu: { name: 'Copper', fill: '#e8590c', text: '#fff4e6', metal: true },
+      Ag: { name: 'Silver', fill: '#e9ecef', text: '#343a40', metal: true },
+      Au: { name: 'Gold', fill: '#fcc419', text: '#5c3d00', metal: true },
+      Sp: { name: 'Spark', fill: '#fff3bf', text: '#f08c00', label: '✦' },
     };
+    // Metals climb a ladder: a Charger (with a spark) or a Fuser (two of a kind) moves one rung up.
+    const METALS = ['Fe', 'Cu', 'Ag', 'Au'];
+    const nextMetal = (el) => (METALS.indexOf(el) >= 0 ? METALS[METALS.indexOf(el) + 1] : undefined);
+    const PLAIN = ['H', 'O', 'C', 'N', 'S'];
     // Arms carry grippers at these direction offsets. Glyph cells are offsets before rotation.
     const PARTS = {
       arm: { name: 'Arm', cost: 20, kind: 'arm', grippers: [0], info: 'Rotates, grabs and drops. Set its length with [ and ].' },
@@ -60,23 +70,35 @@ WorkGames.registerGame('atom-works', {
       unbonder: { name: 'Unbonder', cost: 10, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'Breaks the bond between two atoms on it.' },
       disposal: { name: 'Disposal', cost: 10, kind: 'glyph', cells: [[0, 0]], info: 'Destroys any molecule dropped on it.' },
       duplicator: { name: 'Duplicator', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'A blank (?) atom on the arrow end becomes a copy of the atom on the “src” end.' },
+      charger: { name: 'Charger', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'A loose spark (✦) on the small end is used up to raise the metal on the big end one rung: Fe → Cu → Ag → Au.' },
+      fuser: { name: 'Fuser', cost: 25, kind: 'glyph', cells: [[0, 0], [1, 0], [0, 1]], info: 'Two loose, unbonded atoms of the same metal on the two top cells fuse into one atom of the next metal on the bottom cell.' },
+      neutralizer: { name: 'Neutralizer', cost: 15, kind: 'glyph', cells: [[0, 0]], info: 'Turns a loose plain atom (H, O, C, N or S) on it into a blank (?), ready for a duplicator.' },
     };
     const INSTR = {
-      R: { name: 'Rotate clockwise', cls: 'rot' },
-      L: { name: 'Rotate counter-clockwise', cls: 'rot' },
-      E: { name: 'Extend (piston)', cls: 'len' },
-      C: { name: 'Retract (piston)', cls: 'len' },
-      G: { name: 'Grab', cls: 'grab' },
-      D: { name: 'Drop', cls: 'drop' },
-      P: { name: 'Pivot held molecule clockwise', cls: 'pivot' },
-      O: { name: 'Pivot held molecule counter-clockwise', cls: 'pivot' },
-      F: { name: 'Track forward', cls: 'track' },
-      B: { name: 'Track back', cls: 'track' },
-      X: { name: 'Reset: drop and return to start', cls: 'reset' },
-      W: { name: 'Wait until a loose atom is under a gripper', cls: 'wait' },
-      V: { name: 'Wait until no loose atom is under a gripper (e.g. until another arm takes it)', cls: 'wait' },
-      Y: { name: 'Repeat everything since the start (or the last X / Y)', cls: 'repeat' },
+      R: { name: 'Rotate clockwise', cls: 'rot', tip: 'Swings the arm one 60° step clockwise around its base. Anything it holds swings with it.' },
+      L: { name: 'Rotate counter-clockwise', cls: 'rot', tip: 'Swings the arm one 60° step counter-clockwise around its base. Anything it holds swings with it.' },
+      E: { name: 'Extend', cls: 'len', tip: 'Pistons only. Pushes the gripper one cell further out (up to length 3), carrying whatever it holds.' },
+      C: { name: 'Retract', cls: 'len', tip: 'Pistons only. Pulls the gripper one cell back in (down to length 1), carrying whatever it holds.' },
+      G: { name: 'Grab', cls: 'grab', tip: 'Every gripper with an atom under it grabs that atom. Everything bonded to it moves along with the arm from now on.' },
+      D: { name: 'Drop', cls: 'drop', tip: 'Lets go of everything. A dropped molecule that exactly matches an output is delivered at the end of the cycle.' },
+      P: { name: 'Pivot clockwise', cls: 'pivot', tip: 'Turns the held molecule 60° clockwise around the gripper. The arm itself doesn’t move.' },
+      O: { name: 'Pivot counter-clockwise', cls: 'pivot', tip: 'Turns the held molecule 60° counter-clockwise around the gripper. The arm itself doesn’t move.' },
+      F: { name: 'Track forward', cls: 'track', tip: 'Moves the arm’s base one cell forward along its track (in the direction it was drawn). On a loop it wraps around.' },
+      B: { name: 'Track back', cls: 'track', tip: 'Moves the arm’s base one cell back along its track.' },
+      X: { name: 'Reset', cls: 'reset', tip: 'Drops everything and snaps the arm back to its starting position, rotation, length and track spot, all in one cycle.' },
+      Y: { name: 'Repeat', cls: 'repeat', tip: 'Replays this arm’s instructions since the start (or its last X / Y), running on into the next slots, which show faded. Type Y several times in a row (Y Y Y) to repeat that many times.' },
+      W: { name: 'Wait for an atom', cls: 'wait', tip: 'This arm stays on this step until a loose (unheld) atom is under one of its grippers. Other arms keep going. Use it before G to pick up atoms whenever they arrive.' },
+      V: { name: 'Wait until taken', cls: 'wait', tip: 'This arm stays on this step until no loose atom is under its grippers, e.g. until another arm has picked up what it dropped.' },
     };
+    // The palette groups related instructions; a group opens with a click.
+    const INSTR_GROUPS = [
+      { id: 'rotate', name: 'Rotate', keys: ['R', 'L'] },
+      { id: 'grab', name: 'Grab / drop', keys: ['G', 'D'] },
+      { id: 'pivot', name: 'Pivot', keys: ['P', 'O'] },
+      { id: 'piston', name: 'Extend', keys: ['E', 'C'] },
+      { id: 'track', name: 'Track', keys: ['F', 'B'] },
+      { id: 'flow', name: 'Flow', keys: ['X', 'Y', 'W', 'V'] },
+    ];
 
     // Puzzle pieces: atoms are [dq, dr, element] offsets from (q, r); bonds index atoms.
     const single = (q, r, el, extra = {}) => ({ q, r, atoms: [[0, 0, el]], bonds: [], ...extra });
@@ -180,6 +202,110 @@ WorkGames.registerGame('atom-works', {
         outputs: [{ q: 8, r: 2, atoms: [[1, 0, 'C'], [0, 1, 'C'], [-1, 1, 'C'], [-1, 0, 'C'], [0, -1, 'C'], [1, -1, 'C']], bonds: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]], count: 2 }],
         parts: ['arm', 'piston', 'twin', 'tri', 'hexa', 'bonder', 'tribonder', 'unbonder', 'track'],
       },
+      {
+        id: 'so2',
+        name: 'Sulfur Dioxide',
+        text: 'Sulfur arrives — a new element. Build bent O–S–O: hold the sulfur, add an oxygen, pivot, add another.',
+        inputs: [{ q: 5, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 2, r: 5, atoms: [[0, 0, 'O']], bonds: [] }],
+        outputs: [{ q: 9, r: 1, atoms: [[0, 0, 'S'], [0, 1, 'O'], [1, -1, 'O']], bonds: [[0, 1], [0, 2]], count: 4 }],
+        parts: ['arm', 'piston', 'bonder', 'track'],
+      },
+      {
+        id: 'handoff',
+        name: 'Hand to Hand',
+        text: 'No track this time. Pass each atom down a line of arms. W (wait for an atom) and V (wait until it’s taken) keep them in step without counting cycles.',
+        inputs: [{ q: 0, r: 4, atoms: [[0, 0, 'N']], bonds: [] }],
+        outputs: [{ q: 10, r: 4, atoms: [[0, 0, 'N']], bonds: [], count: 4 }],
+        parts: ['arm'],
+      },
+      {
+        id: 'spark',
+        name: 'Spark',
+        text: 'Metals climb a ladder: iron → copper → silver → gold. Put iron on the big end of a Charger and a loose spark (✦) on the small end, and the spark turns it into copper.',
+        inputs: [{ q: 2, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 2, r: 6, atoms: [[0, 0, 'Sp']], bonds: [] }],
+        outputs: [{ q: 4, r: 3, atoms: [[0, 0, 'Cu']], bonds: [], count: 4 }],
+        parts: ['arm', 'piston', 'charger'],
+      },
+      {
+        id: 'fusion',
+        name: 'Fusion',
+        text: 'No sparks here. A Fuser melts two loose iron atoms into one copper atom on its third cell. Something has to fetch the copper whenever it appears.',
+        inputs: [{ q: 2, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }],
+        outputs: [{ q: 7, r: 2, atoms: [[0, 0, 'Cu']], bonds: [], count: 3 }],
+        parts: ['arm', 'piston', 'fuser'],
+      },
+      {
+        id: 'silver',
+        name: 'Silver Lining',
+        text: 'Two sparks, two rungs: iron to copper to silver. A metal stays on the charger while it’s held.',
+        inputs: [{ q: 6, r: 3, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 6, r: 5, atoms: [[0, 0, 'Sp']], bonds: [] }],
+        outputs: [{ q: 8, r: 2, atoms: [[0, 0, 'Ag']], bonds: [], count: 3 }],
+        parts: ['arm', 'piston', 'charger', 'fuser'],
+      },
+      {
+        id: 'neutral',
+        name: 'Neutral Ground',
+        text: 'Only one nitrogen ever arrives, but hydrogen keeps coming. A Neutralizer turns a loose hydrogen into a blank; a duplicator can then copy the nitrogen onto it. Glyphs can share a cell.',
+        inputs: [{ q: 5, r: 3, atoms: [[0, 0, 'N']], bonds: [], once: true }, { q: 7, r: 6, atoms: [[0, 0, 'H']], bonds: [] }],
+        outputs: [{ q: 9, r: 2, atoms: [[0, 0, 'N'], [0, 1, 'N']], bonds: [[0, 1]], count: 4 }],
+        parts: ['arm', 'piston', 'twin', 'bonder', 'duplicator', 'neutralizer', 'track'],
+      },
+      {
+        id: 'patina',
+        name: 'Patina',
+        text: 'Copper oxide: a copper bonded to an oxygen. The charger works on a metal even while it’s bonded or held.',
+        inputs: [{ q: 3, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 3, r: 7, atoms: [[0, 0, 'Sp']], bonds: [] }, { q: 8, r: 5, atoms: [[0, 0, 'O']], bonds: [] }],
+        outputs: [{ q: 5, r: 4, atoms: [[0, 0, 'Cu'], [1, -1, 'O']], bonds: [[0, 1]], count: 4 }],
+        parts: ['arm', 'piston', 'bonder', 'charger', 'fuser', 'track'],
+      },
+      {
+        id: 'chain',
+        name: 'Chain Gang',
+        text: 'Four carbons in a straight chain. Build it one atom at a time on a conveyor. Repeat (Y) saves typing the same steps over and over.',
+        inputs: [{ q: 4, r: 5, atoms: [[0, 0, 'C']], bonds: [] }],
+        outputs: [{ q: 6, r: 4, atoms: [[0, 0, 'C'], [1, 0, 'C'], [2, 0, 'C'], [3, 0, 'C']], bonds: [[0, 1], [1, 2], [2, 3]], count: 3 }],
+        parts: ['arm', 'piston', 'twin', 'bonder', 'track'],
+      },
+      {
+        id: 'gold',
+        name: 'Gold Rush',
+        text: 'All the way to the top: iron to gold. That’s three rungs.',
+        inputs: [{ q: 7, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 7, r: 7, atoms: [[0, 0, 'Sp']], bonds: [] }],
+        outputs: [{ q: 9, r: 4, atoms: [[0, 0, 'Au']], bonds: [], count: 2 }],
+        parts: ['arm', 'piston', 'charger', 'fuser', 'track'],
+      },
+      {
+        id: 'pyrite',
+        name: 'Fool’s Gold',
+        text: 'Iron with a sulfur on each side: S–Fe–S.',
+        inputs: [{ q: 3, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 9, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 6, r: 7, atoms: [[0, 0, 'Fe']], bonds: [] }],
+        outputs: [{ q: 5, r: 3, atoms: [[0, 0, 'S'], [1, 0, 'Fe'], [2, 0, 'S']], bonds: [[0, 1], [1, 2]], count: 4 }],
+        parts: ['arm', 'piston', 'twin', 'bonder', 'tribonder', 'track'],
+      },
+      {
+        id: 'wire',
+        name: 'Copper Wire',
+        text: 'A chain of three coppers, made from iron on the way. Charge each one as it joins the chain.',
+        inputs: [{ q: 4, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 3, r: 4, atoms: [[0, 0, 'Sp']], bonds: [] }],
+        outputs: [{ q: 6, r: 4, atoms: [[0, 0, 'Cu'], [1, 0, 'Cu'], [2, 0, 'Cu']], bonds: [[0, 1], [1, 2]], count: 3 }],
+        parts: ['arm', 'piston', 'twin', 'bonder', 'charger', 'fuser', 'track'],
+      },
+      {
+        id: 'brass',
+        name: 'Brass Tacks',
+        text: 'A pair of bonded coppers, from nothing but iron. Fuse, fetch, fuse again, bond.',
+        inputs: [{ q: 2, r: 6, atoms: [[0, 0, 'Fe']], bonds: [] }],
+        outputs: [{ q: 7, r: 5, atoms: [[0, 0, 'Cu'], [-1, 1, 'Cu']], bonds: [[0, 1]], count: 2 }],
+        parts: ['arm', 'piston', 'twin', 'bonder', 'charger', 'fuser', 'track'],
+      },
+      {
+        id: 'standard',
+        name: 'Gold Standard',
+        text: 'The finale: gold bonded to sulfur. Turn iron into gold with three sparks, and bond the sulfur on along the way.',
+        inputs: [{ q: 5, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 5, r: 6, atoms: [[0, 0, 'Sp']], bonds: [] }, { q: 10, r: 4, atoms: [[0, 0, 'S']], bonds: [] }],
+        outputs: [{ q: 7, r: 3, atoms: [[0, 0, 'Au'], [1, -1, 'S']], bonds: [[0, 1]], count: 2 }],
+        parts: ['arm', 'piston', 'twin', 'tri', 'hexa', 'track', 'bonder', 'tribonder', 'unbonder', 'disposal', 'duplicator', 'charger', 'fuser', 'neutralizer'],
+      },
     ];
 
     // ================================================================ state
@@ -234,13 +360,18 @@ WorkGames.registerGame('atom-works', {
             ops[i] = '';
             continue;
           }
-          for (let k = 0; k < block.length; k++) {
+          // Y Y Y typed together means "three more times".
+          let times = 1;
+          while (prog[i + times] === 'Y') times++;
+          const total = block.length * times;
+          for (let k = 0; k < total; k++) {
             const j = i + k;
-            if (k > 0 && ops[j] && !problem) problem = { step: j, text: `Step ${j + 1} is underneath the repeat at step ${i + 1}. Clear it or move the repeat.` };
-            ops[j] = block[k];
+            const typedY = k < times;
+            if (!typedY && ops[j] && !problem) problem = { step: j, text: `Step ${j + 1} is underneath the repeat at step ${i + 1}. Clear it or move the repeat.` };
+            ops[j] = block[k % block.length];
             ghost.add(j);
           }
-          segStart = i + block.length;
+          segStart = i + total;
           i = segStart - 1;
         } else if (ins === 'X') {
           segStart = i + 1;
@@ -559,7 +690,16 @@ WorkGames.registerGame('atom-works', {
       const atomOn = ([q, r]) => at.get(key(q, r));
       const held = heldAtoms();
 
-      // 5. Glyphs: duplicators, then bonders, then unbonders, then disposal.
+      // 5. Glyphs, in this order: neutralizers, duplicators, chargers, fusers, bonders, unbonders, disposal.
+      const lone = (a) => moleculeOf(a.id).size === 1;
+      for (const gl of sim.glyphs) {
+        if (gl.type !== 'neutralizer') continue;
+        const a = atomOn(gl.cells[0]);
+        if (a && !held.has(a.id) && PLAIN.includes(a.el)) {
+          a.el = 'Z';
+          tr.flashes.push(gl.cells[0]);
+        }
+      }
       for (const gl of sim.glyphs) {
         if (gl.type !== 'duplicator') continue;
         const src = atomOn(gl.cells[0]);
@@ -568,6 +708,33 @@ WorkGames.registerGame('atom-works', {
           dst.el = src.el;
           tr.flashes.push(gl.cells[1]);
         }
+      }
+      for (const gl of sim.glyphs) {
+        if (gl.type !== 'charger') continue;
+        const metal = atomOn(gl.cells[0]);
+        const spark = atomOn(gl.cells[1]);
+        if (!metal || !spark || spark.el !== 'Sp' || held.has(spark.id) || !lone(spark) || !nextMetal(metal.el)) continue;
+        removeMolecule(new Set([spark.id]), tr);
+        at.delete(key(...gl.cells[1]));
+        metal.el = nextMetal(metal.el);
+        tr.flashes.push(gl.cells[0], gl.cells[1]);
+      }
+      for (const gl of sim.glyphs) {
+        if (gl.type !== 'fuser') continue;
+        const a = atomOn(gl.cells[0]);
+        const b = atomOn(gl.cells[1]);
+        const outCell = gl.cells[2];
+        if (!a || !b || a.el !== b.el || !nextMetal(a.el) || atomOn(outCell)) continue;
+        if (held.has(a.id) || held.has(b.id) || !lone(a) || !lone(b)) continue;
+        const el = nextMetal(a.el);
+        removeMolecule(new Set([a.id, b.id]), tr);
+        at.delete(key(...gl.cells[0]));
+        at.delete(key(...gl.cells[1]));
+        const id = sim.nextId++;
+        const made = { id, el, q: outCell[0], r: outCell[1], born: true };
+        sim.atoms.set(id, made);
+        at.set(key(...outCell), made);
+        tr.flashes.push(...gl.cells);
       }
       for (const gl of sim.glyphs) {
         if (!PARTS[gl.type].bonding) continue;
@@ -698,15 +865,75 @@ WorkGames.registerGame('atom-works', {
         h('button', { class: 'aw-ctrl', type: 'button', onclick: () => showHelp(), title: 'Controls (H)' }, 'Help'),
       ),
     );
+    const paletteGroups = h('div', { class: 'aw-groups' });
+    const paletteHint = h('span', { class: 'aw-palette__hint' });
     const palette = h(
       'div',
       { class: 'aw-palette' },
-      Object.entries(INSTR).map(([k, ins]) => h('button', { class: `aw-ins aw-ins--${ins.cls}`, type: 'button', title: `${ins.name} (${k})`, onclick: () => setInstr(k) }, k)),
-      h('button', { class: 'aw-ins aw-ins--clear', type: 'button', title: 'Clear cell (Backspace)', onclick: () => setInstr('') }, '⌫'),
-      h('button', { class: 'aw-ins aw-ins--edit', type: 'button', title: 'Insert an empty step at the cursor (Insert)', onclick: () => shiftSteps(1) }, '+step'),
-      h('button', { class: 'aw-ins aw-ins--edit', type: 'button', title: 'Remove the step at the cursor (Shift+Delete)', onclick: () => shiftSteps(-1) }, '−step'),
-      h('span', { class: 'aw-palette__hint' }, 'Click a timeline cell and type. Hover a letter for its meaning.'),
+      paletteGroups,
+      h(
+        'div',
+        { class: 'aw-groups' },
+        h('button', { class: 'aw-ins aw-ins--clear', type: 'button', title: 'Clear the cell at the cursor (Backspace)', onclick: () => setInstr('') }, '⌫'),
+        h('button', { class: 'aw-ins aw-ins--edit', type: 'button', title: 'Insert an empty step at the cursor, pushing the rest right (Insert)', onclick: () => shiftSteps(1) }, '+step'),
+        h('button', { class: 'aw-ins aw-ins--edit', type: 'button', title: 'Remove the step at the cursor, pulling the rest left (Shift+Delete)', onclick: () => shiftSteps(-1) }, '−step'),
+      ),
+      paletteHint,
     );
+    let openGroups = new Set(storage.get('paletteOpen', ['rotate', 'grab']));
+    let paletteSig = '';
+
+    /** The arm whose instructions the palette offers: the timeline cursor's, or the selected arm. */
+    function paletteArm() {
+      if (cursor && design.arms[cursor.arm]) return design.arms[cursor.arm];
+      if (selected && selected.kind === 'arm') return design.arms[selected.index];
+      return null;
+    }
+    function paletteHintText() {
+      const arm = paletteArm();
+      if (!arm) return 'Select an arm to see only the instructions it can use. Hover one for what it does.';
+      return cursor ? `Arm ${cursor.arm + 1}: click an instruction or type its letter. Hover one for what it does.` : 'Click a cell in this arm’s timeline row, then an instruction.';
+    }
+    function renderPalette() {
+      const arm = paletteArm();
+      const usable = (k) => !arm || !validFor(arm, k);
+      const sig = `${arm ? `${arm.type}|${trackAt(arm.q, arm.r) >= 0}` : 'none'}|${[...openGroups].join()}|${!!cursor}`;
+      if (sig === paletteSig) return;
+      paletteSig = sig;
+      paletteGroups.replaceChildren(
+        ...INSTR_GROUPS.map((gr) => {
+          const keys = gr.keys.filter(usable);
+          if (!keys.length) return null;
+          const open = openGroups.has(gr.id);
+          const chip = h(
+            'button',
+            {
+              class: `aw-group aw-ins--${INSTR[keys[0]].cls}${open ? ' is-open' : ''}`,
+              type: 'button',
+              title: open ? `Hide ${gr.name}` : `Show ${gr.name}: ${keys.join(' ')}`,
+              onclick: () => {
+                if (open) openGroups.delete(gr.id);
+                else openGroups.add(gr.id);
+                storage.set('paletteOpen', [...openGroups]);
+                renderPalette();
+              },
+            },
+            gr.name,
+            h('span', { class: 'aw-group__caret' }, open ? '◂' : `▸ ${keys.join(' ')}`),
+          );
+          const btns = open
+            ? keys.map((k) => {
+                const b = h('button', { class: `aw-ins aw-ins--${INSTR[k].cls}`, type: 'button', title: `${INSTR[k].name} (${k}): ${INSTR[k].tip}`, onclick: () => setInstr(k) }, k);
+                b.addEventListener('mouseenter', () => (paletteHint.textContent = `${k} · ${INSTR[k].name}: ${INSTR[k].tip}`));
+                b.addEventListener('mouseleave', () => (paletteHint.textContent = paletteHintText()));
+                return b;
+              })
+            : [];
+          return h('div', { class: `aw-groupwrap${open ? ' is-open' : ''}` }, chip, ...btns);
+        }).filter(Boolean),
+      );
+      paletteHint.textContent = paletteHintText();
+    }
     const timeline = h('div', { class: 'aw-timeline' });
     const zoomBar = h(
       'div',
@@ -726,9 +953,13 @@ WorkGames.registerGame('atom-works', {
     const overlay = kit.overlay(root);
 
     // ================================================================ editing
+    let placeRot = 0; // rotation of the part being placed (scroll or Q to turn)
+    let placeLen = 1; // arm length while placing ([ and ])
     function setPlacing(type) {
       if (sim) stopSim();
       placing = placing === type ? null : type;
+      placeRot = 0;
+      placeLen = 1;
       selected = null;
       cursor = null;
       trackDraft = null;
@@ -775,20 +1006,16 @@ WorkGames.registerGame('atom-works', {
         const why = blockedReason(placing, [[q, r]]);
         if (why) return flashMsg(why);
         commit();
-        design.arms.push({ type: placing, q, r, dir: 0, len: 1, prog: Array(STEPS).fill('') });
+        design.arms.push({ type: placing, q, r, dir: placeRot, len: placeLen, prog: Array(STEPS).fill('') });
         selected = { kind: 'arm', index: design.arms.length - 1 };
       } else {
-        // Glyphs: use the first orientation that fits.
-        let placed = false;
-        for (let o = 0; o < 6 && !placed; o++) {
-          const gl = { type: placing, q, r, o };
-          if (blockedReason(placing, glyphCells(gl))) continue;
-          commit();
-          design.glyphs.push(gl);
-          selected = { kind: 'glyph', index: design.glyphs.length - 1 };
-          placed = true;
-        }
-        if (!placed) return flashMsg(blockedReason(placing, glyphCells({ type: placing, q, r, o: 0 })));
+        // Glyphs go down exactly as the ghost shows them.
+        const gl = { type: placing, q, r, o: placeRot };
+        const why = blockedReason(placing, glyphCells(gl));
+        if (why) return flashMsg(`${why} Scroll or press Q to turn it.`);
+        commit();
+        design.glyphs.push(gl);
+        selected = { kind: 'glyph', index: design.glyphs.length - 1 };
       }
       placing = null;
       saveDesign();
@@ -872,18 +1099,37 @@ WorkGames.registerGame('atom-works', {
       render();
     }
 
-    function movePart(part, q, r) {
+    /** Where a dragged part would land (and its new rotation), given the cell under the pointer. */
+    function dragTarget(c) {
+      const item = drag.part.kind === 'arm' ? design.arms[drag.part.index] : design.glyphs[drag.part.index];
+      if (drag.part.kind === 'arm') return { item, q: c[0], r: c[1], turned: { ...item, q: c[0], r: c[1], dir: (item.dir + drag.rot) % 6 } };
+      // Glyphs keep the cell you picked them up by under the pointer, even while turning.
+      const off = rotN(sub(drag.start, [item.q, item.r]), drag.rot);
+      const [q, r] = sub(c, off);
+      return { item, q, r, turned: { ...item, q, r, o: (item.o + drag.rot) % 6 } };
+    }
+
+    function movePart(part, q, r, rot = 0) {
       const item = part.kind === 'arm' ? design.arms[part.index] : design.glyphs[part.index];
-      if (!item || (item.q === q && item.r === r)) return;
-      const cells = part.kind === 'arm' ? [[q, r]] : glyphCells({ ...item, q, r });
+      if (!item || (item.q === q && item.r === r && !rot)) return;
+      const cells = part.kind === 'arm' ? [[q, r]] : glyphCells({ ...item, q, r, o: (item.o + rot) % 6 });
       const why = blockedReason(item.type, cells, part);
       if (why) return flashMsg(why);
       commit();
       item.q = q;
       item.r = r;
+      if (part.kind === 'arm') item.dir = (item.dir + rot) % 6;
+      else item.o = (item.o + rot) % 6;
       saveDesign();
       render();
     }
+
+    /** Turn whatever is being placed or dragged. */
+    function turnPending(d) {
+      if (drag && drag.part) drag.rot = (drag.rot + d + 6) % 6;
+      else if (placing && placing !== 'track') placeRot = (placeRot + d + 6) % 6;
+    }
+    const turningSomething = () => !sim && ((placing && placing !== 'track') || (drag && drag.part));
 
     function clearDesign() {
       if (sim) stopSim();
@@ -1120,8 +1366,9 @@ WorkGames.registerGame('atom-works', {
       const rows = [
         ['Place a part', 'Click it in the Parts list, then click the table'],
         ['Lay track', 'Pick Track, then drag across cells. End next to the start for a loop.'],
-        ['Move a part', 'Drag it'],
-        ['Turn / length', 'Q (Shift+Q turns back) · [ and ]'],
+        ['Move a part', 'Drag it. The faded copy shows where the whole part will land.'],
+        ['Turn / length', 'Scroll the wheel or press Q (Shift+Q turns back) while placing or dragging · [ and ] set arm length'],
+        ['Instructions', 'Click a group (Rotate, Grab / drop…) to open it. With an arm selected, only the instructions that arm can use are shown. Hover one for what it does.'],
         ['Delete', 'Del, or right-click'],
         ['Program', 'Click a timeline cell, then type a letter'],
         ['Edit steps', 'Insert adds a step · Shift+Delete removes one · Ctrl+C / Ctrl+V copy an arm’s program'],
@@ -1136,8 +1383,9 @@ WorkGames.registerGame('atom-works', {
           { class: 'aw-help' },
           h('table', {}, h('tbody', {}, rows.map(([a, b]) => h('tr', {}, h('th', {}, a), h('td', {}, b))))),
           h('ul', { class: 'aw-help__instr' }, instr),
-          h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed atom moves together with everything bonded to it. Glyphs may share cells and act in this order: duplicate, bond, unbond, dispose. Crashes: two atoms in one cell, an atom pushed off the table, or one molecule moved by two arms.'),
-          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Y right after a repeat plays the same block again. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
+          h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed atom moves together with everything bonded to it. Glyphs may share cells and act in this order: neutralize, duplicate, charge, fuse, bond, unbond, dispose. Crashes: two atoms in one cell, an atom pushed off the table, or one molecule moved by two arms.'),
+          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Several Ys in a row (Y Y Y) repeat the block that many times. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
+          h('p', {}, 'Metals climb a ladder: iron (Fe) → copper (Cu) → silver (Ag) → gold (Au). A Charger spends a loose spark (✦) to raise the metal on its big end one rung. A Fuser melts two loose, identical metals into one of the next rung on its third cell. A Neutralizer turns any loose H, O, C, N or S on it into a blank (Z).'),
         ),
         buttons: [{ label: back ? 'Back' : 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
       });
@@ -1580,7 +1828,8 @@ WorkGames.registerGame('atom-works', {
           ),
         );
       } else if (placing) {
-        selPanel.replaceChildren(h('p', { class: 'aw-hint' }, placing === 'track' ? 'Drag across cells to lay track. Press Esc when done.' : `Click a cell. ${PARTS[placing].info}`));
+        const turnHint = ' Scroll or Q to turn it.';
+        selPanel.replaceChildren(h('p', { class: 'aw-hint' }, placing === 'track' ? 'Drag across cells to lay track. Press Esc when done.' : `Click a cell to place it.${turnHint} ${PARTS[placing].info}`));
       } else {
         selPanel.replaceChildren(h('p', { class: 'aw-hint' }, sim ? 'Running. Press Reset to edit.' : 'Click a part to select it, drag to move it. Right-click deletes.'));
       }
@@ -1594,6 +1843,7 @@ WorkGames.registerGame('atom-works', {
       if (sim) parts.push(h('span', {}, `Cycle ${sim.cycle}`));
       if (message) parts.push(h('span', { class: sim && sim.crash ? 'is-bad' : '' }, message));
       statusEl.replaceChildren(...parts);
+      renderPalette();
       renderTimeline();
     }
 
@@ -1630,7 +1880,7 @@ WorkGames.registerGame('atom-works', {
               {
                 class: `aw-cell${shown ? ` aw-ins--${INSTR[shown].cls}` : ''}${isGhost ? ' is-ghost' : ''}${conflict ? ' is-conflict' : ''}${cursor && cursor.arm === ai && cursor.step === si ? ' is-cursor' : ''}${si === now ? (waiting ? ' is-now is-waiting' : ' is-now') : ''}${si >= period ? ' is-out' : ''}`,
                 type: 'button',
-                title: conflict ? problem.text : isGhost ? `${INSTR[shown].name} (from the repeat)` : ins ? INSTR[ins].name : 'Wait',
+                title: conflict ? problem.text : isGhost ? `${INSTR[shown].name} (from the repeat): ${INSTR[shown].tip}` : ins ? `${INSTR[ins].name} (${ins}): ${INSTR[ins].tip}` : 'Empty: the arm does nothing this step.',
                 onclick: () => {
                   if (sim) return;
                   cursor = { arm: ai, step: si };
@@ -1781,11 +2031,19 @@ WorkGames.registerGame('atom-works', {
       g.beginPath();
       g.arc(x, y, rad, 0, Math.PI * 2);
       g.fill();
+      if (e.metal) {
+        g.strokeStyle = 'rgba(0,0,0,0.45)';
+        g.lineWidth = Math.max(1.5, rad * 0.14);
+        g.beginPath();
+        g.arc(x, y, rad * 0.86, 0, Math.PI * 2);
+        g.stroke();
+      }
       g.fillStyle = e.text;
-      g.font = `800 ${Math.round(rad * 0.95)}px Arial, sans-serif`;
+      const label = e.label || el;
+      g.font = `800 ${Math.round(rad * (label.length > 1 ? 0.72 : 0.95))}px Arial, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(e.label || el, x, y + 1);
+      g.fillText(label, x, y + 1);
       g.globalAlpha = 1;
     }
 
@@ -1834,7 +2092,7 @@ WorkGames.registerGame('atom-works', {
       return { base, angle: ((from.dir + turn * t) * Math.PI) / 3, len: from.len + (to.len - from.len) * t };
     }
 
-    const GLYPH_COLORS = { bonder: '#b197fc', tribonder: '#da77f2', unbonder: '#ff8787', disposal: '#868e96', duplicator: '#63e6be' };
+    const GLYPH_COLORS = { bonder: '#b197fc', tribonder: '#da77f2', unbonder: '#ff8787', disposal: '#868e96', duplicator: '#63e6be', charger: '#ffd43b', fuser: '#ff922b', neutralizer: '#74c0fc' };
 
     function drawGlyph(gl, sel) {
       const pts = glyphCells(gl).map(([q, r]) => px(q, r));
@@ -1891,7 +2149,86 @@ WorkGames.registerGame('atom-works', {
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText('src', a[0], a[1] - size * 0.62);
+      } else if (gl.type === 'charger') {
+        // Big ring on the metal cell, small spark mark on the other.
+        const [a, b] = pts;
+        g.beginPath();
+        g.arc(a[0], a[1], size * 0.6, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = color;
+        g.font = `900 ${Math.round(size * 0.6)}px Arial, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('✦', b[0], b[1]);
+        g.font = `800 ${Math.round(size * 0.34)}px Arial, sans-serif`;
+        g.fillText('metal', a[0], a[1] - size * 0.72);
+      } else if (gl.type === 'fuser') {
+        const [a, b, c] = pts;
+        g.beginPath();
+        g.moveTo(a[0], a[1]);
+        g.lineTo(c[0], c[1]);
+        g.moveTo(b[0], b[1]);
+        g.lineTo(c[0], c[1]);
+        g.stroke();
+        g.beginPath();
+        g.arc(c[0], c[1], size * 0.6, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = color;
+        g.font = `900 ${Math.round(size * 0.5)}px Arial, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('+', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      } else if (gl.type === 'neutralizer') {
+        const [x, y] = pts[0];
+        g.beginPath();
+        g.arc(x, y, size * 0.5, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(x - size * 0.28, y);
+        g.lineTo(x + size * 0.28, y);
+        g.stroke();
       }
+    }
+
+    /** A see-through copy of a part where it would go; red if it can't go there. */
+    function drawGhost(part, ignore) {
+      const def = PARTS[part.type];
+      const cells = def.kind === 'arm' ? [[part.q, part.r]] : glyphCells(part);
+      const ok = !blockedReason(part.type, cells, ignore);
+      g.save();
+      g.globalAlpha = 0.6;
+      if (def.kind === 'glyph') drawGlyph(part, true);
+      else {
+        const [bx, by] = px(part.q, part.r);
+        g.strokeStyle = ok ? '#ffffff' : '#ff6b6b';
+        g.lineWidth = size * 0.12;
+        g.lineCap = 'round';
+        for (const off of def.grippers) {
+          const [dq, dr] = D[(part.dir + off) % 6];
+          const [gx, gy] = px(part.q + dq * part.len, part.r + dr * part.len);
+          g.beginPath();
+          g.moveTo(bx, by);
+          g.lineTo(gx, gy);
+          g.stroke();
+          g.beginPath();
+          g.arc(gx, gy, size * 0.62, 0, Math.PI * 2);
+          g.stroke();
+        }
+        hexPath(bx, by, size * 0.52);
+        g.fillStyle = '#1d2333';
+        g.fill();
+        g.stroke();
+      }
+      if (!ok) {
+        g.globalAlpha = 0.5;
+        g.fillStyle = '#ff4d4d';
+        for (const [q, r] of cells) {
+          const [x, y] = px(q, r);
+          hexPath(x, y, size * 0.8);
+          g.fill();
+        }
+      }
+      g.restore();
     }
 
     function drawTrack(t, sel) {
@@ -2091,23 +2428,27 @@ WorkGames.registerGame('atom-works', {
         g.arc(x, y, size * 0.9 + Math.sin(performance.now() / 120) * 3, 0, Math.PI * 2);
         g.stroke();
       }
-      // Placement and drag ghosts.
-      if (!sim && hover && (placing || (drag && drag.moved))) {
-        let cells = [hover];
-        if (placing && PARTS[placing].kind === 'glyph') cells = glyphCells({ type: placing, q: hover[0], r: hover[1], o: 0 });
-        g.globalAlpha = 0.45;
-        g.fillStyle = placing === 'track' ? '#9aa7bd' : placing && PARTS[placing].kind === 'glyph' ? GLYPH_COLORS[placing] : '#ffd166';
-        for (const [q, r] of cells) {
-          const [x, y] = px(q, r);
+      // Placement and drag ghosts: the whole part, turned the way it will go down.
+      if (!sim && hover) {
+        if (placing === 'track') {
+          g.globalAlpha = 0.45;
+          g.fillStyle = '#9aa7bd';
+          const [x, y] = px(...hover);
           hexPath(x, y, size * 0.8);
           g.fill();
+          g.globalAlpha = 1;
+        } else if (placing) {
+          const ghost = PARTS[placing].kind === 'arm' ? { type: placing, q: hover[0], r: hover[1], dir: placeRot, len: placeLen } : { type: placing, q: hover[0], r: hover[1], o: placeRot };
+          drawGhost(ghost, null);
+        } else if (drag && drag.part && (drag.moved || drag.rot)) {
+          drawGhost(dragTarget(hover).turned, drag.part);
         }
-        g.globalAlpha = 1;
       }
     }
 
     // ================================================================ input
     let hover = null;
+    let wheelAcc = 0;
     let drag = null; // { part, start: [q, r], moved } or { track: true } or { pan: true, ... }
     const startPan = (e, deselect) => {
       canvas.setPointerCapture(e.pointerId);
@@ -2147,7 +2488,7 @@ WorkGames.registerGame('atom-works', {
         if (!part || part.kind !== 'arm' || !cursor || cursor.arm !== part.index) cursor = null;
         if (part && part.kind !== 'track') {
           canvas.setPointerCapture(e.pointerId);
-          drag = { part, start: c, moved: false };
+          drag = { part, start: c, moved: false, rot: 0 };
         }
         render();
       },
@@ -2176,12 +2517,9 @@ WorkGames.registerGame('atom-works', {
       'pointerup',
       (e) => {
         const c = toCell(e);
-        if (drag && drag.part && drag.moved && c) {
-          const item = drag.part.kind === 'arm' ? design.arms[drag.part.index] : design.glyphs[drag.part.index];
-          // Glyphs keep the offset of the cell you picked them up by.
-          const off = sub(drag.start, [item.q, item.r]);
-          const [q, r] = sub(c, off);
-          movePart(drag.part, q, r);
+        if (drag && drag.part && (drag.moved || drag.rot) && c) {
+          const t = dragTarget(c);
+          movePart(drag.part, t.q, t.r, drag.rot);
         }
         drag = null;
       },
@@ -2191,6 +2529,16 @@ WorkGames.registerGame('atom-works', {
     canvas.addEventListener(
       'wheel',
       (e) => {
+        if (turningSomething()) {
+          // Scrolling turns the part being placed or dragged, one notch per step.
+          e.preventDefault();
+          wheelAcc += e.deltaY;
+          if (Math.abs(wheelAcc) >= 40) {
+            turnPending(wheelAcc > 0 ? 1 : -1);
+            wheelAcc = 0;
+          }
+          return;
+        }
         if (!puzzle || !puzzle.lab) return;
         e.preventDefault();
         const rect = canvas.getBoundingClientRect();
@@ -2279,6 +2627,13 @@ WorkGames.registerGame('atom-works', {
       if (puzzle.lab && (k === 'Equal' || k === 'NumpadAdd')) return zoomBy(1.25);
       if (puzzle.lab && (k === 'Minus' || k === 'NumpadSubtract')) return zoomBy(1 / 1.25);
       if (puzzle.lab && (k === 'Digit0' || k === 'Numpad0')) return (cam.fit = true), applyView();
+      if (turningSomething()) {
+        if (k === 'KeyQ') return turnPending(event.shiftKey ? -1 : 1);
+        if (placing && PARTS[placing].kind === 'arm' && (k === 'BracketLeft' || k === 'BracketRight')) {
+          placeLen = Math.min(MAX_LEN, Math.max(1, placeLen + (k === 'BracketRight' ? 1 : -1)));
+          return;
+        }
+      }
       if (selected && !sim) {
         if (k === 'KeyQ') rotateSelected(event.shiftKey ? -1 : 1);
         else if (k === 'BracketLeft') setLength(-1);
