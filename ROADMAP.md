@@ -45,13 +45,28 @@ To do:
 - [ ] Mouse-aim flight (steer towards the pointer) as an alternative scheme. The mouse only rolls for now; mouse-aim would need its own assisted roll.
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
 
+## Swarmbreak
+
+Done:
+
+- [x] Fixed-path horde tower defence: waves of 40–300 small mobs with armoured heavies among them, green goo where they die
+- [x] Eight mob types (Mite, Skitterling, Drone, Glider, Shellback, Broodmother, Brute, Hive Titan boss) and six towers with three levels and two specialisations each
+- [x] Campaign (eight maps, stars, unlocks), Endless (best wave per map) and Swarm Run (20 waves, card drafts, gene samples and a Lab of perks)
+
+To do:
+
+- [ ] **Human balance pass.** Waves and maps were tuned with a debug autopilot. It wins every map; Spiral and Three Mouths are probably easier than their place in the order suggests.
+- [ ] Sound: gunfire, flamers and the swarm.
+- [ ] A fast-forward speed above 3× for late Endless waves.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
 - [x] Endless temple runner: Ruin Runner
 - [x] Rolling-ball physics platformer: Pip Roll
 - [x] Arcade jet-combat roguelite: Contrail
-- [ ] Tower defence: maze-building on an open field, with upgrade paths
+- [x] Horde tower defence on fixed paths: Swarmbreak
+- [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Logistics puzzle (Factorio-lite or Mini Motorways style): connect producers to consumers as demand grows
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
@@ -60,5 +75,5 @@ To do:
 
 - [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.
 - [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
-- [ ] Test the 3D games (Apex Circuit, Ruin Runner, Contrail) on a real GPU. They were only checked in headless software rendering.
+- [x] Test the 3D games (Apex Circuit, Ruin Runner, Contrail) on a real GPU. They run fine on the owner's laptop.
 - [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.

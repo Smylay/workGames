@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <radialGradient id="ground" cx="55%" cy="45%" r="75%">
+    <stop offset="0" stop-color="#6e5a40"/>
+    <stop offset="1" stop-color="#2e2419"/>
+  </radialGradient>
+  <radialGradient id="goo" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#3f7d1c"/>
+    <stop offset=".6" stop-color="#7fcf34"/>
+    <stop offset="1" stop-color="#9be03c" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="flame" cx="0" cy="50%" r="100%">
+    <stop offset="0" stop-color="#fff3bf"/>
+    <stop offset=".35" stop-color="#ffa94d"/>
+    <stop offset="1" stop-color="#d9480f" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="blast" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#fff4d6"/>
+    <stop offset=".4" stop-color="#ffb347"/>
+    <stop offset="1" stop-color="#ff6b1a" stop-opacity="0"/>
+  </radialGradient>
+  <g id="mite">
+    <g stroke="#24131f" stroke-width="1.2" stroke-linecap="round" fill="none">
+      <path d="M1 -1 L3 -5 L5 -7 M1 1 L3 5 L5 7 M-1 -1 L-2 -5 L-1 -8 M-1 1 L-2 5 L-1 8 M-3 -1 L-6 -4 L-7 -7 M-3 1 L-6 4 L-7 7"/>
+    </g>
+    <ellipse cx="-2" cy="0" rx="4" ry="3" fill="#5b3a68"/>
+    <ellipse cx="1.5" cy="0" rx="2.4" ry="2.3" fill="#cdbfa3"/>
+    <ellipse cx="4" cy="0" rx="1.8" ry="1.6" fill="#5b3a68"/>
+    <circle cx="4.7" cy="-0.7" r=".5" fill="#c7f464"/><circle cx="4.7" cy=".7" r=".5" fill="#c7f464"/>
+  </g>
+  <g id="brute">
+    <g stroke="#24131f" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M5 -5 L12 -16 L20 -22 M5 5 L12 16 L20 22 M-4 -5 L-2 -18 L2 -26 M-4 5 L-2 18 L2 26 M-12 -5 L-20 -14 L-24 -22 M-12 5 L-20 14 L-24 22"/>
+    </g>
+    <ellipse cx="-8" cy="0" rx="12" ry="9.5" fill="#3a2340"/>
+    <path d="M-5 -9 Q-1 0 -5 9 M-10 -9 Q-6 0 -10 9 M-15 -8 Q-11 0 -15 8" stroke="#f2e8d0" stroke-width="2" fill="none"/>
+    <ellipse cx="2" cy="0" rx="8" ry="8" fill="#f2e8d0"/>
+    <path d="M-2 -6 L-4 -12 L-6 -5 Z M-2 6 L-4 12 L-6 5 Z M-8 -6 L-10 -12 L-12 -5 Z M-8 6 L-10 12 L-12 5 Z" fill="#f2e8d0"/>
+    <ellipse cx="9" cy="0" rx="4.5" ry="4" fill="#3a2340"/>
+    <path d="M8 -4 Q20 -14 22 -2 M8 4 Q20 14 22 2" stroke="#f2e8d0" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <circle cx="10.5" cy="-1.6" r="1" fill="#c7f464"/><circle cx="10.5" cy="1.6" r="1" fill="#c7f464"/>
+  </g>
+  <g id="gun">
+    <rect x="-13" y="-13" width="26" height="26" rx="4" fill="#2b3036" stroke="#4a525c" stroke-width="1.5"/>
+    <g fill="#1f2328"><rect x="2" y="-5.7" width="17" height="2.4"/><rect x="2" y="-2.7" width="17" height="2.4"/><rect x="2" y=".3" width="17" height="2.4"/><rect x="2" y="3.3" width="17" height="2.4"/></g>
+    <circle r="8.5" fill="#59636e"/>
+    <rect x="-5" y="-2" width="7" height="4" fill="#9fb4c7"/>
+  </g>
+</defs>
+<rect width="640" height="360" fill="url(#ground)"/>
+<g fill="#5a4630" opacity=".55">
+  <ellipse cx="120" cy="300" rx="110" ry="40"/><ellipse cx="540" cy="80" rx="120" ry="45"/><ellipse cx="420" cy="320" rx="90" ry="30"/>
+</g>
+<!-- the road -->
+<path d="M-20 70 L250 70 Q300 70 300 120 L300 240 Q300 290 350 290 L660 290" stroke="#2f2519" stroke-width="96" fill="none" stroke-linejoin="round"/>
+<path d="M-20 70 L250 70 Q300 70 300 120 L300 240 Q300 290 350 290 L660 290" stroke="#4b3b29" stroke-width="80" fill="none" stroke-linejoin="round"/>
+<!-- goo from earlier kills -->
+<g fill="url(#goo)">
+  <circle cx="110" cy="62" r="26"/><circle cx="190" cy="84" r="20"/><circle cx="260" cy="58" r="22"/><circle cx="316" cy="150" r="30"/>
+  <circle cx="286" cy="214" r="24"/><circle cx="330" cy="262" r="18"/><circle cx="74" cy="90" r="16"/><circle cx="225" cy="70" r="14"/>
+</g>
+<g fill="#8fd63a" opacity=".85">
+  <circle cx="132" cy="44" r="2.5"/><circle cx="96" cy="94" r="2"/><circle cx="205" cy="64" r="2"/><circle cx="342" cy="140" r="3"/><circle cx="300" cy="186" r="2"/><circle cx="270" cy="240" r="2.5"/>
+</g>
+<!-- the swarm -->
+<g>
+  <use href="#mite" transform="translate(30 52) scale(1.6)"/><use href="#mite" transform="translate(48 78) scale(1.6)"/><use href="#mite" transform="translate(66 60) scale(1.6)"/>
+  <use href="#mite" transform="translate(84 84) scale(1.6)"/><use href="#mite" transform="translate(100 50) scale(1.6)"/><use href="#mite" transform="translate(118 72) scale(1.6)"/>
+  <use href="#mite" transform="translate(136 92) scale(1.6)"/><use href="#mite" transform="translate(150 58) scale(1.6)"/><use href="#mite" transform="translate(170 76) scale(1.6)"/>
+  <use href="#mite" transform="translate(186 48) scale(1.6)"/><use href="#mite" transform="translate(202 90) scale(1.6)"/><use href="#mite" transform="translate(218 62) scale(1.6)"/>
+  <use href="#mite" transform="translate(238 80) scale(1.6)"/><use href="#mite" transform="translate(12 66) scale(1.6)"/><use href="#mite" transform="translate(162 100) scale(1.6)"/>
+  <use href="#mite" transform="translate(252 50) scale(1.6)"/><use href="#mite" transform="translate(272 92) rotate(40) scale(1.6)"/><use href="#mite" transform="translate(288 104) rotate(70) scale(1.6)"/>
+  <use href="#mite" transform="translate(308 116) rotate(90) scale(1.6)"/><use href="#mite" transform="translate(284 132) rotate(90) scale(1.6)"/><use href="#mite" transform="translate(318 170) rotate(90) scale(1.6)"/>
+  <use href="#mite" transform="translate(294 182) rotate(90) scale(1.6)"/>
+  <use href="#brute" transform="translate(150 70) scale(1.5)"/>
+  <use href="#brute" transform="translate(302 228) rotate(90) scale(1.25)"/>
+</g>
+<!-- flamer -->
+<path d="M414 210 L322 164 L328 240 Z" fill="url(#flame)" opacity=".95"/>
+<g transform="translate(440 222) rotate(205) scale(1.5)">
+  <rect x="-13" y="-13" width="26" height="26" rx="4" fill="#2b3036" stroke="#4a525c" stroke-width="1.5" transform="rotate(-205)"/>
+  <rect x="4" y="-2.5" width="14" height="5" fill="#2b2b2b"/>
+  <rect x="-9" y="-8" width="15" height="16" rx="4" fill="#a5552a"/>
+  <circle cx="-4" cy="-3.5" r="3" fill="#d9822b"/><circle cx="-4" cy="3.5" r="3" fill="#d9822b"/>
+</g>
+<!-- chainguns with tracers -->
+<g stroke="#ffe8a3" stroke-width="2" stroke-linecap="round" opacity=".9">
+  <path d="M206 150 L170 88"/><path d="M206 150 L130 76"/><path d="M210 152 L222 84"/>
+</g>
+<use href="#gun" transform="translate(212 164) rotate(-110) scale(1.5)"/>
+<use href="#gun" transform="translate(380 126) rotate(200) scale(1.5)"/>
+<g stroke="#ffe8a3" stroke-width="2" stroke-linecap="round" opacity=".9"><path d="M356 120 L318 150"/><path d="M356 124 L300 178"/></g>
+<!-- mortar blast -->
+<circle cx="110" cy="70" r="44" fill="url(#blast)" opacity=".9"/>
+<!-- the base -->
+<circle cx="580" cy="290" r="58" fill="#7d8187"/>
+<path d="M580 248 L610 260 L622 290 L610 320 L580 332 L550 320 L538 290 L550 260 Z" fill="#4b5057" stroke="#2e3237" stroke-width="4"/>
+<circle cx="580" cy="290" r="22" fill="#656b73"/><circle cx="576" cy="286" r="15" fill="#868e96"/>
+
+</svg>
