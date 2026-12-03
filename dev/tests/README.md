@@ -16,10 +16,23 @@ You need Node 18+ and Playwright with its Chromium:
 ```
 npm install --no-save playwright
 npx playwright install chromium
-node dev/tests/run-all.cjs              # everything (about 10 minutes)
+node dev/tests/run-all.cjs --changed    # what this branch can affect (use this before a PR)
+node dev/tests/run-all.cjs --changed --list   # just say which tests that is, and why
+node dev/tests/run-all.cjs              # everything (about 20 minutes)
 node dev/tests/run-all.cjs atom lab     # only files with "atom" or "lab" in the name
 node dev/tests/t-atom-works-puzzles.cjs # one test
 ```
+
+`--changed` compares the branch with `origin/main`, counting uncommitted and new files too:
+
+- **A game's files** run that game's tests plus the menu smoke tests (`t-all-games`, `t-home`, `t-template`).
+- **A test file** runs that test.
+- **`games/registry.js` or a cover** runs the smoke tests.
+- **A shared helper other than the kit** (such as `games/_shared/gif.js`) runs the tests of the games that load it.
+- **Docs** run nothing.
+- **Anything shared by every game** runs the whole suite: `src/`, `index.html`, `kit.js`, `vendor/` or `harness.cjs`.
+
+Games live in their own folders and only one is mounted at a time, so a change to one game can't break another.
 
 `npm install` here only downloads Playwright into `node_modules/`, which git ignores. It changes nothing in the game.
 
@@ -30,7 +43,7 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | File | Covers |
 | --- | --- |
 | `harness.cjs` | Shared `run(name, fn, options)` helper plus `sleep()` |
-| `run-all.cjs` | Runs every `t-*.cjs` and prints a pass/fail table |
+| `run-all.cjs` | Runs the `t-*.cjs` tests (all, by name, or `--changed`) and prints a pass/fail table |
 | `atom-works-solutions.cjs` | A reference solution for each of the 25 Atom Works puzzles |
 | `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
 | `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots and GIF export |
