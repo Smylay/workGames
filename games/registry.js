@@ -33,6 +33,18 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'contrail',
+    title: 'Contrail',
+    description:
+      'Fly mercenary contracts across three island theatres: dogfight, stop bomber raids, sink convoys and bring down a flying fortress. Refit between sorties, and remember you only get one life per run.',
+    genre: 'arcade',
+    tags: ['Flight combat', 'Roguelite', '3D'],
+    players: '1 Player',
+    playtime: '5–45 min',
+    controls: 'W/S pitch, A/D turn, Shift boost, Space missile, J or click gun, R special, T target, F flares',
+    isNew: true,
+  },
+  {
     id: 'ruin-runner',
     title: 'Ruin Runner',
     description:

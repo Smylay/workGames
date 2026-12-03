@@ -29,11 +29,26 @@ To do:
 - [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
 - [ ] The "metal" label on the Charger sits close to the atom on small screens.
 
+## Contrail
+
+Done:
+
+- [x] Three theatres, each with three contracts picked from a board of three, then a boss (Leviathan, Bastion, Wraith)
+- [x] Six contract types (air superiority, intercept, strike, escort, anti-shipping, bounty) with threat levels and modifiers
+- [x] Hangar between sorties: repairs, wingmen, special weapons, parts, airframe swaps. Reputation unlocks five airframes
+
+To do:
+
+- [ ] **Human balance pass.** Damage, AI skill and pay were tuned with a test autopilot that never dodges, not with people.
+- [ ] Mouse-aim flight (steer towards the pointer) as an option. Keyboard only for now.
+- [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
 - [x] Endless temple runner: Ruin Runner
 - [x] Rolling-ball physics platformer: Pip Roll
+- [x] Arcade jet-combat roguelite: Contrail
 - [ ] Tower defence: maze-building on an open field, with upgrade paths
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Logistics puzzle (Factorio-lite or Mini Motorways style): connect producers to consumers as demand grows
@@ -43,5 +58,5 @@ To do:
 
 - [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.
 - [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
-- [ ] Test the 3D games (Apex Circuit, Ruin Runner) on a real GPU. They were only checked in headless software rendering.
+- [ ] Test the 3D games (Apex Circuit, Ruin Runner, Contrail) on a real GPU. They were only checked in headless software rendering.
 - [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.
