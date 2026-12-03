@@ -1,0 +1,45 @@
+# Roadmap
+
+Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
+
+## Atom Works
+
+Done:
+
+- [x] Hex table, pistons, tracks, twin, tri and hex arms, tri-bonder, unbonder, duplicator, disposal
+- [x] Seeded Random Lab: an 80×60 table, the same seed gives the same puzzle on any machine
+- [x] Repeat (Y) and wait (W / V) instructions
+- [x] Longer tooltips for every instruction, and a hover hint line under the palette
+- [x] The palette is grouped (Rotate, Grab / drop, Pivot, Extend, Track, Flow), and each group opens on click
+- [x] The palette shows only the instructions that work with the selected arm
+- [x] Placing and dragging show a ghost of the whole part, which the wheel or Q turns before it goes down
+- [x] Sulfur, the metal ladder (iron → copper → silver → gold) and sparks, plus Charger, Fuser and Neutralizer glyphs
+- [x] 25 puzzles
+
+To do:
+
+- [ ] **Score histograms.** After a solve, show where your cycles, cost and area sit. Since everything is offline, this would compare against your own past solves and a few built-in reference scores, not other players.
+- [ ] **Replay / GIF export.** Record a solve and save it as an animated GIF or WebM to share.
+- [ ] **Solution slots.** Keep several designs per puzzle, for example a fast one and a cheap one.
+- [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if atom, skip next") is not built.
+- [ ] **Lab daily seed.** One seed per date, so everyone in the office gets the same puzzle that day.
+- [ ] **Random Lab chemistry.** The generator still only builds H / O / C / N molecules. Let it use sulfur, metals and sparks, as a setting.
+- [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
+- [ ] The "metal" label on the Charger sits close to the atom on small screens.
+
+## New games
+
+- [x] Lemmings-style: Trundlers
+- [x] Endless temple runner: Ruin Runner
+- [x] Rolling-ball physics platformer: Pip Roll
+- [ ] Tower defence: maze-building on an open field, with upgrade paths
+- [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
+- [ ] Logistics puzzle (Factorio-lite or Mini Motorways style): connect producers to consumers as demand grows
+- [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
+
+## Housekeeping
+
+- [ ] **Keep the regression tests.** The Playwright scripts that check every game, plus the 25 Atom Works reference solutions, live only in the Claude session's scratch folder, and are lost when it ends. Commit them under something like `dev/tests/` (it needs Node, but only for development; the games themselves stay Node-free).
+- [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
+- [ ] Test the 3D games (Apex Circuit, Ruin Runner) on a real GPU. They were only checked in headless software rendering.
+- [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.

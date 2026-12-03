@@ -1,0 +1,20 @@
+# WorkGames: notes for Claude
+
+## Hard constraints
+
+- The app must run by double-clicking `index.html` on a locked-down corporate PC. That rules out Node, a web server, network requests, ES modules, `fetch` of local files and CDN scripts. Use plain classic `<script>` files only, and keep any assets local.
+- Every game is an original take on a genre, with its own name, art, levels and look. Never build a clone of a specific existing game.
+
+## How the code is laid out
+
+- `games/registry.js` is the game list, and `games/<id>/game.js` holds one game. The README covers the contract: `WorkGames.registerGame(id, { mount(root, { signal, storage, exit }) })`.
+- `games/_shared/kit.js` is the shared kit: viewport fitting, loop, keyboard, swipe, overlay, hud, toast, best scores and helpers. Use it, not per-game copies. The keyboard helper ignores Ctrl / Alt / Meta combinations and typing in form fields.
+- Attach listeners with `{ signal }` so they clean up when the game closes.
+- Games that need debugging hooks expose them only when the URL has `?debug`, for example `window.__atomWorks`.
+
+## Workflow
+
+- One branch and one PR per game or feature, branched from `origin/main`. The owner merges.
+- Test in headless Chromium with Playwright against `file://…/index.html`, the same way the user opens it. Check for page errors and external requests, and take screenshots of new UI.
+- Atom Works: every puzzle needs a reference solution that the simulator solves. Run all of them after any engine change.
+- `ROADMAP.md` is the running to-do list. Read it at the start of a session, and update it in the PR that finishes an item.
