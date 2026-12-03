@@ -49,6 +49,13 @@ WorkGames.registerGame('launch-lab', {
     ];
     // Air objects: radius, and for the risky rings how often they are unstable (red).
     const RING = { gust: { r: 40 }, rocket: { r: 44, period: 1.6, danger: 0.3 }, warp: { r: 50, period: 1.3, danger: 0.45 } };
+    // Helpful ground objects count as soon as the dummy touches what's drawn: half-width and
+    // height in px, matching drawObjects. The dummy's body is drawn about 14 px around a point
+    // 14 px above dummy.y; its hitbox is that plus 4 px of slack. Hazards (mud, spikes) still need
+    // a real landing, so grazing them is a lucky escape rather than an unfair hit.
+    const GROUND_PADS = { trampoline: { hw: 36, h: 18 }, boostpad: { hw: 35, h: 6 }, mine: { hw: 13, h: 20 } };
+    const DUMMY_MID = 14;
+    const DUMMY_R = 18;
 
     // ================================================================ persistent progress
     let save = { cash: 0, best: 0, runs: 0, levels: {}, ...storage.get('save', {}) };
@@ -252,41 +259,25 @@ WorkGames.registerGame('launch-lab', {
         if (state !== 'flying') return;
       }
 
-      // Ground.
+      // Helpful ground objects: any touch counts, including a low skim that never lands.
+      if (d.y < DUMMY_R + 20) {
+        for (const o of objects) {
+          const pad = GROUND_PADS[o.kind];
+          if (!pad || o.used || Math.abs(o.x - d.x) > pad.hw + DUMMY_R) continue;
+          const cy = d.y + DUMMY_MID;
+          const nx = clamp(d.x, o.x - pad.hw, o.x + pad.hw);
+          const ny = clamp(cy, 0, pad.h);
+          if ((d.x - nx) ** 2 + (cy - ny) ** 2 > DUMMY_R * DUMMY_R) continue;
+          if (d.y < 0) d.y = 0;
+          groundBoost(o, d);
+          return;
+        }
+      }
+
+      // Ground: landing in a hazard, or a normal bounce.
       if (d.y <= 0) {
         d.y = 0;
-        const hit = objects.find((o) => !o.used && o.y === 0 && Math.abs(o.x - d.x) < o.w / 2 + 6);
-        if (hit && hit.kind === 'trampoline') {
-          d.vy = Math.max(900, Math.abs(d.vy) * 1.1);
-          d.vx *= 1.06;
-          d.rolling = false;
-          hit.used = 0.3;
-          float('BOING!', '#4cc9f0');
-          bounces += 1;
-          return;
-        }
-        if (hit && hit.kind === 'boostpad') {
-          hit.used = true;
-          d.vx += 620;
-          d.vy = Math.max(Math.abs(d.vy) * 0.6, 380);
-          d.rolling = false;
-          burst(d.x, 0, '#46d369', 18, 200);
-          float('SPEED!', '#46d369');
-          bounces += 1;
-          return;
-        }
-        if (hit && hit.kind === 'mine') {
-          hit.used = true;
-          d.vx += 420;
-          d.vy = 1150;
-          d.rolling = false;
-          burst(d.x, 10, '#ff6b35', 40, 320);
-          burst(d.x, 10, '#555', 20, 160);
-          float('KABOOM!', '#ff6b35');
-          shakeFor = 0.4;
-          bounces += 1;
-          return;
-        }
+        const hit = objects.find((o) => !o.used && o.y === 0 && !GROUND_PADS[o.kind] && Math.abs(o.x - d.x) < o.w / 2 + 6);
         if (hit && hit.kind === 'mud') {
           hit.used = true;
           d.vx *= 0.2;
@@ -322,6 +313,32 @@ WorkGames.registerGame('launch-lab', {
           endReason = 'Came to a stop';
           finishRun();
         }
+      }
+    }
+
+    /** Trampoline, boost pad or mine: same effects as before, just easier to touch. */
+    function groundBoost(o, d) {
+      d.rolling = false;
+      bounces += 1;
+      if (o.kind === 'trampoline') {
+        d.vy = Math.max(900, Math.abs(d.vy) * 1.1);
+        d.vx *= 1.06;
+        o.used = 0.3;
+        float('BOING!', '#4cc9f0');
+      } else if (o.kind === 'boostpad') {
+        o.used = true;
+        d.vx += 620;
+        d.vy = Math.max(Math.abs(d.vy) * 0.6, 380);
+        burst(d.x, 0, '#46d369', 18, 200);
+        float('SPEED!', '#46d369');
+      } else if (o.kind === 'mine') {
+        o.used = true;
+        d.vx += 420;
+        d.vy = 1150;
+        burst(d.x, 10, '#ff6b35', 40, 320);
+        burst(d.x, 10, '#555', 20, 160);
+        float('KABOOM!', '#ff6b35');
+        shakeFor = 0.4;
       }
     }
 
@@ -1090,6 +1107,27 @@ WorkGames.registerGame('launch-lab', {
         UPGRADES,
         costOf,
         MAX_LEVEL,
+        /**
+         * Hitbox probe: fly the dummy from a given state over the given ground objects (no random
+         * spawns) for `seconds`, then return what it hit and the callouts it got.
+         */
+        probe(start, ground, seconds = 1) {
+          resetRun();
+          objects = ground.map((o) => ({ y: 0, ...o }));
+          nextSpawnX = Infinity;
+          nextAirX = Infinity;
+          Object.assign(dummy, start);
+          state = 'flying';
+          const dt = 1 / 240;
+          for (let t = 0; t < seconds && state === 'flying'; t += dt) {
+            stepFlight(dt);
+            time += dt;
+          }
+          const out = { hits: objects.filter((o) => o.used).map((o) => o.kind), callouts: floaters.map((f) => f.text), endReason, x: Math.round(dummy.x), y: Math.round(dummy.y), vy: Math.round(dummy.vy) };
+          resetRun();
+          state = 'menu';
+          return out;
+        },
         /** Fly one launch headlessly with the given upgrade levels (balance testing). */
         simulate(levels, { angle = 0.82, pow = 1 } = {}) {
           const real = save;
