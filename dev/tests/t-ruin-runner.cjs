@@ -39,8 +39,10 @@ run(
     await shot('slide');
 
     // 3. Use the autopilot in real time to reach a junction and screenshot the turn.
+    // Fresh run: the key presses above are unsteered and may have crashed into the first obstacle.
     await page.evaluate(() => {
       const R = window.__ruinRunner;
+      R.start();
       window.__auto = setInterval(() => R.simulate(1 / 60, { auto: true }), 1000 / 60);
     });
     await page.waitForFunction(() => {
