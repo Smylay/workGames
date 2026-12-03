@@ -20,7 +20,7 @@ run(
 
     // How to fly, then back.
     await page.getByRole('button', { name: 'How to fly' }).click();
-    assert(await page.getByText('Fire missile or special').isVisible() && (await page.getByText('Close the throttle and airbrake').isVisible()), 'controls list');
+    assert(await page.getByText('Fire missile or special').isVisible() && (await page.getByText('Rudder: yaw left / right').isVisible()), 'controls list');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // New run: only the Wren is unlocked at first.
@@ -51,7 +51,8 @@ run(
     const saved = await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:run')).inSortie);
     assert(saved === true, 'the run is marked as mid-sortie while flying');
 
-    // Controls: S pulls up by default, A/D roll (and stay rolled), Shift/B move a throttle that holds.
+    // Controls: S pulls up by default, Q/E and the mouse roll (and stay rolled), A/D yaw,
+    // Shift/B move a throttle that holds.
     const level = () =>
       C(page, () => {
         const P = window.__contrail.player;
@@ -68,27 +69,52 @@ run(
     assert(y1 > y0 + 20, `S climbs (${y0.toFixed(0)} → ${y1.toFixed(0)})`);
     await level();
     // (Headless software rendering runs slower than real time, so check direction, not angle.)
-    await page.keyboard.down('KeyD');
+    await page.keyboard.down('KeyE');
     await sleep(900);
-    await page.keyboard.up('KeyD');
+    await page.keyboard.up('KeyE');
     const bank1 = await rightWingY();
-    assert(bank1 < -0.2, `D rolls right (right wing y ${bank1.toFixed(2)})`);
+    assert(bank1 < -0.2, `E rolls right (right wing y ${bank1.toFixed(2)})`);
     await sleep(1000);
     const bank2 = await rightWingY();
     assert(bank2 < bank1 + 0.05, `nothing levels the wings (right wing y ${bank1.toFixed(2)} → ${bank2.toFixed(2)})`);
     await level();
+    // D is the rudder: the nose swings right (towards -x) and the wings stay level.
+    await page.keyboard.down('KeyD');
+    await sleep(900);
+    await page.keyboard.up('KeyD');
+    const yawed = await C(page, () => { const P = window.__contrail.player; return { x: P.fwd.x, wing: P.fwd.clone().cross(P.up).y }; });
+    assert(yawed.x < -0.05 && Math.abs(yawed.wing) < 0.1, `D yaws right with level wings (${JSON.stringify(yawed)})`);
+    await level();
+    // Mouse: clicking the view captures the pointer, and moving it right rolls right.
+    // (Headless Chromium's own mouse moves arrive as cancelling pairs, so send the movement directly.)
+    const view = await page.locator('.ct-canvas').boundingBox();
+    await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+    await page.waitForFunction(() => document.pointerLockElement === document.querySelector('.ct-canvas'));
+    await level();
+    await C(page, async () => {
+      const c = document.querySelector('.ct-canvas');
+      for (let i = 0; i < 45; i++) {
+        c.dispatchEvent(new MouseEvent('mousemove', { movementX: 12, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 16));
+      }
+    });
+    const bank3 = await rightWingY();
+    assert(bank3 < -0.2, `moving the mouse right rolls right (right wing y ${bank3.toFixed(2)})`);
+    await level();
     const t0 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
-    await page.keyboard.down('ShiftLeft');
-    await sleep(1500);
-    await page.keyboard.up('ShiftLeft');
-    await sleep(500);
+    // Hold the real key but step the simulation a fixed time, so a slow headless frame rate can't matter.
+    const hold = async (code, seconds) => {
+      await page.keyboard.down(code);
+      await C(page, (s) => window.__contrail.simulate(s, { auto: false, god: true }), seconds);
+      await page.keyboard.up(code);
+    };
+    await hold('ShiftLeft', 1.5);
+    await C(page, () => window.__contrail.simulate(0.5, { auto: false, god: true }));
     const t1 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed, boosting: window.__contrail.player.boosting }));
     assert(t1.throttle > t0.throttle + 0.2, `Shift opens the throttle (${t0.throttle.toFixed(2)} → ${t1.throttle.toFixed(2)})`);
     assert(t1.speed > t0.speed + 20 && t1.boosting, `afterburner holds after letting go (${t0.speed.toFixed(0)} → ${t1.speed.toFixed(0)}, boosting ${t1.boosting})`);
     await shot('afterburner');
-    await page.keyboard.down('KeyB');
-    await sleep(1200);
-    await page.keyboard.up('KeyB');
+    await hold('KeyB', 1.2);
     const t2 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
     assert(t2.throttle < t1.throttle - 0.4 && t2.speed < t1.speed - 30, `B closes the throttle and brakes (${t1.throttle.toFixed(2)} → ${t2.throttle.toFixed(2)}, ${t1.speed.toFixed(0)} → ${t2.speed.toFixed(0)})`);
     await level();
@@ -119,9 +145,74 @@ run(
     assert(rc2.target && rc2.missiles === rc, `right click picks a target without firing (${JSON.stringify(rc2)})`);
     await page.keyboard.press('KeyP');
     assert((await C(page, () => window.__contrail.state)) === 'paused', 'P pauses');
+    assert(await C(page, () => !document.pointerLockElement), 'pausing released the mouse');
     await shot('paused');
     await page.keyboard.press('Escape');
     assert((await C(page, () => window.__contrail.state)) === 'flying', 'Esc resumes');
+
+    // Hard turns bleed speed; afterburner about holds it. (A 4 s level turn at full pull.)
+    const bleed = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const turn = (throttle) => {
+        P.quat.setFromAxisAngle(P.fwd.clone().set(0, 0, 1), Math.PI / 2);
+        P.pos.y = 2500;
+        P.speed = 255;
+        P.throttle = throttle;
+        P.boost = 1;
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        A.stick = { pitch: 1 };
+        A.simulate(4, { auto: false, god: true });
+        A.stick = null;
+        return P.speed / 255;
+      };
+      return { cruise: turn(0.7), burner: turn(1) };
+    });
+    assert(bleed.cruise < 0.85 && bleed.cruise > 0.6, `a hard turn at cruise bleeds speed (${bleed.cruise.toFixed(2)})`);
+    assert(bleed.burner > 0.95, `afterburner holds speed in a hard turn (${bleed.burner.toFixed(2)})`);
+
+    // A missile from the side: a hard 1.8 s break at 500 m beats it, but only because missiles
+    // turn worse against a hard-turning player (the same break with that switched off is hit).
+    const breakVs = (evade) =>
+      C(
+        page,
+        (evade) => {
+          const A = window.__contrail;
+          const P = A.player;
+          P.pos.set(0, 2000, 0);
+          P.quat.set(0, 0, 0, 1);
+          P.speed = 255;
+          P.throttle = 0.7;
+          P.pitchRate = P.rollRate = P.yawRate = 0;
+          for (const m of A.missiles) m.life = 0;
+          A.simulate(2 / 60, { auto: false, god: true });
+          const m = A.missiles[A.shootAtPlayer([1800, 1960, 0], 'enemy', evade === null ? {} : { evade }) - 1];
+          let t = null;
+          let L = null;
+          for (let i = 0; i < 700 && !m.dead && A.state === 'flying'; i++) {
+            const rel = m.pos.clone().sub(P.pos);
+            if (t === null && rel.length() < 500) {
+              t = 0;
+              L = rel.addScaledVector(P.fwd, -rel.dot(P.fwd)).negate().normalize(); // away from it
+            }
+            let stick = {};
+            if (t !== null && t < 1.8) {
+              const want = L.clone().addScaledVector(P.fwd, -L.dot(P.fwd)).normalize();
+              const ang = Math.acos(Math.max(-1, Math.min(1, P.up.dot(want))));
+              const sgn = Math.sign(P.fwd.dot(P.up.clone().cross(want))) || 1;
+              stick = { roll: Math.max(-1, Math.min(1, sgn * ang * 2.5)), pitch: ang < 0.6 ? 1 : 0 };
+            }
+            if (t !== null) t += 1 / 60;
+            A.stick = stick;
+            A.simulate(1 / 60, { auto: false, god: true });
+          }
+          A.stick = null;
+          return m.pos.distanceTo(P.pos) < P.radius + 25;
+        },
+        evade,
+      );
+    assert((await breakVs(0)) === true, 'without the hard-turn rule, the break is hit');
+    assert((await breakVs(null)) === false, 'with it, the same break makes the missile miss');
 
     // Fly it out on autopilot, then take the reward and land back at base.
     const result = await C(page, () => window.__contrail.simulate(240, { auto: true, god: true }));

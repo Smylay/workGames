@@ -36,12 +36,13 @@ Done:
 - [x] Three theatres, each with three contracts picked from a board of three, then a boss (Leviathan, Bastion, Wraith)
 - [x] Six contract types (air superiority, intercept, strike, escort, anti-shipping, bounty) with threat levels and modifiers
 - [x] Hangar between sorties: repairs, wingmen, special weapons, parts, airframe swaps. Reputation unlocks five airframes
-- [x] Manual flight: A/D roll, W/S pitch, Q/E rudder, no auto-levelling; a throttle that holds (Shift up, B down and airbrake) with an afterburner zone; right click changes target; enemy missiles a well-timed break can beat
+- [x] Manual flight: W/S pitch, no auto-levelling; a throttle that holds (Shift up, B down and airbrake) with an afterburner zone; right click changes target; enemy missiles a well-timed break can beat
+- [x] Mouse roll (captured pointer, sensitivity setting), Q/E keyboard roll, A/D rudder; hard turns bleed speed; enemy missiles turn at half rate within 1 km of a player pulling hard
 
 To do:
 
 - [ ] **Human balance pass.** Damage, AI skill and pay were tuned with a test autopilot that never dodges, not with people.
-- [ ] Mouse-aim flight (steer towards the pointer) as an option. Keyboard only for now. It would need its own assisted roll, since keyboard flight is now fully manual.
+- [ ] Mouse-aim flight (steer towards the pointer) as an alternative scheme. The mouse only rolls for now; mouse-aim would need its own assisted roll.
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
 
 ## New games

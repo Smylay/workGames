@@ -20,6 +20,7 @@ WorkGames.registerGame('contrail', {
     const GUN_DMG = 4.5;
     const MISSILE = { range: 3000, cone: 0.5, lockTime: 0.35, dmg: 100, speed: 560, turn: 1.4, life: 6.5, reload: 1.6 };
     const ENEMY_MISSILE = { speed: 470, turn: 0.8, dmg: 30, life: 7.5, range: 2700 };
+    const EVADE_RANGE = 1000; // see the missile's `evade`
     const ALLY_MISSILE_TURN = 1.35; // wingmen's missiles keep the old, sharper tracking
     const SAM_MISSILE = { speed: 430, turn: 0.85, dmg: 38, life: 9, range: 4300 };
     const FLARE_RECHARGE = 9;
@@ -115,7 +116,7 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', ...storage.get('prefs', {}) };
     let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     let run = storage.get('run', null); // the run in progress, saved between sorties
     let state = 'menu'; // menu | base | brief | flying | paused | over
@@ -1204,13 +1205,31 @@ WorkGames.registerGame('contrail', {
     }
 
     const keysDown = (...codes) => keys.isDown(...codes);
-    const mouse = { gun: false, fire: false };
+    const mouse = { gun: false, dx: 0, rate: 0, lockSortie: null };
+    // Mouse roll: with the pointer captured, sideways mouse movement rolls the jet, faster
+    // movement rolling faster. MOUSE_FULL is the mouse speed (px/s) for a full-rate roll.
+    const MOUSE_FULL = { low: 1000, med: 600, high: 350 };
+    const pointerLocked = () => document.pointerLockElement === canvas;
+    let lockLostAt = -1e9;
+    function captureMouse() {
+      if (prefs.mouse === 'off' || pointerLocked() || !canvas.requestPointerLock) return;
+      try {
+        const r = canvas.requestPointerLock();
+        if (r && r.catch) r.catch(() => {}); // refused (no click yet, or just released): click the view
+      } catch (err) {
+        // Older browsers throw instead; same fix.
+      }
+    }
+    function releaseMouse() {
+      if (pointerLocked()) document.exitPointerLock();
+    }
     let autopilot = false; // debug/test: the player flies itself
     let debugStick = null; // debug/test: { pitch, roll, yaw } in -1..1 instead of the keyboard
     // Throttle: it stays where you leave it. Shift opens it, B closes it and airbrakes.
     // Above AB_ZONE is afterburner, which burns the boost gauge.
     const AB_ZONE = 0.85;
     const CRUISE_THROTTLE = 0.7;
+    const TURN_DRAG = 0.233;
 
     /** Swing the nose towards a direction without changing the roll (used on the player). */
     function nudgeNose(u, dir, rate, dt) {
@@ -1230,8 +1249,12 @@ WorkGames.registerGame('contrail', {
       const up = keysDown('KeyW', 'ArrowUp');
       const down = keysDown('KeyS', 'ArrowDown');
       let pitch = prefs.pitch === 'flight' ? (down ? 1 : 0) - (up ? 1 : 0) : (up ? 1 : 0) - (down ? 1 : 0);
-      let roll = (keysDown('KeyD', 'ArrowRight') ? 1 : 0) - (keysDown('KeyA', 'ArrowLeft') ? 1 : 0);
-      let yaw = (keysDown('KeyE') ? 1 : 0) - (keysDown('KeyQ') ? 1 : 0);
+      let roll = (keysDown('KeyE') ? 1 : 0) - (keysDown('KeyQ') ? 1 : 0);
+      let yaw = (keysDown('KeyD', 'ArrowRight') ? 1 : 0) - (keysDown('KeyA', 'ArrowLeft') ? 1 : 0);
+      // Mouse roll, smoothed over a few steps (mouse events and sim steps don't line up).
+      mouse.rate += (mouse.dx / dt - mouse.rate) * 0.3;
+      mouse.dx = 0;
+      if (prefs.mouse !== 'off' && pointerLocked()) roll = clamp(roll + mouse.rate / MOUSE_FULL[prefs.mouse], -1, 1);
       let brake = keysDown('KeyB');
       if (debugStick) ({ pitch = 0, roll = 0, yaw = 0 } = debugStick);
       if (keysDown('ShiftLeft', 'ShiftRight')) u.throttle = Math.min(1, u.throttle + dt * 0.7);
@@ -1242,6 +1265,7 @@ WorkGames.registerGame('contrail', {
         brake = false;
         steer(u, a.dir, 1.25 * st.turn, dt);
         pitch = roll = yaw = 0;
+        u.pitchRate = u.rollRate = u.yawRate = 0; // no turn drag or vapour from stale stick input
       }
       const burner = u.throttle > AB_ZONE;
       u.boosting = burner && !brake && u.boost > 0;
@@ -1252,7 +1276,7 @@ WorkGames.registerGame('contrail', {
         // Nothing levels the wings for you: to turn, roll towards the turn and pull.
         u.pitchRate += (pitch * 1.35 * man - u.pitchRate) * Math.min(1, dt * 7);
         u.rollRate += (roll * 2.6 * (0.6 + 0.4 * st.turn) - u.rollRate) * Math.min(1, dt * 8);
-        u.yawRate += (yaw * 0.32 - u.yawRate) * Math.min(1, dt * 6);
+        u.yawRate += (yaw * 0.55 - u.yawRate) * Math.min(1, dt * 6);
         tmpQ.setFromAxisAngle(LOCAL_RIGHT, u.pitchRate * dt);
         u.quat.multiply(tmpQ);
         tmpQ.setFromAxisAngle(LOCAL_FWD, u.rollRate * dt);
@@ -1270,6 +1294,9 @@ WorkGames.registerGame('contrail', {
       const target = u.boosting ? 390 * st.speed : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
       const accel = u.speed < target ? (u.boosting ? 140 : 60) : brake ? 160 : 55;
       u.speed += clamp(target - u.speed, -accel * dt, accel * dt);
+      // Turning bleeds speed. A full pull at cruise throttle loses about a quarter in four
+      // seconds; afterburner about holds it.
+      u.speed -= TURN_DRAG * (Math.abs(u.pitchRate) + 0.5 * Math.abs(u.yawRate)) * u.speed * dt;
       u.speed -= u.fwd.y * 85 * dt;
       u.speed = clamp(u.speed, 115, 560);
       // The gauge only refills with the throttle out of the afterburner zone.
@@ -1598,6 +1625,9 @@ WorkGames.registerGame('contrail', {
         // hard break (missile on your beam, then pull as it closes) beats most of them.
         lead: o.lead !== undefined ? o.lead : hostile ? 0.5 : 1,
         fuse: o.fuse !== undefined ? o.fuse : hostile ? 8 : 16, // proximity fuse beyond the target's radius
+        // Share of its turn rate an enemy missile loses inside EVADE_RANGE of a player who is
+        // pulling hard: a hard break as it closes in makes it overshoot.
+        evade: o.evade !== undefined ? o.evade : hostile ? 0.5 : 0,
         trail: 0,
         mesh,
         seen: new Set(),
@@ -1645,7 +1675,9 @@ WorkGames.registerGame('contrail', {
             if (tg === player) say('Evaded', '#46d369', 1);
           } else if (ang > 1e-4) {
             tmpV2.crossVectors(m.dir, tmpV).normalize();
-            m.dir.applyAxisAngle(tmpV2, Math.min(ang, (m.armed > 0 ? 0.3 : 1) * m.turn * dt)).normalize();
+            let turn = m.turn;
+            if (tg === player && m.evade && dist < EVADE_RANGE) turn *= 1 - m.evade * clamp((player.g - 0.7) / 0.6, 0, 1);
+            m.dir.applyAxisAngle(tmpV2, Math.min(ang, (m.armed > 0 ? 0.3 : 1) * turn * dt)).normalize();
           }
         }
         const step = m.speed * dt;
@@ -2891,6 +2923,10 @@ WorkGames.registerGame('contrail', {
       by += 24;
       bar(bx, by, small ? 130 : 170, 6, p.boost, '#7cc8ff', 'BOOST');
 
+      if (state === 'flying' && prefs.mouse !== 'off' && !pointerLocked() && canvas.requestPointerLock) {
+        hudText('Click the view to roll with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
+      }
+
       // Objectives (top left) and score readouts.
       let oy = 92; // below the game's title bar
       hudText(sortie.contract.name.toUpperCase() + (sortie.storm ? '  · STORM' : ''), 16, oy, HUD_AMBER, 12, 'left', 700);
@@ -3191,7 +3227,7 @@ WorkGames.registerGame('contrail', {
           n += 1;
         }
         if (n === 4) acc = 0;
-      }
+      } else if (pointerLocked()) releaseMouse();
       render(dt);
     });
 
@@ -3208,15 +3244,37 @@ WorkGames.registerGame('contrail', {
         else if (e.code === 'KeyC' && !e.repeat) camMode = camMode === 'chase' ? 'nose' : 'chase';
         else if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) pause();
         else if (e.code === 'KeyM' && !e.repeat) toggleSound();
-      } else if (state === 'paused' && (e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) resume();
+      } else if (state === 'paused' && (e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+        // The Esc that released the mouse (and so paused) mustn't also resume.
+        if (performance.now() - lockLostAt > 400) resume();
+      }
     }
     const keys = kit.keyboard(signal, onKey);
     canvas.addEventListener(
       'pointerdown',
       (e) => {
         if (state !== 'flying') return;
+        captureMouse();
         if (e.button === 0) mouse.gun = true;
         else if (e.button === 2) cycleTarget();
+      },
+      { signal },
+    );
+    canvas.addEventListener('mousemove', (e) => state === 'flying' && pointerLocked() && (mouse.dx += clamp(e.movementX || 0, -150, 150)), { signal });
+    document.addEventListener(
+      'pointerlockchange',
+      () => {
+        if (pointerLocked()) {
+          mouse.lockSortie = sortie;
+          return;
+        }
+        // Esc (or switching window) released the mouse: pause, so you aren't flying without roll.
+        // Only for this sortie's capture: a release left over from the last one arrives late.
+        if (state === 'flying' && mouse.lockSortie === sortie) {
+          lockLostAt = performance.now();
+          pause();
+        }
+        mouse.lockSortie = null;
       },
       { signal },
     );
@@ -3242,6 +3300,7 @@ WorkGames.registerGame('contrail', {
     }
     const prefOptions = () => [
       { id: 'pitch', label: 'Pitch', value: prefs.pitch, choices: [{ value: 'flight', label: 'S pulls up' }, { value: 'arcade', label: 'W pulls up' }] },
+      { id: 'mouse', label: 'Mouse roll', value: prefs.mouse, choices: [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'med', label: 'Medium' }, { value: 'high', label: 'High' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
     ];
@@ -3250,7 +3309,9 @@ WorkGames.registerGame('contrail', {
       if (state !== 'flying') return;
       state = 'paused';
       mouse.gun = false;
+      mouse.dx = mouse.rate = 0;
       keys.held.clear();
+      releaseMouse();
       pauseMenu();
     }
     function pauseMenu() {
@@ -3271,6 +3332,7 @@ WorkGames.registerGame('contrail', {
       overlay.hide();
       state = 'flying';
       acc = 0;
+      captureMouse(); // may be refused straight after Esc; then the view says to click
     }
     function abortSortie() {
       if (!sortie) return;
@@ -3553,6 +3615,8 @@ WorkGames.registerGame('contrail', {
       camera.updateProjectionMatrix();
       audio.start();
       root.focus({ preventScroll: true });
+      mouse.dx = mouse.rate = 0;
+      captureMouse();
     }
 
     function finishSortie() {
@@ -3675,8 +3739,9 @@ WorkGames.registerGame('contrail', {
     function showHelp(back) {
       const rows = [
         ['W / S or ↑ / ↓', prefs.pitch === 'flight' ? 'Nose down / pull up' : 'Pull up / nose down'],
-        ['A / D or ← / →', 'Roll left / right (roll, then pull to turn)'],
-        ['Q / E', 'Rudder (fine aim)'],
+        ['Mouse left / right', 'Roll: move faster to roll faster. Click the view to capture the mouse; Esc frees it'],
+        ['Q / E', 'Roll left / right with the keyboard'],
+        ['A / D or ← / →', 'Rudder: yaw left / right'],
         ['Shift (hold)', 'Open the throttle. It stays put; the top is afterburner'],
         ['B (hold)', 'Close the throttle and airbrake'],
         ['Space', 'Fire missile or special'],
@@ -3684,7 +3749,8 @@ WorkGames.registerGame('contrail', {
         ['R', 'Switch missiles / special'],
         ['T or right click', 'Next target'],
         ['F', 'Flares (spoof missiles locked on you)'],
-        ['MISSILE warning', 'Turn so it comes from the side, then break hard as it closes in'],
+        ['MISSILE warning', 'Break hard as it closes in: missiles turn worse against a hard pull'],
+        ['Hard turns', 'Bleed speed. Afterburner holds it; a slow jet turns slowly'],
         ['C', 'Chase or nose camera'],
         ['P or Esc', 'Pause · M mutes'],
       ];
@@ -3850,6 +3916,7 @@ WorkGames.registerGame('contrail', {
 
     return () => {
       mainLoop.stop();
+      releaseMouse();
       observer.disconnect();
       audio.stop();
       clearWorld();
