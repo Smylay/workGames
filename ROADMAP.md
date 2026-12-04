@@ -73,6 +73,22 @@ To do:
 - [ ] **Human balance pass.** Prices, truck costs and goals were tuned with a scripted run through the first goal only. Goals 2 onwards and the late-game cash curve haven't been played.
 - [ ] Performance check on a large town with a big fleet on a slow office PC.
 
+## Brinkhold
+
+Done:
+
+- [x] Chasm-fortress RTS against an AI hold across a bottomless gap (Easy, Normal, Hard; seeded walls shared by both sides)
+- [x] Dig into the cliff, build 17 kinds of room: power, water, food, crew bunks, mines, grapple arms that fish ore and salvage from the void, foundry, shell and missile works
+- [x] Armour plates, flak that shoots shells down, repair drones; autocannons, howitzers, missile racks and an ion lance, all needing crew, power and ammo
+- [x] Blueprints that dig themselves in, auto-targeting with per-gun or all-gun targets, a ceasefire to build up, pause and 1–3× speed, autosave
+- [x] Phone layout with a folding bottom sheet
+
+To do:
+
+- [ ] **Human balance pass.** The AI was tuned against itself, an idle player and a scripted two-room howitzer rush. The rush still wins about 1 seed in 9 (Normal seed 2, Hard seed 6); nobody has played a full match by hand.
+- [ ] Sound: guns, impacts, digging.
+- [ ] Performance check on a slow office PC late in a long match (many rooms, shots and particles).
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -81,6 +97,7 @@ To do:
 - [x] Arcade jet-combat roguelite: Contrail
 - [x] Horde tower defence on fixed paths: Swarmbreak
 - [x] Logistics: Throughput (traffic and supply chains in a growing town)
+- [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones

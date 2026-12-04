@@ -1,0 +1,3193 @@
+// Brinkhold: two holds dug into facing cliffs across a bottomless chasm. Dig into the rock, crew
+// and power your hold, haul ore out of the wall and scrap out of the void, then arm the cliff face
+// and break the Command Core across the gap before they break yours. The rules live in sim.js;
+// this file draws the world and runs the controls.
+WorkGames.registerGame('brinkhold', {
+  async mount(root, { signal, storage, exit }) {
+    const kit = WorkGames.kit;
+    const { h } = WorkGames;
+    await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js')]);
+    if (signal.aborted) return null;
+    const B = WorkGames.brinkhold;
+    const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, ROOMS, STONE, OPEN, AIR, VOID } = B;
+    const DEBUG = /[?&]debug\b/.test(location.search);
+    const DT = 1 / 30; // simulation step (s)
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const fmtTime = kit.formatTime;
+    const fmt1 = (v) => String(Math.round(v * 10) / 10);
+    const hash = (a, b) => {
+      let x = Math.imul((a | 0) * 374761393 + (b | 0) * 668265263, 1274126177);
+      x ^= x >>> 13;
+      x = Math.imul(x, 1274126177);
+      return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+    };
+    const hexA = (hex, a) => {
+      const n = parseInt(hex.slice(1), 16);
+      return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+    };
+
+    const RES_INFO = {
+      water: { name: 'Water', color: '#5ec8ff' },
+      food: { name: 'Food', color: '#8fe36b' },
+      ore: { name: 'Ore', color: '#ff9a4a' },
+      alloy: { name: 'Alloy', color: '#d7dde6' },
+      shells: { name: 'Shells', color: '#ffcf4a' },
+      missiles: { name: 'Missiles', color: '#ff5f7a' },
+      crystal: { name: 'Crystal', color: '#6ff3ff' },
+    };
+    const ACCENT = {
+      core: '#46e8ff', geo: '#ff7a2f', condenser: '#5ec8ff', farm: '#7dff9a', quarters: '#ffcf86', mine: '#ffa64d',
+      grapple: '#c9d2de', foundry: '#ff5a1f', shellworks: '#ffcf4a', missilefab: '#ff4a6a', depot: '#a9b3c4', repair: '#6bff9e',
+      plate: '#8a929f', flak: '#ffe066', autocannon: '#ff7a4a', howitzer: '#ff9442', missile: '#ff4a6a', lance: '#7af0ff',
+    };
+    const CATS = [
+      { id: 'life', name: 'Life' },
+      { id: 'industry', name: 'Industry' },
+      { id: 'defence', name: 'Defence' },
+      { id: 'weapons', name: 'Weapons' },
+    ];
+    const MOUNT_TEXT = {
+      inside: 'Goes in dug-out rock, or on solid ground',
+      face: 'Hangs on the cliff face, open to the chasm',
+      clad: 'Bolts onto rock or any room',
+    };
+    const STATUS_TEXT = {
+      ceasefire: 'Ready, holding fire for the ceasefire',
+      firing: 'Firing',
+      reloading: 'Reloading',
+      charging: 'Charging',
+      'no target': 'Nothing to aim at',
+      'no power': 'No power',
+      watching: 'Watching the sky',
+    };
+
+    // ================================================================ state
+    let M = null;
+    let speed = 1;
+    let paused = false;
+    let mode = 'select'; // 'select' | 'dig' | 'build' | 'target'
+    let buildType = null;
+    let cat = 'life';
+    let selected = null; // { side, id } | { side: 0, plan }
+    let targeting = null; // ids of your guns being aimed
+    let hover = null; // { x, y, sx, sy }
+    let ghost = null;
+    let ghostKey = '';
+    let hints = null;
+    let view = 'home';
+    let flight = null;
+    let endT = 0;
+    let shake = 0;
+    let warned60 = false;
+    let glintTips = 0;
+    const cam = { x: 400, y: 400, z: 0.8 };
+    const fx = { parts: [], floaters: [], tracers: [] };
+    const bakes = [null, null];
+
+    // ================================================================ DOM
+    const ui = h('div', { class: 'bh' });
+    const canvas = h('canvas', { class: 'bh-canvas' });
+    const g = canvas.getContext('2d');
+
+    const warLabel = h('span', { class: 'bh-war__label' }, 'Ceasefire');
+    const warTime = h('span', { class: 'bh-war__time' }, '0:00');
+    const coreBar = (who, name) => {
+      const fill = h('i');
+      const el = h('div', { class: `bh-core bh-core--${who}`, title: name }, h('span', { class: 'bh-core__name' }, name), h('span', { class: 'bh-core__bar' }, fill));
+      return { el, fill };
+    };
+    const myCore = coreBar('you', 'Your core');
+    const foeCore = coreBar('foe', 'Their core');
+    const speedBtns = [0, 1, 2, 3].map((v) =>
+      h('button', { type: 'button', class: 'bh-speed__btn', title: v ? `${v}× speed (${v})` : 'Pause (Space)', 'aria-label': v ? `${v}× speed` : 'Pause', 'aria-pressed': 'false', onclick: () => setSpeed(v) }, v ? `${v}×` : '❚❚'),
+    );
+    const menuBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => openMenu() }, '☰');
+    const topBar = h('div', { class: 'bh-top bh-box' }, h('div', { class: 'bh-war' }, warLabel, warTime), myCore.el, foeCore.el, h('div', { class: 'bh-speed' }, speedBtns), menuBtn);
+
+    const mini = h('canvas', { class: 'bh-mini', width: 480, height: 150, title: 'Click to look there' });
+    const gm = mini.getContext('2d');
+    const banner = h('div', { class: 'bh-banner', hidden: true });
+    const pausedTag = h('div', { class: 'bh-paused', hidden: true }, 'Paused');
+    const hint = h('div', { class: 'bh-hint', hidden: true });
+    const tip = h('div', { class: 'bh-tip', hidden: true });
+
+    // Panel over the chasm
+    const homeBtn = h('button', { type: 'button', class: 'bh-view', 'aria-pressed': 'true', title: 'Your hold (H)', onclick: () => frameView('home') }, 'Home');
+    const foeBtn = h('button', { type: 'button', class: 'bh-view', 'aria-pressed': 'false', title: 'Their hold (Tab)', onclick: () => frameView('enemy') }, 'Enemy');
+    const minBtn = h('button', { type: 'button', class: 'bh-iconbtn bh-panel__min', title: 'Fold the panel', 'aria-label': 'Fold the panel', 'aria-expanded': 'true', onclick: () => togglePanel() }, '▾');
+    const stockEls = {};
+    const stocks = h(
+      'div',
+      { class: 'bh-stocks' },
+      B.RES.map((k) => {
+        const val = h('b');
+        const cap = h('span', { class: 'bh-stock__cap' });
+        const rate = h('span', { class: 'bh-stock__rate' });
+        const el = h('div', { class: 'bh-stock', title: `${RES_INFO[k].name}: in store / limit, and change per minute` }, h('span', { class: 'bh-stock__name' }, h('i', { style: `background:${RES_INFO[k].color}` }), RES_INFO[k].name, rate), h('span', { class: 'bh-stock__val' }, val, cap));
+        stockEls[k] = { el, val, cap, rate };
+        return el;
+      }),
+    );
+    const crewVal = h('b');
+    const crewSub = h('span', { class: 'bh-stock__cap' });
+    const crewEl = h('div', { class: 'bh-stock', title: 'Crew / bunks. Crew not running a room dig.' }, h('span', { class: 'bh-stock__name' }, h('i', { style: 'background:#ffd38a' }), 'Crew'), h('span', { class: 'bh-stock__val' }, crewVal, crewSub));
+    stocks.append(crewEl);
+    const powFill = h('i');
+    const powText = h('span', { class: 'bh-power__text' });
+    const powerEl = h('div', { class: 'bh-power', title: 'Power used / made. Short power slows every powered room.' }, h('span', { class: 'bh-power__name' }, 'Power'), h('span', { class: 'bh-power__bar' }, powFill), powText);
+
+    const toolSelect = h('button', { type: 'button', class: 'bh-tool', 'aria-pressed': 'true', title: 'Select (Esc)', onclick: () => setMode('select') }, 'Select');
+    const toolDig = h('button', { type: 'button', class: 'bh-tool', 'aria-pressed': 'false', title: 'Mark rock to dig (X)', onclick: () => setMode(mode === 'dig' ? 'select' : 'dig') }, 'Dig');
+    const catBtns = {};
+    const cats = h(
+      'div',
+      { class: 'bh-cats', role: 'tablist' },
+      CATS.map((c) => {
+        catBtns[c.id] = h('button', { type: 'button', class: 'bh-cat', role: 'tab', 'aria-selected': String(c.id === cat), onclick: () => setCat(c.id) }, c.name);
+        return catBtns[c.id];
+      }),
+    );
+    const palette = h('div', { class: 'bh-palette' });
+    const palBtns = {};
+    const ctxEl = h('div', { class: 'bh-ctx' });
+    const panelBody = h('div', { class: 'bh-panel__body' }, h('div', { class: 'bh-tools' }, toolSelect, toolDig), cats, palette, ctxEl);
+    const panel = h(
+      'div',
+      { class: 'bh-panel bh-box' },
+      h('div', { class: 'bh-panel__head' }, h('span', { class: 'bh-panel__title' }, 'Brinkhold'), homeBtn, foeBtn, minBtn),
+      stocks,
+      powerEl,
+      panelBody,
+    );
+
+    ui.append(canvas, topBar, mini, panel, banner, pausedTag, hint, tip);
+    root.append(ui);
+    const overlay = kit.overlay(root);
+    overlay.el.classList.add('bh-overlay');
+
+    // ================================================================ camera
+    let cw = 1;
+    let ch = 1;
+    let dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cw = Math.max(1, ui.clientWidth);
+      ch = Math.max(1, ui.clientHeight);
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
+      clampCam();
+    }
+    const ro = new ResizeObserver(resize);
+    ro.observe(ui);
+    signal.addEventListener('abort', () => ro.disconnect());
+    const toWorld = (sx, sy) => ({ x: (sx - cw / 2) / cam.z + cam.x, y: (sy - ch / 2) / cam.z + cam.y });
+    const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + cw / 2, y: (y - cam.y) * cam.z + ch / 2 });
+    function clampCam() {
+      cam.z = clamp(cam.z, 0.22, 2.4);
+      cam.x = clamp(cam.x, -500, WORLD_W + 500);
+      cam.y = clamp(cam.y, -400, BOTTOM_Y + 600);
+    }
+    function zoomAt(f, sx = cw / 2, sy = ch / 2) {
+      const before = toWorld(sx, sy);
+      cam.z = clamp(cam.z * f, 0.22, 2.4);
+      cam.x = before.x - (sx - cw / 2) / cam.z;
+      cam.y = before.y - (sy - ch / 2) / cam.z;
+      clampCam();
+      flight = null;
+    }
+    /** The part of the screen not covered by the panel and the top bar. */
+    function freeArea() {
+      const r = ui.getBoundingClientRect();
+      const p = panel.getBoundingClientRect();
+      const t = topBar.getBoundingClientRect();
+      const a = { x0: 0, x1: cw, y0: Math.max(0, t.bottom - r.top) + 6, y1: ch };
+      if (p.width && p.left - r.left > cw * 0.4) a.x1 = p.left - r.left - 6;
+      else if (p.height && p.top - r.top > ch * 0.3) a.y1 = p.top - r.top - 4;
+      return a;
+    }
+    function frameView(which, instant) {
+      view = which;
+      homeBtn.setAttribute('aria-pressed', String(which === 'home'));
+      foeBtn.setAttribute('aria-pressed', String(which === 'enemy'));
+      const a = freeArea();
+      const fw = Math.max(80, a.x1 - a.x0);
+      const fh = Math.max(80, a.y1 - a.y0);
+      const wide = fw > 600;
+      const span = GW * C + (wide ? 240 : 60);
+      const bx0 = which === 'home' ? -40 : WORLD_W - span;
+      const bx1 = which === 'home' ? span - 40 : WORLD_W + 40;
+      const by0 = 0;
+      const by1 = SKY * C + 520;
+      const z = clamp(Math.min(fw / (bx1 - bx0), fh / (by1 - by0)), 0.3, 1.6);
+      const x = (bx0 + bx1) / 2 - ((a.x0 + a.x1) / 2 - cw / 2) / z;
+      const y = (by0 + by1) / 2 - ((a.y0 + a.y1) / 2 - ch / 2) / z;
+      if (instant) {
+        cam.x = x;
+        cam.y = y;
+        cam.z = z;
+        flight = null;
+        clampCam();
+      } else flight = { x, y, z, t: 0, from: { ...cam } };
+    }
+
+    // ================================================================ art
+    const glowCache = new Map();
+    function glowSprite(color) {
+      let c = glowCache.get(color);
+      if (c) return c;
+      c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const t = c.getContext('2d');
+      const gr = t.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, color);
+      gr.addColorStop(0.3, hexA(color, 0.42));
+      gr.addColorStop(1, hexA(color, 0));
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 64, 64);
+      glowCache.set(color, c);
+      return c;
+    }
+    function glow(t, x, y, r, color, a) {
+      if (a <= 0.01 || r <= 0) return;
+      const op = t.globalCompositeOperation;
+      const ga = t.globalAlpha;
+      t.globalCompositeOperation = 'lighter';
+      t.globalAlpha = ga * clamp(a, 0, 1);
+      t.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2);
+      t.globalCompositeOperation = op;
+      t.globalAlpha = ga;
+    }
+    function rr(t, x, y, w, hh, r) {
+      t.beginPath();
+      if (t.roundRect) t.roundRect(x, y, w, hh, r);
+      else t.rect(x, y, w, hh);
+    }
+    function circle(t, x, y, r) {
+      t.beginPath();
+      t.arc(x, y, r, 0, Math.PI * 2);
+    }
+
+    function shellInside(t, x, y, w, hh) {
+      t.fillStyle = '#0c0e12';
+      t.fillRect(x + 1, y + 1, w - 2, hh - 2);
+      t.fillStyle = '#14181e';
+      for (let cx = x; cx < x + w - 1; cx += C) t.fillRect(cx + 4, y + 5, C - 8, hh - 11);
+      t.fillStyle = '#29303a';
+      t.fillRect(x + 1, y + hh - 5, w - 2, 4);
+      t.fillRect(x + 1, y + 1, w - 2, 3);
+      t.strokeStyle = '#3a434f';
+      t.lineWidth = 2;
+      t.strokeRect(x + 2, y + 2, w - 4, hh - 4);
+    }
+    function shellFace(t, x, y, w, hh) {
+      t.fillStyle = '#15181d';
+      t.fillRect(x - 3, y + hh * 0.25, 8, hh * 0.5);
+      t.fillStyle = '#242930';
+      rr(t, x + 1, y + 3, w - 3, hh - 6, 4);
+      t.fill();
+      t.fillStyle = '#343b46';
+      t.fillRect(x + 3, y + 4, w - 7, 3);
+      t.strokeStyle = '#0a0c10';
+      t.lineWidth = 1.5;
+      rr(t, x + 1, y + 3, w - 3, hh - 6, 4);
+      t.stroke();
+    }
+    function lamp(t, x, y, color, a) {
+      t.fillStyle = a > 0.3 ? color : '#2a2e35';
+      t.fillRect(x - 1.5, y - 1.5, 3, 3);
+      glow(t, x, y, 9, color, a * 0.8);
+    }
+    function barrel(t, px, py, ang, len, wid, back, col) {
+      t.save();
+      t.translate(px, py);
+      t.rotate(ang);
+      t.fillStyle = col || '#7d8794';
+      t.fillRect(-4 - back, -wid / 2, len, wid);
+      t.fillStyle = 'rgba(255,255,255,0.18)';
+      t.fillRect(-4 - back, -wid / 2, len, Math.max(1, wid * 0.25));
+      t.fillStyle = '#2a2f37';
+      t.fillRect(len - 9 - back, -wid / 2 - 1, 5, wid + 2);
+      t.restore();
+    }
+    function dome(t, x, y, r) {
+      t.fillStyle = '#353c47';
+      t.beginPath();
+      t.arc(x, y, r, Math.PI, Math.PI * 2);
+      t.lineTo(x + r, y + 4);
+      t.lineTo(x - r, y + 4);
+      t.closePath();
+      t.fill();
+      t.strokeStyle = '#4f5866';
+      t.lineWidth = 1.5;
+      t.stroke();
+    }
+
+    /**
+     * Draw one room in its fortress's own frame: x grows towards the chasm. o carries the moving
+     * parts: { t, lit 0..1, ang (barrel angle), recoil 0..1, charge 0..1, loaded, hook }.
+     */
+    function art(t, type, x, y, w, hh, o) {
+      const acc = ACCENT[type];
+      const lit = o.lit;
+      const time = o.t;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
+      switch (type) {
+        case 'core': {
+          t.fillStyle = '#10141a';
+          rr(t, x + 2, y + 8, w - 4, hh - 9, 6);
+          t.fill();
+          t.strokeStyle = '#3f4a58';
+          t.lineWidth = 2;
+          t.stroke();
+          t.fillStyle = '#262d37';
+          t.beginPath();
+          t.moveTo(x + 2, y + 16);
+          t.lineTo(x + w * 0.24, y + 3);
+          t.lineTo(x + w * 0.76, y + 3);
+          t.lineTo(x + w - 2, y + 16);
+          t.closePath();
+          t.fill();
+          t.strokeStyle = '#46505e';
+          t.stroke();
+          const cx = x + w / 2;
+          const cy = y + hh * 0.58;
+          const R = Math.min(w, hh) * 0.2;
+          glow(t, cx, cy, R * 3.4, acc, (0.3 + 0.35 * pulse) * lit);
+          t.fillStyle = '#061317';
+          circle(t, cx, cy, R + 4);
+          t.fill();
+          t.strokeStyle = acc;
+          t.lineWidth = 2;
+          t.stroke();
+          t.fillStyle = hexA(acc, 0.35 + 0.5 * pulse * lit);
+          circle(t, cx, cy, R * 0.7);
+          t.fill();
+          for (let k = 0; k < 3; k++) lamp(t, x + 12 + k * 7, y + hh - 9, '#ffb547', lit);
+          for (let k = 0; k < 3; k++) lamp(t, x + w - 12 - k * 7, y + hh - 9, '#ffb547', lit * (k === 1 ? 0.4 : 1));
+          t.strokeStyle = '#5b6573';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.moveTo(x + w * 0.72, y + 4);
+          t.lineTo(x + w * 0.72, y - 16);
+          t.stroke();
+          if (Math.sin(time * 3) > 0.2) lamp(t, x + w * 0.72, y - 17, '#ff3b3b', 1);
+          break;
+        }
+        case 'geo': {
+          shellInside(t, x, y, w, hh);
+          t.fillStyle = '#1b0c07';
+          rr(t, x + 7, y + 9, w * 0.5, hh - 17, 3);
+          t.fill();
+          const heat = lit * (0.75 + 0.25 * Math.sin(time * 5));
+          t.fillStyle = hexA('#ff6a24', 0.25 + 0.6 * heat);
+          rr(t, x + 10, y + 12, w * 0.5 - 6, hh - 23, 2);
+          t.fill();
+          glow(t, x + 7 + w * 0.25, y + hh / 2, 30, acc, 0.5 * heat);
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + w * 0.64, y + 4, 5, hh - 9);
+          t.fillRect(x + w * 0.76, y + 4, 5, hh - 9);
+          t.strokeStyle = '#8a94a3';
+          t.lineWidth = 1.5;
+          circle(t, x + w - 9, y + hh / 2, 5);
+          t.stroke();
+          t.beginPath();
+          t.moveTo(x + w - 9, y + hh / 2);
+          t.lineTo(x + w - 9 + Math.cos(-2 + lit * 2.4) * 4, y + hh / 2 + Math.sin(-2 + lit * 2.4) * 4);
+          t.stroke();
+          break;
+        }
+        case 'condenser': {
+          shellFace(t, x, y, w, hh);
+          t.strokeStyle = '#7b8796';
+          t.lineWidth = 1.5;
+          for (let k = 0; k < 5; k++) {
+            t.beginPath();
+            t.moveTo(x + w * 0.35, y + 8 + k * 5);
+            t.lineTo(x + w + 7, y + 8 + k * 5);
+            t.stroke();
+          }
+          t.fillStyle = '#0b1a24';
+          rr(t, x + 5, y + hh - 15, w * 0.5, 10, 2);
+          t.fill();
+          t.fillStyle = hexA(acc, 0.35 + 0.5 * lit);
+          t.fillRect(x + 7, y + hh - 11, (w * 0.5 - 4) * (0.4 + 0.5 * pulse), 5);
+          const dk = (time * 0.8) % 1;
+          if (lit > 0.3) {
+            t.fillStyle = hexA(acc, 1 - dk);
+            circle(t, x + w * 0.62, y + 30 + dk * 6, 1.6);
+            t.fill();
+          }
+          break;
+        }
+        case 'farm': {
+          shellInside(t, x, y, w, hh);
+          for (let k = 0; k < 2; k++) {
+            const vx = x + 6 + (k * w) / 2;
+            const vw = w / 2 - 12;
+            t.fillStyle = '#0b1810';
+            rr(t, vx, y + 12, vw, hh - 18, 4);
+            t.fill();
+            t.strokeStyle = '#2f4a3a';
+            t.lineWidth = 1.5;
+            t.stroke();
+            glow(t, vx + vw / 2, y + hh * 0.55, 20, acc, 0.35 * lit * (0.8 + 0.2 * Math.sin(time * 1.3 + k)));
+            for (let m = 0; m < 3; m++) {
+              const mx = vx + 5 + m * ((vw - 10) / 2);
+              t.fillStyle = hexA(acc, 0.3 + 0.6 * lit);
+              t.beginPath();
+              t.ellipse(mx, y + hh - 12 - (m % 2) * 4, 4, 2.5, 0, Math.PI, Math.PI * 2);
+              t.fill();
+              t.fillRect(mx - 0.8, y + hh - 12 - (m % 2) * 4, 1.6, 5 + (m % 2) * 4);
+            }
+          }
+          break;
+        }
+        case 'quarters': {
+          shellInside(t, x, y, w, hh);
+          const n = 4;
+          const ww = (w - 12) / n;
+          for (let k = 0; k < n; k++) {
+            const on = lit > 0.3 && hash(k, Math.floor(time / 7) + x) > 0.25;
+            t.fillStyle = on ? hexA(acc, 0.55 + 0.35 * lit) : '#1b1d22';
+            t.fillRect(x + 6 + k * ww, y + 9, ww - 5, 9);
+            if (on) glow(t, x + 6 + k * ww + ww / 2 - 2, y + 13, 10, acc, 0.25);
+          }
+          t.fillStyle = '#3a414c';
+          t.fillRect(x + 6, y + hh - 14, w - 12, 2);
+          t.fillRect(x + 6, y + hh - 9, w - 12, 2);
+          break;
+        }
+        case 'mine': {
+          shellInside(t, x, y, w, hh);
+          t.strokeStyle = '#4a525e';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.moveTo(x + 9, y + 4);
+          t.lineTo(x + 9, y + hh - 5);
+          t.moveTo(x + w - 9, y + 4);
+          t.lineTo(x + w - 9, y + hh - 5);
+          for (let yy = y + 12; yy < y + hh - 18; yy += 12) {
+            t.moveTo(x + 9, yy);
+            t.lineTo(x + w - 9, yy + 12);
+          }
+          t.stroke();
+          const bob = (Math.sin(time * 1.4) * 0.5 + 0.5) * (hh - 44);
+          t.fillStyle = '#5a4a36';
+          t.fillRect(x + 13, y + 10 + bob, w - 26, 8);
+          t.fillStyle = '#ff9a4a';
+          t.fillRect(x + 15, y + 9 + bob, w - 30, 2);
+          const spin = (time * 22 * lit) % 6;
+          t.fillStyle = '#8a929e';
+          t.beginPath();
+          t.moveTo(x + w / 2 - 9, y + hh - 24);
+          t.lineTo(x + w / 2 + 9, y + hh - 24);
+          t.lineTo(x + w / 2, y + hh - 5);
+          t.closePath();
+          t.fill();
+          t.strokeStyle = '#3a414c';
+          t.lineWidth = 1.5;
+          for (let k = 0; k < 3; k++) {
+            const yy = y + hh - 22 + k * 6 + spin * 0.6;
+            const half = 8 * (1 - (yy - (y + hh - 24)) / 19);
+            t.beginPath();
+            t.moveTo(x + w / 2 - half, yy);
+            t.lineTo(x + w / 2 + half, yy + 2);
+            t.stroke();
+          }
+          lamp(t, x + w / 2, y + 7, acc, lit);
+          break;
+        }
+        case 'grapple': {
+          shellFace(t, x, y, w, hh);
+          const hk = o.hook || { tipX: x + w + 22, tipY: y - 4, x: x + w + 22, y: y + 10 };
+          t.fillStyle = '#3a414c';
+          circle(t, x + w * 0.4, y + hh * 0.58, 7);
+          t.fill();
+          t.strokeStyle = '#6c7685';
+          t.lineWidth = 1.5;
+          t.stroke();
+          t.strokeStyle = '#9aa4b2';
+          t.lineWidth = 4;
+          t.beginPath();
+          t.moveTo(x + w * 0.4, y + hh * 0.45);
+          t.lineTo(hk.tipX, hk.tipY);
+          t.stroke();
+          t.fillStyle = '#c9d2de';
+          circle(t, hk.tipX, hk.tipY, 3);
+          t.fill();
+          t.strokeStyle = 'rgba(205,214,226,0.75)';
+          t.lineWidth = 1;
+          t.beginPath();
+          t.moveTo(hk.tipX, hk.tipY);
+          t.lineTo(hk.x, hk.y);
+          t.stroke();
+          t.strokeStyle = '#c9d2de';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.arc(hk.x - 3, hk.y + 3, 3.5, 0, Math.PI);
+          t.moveTo(hk.x + 0.5, hk.y + 3);
+          t.lineTo(hk.x + 0.5, hk.y - 2);
+          t.stroke();
+          if (hk.load) {
+            t.fillStyle = '#6b5a48';
+            t.fillRect(hk.x - 6, hk.y + 6, 12, 7);
+            t.fillStyle = '#ff9a4a';
+            t.fillRect(hk.x - 4, hk.y + 7, 3, 3);
+          }
+          lamp(t, x + w * 0.4, y + hh * 0.58, '#ffb547', lit * (0.6 + 0.4 * pulse));
+          break;
+        }
+        case 'foundry': {
+          shellInside(t, x, y, w, hh);
+          const heat = lit * (0.7 + 0.3 * Math.sin(time * 3.1));
+          t.fillStyle = '#26140e';
+          t.beginPath();
+          t.moveTo(x + 8, y + 12);
+          t.lineTo(x + w * 0.55, y + 12);
+          t.lineTo(x + w * 0.5, y + hh - 7);
+          t.lineTo(x + 13, y + hh - 7);
+          t.closePath();
+          t.fill();
+          t.fillStyle = hexA('#ff5a1f', 0.3 + 0.65 * heat);
+          t.fillRect(x + 11, y + 13, w * 0.55 - 6, 6);
+          glow(t, x + w * 0.3, y + 16, 26, acc, 0.55 * heat);
+          t.fillStyle = '#3b424d';
+          t.fillRect(x + w - 16, y + 4, 9, hh - 9);
+          t.fillStyle = hexA('#ffb547', 0.4 * heat);
+          t.fillRect(x + w * 0.6, y + hh - 10, w * 0.25, 3);
+          break;
+        }
+        case 'shellworks': {
+          shellInside(t, x, y, w, hh);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 5, y + hh - 15, w - 10, 5);
+          const run = time * 18 * (lit > 0.3 ? lit : 0);
+          t.fillStyle = '#4a525e';
+          for (let k = 0; k < 8; k++) t.fillRect(x + 5 + ((k * 10 + run) % (w - 12)), y + hh - 14, 2, 3);
+          t.fillStyle = acc;
+          for (let k = 0; k < 3; k++) {
+            const px = x + 7 + ((k * 22 + run) % (w - 18));
+            rr(t, px, y + hh - 22, 8, 7, 3);
+            t.fill();
+          }
+          const press = Math.max(0, Math.sin(time * 3 * (lit > 0.3 ? 1 : 0)));
+          t.fillStyle = '#5b6573';
+          t.fillRect(x + w / 2 - 6, y + 6, 12, 4 + press * 8);
+          lamp(t, x + w - 9, y + 9, acc, lit);
+          break;
+        }
+        case 'missilefab': {
+          shellInside(t, x, y, w, hh);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 10, y + hh - 18, w - 20, 6);
+          const my = y + hh * 0.62;
+          t.fillStyle = '#c9ced6';
+          rr(t, x + 14, my - 5, w * 0.6, 10, 5);
+          t.fill();
+          t.fillStyle = acc;
+          t.beginPath();
+          t.moveTo(x + 14 + w * 0.6 - 2, my - 5);
+          t.lineTo(x + 14 + w * 0.6 + 10, my);
+          t.lineTo(x + 14 + w * 0.6 - 2, my + 5);
+          t.fill();
+          t.fillStyle = '#7d8794';
+          t.fillRect(x + 12, my - 9, 6, 18);
+          t.strokeStyle = '#6c7685';
+          t.lineWidth = 3;
+          const reach = Math.sin(time * 1.2) * 10;
+          t.beginPath();
+          t.moveTo(x + w * 0.55, y + 5);
+          t.lineTo(x + w * 0.5 + reach, y + 22);
+          t.lineTo(x + w * 0.45 + reach, my - 8);
+          t.stroke();
+          lamp(t, x + w - 10, y + 10, '#ff3b3b', lit * (Math.sin(time * 4) > 0 ? 1 : 0.3));
+          break;
+        }
+        case 'depot': {
+          shellInside(t, x, y, w, hh);
+          const crate = (cx, cy) => {
+            t.fillStyle = '#4b3e2c';
+            t.fillRect(cx, cy, 13, 11);
+            t.strokeStyle = '#8a7350';
+            t.lineWidth = 1;
+            t.strokeRect(cx + 0.5, cy + 0.5, 12, 10);
+            t.beginPath();
+            t.moveTo(cx, cy);
+            t.lineTo(cx + 13, cy + 11);
+            t.stroke();
+          };
+          crate(x + 5, y + hh - 16);
+          crate(x + 21, y + hh - 16);
+          crate(x + 13, y + hh - 27);
+          break;
+        }
+        case 'repair': {
+          shellInside(t, x, y, w, hh);
+          const cx = x + w * 0.28;
+          const cy = y + hh / 2;
+          t.fillStyle = hexA(acc, 0.35 + 0.55 * lit);
+          t.fillRect(cx - 7, cy - 2.5, 14, 5);
+          t.fillRect(cx - 2.5, cy - 7, 5, 14);
+          glow(t, cx, cy, 18, acc, 0.35 * lit);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + w * 0.55, y + hh - 9, w * 0.35, 3);
+          const dy = Math.sin(time * 3) * 3;
+          t.fillStyle = '#9aa4b2';
+          t.beginPath();
+          t.ellipse(x + w * 0.72, y + hh / 2 + dy, 7, 3, 0, 0, Math.PI * 2);
+          t.fill();
+          lamp(t, x + w * 0.72, y + hh / 2 + dy + 3, acc, lit);
+          break;
+        }
+        case 'plate': {
+          t.fillStyle = '#3a4049';
+          rr(t, x + 1, y + 1, w - 2, hh - 2, 3);
+          t.fill();
+          t.fillStyle = '#4d5560';
+          t.fillRect(x + 2, y + 2, w - 4, 3);
+          t.fillRect(x + 2, y + 2, 3, hh - 4);
+          t.fillStyle = '#22262d';
+          t.fillRect(x + 2, y + hh - 5, w - 4, 3);
+          t.fillRect(x + w - 5, y + 2, 3, hh - 4);
+          t.save();
+          rr(t, x + 6, y + hh - 12, w - 12, 5, 1);
+          t.clip();
+          for (let k = -2; k < 8; k++) {
+            t.fillStyle = k % 2 ? '#1a1b1e' : '#c8a032';
+            t.beginPath();
+            t.moveTo(x + 6 + k * 6, y + hh - 7);
+            t.lineTo(x + 12 + k * 6, y + hh - 12);
+            t.lineTo(x + 18 + k * 6, y + hh - 12);
+            t.lineTo(x + 12 + k * 6, y + hh - 7);
+            t.fill();
+          }
+          t.restore();
+          t.fillStyle = '#6c7480';
+          for (const [px, py] of [[7, 7], [w - 7, 7], [7, hh - 17], [w - 7, hh - 17]]) {
+            circle(t, x + px, y + py, 1.6);
+            t.fill();
+          }
+          break;
+        }
+        case 'flak': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w - 15;
+          const py = y + hh / 2 + 3;
+          const ang = o.ang;
+          const ox = -Math.sin(ang) * 3;
+          const oy = Math.cos(ang) * 3;
+          barrel(t, px + ox, py + oy, ang, 20, 3, o.recoil * 4, '#8d97a4');
+          barrel(t, px - ox, py - oy, ang, 20, 3, o.recoil * 4, '#8d97a4');
+          dome(t, px, py + 2, 10);
+          lamp(t, px - 4, py - 3, acc, lit * (0.6 + 0.4 * pulse));
+          break;
+        }
+        case 'autocannon': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w - 15;
+          const py = y + hh / 2;
+          barrel(t, px, py, o.ang, 26, 5, o.recoil * 6, '#7d8794');
+          dome(t, px, py + 3, 11);
+          lamp(t, px - 5, py - 2, acc, lit);
+          break;
+        }
+        case 'howitzer': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.55;
+          const py = y + hh * 0.48;
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 6, y + hh - 22, w - 14, 12);
+          barrel(t, px, py, o.ang, 54, 11, o.recoil * 10, '#6f7987');
+          t.fillStyle = '#2f3641';
+          circle(t, px, py, 19);
+          t.fill();
+          t.strokeStyle = '#4b5563';
+          t.lineWidth = 2;
+          t.stroke();
+          t.fillStyle = '#4b5563';
+          circle(t, px, py, 6);
+          t.fill();
+          lamp(t, px - 11, py - 9, acc, lit);
+          lamp(t, x + 10, y + hh - 16, '#ffb547', lit * pulse);
+          break;
+        }
+        case 'missile': {
+          shellFace(t, x, y, w, hh);
+          const ang = clamp(o.ang, -1.25, -0.35);
+          for (const fy of [0.32, 0.68]) {
+            const px = x + w * 0.42;
+            const py = y + hh * fy;
+            t.save();
+            t.translate(px, py);
+            t.rotate(ang);
+            t.fillStyle = '#39404b';
+            t.fillRect(-6, -6, 30, 12);
+            t.strokeStyle = '#59636f';
+            t.lineWidth = 1.5;
+            t.strokeRect(-6, -6, 30, 12);
+            if (o.loaded) {
+              t.fillStyle = '#d7dbe2';
+              t.fillRect(4, -3, 18, 6);
+              t.fillStyle = acc;
+              t.beginPath();
+              t.moveTo(22, -3);
+              t.lineTo(28, 0);
+              t.lineTo(22, 3);
+              t.fill();
+            }
+            t.restore();
+          }
+          lamp(t, x + 8, y + 10, acc, lit);
+          break;
+        }
+        case 'lance': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.38;
+          const py = y + hh / 2;
+          const ch_ = o.charge || 0;
+          t.save();
+          t.translate(px, py);
+          t.rotate(o.ang);
+          t.fillStyle = '#2c333d';
+          rr(t, -10, -11, 54, 22, 6);
+          t.fill();
+          t.strokeStyle = '#4b5563';
+          t.lineWidth = 1.5;
+          t.stroke();
+          for (let k = 0; k < 4; k++) {
+            t.strokeStyle = hexA(acc, 0.25 + 0.7 * ch_ * lit);
+            t.lineWidth = 2.5;
+            t.beginPath();
+            t.moveTo(2 + k * 9, -12);
+            t.lineTo(2 + k * 9, 12);
+            t.stroke();
+          }
+          t.strokeStyle = '#8b96a5';
+          t.lineWidth = 3;
+          t.beginPath();
+          t.ellipse(46, 0, 4, 13, 0, 0, Math.PI * 2);
+          t.stroke();
+          glow(t, 46, 0, 10 + 26 * ch_, acc, (0.25 + 0.75 * ch_) * lit);
+          t.restore();
+          t.fillStyle = '#2f3641';
+          circle(t, px, py, 13);
+          t.fill();
+          lamp(t, px, py, acc, lit * (0.4 + 0.6 * ch_));
+          break;
+        }
+        default:
+          shellInside(t, x, y, w, hh);
+      }
+    }
+
+    // ================================================================ terrain textures
+    const vnoise = (x, y) => {
+      const xi = Math.floor(x);
+      const yi = Math.floor(y);
+      const sm = (v) => v * v * (3 - 2 * v);
+      const xf = sm(x - xi);
+      const yf = sm(y - yi);
+      return lerp(lerp(hash(xi, yi), hash(xi + 1, yi), xf), lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), xf), yf);
+    };
+    function rockCell(t, x, y, c, r, vein) {
+      // Smooth shading in half-cell blocks, so the rock doesn't read as a grid of tiles
+      const half = C / 2;
+      for (let sy = 0; sy < 2; sy++) {
+        for (let sx = 0; sx < 2; sx++) {
+          const n = vnoise((c * 2 + sx) / 5, (r * 2 + sy) / 5) * 0.75 + hash(c * 2 + sx, r * 2 + sy) * 0.25;
+          const sh = 29 + Math.floor(n * 11);
+          t.fillStyle = `rgb(${sh + 9},${sh + 1},${sh - 3})`;
+          t.fillRect(x + sx * half, y + sy * half, half, half);
+        }
+      }
+      if (hash(r, 7) < 0.35) {
+        const sy = y + 8 + Math.floor(hash(r, 9) * 22);
+        t.fillStyle = 'rgba(0,0,0,0.2)';
+        t.fillRect(x, sy, C, 2);
+        t.fillStyle = 'rgba(255,220,190,0.04)';
+        t.fillRect(x, sy - 1, C, 1);
+      }
+      for (let k = 0; k < 7; k++) {
+        const a = hash(c * 13 + k, r * 7 + k);
+        const b = hash(c * 5 + k * 3, r * 11 + k);
+        t.fillStyle = a > 0.5 ? 'rgba(255,230,210,0.06)' : 'rgba(0,0,0,0.24)';
+        t.fillRect(x + a * (C - 4), y + b * (C - 3), 2 + ((a * 3) | 0), 2);
+      }
+      if (vein === 1) {
+        t.save();
+        t.shadowColor = '#ff6a1a';
+        t.shadowBlur = 8;
+        for (let k = 0; k < 6; k++) {
+          const a = hash(c * 17 + k, r * 3 + k * 5);
+          const b = hash(c * 7 + k * 11, r * 13 + k);
+          const px = x + 5 + a * (C - 12);
+          const py = y + 5 + b * (C - 12);
+          t.fillStyle = k % 2 ? '#ff8a3c' : '#ffb067';
+          t.beginPath();
+          t.moveTo(px, py - 3);
+          t.lineTo(px + 3.5, py);
+          t.lineTo(px + 1, py + 3);
+          t.lineTo(px - 3, py + 1);
+          t.closePath();
+          t.fill();
+        }
+        t.restore();
+      } else if (vein === 2) {
+        t.save();
+        t.shadowColor = '#5ef2ff';
+        t.shadowBlur = 10;
+        for (let k = 0; k < 3; k++) {
+          const a = hash(c * 19 + k, r * 23 + k);
+          const b = hash(c * 29 + k, r * 31 + k);
+          const px = x + 8 + a * (C - 16);
+          const py = y + 12 + b * (C - 18);
+          const ang = -1.2 + a * 1.4;
+          t.fillStyle = k % 2 ? '#3fd4ff' : '#9ff8ff';
+          t.beginPath();
+          t.moveTo(px - 2.5, py);
+          t.lineTo(px + Math.cos(ang) * 11, py + Math.sin(ang) * 11);
+          t.lineTo(px + 2.5, py);
+          t.closePath();
+          t.fill();
+        }
+        t.restore();
+      }
+    }
+    let rockPat = null;
+    function makeRockPattern() {
+      const c = document.createElement('canvas');
+      c.width = c.height = C * 4;
+      const t = c.getContext('2d');
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) rockCell(t, k * C, r * C, 100 + k, 200 + r, 0);
+      rockPat = g.createPattern(c, 'repeat');
+    }
+
+    /** The rock and tunnels of one hold, drawn once into its own canvas until the cells change. */
+    function bake(F) {
+      const cv = document.createElement('canvas');
+      cv.width = GW * C;
+      cv.height = GH * C;
+      const t = cv.getContext('2d');
+      const lamps = [];
+      const rocky = (c, r) => {
+        const k = B.kAt(F, c, r);
+        return k === STONE || k === B.BED;
+      };
+      for (let r = 0; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const i = B.idx(c, r);
+          const k = F.kind[i];
+          const x = c * C;
+          const y = r * C;
+          if (k === STONE) rockCell(t, x, y, c, r, F.vein[i]);
+          else if (k === OPEN) {
+            t.fillStyle = '#0d0c0e';
+            t.fillRect(x, y, C, C);
+            t.fillStyle = '#141316';
+            t.fillRect(x + 2, y + 2, C - 4, C - 4);
+            t.fillStyle = '#1b191d';
+            t.fillRect(x, y + 12, C, 2);
+            t.fillStyle = '#2b2520';
+            if (rocky(c - 1, r)) t.fillRect(x, y, 4, C);
+            if (rocky(c + 1, r)) t.fillRect(x + C - 4, y, 4, C);
+            if (rocky(c, r - 1)) {
+              t.fillRect(x, y, C, 4);
+              if (hash(c * 3, r * 5) < 0.4) lamps.push({ x: x + C / 2, y: y + 6, f: hash(c, r * 9) });
+            }
+            if (rocky(c, r + 1)) {
+              t.fillStyle = '#25201d';
+              t.fillRect(x, y + C - 4, C, 4);
+            }
+            // Shadow cast by the rock above into the tunnel
+            if (rocky(c, r - 1)) {
+              const gr = t.createLinearGradient(0, y + 4, 0, y + 16);
+              gr.addColorStop(0, 'rgba(0,0,0,0.45)');
+              gr.addColorStop(1, 'rgba(0,0,0,0)');
+              t.fillStyle = gr;
+              t.fillRect(x, y + 4, C, 12);
+            }
+          }
+        }
+      }
+      // Edges of the rock: lit lips, smog-red cliff face, shadows underneath
+      for (let r = 0; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          if (F.kind[B.idx(c, r)] !== STONE) continue;
+          const x = c * C;
+          const y = r * C;
+          const up = B.kAt(F, c, r - 1);
+          if (up === AIR) {
+            t.fillStyle = '#54433a';
+            t.fillRect(x, y, C, 4);
+            t.fillStyle = '#3a2e28';
+            for (let k = 0; k < 3; k++) {
+              const a = hash(c * 41 + k, r);
+              if (a < 0.45) t.fillRect(x + a * 2 * (C - 2), y - 3 - a * 8, 1.5, 3 + a * 8);
+            }
+          } else if (up === VOID || up === OPEN) {
+            t.fillStyle = up === VOID ? '#5a3a30' : '#3a302a';
+            t.fillRect(x, y, C, 2);
+          }
+          if (!rocky(c, r + 1)) {
+            t.fillStyle = 'rgba(0,0,0,0.5)';
+            t.fillRect(x, y + C - 3, C, 3);
+          }
+          const out = B.kAt(F, c + 1, r);
+          if (out === VOID || out === AIR) {
+            t.fillStyle = '#5c3129';
+            t.fillRect(x + C - 3, y, 3, C);
+            t.fillStyle = 'rgba(255,90,60,0.08)';
+            t.fillRect(x + C - 10, y, 7, C);
+          } else if (out === OPEN) {
+            t.fillStyle = 'rgba(0,0,0,0.35)';
+            t.fillRect(x + C - 3, y, 3, C);
+          }
+          if (B.kAt(F, c - 1, r) === OPEN) {
+            t.fillStyle = 'rgba(255,220,190,0.06)';
+            t.fillRect(x, y, 2, C);
+          }
+        }
+      }
+      return { cv, lamps, ver: F.ver };
+    }
+
+    let hatch = null;
+    function makeHatch() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 16;
+      const t = c.getContext('2d');
+      t.strokeStyle = 'rgba(255,200,60,0.55)';
+      t.lineWidth = 3;
+      t.beginPath();
+      for (let k = -16; k < 32; k += 8) {
+        t.moveTo(k, 16);
+        t.lineTo(k + 16, 0);
+      }
+      t.stroke();
+      hatch = g.createPattern(c, 'repeat');
+    }
+
+    // ================================================================ backdrop: far walls, fog, ash
+    const far = (() => {
+      let seed = 90210;
+      const rnd = () => {
+        seed = (seed * 1103515245 + 12345) >>> 0;
+        return seed / 4294967296;
+      };
+      const mid = WORLD_W / 2;
+      const layers = [
+        { p: 0.2, zk: 0.6, col: '#1a1214', edge: 330, top: GROUND_Y - 150, light: '#ff8f4a' },
+        { p: 0.45, zk: 0.8, col: '#120c0f', edge: 700, top: GROUND_Y - 80, light: '#ff5a4a' },
+      ];
+      for (const L of layers) {
+        const path = new Path2D();
+        const lights = [];
+        for (const dir of [-1, 1]) {
+          const edgeX = mid + dir * L.edge;
+          const outerX = mid + dir * 7000;
+          path.moveTo(outerX, BOTTOM_Y + 4000);
+          let x = outerX;
+          const pts = [];
+          while (dir < 0 ? x < edgeX : x > edgeX) {
+            const tower = rnd() < 0.18;
+            const hgt = tower ? 40 + rnd() * 200 : rnd() * 24;
+            const wdt = tower ? 30 + rnd() * 70 : 40 + rnd() * 120;
+            pts.push([x, L.top - hgt]);
+            x += -dir * wdt;
+            if (dir < 0 ? x > edgeX : x < edgeX) x = edgeX;
+            pts.push([x, L.top - hgt]);
+            if (tower && rnd() < 0.6) lights.push({ x: x + dir * wdt * 0.5, y: L.top - hgt - 4, blink: true, r: rnd() });
+          }
+          for (const [px, py] of pts) path.lineTo(px, py);
+          for (let y = L.top; y < BOTTOM_Y + 4000; y += 70) {
+            const jag = (rnd() - 0.5) * 60 + (y > L.top + 600 ? -dir * (y - L.top - 600) * 0.04 : 0);
+            path.lineTo(edgeX + jag, y);
+            if (y < L.top + 1100 && rnd() < 0.55) lights.push({ x: edgeX + jag - dir * (20 + rnd() * 260), y: y + rnd() * 60, blink: rnd() < 0.15, r: rnd() });
+          }
+          path.closePath();
+        }
+        L.path = path;
+        L.lights = lights;
+      }
+      // A broken bridge in the middle distance, and its hanging cables
+      const bridge = new Path2D();
+      const L2 = layers[1];
+      const by = L2.top + 150;
+      bridge.rect(mid - L2.edge - 40, by, 260, 14);
+      bridge.rect(mid + L2.edge - 170, by + 6, 210, 14);
+      L2.bridge = { path: bridge, by, x1: mid - L2.edge + 220, x2: mid + L2.edge - 170 };
+      return { layers, mid };
+    })();
+    const fogs = Array.from({ length: 16 }, (_, k) => ({
+      x: (k / 16) * WORLD_W + Math.random() * 200,
+      y: GROUND_Y + 80 + Math.random() * (BOTTOM_Y - GROUND_Y + 300),
+      r: 160 + Math.random() * 220,
+      v: 6 + Math.random() * 12,
+      a: 0.04 + Math.random() * 0.07,
+    }));
+    let fogSprite = null;
+    function makeFogSprite() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const t = c.getContext('2d');
+      const gr = t.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(160,120,115,1)');
+      gr.addColorStop(1, 'rgba(160,120,115,0)');
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 128, 128);
+      fogSprite = c;
+    }
+    const ash = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.2 + Math.random() * 0.8, s: 1 + Math.random() * 1.6, a: 0.12 + Math.random() * 0.25, ember: Math.random() < 0.12 }));
+
+    // ================================================================ effects
+    function spark(x, y, n, color, speedK = 1) {
+      for (let k = 0; k < n; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = (60 + Math.random() * 220) * speedK;
+        fx.parts.push({ kind: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0.3 + Math.random() * 0.5, max: 0.8, color });
+      }
+    }
+    function smoke(x, y, n, size = 1, color = '60,54,54') {
+      for (let k = 0; k < n; k++) fx.parts.push({ kind: 'smoke', x: x + (Math.random() - 0.5) * 12 * size, y: y + (Math.random() - 0.5) * 12 * size, vx: (Math.random() - 0.5) * 20, vy: -10 - Math.random() * 20, life: 1 + Math.random() * 1.4, max: 2.4, size: (8 + Math.random() * 12) * size, color });
+    }
+    function debris(x, y, n, color, speedK = 1) {
+      for (let k = 0; k < n; k++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6;
+        const sp = (60 + Math.random() * 180) * speedK;
+        fx.parts.push({ kind: 'debris', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 2.5 + Math.random() * 1.5, max: 4, size: 2 + Math.random() * 4, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 10, color });
+      }
+    }
+    function flash(x, y, size, color) {
+      fx.parts.push({ kind: 'flash', x, y, life: 0.22, max: 0.22, size, color });
+    }
+    function explode(x, y, k = 1) {
+      flash(x, y, 46 * k, '#ffb35a');
+      spark(x, y, Math.round(10 * k), '#ffd27a', k);
+      smoke(x, y, Math.round(4 * k), k);
+      debris(x, y, Math.round(4 * k), '#3a332e', k);
+    }
+    function floater(x, y, text, color = '#e8eef5') {
+      fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8 });
+    }
+    function capParts() {
+      if (fx.parts.length > 900) fx.parts.splice(0, fx.parts.length - 900);
+    }
+    function updateFx(dt, rdt) {
+      for (let i = fx.parts.length - 1; i >= 0; i--) {
+        const p = fx.parts[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          fx.parts.splice(i, 1);
+          continue;
+        }
+        if (p.kind === 'spark' || p.kind === 'debris') {
+          p.vy += 300 * dt;
+          p.vx *= 1 - 0.6 * dt;
+        } else if (p.kind === 'smoke') {
+          p.size += 10 * dt;
+          p.vx *= 1 - 0.5 * dt;
+        }
+        if (p.rot != null) p.rot += p.vr * dt;
+        p.x += (p.vx || 0) * dt;
+        p.y += (p.vy || 0) * dt;
+      }
+      for (let i = fx.floaters.length - 1; i >= 0; i--) {
+        const f = fx.floaters[i];
+        f.life -= rdt;
+        if (f.life <= 0) fx.floaters.splice(i, 1);
+      }
+      for (let i = fx.tracers.length - 1; i >= 0; i--) {
+        fx.tracers[i].life -= dt;
+        if (fx.tracers[i].life <= 0) fx.tracers.splice(i, 1);
+      }
+      for (const f of fogs) {
+        f.x += f.v * rdt;
+        if (f.x - f.r * 1.6 > WORLD_W + 400) f.x = -400 - f.r;
+      }
+      for (const a of ash) {
+        a.y += (a.ember ? -0.02 : 0.012) * a.v * rdt;
+        a.x += 0.006 * a.v * rdt + Math.sin(a.y * 9 + a.v * 7) * 0.0004;
+        if (a.y > 1.02) a.y -= 1.04;
+        if (a.y < -0.02) a.y += 1.04;
+        if (a.x > 1.02) a.x -= 1.04;
+      }
+      if (M && dt > 0) {
+        // Missile exhaust and dust where the crews dig
+        for (const p of M.shots) if (p.kind === 'missile' && Math.random() < 0.8) smoke(p.x, p.y, 1, 0.45, '120,110,110');
+        for (const F of M.sides) {
+          let n = F.diggers;
+          for (const i of F.marks) {
+            if (!n) break;
+            if (!F.mark[i] || F.kind[i] !== STONE || !B.diggable(F, i)) continue;
+            n--;
+            if (Math.random() < dt * 4) {
+              const c = i % GW;
+              const r = (i / GW) | 0;
+              const x = B.cellX(F, c) + C / 2;
+              smoke(x + (Math.random() - 0.5) * 20, r * C + C - 6, 1, 0.5, '90,78,66');
+              if (Math.random() < 0.5) spark(x, r * C + C / 2, 2, '#ffcf6a', 0.4);
+            }
+          }
+        }
+      }
+      capParts();
+      if (shake > 0) shake = Math.max(0, shake - rdt * 2.5);
+    }
+
+    // ================================================================ moving parts
+    function aimAngle(F, room) {
+      const s = ROOMS[room.type];
+      if (!room.aimX && !room.aimY) return -0.3;
+      if (s.shot === 'missile') return -0.8;
+      const m = B.muzzle(F, room);
+      let dx = room.aimX - m.x;
+      let dy = room.aimY - m.y;
+      if (s.speed) {
+        const T = Math.hypot(dx, dy) / s.speed;
+        dx /= T;
+        dy = dy / T - 0.5 * B.GRAV * T;
+      }
+      const lx = F.side === 0 ? dx : -dx;
+      return clamp(Math.atan2(dy, lx), -1.35, 0.95);
+    }
+    function hookOf(F, room) {
+      const tipX = (room.c + room.w) * C + 22;
+      const tipY = room.r * C - 4;
+      if (room.build > 0) return { tipX, tipY, x: tipX, y: tipY + 12 };
+      if (room.snag) {
+        const gl = M.glints.find((q) => q.id === room.snag);
+        const k = clamp(room.snagT / B.SNAG_TIME, 0, 1);
+        if (gl) {
+          const gx = F.side === 0 ? gl.x : WORLD_W - gl.x;
+          const out = k < 0.5 ? k * 2 : 2 - k * 2;
+          const e = out * out * (3 - 2 * out);
+          return { tipX, tipY, x: lerp(tipX, gx, e), y: lerp(tipY + 12, gl.y, e), carrying: k > 0.5 };
+        }
+      }
+      const k = room.timer / ROOMS.grapple.haul;
+      const depth = Math.pow(Math.sin(Math.PI * k), 0.8) * 320;
+      return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 8 * Math.min(1, depth / 100), y: tipY + 12 + depth, load: k > 0.5 && depth > 20 };
+    }
+    let frameDt = 0;
+    function drawRoom(F, room) {
+      const s = ROOMS[room.type];
+      const x = room.c * C;
+      const y = room.r * C;
+      const w = room.w * C;
+      const hh = room.h * C;
+      const building = room.build > 0;
+      const lit = building ? 0 : room.eff > 0 ? 0.35 + 0.65 * room.eff : 0.1;
+      let want = -0.3;
+      if (s.cat === 'weapons') want = aimAngle(F, room);
+      else if (room.type === 'flak') {
+        if (room._ft != null && M.time - room._ft < 3) {
+          const m = B.muzzle(F, room);
+          const dx = room._fx - m.x;
+          want = clamp(Math.atan2(room._fy - m.y, F.side === 0 ? dx : -dx), -1.45, 0.9);
+        } else want = -0.9;
+      }
+      if (room._ang == null) room._ang = want;
+      room._ang += (want - room._ang) * Math.min(1, frameDt * 5);
+      const o = {
+        t: M.time,
+        lit,
+        ang: room._ang,
+        recoil: clamp(1 - (M.time - (room.fired != null ? room.fired : -9)) / 0.3, 0, 1),
+        charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : 0,
+        loaded: s.shot === 'missile' && room.timer >= s.reload - 0.01,
+        hook: room.type === 'grapple' ? hookOf(F, room) : null,
+      };
+      if (building) g.globalAlpha = 0.4;
+      art(g, room.type, x, y, w, hh, o);
+      g.globalAlpha = 1;
+      if (!building && lit < 1) {
+        g.fillStyle = `rgba(0,0,0,${(1 - lit) * 0.4})`;
+        g.fillRect(x, y, w, hh);
+      }
+      if (building) {
+        g.strokeStyle = 'rgba(255,190,70,0.7)';
+        g.lineWidth = 1.5;
+        g.strokeRect(x + 2, y + 2, w - 4, hh - 4);
+        g.beginPath();
+        for (let k = 0; k < w + hh; k += 14) {
+          g.moveTo(x + Math.min(k, w), y + Math.max(0, k - w));
+          g.lineTo(x + Math.max(0, k - hh), y + Math.min(k, hh));
+        }
+        g.strokeStyle = 'rgba(255,190,70,0.25)';
+        g.stroke();
+        const k = 1 - room.build / B.buildTime(s);
+        g.fillStyle = 'rgba(0,0,0,0.6)';
+        g.fillRect(x + 4, y + hh - 8, w - 8, 4);
+        g.fillStyle = '#ffb547';
+        g.fillRect(x + 4, y + hh - 8, (w - 8) * k, 4);
+      }
+      if (M.time - (room.hit != null ? room.hit : -9) < 0.12) {
+        g.fillStyle = 'rgba(255,120,80,0.35)';
+        g.fillRect(x, y, w, hh);
+      }
+    }
+
+    // ================================================================ drawing
+    function drawBackdrop() {
+      const Y = (wy) => (wy - cam.y) * cam.z + ch / 2;
+      const y0 = Y(-1200);
+      const y1 = Y(BOTTOM_Y + 600);
+      const f = (wy) => clamp((wy + 1200) / (BOTTOM_Y + 1800), 0, 1);
+      const gr = g.createLinearGradient(0, y0, 0, Math.max(y0 + 1, y1));
+      gr.addColorStop(0, '#050408');
+      gr.addColorStop(f(-300), '#120a0f');
+      gr.addColorStop(f(GROUND_Y - 140), '#2c1314');
+      gr.addColorStop(f(GROUND_Y + 10), '#47201a');
+      gr.addColorStop(f(GROUND_Y + 260), '#1e100f');
+      gr.addColorStop(f(BOTTOM_Y - 200), '#0a0709');
+      gr.addColorStop(1, '#030204');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, cw, ch);
+      // A sick sun behind the smog
+      const sp = 0.06;
+      const sx = (WORLD_W * 0.62 - (far.mid + (cam.x - far.mid) * sp)) * cam.z * 0.6 + cw / 2;
+      const sy = (-420 - (GROUND_Y + (cam.y - GROUND_Y) * sp)) * cam.z * 0.6 + ch / 2;
+      glow(g, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
+      g.fillStyle = 'rgba(255,150,120,0.18)';
+      circle(g, sx, sy, 34 * cam.z);
+      g.fill();
+      // Far walls
+      for (const L of far.layers) {
+        const zl = cam.z * L.zk;
+        const lx = far.mid + (cam.x - far.mid) * L.p;
+        const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
+        g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+        g.fillStyle = L.col;
+        g.fill(L.path);
+        if (L.bridge) {
+          g.fillStyle = '#1a1316';
+          g.fill(L.bridge.path);
+          g.strokeStyle = 'rgba(40,30,34,0.9)';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(L.bridge.x1, L.bridge.by + 14);
+          g.quadraticCurveTo(L.bridge.x1 + 40, L.bridge.by + 220, L.bridge.x1 + 10, L.bridge.by + 420);
+          g.moveTo(L.bridge.x2, L.bridge.by + 20);
+          g.quadraticCurveTo(L.bridge.x2 - 30, L.bridge.by + 160, L.bridge.x2 - 6, L.bridge.by + 300);
+          g.stroke();
+        }
+        const now = performance.now() / 1000;
+        for (const l of L.lights) {
+          const on = !l.blink || Math.sin(now * (1.5 + l.r * 2) + l.r * 20) > 0.3;
+          if (!on) continue;
+          g.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
+          g.fillRect(l.x - 2, l.y - 2, 4, 4);
+          if (l.blink) glow(g, l.x, l.y, 16, '#ff3b3b', 0.5);
+        }
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Smog haze over the horizon
+      const hy = Y(GROUND_Y);
+      const haze = g.createLinearGradient(0, hy - 260 * cam.z, 0, hy + 340 * cam.z);
+      haze.addColorStop(0, 'rgba(90,40,34,0)');
+      haze.addColorStop(0.45, 'rgba(90,40,34,0.22)');
+      haze.addColorStop(1, 'rgba(40,20,20,0)');
+      g.fillStyle = haze;
+      g.fillRect(0, hy - 260 * cam.z, cw, 600 * cam.z);
+    }
+    function worldTransform() {
+      const jx = shake ? (Math.random() - 0.5) * shake * 8 : 0;
+      const jy = shake ? (Math.random() - 0.5) * shake * 8 : 0;
+      g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (cw / 2 - cam.x * cam.z + jx), dpr * (ch / 2 - cam.y * cam.z + jy));
+    }
+    function drawFog(front) {
+      for (let k = 0; k < fogs.length; k++) {
+        if ((k % 3 === 0) !== front) continue;
+        const f = fogs[k];
+        g.globalAlpha = f.a * (front ? 0.7 : 1);
+        g.drawImage(fogSprite, f.x - f.r * 1.6, f.y - f.r * 0.5, f.r * 3.2, f.r);
+      }
+      g.globalAlpha = 1;
+    }
+    function drawFortress(F) {
+      g.save();
+      if (F.side === 1) g.transform(-1, 0, 0, 1, WORLD_W, 0);
+      g.fillStyle = rockPat;
+      g.fillRect(-3000, GROUND_Y, 3000, BOTTOM_Y - GROUND_Y + 4000);
+      g.fillRect(0, BOTTOM_Y, F.face[ROCK - 1] * C, 4000);
+      g.fillStyle = '#54433a';
+      g.fillRect(-3000, GROUND_Y, 3000, 4);
+      g.fillStyle = 'rgba(0,0,0,0.4)';
+      g.fillRect(F.face[ROCK - 1] * C - 3, BOTTOM_Y, 3, 4000);
+      let bk = bakes[F.side];
+      if (!bk || bk.ver !== F.ver) bk = bakes[F.side] = bake(F);
+      g.drawImage(bk.cv, 0, 0);
+      const now = performance.now() / 1000;
+      for (const l of bk.lamps) {
+        const a = 0.55 + 0.25 * Math.sin(now * 2 + l.f * 30) * (l.f < 0.15 ? 1 : 0.2);
+        g.fillStyle = '#ffcf7a';
+        g.fillRect(l.x - 2, l.y - 1, 4, 2);
+        glow(g, l.x, l.y + 2, 18, '#ffb547', a * 0.6);
+      }
+      // Damaged rock
+      g.strokeStyle = 'rgba(0,0,0,0.65)';
+      g.lineWidth = 1.5;
+      for (let i = 0; i < GW * GH; i++) {
+        if (F.kind[i] !== STONE) continue;
+        const max = F.vein[i] ? 70 : 50;
+        const dmg = 1 - F.rockHp[i] / max;
+        if (dmg < 0.05) continue;
+        const c = i % GW;
+        const r = (i / GW) | 0;
+        const n = 1 + Math.floor(dmg * 4);
+        g.beginPath();
+        for (let k = 0; k < n; k++) {
+          const a = hash(c * 7 + k, r * 3);
+          const b = hash(c + k * 5, r * 17);
+          const x = c * C + 6 + a * (C - 12);
+          const y = r * C + 6 + b * (C - 12);
+          g.moveTo(x, y);
+          g.lineTo(x + (b - 0.5) * 22, y + (a - 0.5) * 22);
+          g.lineTo(x + (a - 0.3) * 16, y + 10);
+        }
+        g.stroke();
+      }
+      if (F.side === 0) {
+        // Marked rock and how far the digging has got
+        g.fillStyle = hatch;
+        for (const i of F.marks) {
+          if (!F.mark[i] || F.kind[i] !== STONE) continue;
+          const c = i % GW;
+          const r = (i / GW) | 0;
+          g.fillRect(c * C, r * C, C, C);
+        }
+        g.strokeStyle = 'rgba(255,200,60,0.7)';
+        g.lineWidth = 1.5;
+        for (const i of F.marks) {
+          if (!F.mark[i] || F.kind[i] !== STONE) continue;
+          const c = i % GW;
+          const r = (i / GW) | 0;
+          g.strokeRect(c * C + 1, r * C + 1, C - 2, C - 2);
+          if (F.digP[i] > 0) {
+            g.fillStyle = 'rgba(0,0,0,0.65)';
+            g.fillRect(c * C + 5, r * C + C - 9, C - 10, 4);
+            g.fillStyle = '#ffcf4a';
+            g.fillRect(c * C + 5, r * C + C - 9, (C - 10) * F.digP[i], 4);
+            g.fillStyle = hatch;
+          }
+        }
+        // Blueprints
+        g.setLineDash([6, 4]);
+        for (const p of F.plans) {
+          const s = ROOMS[p.type];
+          g.globalAlpha = 0.28;
+          art(g, p.type, p.c * C, p.r * C, s.w * C, s.h * C, { t: 0, lit: 0.5, ang: -0.3, recoil: 0, charge: 0, loaded: false, hook: null });
+          g.globalAlpha = 1;
+          g.strokeStyle = p.status === 'waiting' ? '#ffb547' : '#6fd8ff';
+          g.lineWidth = 2;
+          g.strokeRect(p.c * C + 2, p.r * C + 2, s.w * C - 4, s.h * C - 4);
+        }
+        g.setLineDash([]);
+      }
+      for (const room of F.rooms) drawRoom(F, room);
+      // Repair drones
+      for (const room of F.rooms) {
+        if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
+        const o = F.byId.get(room.mending);
+        if (!o || o.hp >= ROOMS[o.type].hp - 0.5) continue;
+        const k = 0.5 - 0.5 * Math.cos(M.time * 1.3 + room.id);
+        const x = lerp((room.c + room.w / 2) * C, (o.c + o.w / 2) * C, k);
+        const y = lerp((room.r + room.h / 2) * C, (o.r + o.h / 2) * C, k) - Math.sin(k * Math.PI) * 30;
+        g.fillStyle = '#c9f7da';
+        circle(g, x, y, 3);
+        g.fill();
+        glow(g, x, y, 12, '#6bff9e', 0.6);
+      }
+      g.restore();
+    }
+    function drawGlints() {
+      const now = performance.now() / 1000;
+      for (const gl of M.glints) {
+        let x = gl.x;
+        let y = gl.y;
+        if (gl.snag) {
+          const F = M.sides[gl.side];
+          const room = F.byId.get(gl.snag);
+          if (room) {
+            const hk = hookOf(F, room);
+            if (hk.carrying) {
+              x = F.side === 0 ? hk.x : WORLD_W - hk.x;
+              y = hk.y + 8;
+            }
+          }
+        }
+        const fade = gl.life < 5 && !gl.snag ? gl.life / 5 : 1;
+        const tw = 0.7 + 0.3 * Math.sin(now * 5 + gl.id);
+        const mine = gl.side === 0;
+        glow(g, x, y, mine ? 34 : 22, '#bff8ff', (mine ? 0.75 : 0.4) * fade * tw);
+        g.save();
+        g.translate(x, y);
+        g.rotate(now * 0.8 + gl.id);
+        g.fillStyle = `rgba(240,255,255,${0.9 * fade})`;
+        g.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const r = k % 2 ? 2 : mine ? 9 : 6;
+          g.lineTo(Math.cos((k * Math.PI) / 4) * r, Math.sin((k * Math.PI) / 4) * r);
+        }
+        g.closePath();
+        g.fill();
+        g.restore();
+        if (mine && !gl.snag && hover && hoverGlint() === gl) {
+          g.strokeStyle = 'rgba(191,248,255,0.8)';
+          g.lineWidth = 1.5 / cam.z;
+          circle(g, x, y, 20);
+          g.stroke();
+        }
+      }
+    }
+    function drawShots() {
+      for (const p of M.shots) {
+        if (p.kind === 'missile') {
+          const a = Math.atan2(p.vy, p.vx);
+          glow(g, p.x - Math.cos(a) * 9, p.y - Math.sin(a) * 9, 16, '#ff8a4a', 0.8);
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(a);
+          g.fillStyle = '#d7dbe2';
+          g.fillRect(-9, -2, 14, 4);
+          g.fillStyle = '#ff4a6a';
+          g.beginPath();
+          g.moveTo(5, -2);
+          g.lineTo(9, 0);
+          g.lineTo(5, 2);
+          g.fill();
+          g.restore();
+        } else {
+          const heavy = p.kind === 'heavy';
+          g.strokeStyle = heavy ? 'rgba(255,170,90,0.9)' : 'rgba(255,224,140,0.85)';
+          g.lineWidth = heavy ? 4 : 2.5;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
+          g.lineTo(p.x, p.y);
+          g.stroke();
+          glow(g, p.x, p.y, heavy ? 14 : 8, heavy ? '#ff9a4a' : '#ffd27a', 0.8);
+        }
+      }
+      for (const b of M.beams) {
+        const a = clamp(b.t / 0.5, 0, 1);
+        g.lineCap = 'round';
+        g.strokeStyle = hexA('#7af0ff', 0.22 * a);
+        g.lineWidth = 16;
+        g.beginPath();
+        g.moveTo(b.x1, b.y1);
+        g.lineTo(b.x2, b.y2);
+        g.stroke();
+        g.strokeStyle = hexA('#7af0ff', 0.7 * a);
+        g.lineWidth = 6;
+        g.stroke();
+        g.strokeStyle = `rgba(255,255,255,${a})`;
+        g.lineWidth = 2;
+        g.stroke();
+        glow(g, b.x2, b.y2, 40, '#7af0ff', a);
+      }
+      for (const t of fx.tracers) {
+        g.strokeStyle = `rgba(255,236,150,${t.life / 0.15})`;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(t.x1, t.y1);
+        g.lineTo(t.x2, t.y2);
+        g.stroke();
+      }
+      g.lineCap = 'butt';
+    }
+    function drawParts() {
+      for (const p of fx.parts) {
+        const k = p.life / p.max;
+        if (p.kind === 'flash') glow(g, p.x, p.y, p.size * (1.3 - k * 0.3), p.color, k);
+        else if (p.kind === 'spark') {
+          g.strokeStyle = p.color;
+          g.globalAlpha = Math.min(1, k * 2);
+          g.lineWidth = 1.5;
+          g.beginPath();
+          g.moveTo(p.x, p.y);
+          g.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03);
+          g.stroke();
+        } else if (p.kind === 'smoke') {
+          g.fillStyle = `rgba(${p.color},${0.35 * k})`;
+          circle(g, p.x, p.y, p.size);
+          g.fill();
+        } else if (p.kind === 'debris') {
+          g.globalAlpha = Math.min(1, k * 1.5);
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
+          g.fillStyle = p.color;
+          g.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.7);
+          g.restore();
+        }
+        g.globalAlpha = 1;
+      }
+    }
+    function drawDepth(v) {
+      const top = BOTTOM_Y - 160;
+      const bot = BOTTOM_Y + 700;
+      const gr = g.createLinearGradient(0, top, 0, bot);
+      gr.addColorStop(0, 'rgba(3,2,4,0)');
+      gr.addColorStop(1, 'rgba(3,2,4,0.96)');
+      g.fillStyle = gr;
+      g.fillRect(v.x0, top, v.x1 - v.x0, bot - top);
+      if (v.y1 > bot) {
+        g.fillStyle = 'rgba(3,2,4,0.96)';
+        g.fillRect(v.x0, bot, v.x1 - v.x0, v.y1 - bot);
+      }
+    }
+    const ICON = {
+      crew: (x, y) => {
+        g.fillStyle = '#ff6b6b';
+        circle(g, x, y - 2.5, 2.2);
+        g.fill();
+        g.fillRect(x - 2.5, y + 0.5, 5, 4);
+      },
+      power: (x, y) => {
+        g.fillStyle = '#ffd54a';
+        g.beginPath();
+        g.moveTo(x + 1, y - 5);
+        g.lineTo(x - 3, y + 1);
+        g.lineTo(x, y + 1);
+        g.lineTo(x - 1, y + 5);
+        g.lineTo(x + 3, y - 1);
+        g.lineTo(x, y - 1);
+        g.closePath();
+        g.fill();
+      },
+      off: (x, y) => {
+        g.strokeStyle = '#9aa4b2';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(x, y + 0.5, 3.5, -1.1, 4.2);
+        g.moveTo(x, y - 4);
+        g.lineTo(x, y);
+        g.stroke();
+      },
+      ammo: (x, y) => {
+        g.strokeStyle = '#ff6b6b';
+        g.lineWidth = 1.5;
+        rr(g, x - 2, y - 4, 4, 8, 2);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(x - 4, y + 4);
+        g.lineTo(x + 4, y - 4);
+        g.stroke();
+      },
+      blocked: (x, y) => {
+        g.strokeStyle = '#ff6b6b';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(x - 3, y - 3);
+        g.lineTo(x + 3, y + 3);
+        g.moveTo(x + 3, y - 3);
+        g.lineTo(x - 3, y + 3);
+        g.stroke();
+      },
+      hungry: (x, y) => {
+        g.fillStyle = '#ffb547';
+        g.fillRect(x - 1, y - 4, 2, 5);
+        g.fillRect(x - 1, y + 2.5, 2, 2);
+      },
+    };
+    function iconFor(F, room) {
+      const st = roomState(F, room);
+      return st.icon || null;
+    }
+    function drawMarkers() {
+      const k = 1 / cam.z;
+      const big = clamp(k, 1, 2.2);
+      for (const F of M.sides) {
+        for (const room of F.rooms) {
+          const rc = B.roomRect(F, room);
+          const max = ROOMS[room.type].hp;
+          if (room.hp < max - 0.5 || M.time - (room.hit != null ? room.hit : -9) < 2) {
+            const bw = rc.w - 8;
+            const f = clamp(room.hp / max, 0, 1);
+            g.fillStyle = 'rgba(0,0,0,0.75)';
+            g.fillRect(rc.x + 4, rc.y - 4 - 4 * big, bw, 4 * big);
+            g.fillStyle = f > 0.5 ? '#5fe08a' : f > 0.25 ? '#ffb547' : '#ff5a5a';
+            g.fillRect(rc.x + 4, rc.y - 4 - 4 * big, bw * f, 4 * big);
+          }
+          if (F.side === 0 && room.build === 0) {
+            const ic = iconFor(F, room);
+            if (ic) {
+              g.save();
+              g.translate(rc.x + 9, rc.y + 9);
+              g.scale(big, big);
+              g.fillStyle = 'rgba(8,10,14,0.85)';
+              circle(g, 0, 0, 7);
+              g.fill();
+              ICON[ic](0, 0);
+              g.restore();
+            }
+          }
+        }
+      }
+      // Your guns' chosen targets, and the auto target
+      const F0 = M.sides[0];
+      const F1 = M.sides[1];
+      const marked = new Map();
+      for (const room of F0.rooms) {
+        if (ROOMS[room.type].cat !== 'weapons' || !room.target) continue;
+        const key = room.target.room ? `r${room.target.room}` : `c${room.target.c},${room.target.r}`;
+        if (!marked.has(key)) marked.set(key, room.target);
+      }
+      const reticle = (x, y, w, hh, col, a) => {
+        g.strokeStyle = hexA(col, a);
+        g.lineWidth = 2 * Math.min(k, 2);
+        const l = Math.min(w, hh) * 0.3;
+        g.beginPath();
+        for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + hh, 1, -1], [x + w, y + hh, -1, -1]]) {
+          g.moveTo(cx, cy + dy * l);
+          g.lineTo(cx, cy);
+          g.lineTo(cx + dx * l, cy);
+        }
+        g.stroke();
+      };
+      const anyAuto = F0.rooms.some((r) => ROOMS[r.type].cat === 'weapons' && !r.target && r.build === 0);
+      if (anyAuto && F1.byId.get(F0.autoTgt) && M.ceasefire <= 0) {
+        const rc = B.roomRect(F1, F1.byId.get(F0.autoTgt));
+        reticle(rc.x - 3, rc.y - 3, rc.w + 6, rc.h + 6, '#ff9a6a', 0.45);
+      }
+      for (const t of marked.values()) {
+        if (t.room) {
+          const o = F1.byId.get(t.room);
+          if (!o) continue;
+          const rc = B.roomRect(F1, o);
+          reticle(rc.x - 4, rc.y - 4, rc.w + 8, rc.h + 8, '#ff4a4a', 0.95);
+        } else {
+          reticle(B.cellX(F1, t.c) - 2, t.r * C - 2, C + 4, C + 4, '#ff4a4a', 0.95);
+        }
+      }
+      // Selection
+      const sel = selectedRoom();
+      if (sel) {
+        const F = M.sides[selected.side];
+        const rc = B.roomRect(F, sel);
+        g.strokeStyle = selected.side === 0 ? '#ffd34a' : '#ff6a6a';
+        g.lineWidth = 2.5 * Math.min(k, 2.2);
+        g.strokeRect(rc.x - 2, rc.y - 2, rc.w + 4, rc.h + 4);
+        if (selected.side === 0 && ROOMS[sel.type].cat === 'weapons' && (sel.aimX || sel.aimY) && sel.build === 0) {
+          const m = B.muzzle(F, sel);
+          g.setLineDash([10, 8]);
+          g.strokeStyle = 'rgba(255,211,74,0.45)';
+          g.lineWidth = 1.5 * k;
+          g.beginPath();
+          const s = ROOMS[sel.type];
+          if (s.speed && s.shot !== 'missile') {
+            const dist = Math.hypot(sel.aimX - m.x, sel.aimY - m.y);
+            const T = dist / s.speed;
+            const vx = (sel.aimX - m.x) / T;
+            const vy = (sel.aimY - m.y) / T - 0.5 * B.GRAV * T;
+            g.moveTo(m.x, m.y);
+            for (let i = 1; i <= 30; i++) {
+              const tt = (T * i) / 30;
+              g.lineTo(m.x + vx * tt, m.y + vy * tt + 0.5 * B.GRAV * tt * tt);
+            }
+          } else {
+            g.moveTo(m.x, m.y);
+            g.lineTo(sel.aimX, sel.aimY);
+          }
+          g.stroke();
+          g.setLineDash([]);
+        }
+      } else if (selected && selected.plan) {
+        const p = selected.plan;
+        const s = ROOMS[p.type];
+        g.strokeStyle = '#ffd34a';
+        g.lineWidth = 2.5 * Math.min(k, 2.2);
+        g.strokeRect(p.c * C - 2, p.r * C - 2, s.w * C + 4, s.h * C + 4);
+      }
+      // Hover
+      if (hover && (mode === 'select' || mode === 'target')) {
+        const hit = pick(hover);
+        if (hit && hit.id && !(selected && selected.side === hit.side && selected.id === hit.id)) {
+          const F = M.sides[hit.side];
+          const room = F.byId.get(hit.id);
+          if (room && (mode === 'select' || hit.side === 1)) {
+            const rc = B.roomRect(F, room);
+            g.strokeStyle = mode === 'target' ? 'rgba(255,90,90,0.9)' : 'rgba(255,255,255,0.45)';
+            g.lineWidth = 1.5 * Math.min(k, 2.2);
+            g.strokeRect(rc.x - 1, rc.y - 1, rc.w + 2, rc.h + 2);
+          }
+        } else if (mode === 'target' && !hit) {
+          const { c, r } = B.cellAt(F1, hover.x, hover.y);
+          if (B.inGrid(c, r) && F1.kind[B.idx(c, r)] === STONE) {
+            g.strokeStyle = 'rgba(255,90,90,0.8)';
+            g.lineWidth = 1.5 * Math.min(k, 2.2);
+            g.strokeRect(B.cellX(F1, c), r * C, C, C);
+          }
+        }
+      }
+      // Where the chosen room fits, and the ghost under the pointer
+      if (mode === 'build' && buildType) {
+        const s = ROOMS[buildType];
+        const sp = buildHints();
+        for (const [c, r, ok] of sp) {
+          g.fillStyle = ok ? 'rgba(95,224,138,0.75)' : 'rgba(255,181,71,0.45)';
+          circle(g, (c + s.w / 2) * C, (r + s.h / 2) * C, (ok ? 4 : 3) * Math.min(k, 2.4));
+          g.fill();
+        }
+        if (ghost) {
+          const col = !ghost.ok ? '#ff5a5a' : ghost.cells.length || !ghost.afford ? '#ffb547' : '#5fe08a';
+          const x = ghost.c * C;
+          const y = ghost.r * C;
+          if (ghost.cells.length) {
+            g.fillStyle = 'rgba(255,181,71,0.22)';
+            for (const i of ghost.cells) g.fillRect((i % GW) * C, ((i / GW) | 0) * C, C, C);
+            g.strokeStyle = 'rgba(255,181,71,0.6)';
+            g.lineWidth = 1;
+            for (const i of ghost.cells) g.strokeRect((i % GW) * C + 0.5, ((i / GW) | 0) * C + 0.5, C - 1, C - 1);
+          }
+          g.globalAlpha = ghost.ok ? 0.75 : 0.4;
+          art(g, buildType, x, y, s.w * C, s.h * C, { t: M.time, lit: 1, ang: -0.3, recoil: 0, charge: 0.5, loaded: true, hook: null });
+          g.globalAlpha = 1;
+          g.strokeStyle = col;
+          g.lineWidth = 2 * Math.min(k, 2.2);
+          g.strokeRect(x + 1, y + 1, s.w * C - 2, s.h * C - 2);
+          g.fillStyle = hexA(col, 0.12);
+          g.fillRect(x, y, s.w * C, s.h * C);
+        }
+      }
+    }
+    function drawScreenFx() {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.textAlign = 'center';
+      g.font = '600 13px system-ui, sans-serif';
+      for (const f of fx.floaters) {
+        const k = f.life / f.max;
+        const p = toScreen(f.x, f.y - (1 - k) * 40);
+        g.globalAlpha = Math.min(1, k * 2);
+        g.fillStyle = 'rgba(0,0,0,0.7)';
+        g.fillText(f.text, p.x + 1, p.y + 1);
+        g.fillStyle = f.color;
+        g.fillText(f.text, p.x, p.y);
+      }
+      g.globalAlpha = 1;
+      for (const a of ash) {
+        const x = a.x * cw;
+        const y = a.y * ch;
+        if (a.ember) {
+          g.fillStyle = `rgba(255,140,70,${a.a * 1.6})`;
+          g.fillRect(x, y, a.s, a.s);
+        } else {
+          g.fillStyle = `rgba(170,160,158,${a.a})`;
+          g.fillRect(x, y, a.s * 1.4, a.s);
+        }
+      }
+      // Vignette
+      const vg = g.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,0.5)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, cw, ch);
+    }
+    function draw() {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawBackdrop();
+      if (!M) return;
+      worldTransform();
+      const a = toWorld(0, 0);
+      const b = toWorld(cw, ch);
+      const v = { x0: a.x - 50, y0: a.y - 50, x1: b.x + 50, y1: b.y + 50 };
+      drawFog(false);
+      for (const F of M.sides) drawFortress(F);
+      drawGlints();
+      drawShots();
+      drawParts();
+      drawFog(true);
+      drawDepth(v);
+      drawMarkers();
+      drawScreenFx();
+    }
+
+    function drawMini() {
+      const W = mini.width;
+      const H = mini.height;
+      const k = W / (WORLD_W + 400);
+      const oy = 6;
+      gm.setTransform(1, 0, 0, 1, 0, 0);
+      gm.fillStyle = '#07070a';
+      gm.fillRect(0, 0, W, H);
+      gm.setTransform(k, 0, 0, k, 200 * k, oy);
+      for (const F of M.sides) {
+        gm.save();
+        if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
+        gm.fillStyle = '#3a302a';
+        gm.fillRect(-200, GROUND_Y, 200, BOTTOM_Y);
+        for (let r = 0; r < GH; r++) {
+          for (let c = 0; c < GW; c++) {
+            const kd = F.kind[B.idx(c, r)];
+            if (kd === STONE) gm.fillStyle = '#3a302a';
+            else if (kd === OPEN) gm.fillStyle = '#121014';
+            else continue;
+            gm.fillRect(c * C, r * C, C + 1, C + 1);
+          }
+        }
+        for (const room of F.rooms) {
+          gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
+          gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
+        }
+        gm.restore();
+      }
+      gm.fillStyle = '#ffd27a';
+      for (const p of M.shots) gm.fillRect(p.x - 15, p.y - 15, 30, 30);
+      const a = toWorld(0, 0);
+      const b = toWorld(cw, ch);
+      gm.strokeStyle = 'rgba(255,255,255,0.75)';
+      gm.lineWidth = 2 / k;
+      gm.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    }
+
+    // ================================================================ rules helpers for the UI
+    const F0 = () => M.sides[0];
+    function selectedRoom() {
+      if (!selected || selected.plan || !M) return null;
+      return M.sides[selected.side].byId.get(selected.id) || null;
+    }
+    function roomState(F, room) {
+      const s = ROOMS[room.type];
+      if (room.build > 0) return { text: `Building, ${Math.ceil(room.build)} s left`, lvl: 'info' };
+      if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
+      if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
+      if (!room.staffed) return { text: `No crew: it needs ${s.crew} and you have ${F.idle} spare`, lvl: 'bad', icon: 'crew' };
+      if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
+      if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
+      if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
+      if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
+      if (s.cat === 'weapons' || room.type === 'flak') return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.in) for (const k in s.in) if (F.stock[k] < 0.5) return { text: `Waiting for ${k}`, lvl: 'warn' };
+      if (s.out) for (const k in s.out) if (F.stock[k] >= F.cap[k] - 0.5) return { text: `Store full of ${k}: build a Depot`, lvl: 'warn' };
+      return { text: 'Working', lvl: 'ok' };
+    }
+    function effectLine(type) {
+      const s = ROOMS[type];
+      const parts = [];
+      if (s.gen) parts.push(`${s.gen} power${s.genDepth ? `, +${s.genDepth} per row deep` : ''}`);
+      if (s.in) for (const k in s.in) parts.push(`−${fmt1(s.in[k] * 60)} ${k}/min`);
+      if (s.out) for (const k in s.out) parts.push(`+${fmt1(s.out[k] * 60)} ${k}/min`);
+      if (s.vein) parts.push(`+${fmt1(s.vein * 60)} more per touching ore vein`);
+      if (s.house) parts.push(`${s.house} bunks`);
+      if (s.store) parts.push('raises every storage limit');
+      if (s.haul) parts.push(`3–7 ore every ${s.haul} s, plus salvage`);
+      if (s.repair) parts.push(`mends ${s.repair} HP/s using alloy`);
+      if (s.range) parts.push(`range ${s.range}`);
+      if (s.dmg) parts.push(`${s.dmg} damage${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s`);
+      if (s.ammo) for (const k in s.ammo) parts.push(`${s.ammo[k]} ${k === 'shells' ? (s.ammo[k] > 1 ? 'shells' : 'shell') : 'missile'} a shot`);
+      if (s.pen > 1) parts.push(`pierces ${s.pen} cells`);
+      if (s.splash) parts.push('splash');
+      parts.push(`${s.hp} HP`);
+      return parts.join(' · ');
+    }
+    function specLine(type) {
+      const s = ROOMS[type];
+      const bits = [`${s.w}×${s.h}`];
+      bits.push(s.crew ? `crew ${s.crew}` : 'no crew');
+      if (s.power) bits.push(`power ${s.power}`);
+      return bits.join(' · ');
+    }
+    function mountLine(type) {
+      const s = ROOMS[type];
+      return MOUNT_TEXT[s.mount] + (s.deep ? ', underground only' : '');
+    }
+    function costNodes(cost) {
+      return Object.entries(cost).map(([k, v]) => h('span', { class: `bh-cost bh-cost--${k}` }, h('i', { style: `background:${RES_INFO[k].color}` }), String(v)));
+    }
+    function costText(cost) {
+      return Object.entries(cost)
+        .map(([k, v]) => `${v} ${k}`)
+        .join(', ');
+    }
+    function advice() {
+      const F = F0();
+      const out = [];
+      const n = (t) => F.rooms.filter((r) => r.type === t).length;
+      const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
+      if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
+      if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
+      if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
+      if (!n('foundry')) out.push({ lvl: 'warn', text: 'Build a Foundry (Industry). It turns ore into alloy, and alloy builds everything.' });
+      if (!n('mine') && !n('grapple')) out.push({ lvl: 'warn', text: 'No steady ore: build a Mine Shaft in the rock, or a Grapple Arm on the cliff face.' });
+      const water = F.prod.water - F.use.water;
+      if (water < -0.001 && F.stock.water / -water < 240) out.push({ lvl: F.stock.water < 20 ? 'bad' : 'warn', text: `Water runs dry in ${fmtTime(F.stock.water / -water)}. Build a Mist Condenser on the cliff face.` });
+      const food = F.prod.food - F.use.food;
+      if (food < -0.001 && F.stock.food / -food < 240) out.push({ lvl: F.stock.food < 20 ? 'bad' : 'warn', text: `Food runs out in ${fmtTime(F.stock.food / -food)}. Build a Fungus Vat.` });
+      const idle = F.rooms.filter((r) => r.build === 0 && r.enabled && !r.staffed && ROOMS[r.type].crew).length;
+      if (idle) out.push({ lvl: 'warn', text: `${idle} room${idle > 1 ? 's have' : ' has'} no crew. Build a Bunkhouse: new crew arrive while there are spare bunks.` });
+      if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
+      else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
+      if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
+      if (M.glints.some((gl) => gl.side === 0 && !gl.snag)) out.push({ lvl: 'info', text: n('grapple') ? 'Salvage is glinting in the chasm: click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm can fish it out.' });
+      if (out.length < 2) out.push({ lvl: 'info', text: 'Click their rooms across the chasm to aim every gun at one, or select a gun to give it its own target.' });
+      return out.slice(0, 5);
+    }
+
+    // ================================================================ panel
+    let live = [];
+    const liveText = (fn, cls) => {
+      const el = h('span', { class: cls || '' }, fn());
+      live.push(() => {
+        const v = fn();
+        if (el.textContent !== v) el.textContent = v;
+      });
+      return el;
+    };
+    const liveBar = (fn) => {
+      const fill = h('i');
+      const el = h('span', { class: 'bh-bar' }, fill);
+      const upd = () => {
+        const v = clamp(fn(), 0, 1);
+        fill.style.width = `${(v * 100).toFixed(1)}%`;
+        el.classList.toggle('is-low', v < 0.3);
+        el.classList.toggle('is-mid', v >= 0.3 && v < 0.6);
+      };
+      upd();
+      live.push(upd);
+      return el;
+    };
+    const row = (label, value) => h('div', { class: 'bh-row' }, h('span', { class: 'bh-row__label' }, label), value);
+    const btn = (label, onclick, opts = {}) => h('button', { type: 'button', class: `bh-btn${opts.primary ? ' bh-btn--primary' : ''}${opts.danger ? ' bh-btn--danger' : ''}`, onclick, title: opts.title || label, disabled: !!opts.disabled }, label);
+    function liveState(F, room) {
+      const el = h('p', { class: 'bh-state' });
+      const upd = () => {
+        const st = roomState(F, room);
+        if (el.textContent !== st.text) el.textContent = st.text;
+        el.dataset.lvl = st.lvl;
+      };
+      upd();
+      live.push(upd);
+      return el;
+    }
+
+    function renderCtx() {
+      live = [];
+      if (!M) return ctxEl.replaceChildren();
+      let parts;
+      if (mode === 'build' && buildType) parts = ctxBuild(buildType);
+      else if (mode === 'dig') parts = ctxDig();
+      else if (mode === 'target') parts = ctxTarget();
+      else if (selected && selected.plan) parts = ctxPlan(selected.plan);
+      else if (selectedRoom()) parts = selected.side === 0 ? ctxRoom(F0(), selectedRoom()) : ctxFoe(selectedRoom());
+      else parts = ctxAdvice();
+      ctxEl.replaceChildren(...parts.filter(Boolean));
+    }
+    function head(type, sub) {
+      return h('div', { class: 'bh-ctx__head', style: `--acc:${ACCENT[type]}` }, h('span', { class: 'bh-ctx__title' }, ROOMS[type].name), sub ? h('span', { class: 'bh-ctx__sub' }, sub) : null);
+    }
+    function ctxBuild(type) {
+      const s = ROOMS[type];
+      const place = liveText(() => {
+        if (!ghost) return 'Point at your hold to place it.';
+        if (!ghost.ok) return ghost.why;
+        if (ghost.cells.length) return `Click to plan it: your crew dig ${ghost.cells.length} cell${ghost.cells.length > 1 ? 's' : ''}, then it builds.`;
+        if (!ghost.afford) return `Short of ${B.missingRes(F0(), type)}: click to plan it, and it builds when you can pay.`;
+        return 'Click to build.';
+      }, 'bh-place');
+      return [
+        head(type, h('span', { class: 'bh-ctx__cost' }, costNodes(s.cost))),
+        h('p', { class: 'bh-text' }, s.text),
+        h('p', { class: 'bh-facts' }, effectLine(type)),
+        h('p', { class: 'bh-facts' }, `${specLine(type)} · ${mountLine(type)}`),
+        place,
+        h('p', { class: 'bh-small' }, 'Green dots fit now; amber ones need digging first. Right-click or Esc to stop.'),
+      ];
+    }
+    function ctxDig() {
+      return [
+        h('div', { class: 'bh-ctx__head', style: '--acc:#ffcf4a' }, h('span', { class: 'bh-ctx__title' }, 'Dig')),
+        h('p', { class: 'bh-text' }, 'Drag over rock to mark it; drag over marked rock to clear it. Crew who are not running a room dig, and so does the core’s drone. Rock must touch your tunnels to be dug.'),
+        h('p', { class: 'bh-text' }, 'Orange veins give 6 ore; cyan crystal gives 2 crystal. A Mine Shaft beside ore veins bores faster.'),
+        row('Diggers', liveText(() => `${F0().diggers}`)),
+        row('Marked', liveText(() => `${F0().marks.filter((i) => F0().mark[i] && F0().kind[i] === STONE).length} cells`)),
+        h('div', { class: 'bh-actions' }, btn('Clear all marks', () => {
+          const F = F0();
+          for (const i of [...F.marks]) if (!F.plans.some((p) => p.cells.includes(i))) B.setMark(F, i % GW, (i / GW) | 0, false);
+        })),
+      ];
+    }
+    function ctxTarget() {
+      const n = targeting ? targeting.length : 0;
+      return [
+        h('div', { class: 'bh-ctx__head', style: '--acc:#ff5a5a' }, h('span', { class: 'bh-ctx__title' }, 'Choose a target')),
+        h('p', { class: 'bh-text' }, `Click one of their rooms, or a rock cell to blast a way in. ${n === 1 ? 'This gun' : `${n} guns`} will keep firing at it until it is gone.`),
+        h('div', { class: 'bh-actions' }, btn('Cancel', () => {
+          setMode('select');
+          frameView('home');
+        })),
+      ];
+    }
+    function ctxPlan(plan) {
+      const F = F0();
+      const s = ROOMS[plan.type];
+      return [
+        head(plan.type, 'Blueprint'),
+        h('p', { class: 'bh-text' }, s.text),
+        row('Status', liveText(() => {
+          const left = plan.cells.filter((i) => F.kind[i] === STONE).length;
+          if (left) return `Digging, ${left} cell${left > 1 ? 's' : ''} to go`;
+          return B.canAfford(F, plan.type) ? 'Building' : `Waiting for ${B.missingRes(F, plan.type)}`;
+        })),
+        row('Cost', h('span', {}, costNodes(s.cost))),
+        h('div', { class: 'bh-actions' }, btn('Cancel blueprint', () => {
+          B.cancelPlan(F, plan);
+          select(null);
+        }, { danger: true })),
+      ];
+    }
+    function ctxRoom(F, room) {
+      const s = ROOMS[room.type];
+      const parts = [head(room.type, room.type === 'core' ? 'Your heart' : null), liveState(F, room)];
+      parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))));
+      if (s.crew) parts.push(row('Crew', liveText(() => `${s.crew}${room.staffed ? '' : ' needed'}`)));
+      if (s.gen) parts.push(row('Power made', liveText(() => fmt1(room.staffed || room.type === 'core' ? s.gen + (s.genDepth ? s.genDepth * Math.max(0, room.r - SKY + 0.5) : 0) : 0))));
+      if (s.power) parts.push(row('Power used', h('span', {}, String(s.power))));
+      if (s.house) parts.push(row('Bunks', h('span', {}, String(s.house))));
+      if (s.out) {
+        for (const k in s.out) {
+          parts.push(row(RES_INFO[k].name, liveText(() => {
+            const mul = s.vein ? 1 + (s.vein / s.out.ore) * B.veinsTouching(F, room) : 1;
+            return `+${fmt1(s.out[k] * mul * F.income * room.eff * 60)}/min`;
+          })));
+        }
+      }
+      if (s.in) for (const k in s.in) parts.push(row(`${RES_INFO[k].name} in`, liveText(() => `−${fmt1(s.in[k] * room.eff * 60)}/min`)));
+      if (s.vein) parts.push(row('Ore veins', liveText(() => `${B.veinsTouching(F, room)} touching`)));
+      if (room.type === 'grapple') {
+        parts.push(row('Next haul', liveText(() => (room.snag ? 'Reeling in salvage' : room.eff > 0 ? `${Math.ceil((s.haul - room.timer) / Math.max(0.05, room.eff))} s` : 'Stopped'))));
+        parts.push(h('p', { class: 'bh-small' }, 'Click a glint in the chasm to send it after salvage.'));
+      }
+      if (room.type === 'repair') parts.push(row('Mending', liveText(() => {
+        const o = room.mending && F.byId.get(room.mending);
+        return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
+      })));
+      if (room.type === 'flak') parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
+      if (room.type === 'depot') parts.push(h('p', { class: 'bh-small' }, 'Adds 100 water and food, 200 ore, 250 alloy, 150 shells and 20 missiles and crystal to your limits.'));
+      if (s.cat === 'weapons') {
+        parts.push(row('Damage', h('span', {}, `${s.dmg}${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s${s.pen > 1 ? `, pierces ${s.pen}` : ''}${s.splash ? ', splash' : ''}`)));
+        if (s.ammo) for (const k in s.ammo) parts.push(row('Ammo', liveText(() => `${s.ammo[k]} a shot, ${Math.floor(F.stock[k])} in store`)));
+        parts.push(row('Target', liveText(() => targetName(room))));
+        parts.push(
+          h(
+            'div',
+            { class: 'bh-actions' },
+            btn('Choose target', () => startTargeting([room.id]), { primary: true, title: 'Choose target (T)' }),
+            btn('Auto', () => {
+              room.target = null;
+              renderCtx();
+            }, { disabled: !room.target, title: 'Fire at whatever looks most dangerous' }),
+          ),
+        );
+      }
+      if (room.type !== 'core') {
+        const acts = [];
+        if (s.crew || s.power) acts.push(btn(room.enabled ? 'Switch off' : 'Switch on', () => {
+          room.enabled = !room.enabled;
+          renderCtx();
+        }, { title: room.enabled ? 'Free its crew and power for other rooms' : 'Put it back to work' }));
+        const refund = Object.fromEntries(Object.entries(s.cost).map(([k, v]) => [k, Math.floor(room.build > 0 ? v : v / 2)]));
+        let armed = false;
+        const demo = btn(`Demolish`, () => {
+          if (!armed) {
+            armed = true;
+            demo.textContent = `Confirm: get back ${costText(refund) || 'nothing'}`;
+            setTimeout(() => {
+              armed = false;
+              if (demo.isConnected) demo.textContent = 'Demolish';
+            }, 3000);
+            return;
+          }
+          B.demolish(M, F, room);
+          select(null);
+        }, { danger: true });
+        acts.push(demo);
+        parts.push(h('div', { class: 'bh-actions' }, acts));
+      }
+      return parts;
+    }
+    function targetName(room) {
+      const F1 = M.sides[1];
+      if (!room.target) {
+        const o = F1.byId.get(M.sides[0].autoTgt);
+        return `Auto${o ? `: their ${ROOMS[o.type].name}` : ''}`;
+      }
+      if (room.target.room) {
+        const o = F1.byId.get(room.target.room);
+        return o ? `Their ${ROOMS[o.type].name}` : 'Auto';
+      }
+      return 'Their rock';
+    }
+    function ctxFoe(room) {
+      const F1 = M.sides[1];
+      const s = ROOMS[room.type];
+      const n = F0().rooms.filter((r) => ROOMS[r.type].cat === 'weapons').length;
+      return [
+        h('div', { class: 'bh-ctx__head', style: `--acc:${ACCENT[room.type]}` }, h('span', { class: 'bh-ctx__title' }, `Their ${s.name}`), h('span', { class: 'bh-ctx__sub' }, 'Enemy')),
+        h('p', { class: 'bh-text' }, s.text),
+        row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))),
+        row('Your guns on it', liveText(() => `${F0().rooms.filter((r) => r.target && r.target.room === room.id).length} of ${n}`)),
+        h(
+          'div',
+          { class: 'bh-actions' },
+          btn('Aim every gun here', () => {
+            const ids = aimAll({ room: room.id });
+            toast(ids ? `${ids} gun${ids > 1 ? 's' : ''} aimed at their ${s.name}.` : 'You have no guns yet.');
+            renderCtx();
+          }, { primary: true, disabled: !n }),
+          btn('All guns on auto', () => {
+            for (const r of F0().rooms) if (ROOMS[r.type].cat === 'weapons') r.target = null;
+            renderCtx();
+          }, { disabled: !n }),
+        ),
+        F1.byId.get(room.id) ? null : h('p', { class: 'bh-small' }, 'Destroyed.'),
+      ];
+    }
+    function aimAll(target) {
+      let n = 0;
+      for (const r of F0().rooms) {
+        if (ROOMS[r.type].cat !== 'weapons') continue;
+        r.target = { ...target };
+        n++;
+      }
+      return n;
+    }
+    function ctxAdvice() {
+      const list = h('ul', { class: 'bh-advice' });
+      let last = '';
+      const upd = () => {
+        const a = advice();
+        const key = a.map((x) => x.lvl + x.text).join('|');
+        if (key === last) return;
+        last = key;
+        list.replaceChildren(...a.map((x) => h('li', { 'data-lvl': x.lvl }, x.text)));
+      };
+      upd();
+      live.push(upd);
+      return [h('div', { class: 'bh-ctx__head', style: '--acc:#46e8ff' }, h('span', { class: 'bh-ctx__title' }, 'Orders'), h('span', { class: 'bh-ctx__sub' }, 'Destroy their Command Core')), list];
+    }
+
+    function renderStocks() {
+      const F = F0();
+      for (const k of B.RES) {
+        const e = stockEls[k];
+        const v = String(Math.floor(F.stock[k]));
+        if (e.val.textContent !== v) e.val.textContent = v;
+        const cap = `/${F.cap[k]}`;
+        if (e.cap.textContent !== cap) e.cap.textContent = cap;
+        const net = ((F.prod[k] || 0) - (F.use[k] || 0)) * 60;
+        const txt = Math.abs(net) < 0.05 ? '' : `${net > 0 ? '+' : '−'}${Math.abs(net) < 10 ? fmt1(Math.abs(net)) : Math.round(Math.abs(net))}`;
+        if (e.rate.textContent !== txt) e.rate.textContent = txt;
+        e.rate.dataset.dir = net > 0 ? 'up' : 'down';
+        e.el.classList.toggle('is-full', F.stock[k] >= F.cap[k] - 0.5);
+        e.el.classList.toggle('is-empty', F.stock[k] < 1 && (k === 'water' || k === 'food'));
+      }
+      crewVal.textContent = String(F.crew);
+      crewSub.textContent = `/${F.housing} · ${F.idle} spare`;
+      const sup = F.power.supply;
+      const dem = F.power.demand;
+      powFill.style.width = `${clamp(sup > 0 ? dem / sup : 1, 0, 1) * 100}%`;
+      powerEl.classList.toggle('is-short', dem > sup + 0.01);
+      powText.textContent = `${fmt1(dem)} / ${fmt1(sup)}`;
+      for (const type of B.BUILDABLE) {
+        const b = palBtns[type];
+        if (b) b.classList.toggle('is-poor', !B.canAfford(F, type));
+      }
+    }
+    function renderHud() {
+      if (!M) return;
+      const cease = M.ceasefire > 0;
+      warLabel.textContent = M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : cease ? 'Ceasefire' : 'War';
+      warTime.textContent = fmtTime(cease ? M.ceasefire : M.time);
+      topBar.classList.toggle('is-war', !cease);
+      const c0 = M.sides[0].byId.get(M.sides[0].coreId);
+      const c1 = M.sides[1].byId.get(M.sides[1].coreId);
+      myCore.fill.style.width = `${c0 ? (c0.hp / ROOMS.core.hp) * 100 : 0}%`;
+      foeCore.fill.style.width = `${c1 ? (c1.hp / ROOMS.core.hp) * 100 : 0}%`;
+      speedBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === 0 ? paused : !paused && speed === i)));
+      pausedTag.hidden = !paused || overlay.visible;
+    }
+    function setSpeed(v) {
+      if (v === 0) paused = !paused;
+      else {
+        speed = v;
+        paused = false;
+      }
+      renderHud();
+    }
+    function setCat(id) {
+      cat = id;
+      for (const c of CATS) catBtns[c.id].setAttribute('aria-selected', String(c.id === id));
+      palette.replaceChildren(...B.BUILDABLE.filter((t) => ROOMS[t].cat === id).map((t) => palBtns[t]));
+    }
+    function setMode(m) {
+      mode = m;
+      if (m !== 'build') buildType = null;
+      if (m !== 'target') targeting = null;
+      if (m !== 'select') selected = m === 'target' ? selected : null;
+      toolSelect.setAttribute('aria-pressed', String(m === 'select'));
+      toolDig.setAttribute('aria-pressed', String(m === 'dig'));
+      for (const t in palBtns) palBtns[t].setAttribute('aria-pressed', String(m === 'build' && buildType === t));
+      ghost = null;
+      ghostKey = '';
+      hints = null;
+      hint.hidden = true;
+      updateGhost();
+      updateCursor();
+      renderCtx();
+    }
+    function chooseBuild(type) {
+      if (mode === 'build' && buildType === type) return setMode('select');
+      if (ROOMS[type].cat !== cat) setCat(ROOMS[type].cat);
+      buildType = type;
+      setMode('build');
+      buildType = type;
+      for (const t in palBtns) palBtns[t].setAttribute('aria-pressed', String(t === type));
+      updateGhost();
+      renderCtx();
+    }
+    function select(sel) {
+      selected = sel;
+      if (mode !== 'select') {
+        mode = 'select';
+        buildType = null;
+        targeting = null;
+        toolSelect.setAttribute('aria-pressed', 'true');
+        toolDig.setAttribute('aria-pressed', 'false');
+        for (const t in palBtns) palBtns[t].setAttribute('aria-pressed', 'false');
+      }
+      updateCursor();
+      renderCtx();
+      if (panel.classList.contains('is-min') && sel) togglePanel(false);
+    }
+    function startTargeting(ids) {
+      if (!ids.length) return;
+      const keep = selected;
+      setMode('target');
+      selected = keep;
+      targeting = ids;
+      renderCtx();
+      frameView('enemy');
+    }
+    function togglePanel(force) {
+      const min = force != null ? force : !panel.classList.contains('is-min');
+      panel.classList.toggle('is-min', min);
+      minBtn.textContent = min ? '▴' : '▾';
+      minBtn.setAttribute('aria-expanded', String(!min));
+      minBtn.title = min ? 'Open the panel' : 'Fold the panel';
+    }
+    function showTip(el, type) {
+      const s = ROOMS[type];
+      tip.replaceChildren(
+        h('b', {}, s.name),
+        h('span', { class: 'bh-tip__cost' }, costNodes(s.cost)),
+        h('p', {}, s.text),
+        h('p', { class: 'bh-facts' }, effectLine(type)),
+        h('p', { class: 'bh-facts' }, `${specLine(type)} · ${mountLine(type)}`),
+      );
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const ur = ui.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      if (pr.left - ur.left > ur.width * 0.4) {
+        tip.style.right = `${ur.right - pr.left + 8}px`;
+        tip.style.left = 'auto';
+        tip.style.top = `${clamp(r.top - ur.top, 8, ur.height - 160)}px`;
+        tip.style.bottom = 'auto';
+      } else {
+        tip.style.left = '8px';
+        tip.style.right = 'auto';
+        tip.style.top = 'auto';
+        tip.style.bottom = `${ur.bottom - pr.top + 8}px`;
+      }
+    }
+    function toast(text, ms = 2600) {
+      for (const el of ui.querySelectorAll(':scope > .kit-toast')) el.remove();
+      kit.toast(ui, text, ms);
+    }
+    let bannerT = 0;
+    function showBanner(text, kind) {
+      banner.textContent = text;
+      banner.dataset.kind = kind || '';
+      banner.hidden = false;
+      bannerT = 3;
+    }
+
+    // ================================================================ placing, picking, digging
+    function pick(p) {
+      for (let s = 0; s < 2; s++) {
+        const F = M.sides[s];
+        const { c, r } = B.cellAt(F, p.x, p.y);
+        if (!B.inGrid(c, r)) continue;
+        const id = F.roomAt[B.idx(c, r)];
+        if (id) return { side: s, id };
+        if (s === 0) {
+          const plan = F.plans.find((pl) => c >= pl.c && c < pl.c + ROOMS[pl.type].w && r >= pl.r && r < pl.r + ROOMS[pl.type].h);
+          if (plan) return { side: 0, plan };
+        }
+      }
+      return null;
+    }
+    function hoverGlint() {
+      if (!hover || !M) return null;
+      const lim = Math.max(26, 16 / cam.z);
+      let best = null;
+      for (const gl of M.glints) {
+        if (gl.side !== 0 || gl.snag) continue;
+        const d = Math.hypot(gl.x - hover.x, gl.y - hover.y);
+        if (d < lim && (!best || d < best.d)) best = { gl, d };
+      }
+      return best ? best.gl : null;
+    }
+    function anchorFor(p, type) {
+      const s = ROOMS[type];
+      const { c, r } = B.cellAt(F0(), p.x, p.y);
+      return { c: c - Math.floor((s.w - 1) / 2), r: r - Math.floor((s.h - 1) / 2) };
+    }
+    function updateGhost() {
+      if (mode !== 'build' || !buildType || !hover || !M) {
+        ghost = null;
+        ghostKey = '';
+        return;
+      }
+      const F = F0();
+      const { c, r } = anchorFor(hover, buildType);
+      const s = ROOMS[buildType];
+      if (c < -1 || r < -1 || c + s.w > GW + 1 || r + s.h > GH + 1) {
+        ghost = null;
+        ghostKey = '';
+        return;
+      }
+      const key = `${buildType}:${c}:${r}:${F.ver}:${F.plans.length}`;
+      if (key !== ghostKey) {
+        ghostKey = key;
+        const chk = B.checkPlan(F, buildType, c, r);
+        ghost = { c, r, ok: chk.ok, why: chk.why, cells: chk.cells || [], afford: B.canAfford(F, buildType) };
+      } else ghost.afford = B.canAfford(F, buildType);
+    }
+    function buildHints() {
+      const F = F0();
+      const key = `${buildType}:${F.ver}:${F.plans.length}`;
+      if (hints && hints.key === key) return hints.spots;
+      const spots = [];
+      const s = ROOMS[buildType];
+      const field = B.digField(F);
+      for (let r = 0; r + s.h <= GH; r++) {
+        for (let c = 0; c + s.w <= GW; c++) {
+          if (B.checkPlace(F, buildType, c, r).ok) {
+            spots.push([c, r, true]);
+            continue;
+          }
+          let rock = 0;
+          let blocked = false;
+          for (let y = r; y < r + s.h; y++) for (let x = c; x < c + s.w; x++) {
+            const k = F.kind[B.idx(x, y)];
+            if (k === STONE) rock++;
+            if (F.roomAt[B.idx(x, y)]) blocked = true;
+          }
+          if (blocked || (s.mount !== 'inside' && rock)) continue;
+          const chk = B.checkPlan(F, buildType, c, r, field);
+          if (chk.ok && chk.cells.length <= 3) spots.push([c, r, false]);
+        }
+      }
+      hints = { key, spots };
+      return spots;
+    }
+    function placeAt() {
+      if (!ghost) return;
+      const F = F0();
+      if (!ghost.ok) return toast(ghost.why);
+      const type = buildType;
+      const res = B.placePlan(M, F, type, ghost.c, ghost.r);
+      if (!res.ok) return toast(res.why);
+      if (res.room) {
+        const p = B.roomCentre(F, res.room);
+        floater(p.x, p.y - 10, `−${costText(ROOMS[type].cost)}`, '#ffd27a');
+      } else toast(res.plan.cells.length ? `Blueprint laid: ${res.plan.cells.length} cell${res.plan.cells.length > 1 ? 's' : ''} to dig first.` : `Blueprint laid: it builds when you have the ${B.missingRes(F, type)}.`);
+      ghostKey = '';
+      hints = null;
+      updateGhost();
+    }
+    function targetAt(p) {
+      const F1 = M.sides[1];
+      const { c, r } = B.cellAt(F1, p.x, p.y);
+      let tgt = null;
+      let name = '';
+      if (B.inGrid(c, r)) {
+        const id = F1.roomAt[B.idx(c, r)];
+        if (id) {
+          tgt = { room: id };
+          name = `their ${ROOMS[F1.byId.get(id).type].name}`;
+        } else if (F1.kind[B.idx(c, r)] === STONE) {
+          tgt = { c, r };
+          name = 'their rock';
+        }
+      }
+      if (!tgt) return toast('Click one of their rooms, or a rock cell in their wall.');
+      const ids = targeting || [];
+      for (const id of ids) {
+        const room = F0().byId.get(id);
+        if (room) room.target = { ...tgt };
+      }
+      toast(`${ids.length === 1 ? 'Gun' : `${ids.length} guns`} aimed at ${name}.`);
+      const keep = selected;
+      setMode('select');
+      selected = keep;
+      renderCtx();
+      frameView('home');
+    }
+    let paint = null;
+    function paintAt(p) {
+      const F = F0();
+      const from = paint.last || p;
+      const steps = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / (C / 3)));
+      for (let k = 1; k <= steps; k++) {
+        const q = { x: lerp(from.x, p.x, k / steps), y: lerp(from.y, p.y, k / steps) };
+        const { c, r } = B.cellAt(F, q.x, q.y);
+        if (!B.inGrid(c, r)) continue;
+        const i = B.idx(c, r);
+        if (paint.on === null) {
+          if (F.kind[i] !== STONE) continue;
+          paint.on = !F.mark[i];
+        }
+        if (paint.on || !F.plans.some((pl) => pl.cells.includes(i))) B.setMark(F, c, r, paint.on);
+      }
+      paint.last = p;
+    }
+    function snag(gl) {
+      const why = B.snagGlint(M, 0, gl.id);
+      if (why) toast(why);
+      else floater(gl.x, gl.y - 16, 'Grapple away', '#bff8ff');
+    }
+    function clickAt(sx, sy) {
+      const p = toWorld(sx, sy);
+      hover = { ...p, sx, sy };
+      if (mode === 'build') {
+        updateGhost(); // a tap has no hover before it, so aim the ghost where it landed
+        return placeAt();
+      }
+      if (mode === 'target') return targetAt(p);
+      if (mode === 'dig') return;
+      const gl = hoverGlint();
+      if (gl) return snag(gl);
+      const hit = pick(p);
+      select(hit);
+    }
+    function cancelAction() {
+      if (mode === 'target') {
+        setMode('select');
+        frameView('home');
+      } else if (mode !== 'select') setMode('select');
+      else if (selected) select(null);
+    }
+    function updateCursor() {
+      let c = 'default';
+      if (mode === 'build' || mode === 'target') c = 'crosshair';
+      else if (mode === 'dig') c = 'cell';
+      else if (hover && M && (hoverGlint() || pick(hover))) c = 'pointer';
+      if (drag && drag.moved && !paint) c = 'grabbing';
+      if (canvas.style.cursor !== c) canvas.style.cursor = c;
+    }
+    function updateHint() {
+      if (!hover || !M || (mode !== 'build' && mode !== 'target')) {
+        hint.hidden = true;
+        return;
+      }
+      let text = '';
+      let lvl = 'info';
+      if (mode === 'build' && ghost) {
+        if (!ghost.ok) {
+          text = ghost.why;
+          lvl = 'bad';
+        } else if (ghost.cells.length) {
+          text = `Dig ${ghost.cells.length}, then build`;
+          lvl = 'warn';
+        } else if (!ghost.afford) {
+          text = `Needs ${B.missingRes(F0(), buildType)}: plan it`;
+          lvl = 'warn';
+        } else {
+          text = `Build ${ROOMS[buildType].name}`;
+          lvl = 'ok';
+        }
+      } else if (mode === 'target') {
+        const hit = pick(hover);
+        if (hit && hit.side === 1) text = `Target their ${ROOMS[M.sides[1].byId.get(hit.id).type].name}`;
+        else text = 'Pick a target across the chasm';
+      }
+      if (!text) {
+        hint.hidden = true;
+        return;
+      }
+      if (hint.textContent !== text) hint.textContent = text;
+      hint.dataset.lvl = lvl;
+      hint.hidden = false;
+      const x = clamp(hover.sx + 16, 4, cw - hint.offsetWidth - 4);
+      const y = clamp(hover.sy + 18, 4, ch - 30);
+      hint.style.transform = `translate(${x}px, ${y}px)`;
+    }
+
+    // ================================================================ input
+    const pointers = new Map();
+    let drag = null;
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!M) return;
+        canvas.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+        hideTip();
+        if (pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: cam.z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cx: cam.x, cy: cam.y, moved: true };
+          paint = null;
+          return;
+        }
+        if (pointers.size > 2) return;
+        const pan = e.button === 1 || e.button === 2;
+        drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y, moved: false, button: e.button, pan };
+        if (!pan && e.button === 0 && mode === 'dig') {
+          paint = { on: null, last: null };
+          paintAt(toWorld(e.offsetX, e.offsetY));
+        }
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+        if (drag && drag.pinch && pointers.size === 2) {
+          const [a, b] = [...pointers.values()];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          const z = clamp((drag.z * d) / drag.pinch, 0.22, 2.4);
+          const wx = (drag.mx - cw / 2) / drag.z + drag.cx;
+          const wy = (drag.my - ch / 2) / drag.z + drag.cy;
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          cam.z = z;
+          cam.x = wx - (mx - cw / 2) / z;
+          cam.y = wy - (my - ch / 2) / z;
+          clampCam();
+          flight = null;
+          return;
+        }
+        const p = toWorld(e.offsetX, e.offsetY);
+        hover = { ...p, sx: e.offsetX, sy: e.offsetY };
+        if (drag && pointers.size === 1) {
+          const dx = e.offsetX - drag.x;
+          const dy = e.offsetY - drag.y;
+          if (!drag.moved && Math.hypot(dx, dy) > 6) drag.moved = true;
+          if (paint) {
+            paintAt(p);
+            return;
+          }
+          if (drag.moved) {
+            cam.x = drag.cx - dx / cam.z;
+            cam.y = drag.cy - dy / cam.z;
+            clampCam();
+            flight = null;
+            updateCursor();
+          }
+          return;
+        }
+        updateGhost();
+        updateCursor();
+      },
+      { signal },
+    );
+    const endPointer = (e) => {
+      const d = drag;
+      pointers.delete(e.pointerId);
+      if (paint) paint = null;
+      else if (d && !d.pinch && !d.moved && M) {
+        if (d.button === 0) clickAt(e.offsetX, e.offsetY);
+        else if (d.button === 2) cancelAction();
+      }
+      if (pointers.size === 0) drag = null;
+      updateCursor();
+    };
+    canvas.addEventListener('pointerup', endPointer, { signal });
+    canvas.addEventListener(
+      'pointercancel',
+      (e) => {
+        pointers.delete(e.pointerId);
+        paint = null;
+        if (pointers.size === 0) drag = null;
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'pointerleave',
+      () => {
+        if (!drag) {
+          hover = null;
+          ghost = null;
+          ghostKey = '';
+          hint.hidden = true;
+        }
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY);
+        if (hover) {
+          const p = toWorld(e.offsetX, e.offsetY);
+          hover = { ...p, sx: e.offsetX, sy: e.offsetY };
+          updateGhost();
+        }
+      },
+      { signal, passive: false },
+    );
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+    function hideTip() {
+      tip.hidden = true;
+    }
+    mini.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!M) return;
+        const k = mini.width / (WORLD_W + 400);
+        const r = mini.getBoundingClientRect();
+        const x = ((e.clientX - r.left) / r.width) * mini.width;
+        const y = ((e.clientY - r.top) / r.height) * mini.height;
+        cam.x = x / k - 200;
+        cam.y = (y - 6) / k;
+        flight = null;
+        clampCam();
+        view = cam.x < WORLD_W / 2 ? 'home' : 'enemy';
+        homeBtn.setAttribute('aria-pressed', String(view === 'home'));
+        foeBtn.setAttribute('aria-pressed', String(view === 'enemy'));
+      },
+      { signal },
+    );
+
+    const keys = kit.keyboard(signal, (e) => {
+      if (!M || overlay.visible) return;
+      if (e.code === 'Tab') {
+        if (e.target instanceof HTMLButtonElement) return; // let keyboard users move through the panel
+        e.preventDefault();
+        return frameView(view === 'home' ? 'enemy' : 'home');
+      }
+      if (e.code === 'Escape') {
+        if (mode !== 'select' || selected) return cancelAction();
+        return openMenu();
+      }
+      if (e.repeat) return;
+      if (e.code === 'Space') return setSpeed(0);
+      if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setSpeed(Number(e.code.slice(5)));
+      if (e.code === 'KeyH') return frameView('home');
+      if (e.code === 'KeyX') return setMode(mode === 'dig' ? 'select' : 'dig');
+      if (e.code === 'KeyT') {
+        const room = selectedRoom();
+        if (room && selected.side === 0 && ROOMS[room.type].cat === 'weapons') startTargeting([room.id]);
+        return;
+      }
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomAt(1.2);
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomAt(1 / 1.2);
+    });
+
+    // ================================================================ events from the sim
+    function handleEvents() {
+      if (!M) return;
+      const ev = M.events;
+      M.events = [];
+      for (const e of ev) {
+        const F = e.side != null ? M.sides[e.side] : null;
+        switch (e.t) {
+          case 'fire':
+            flash(e.x, e.y, e.kind === 'heavy' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' ? '#ff8a5a' : '#ffd27a');
+            if (e.kind !== 'beam') smoke(e.x, e.y, e.kind === 'heavy' ? 3 : 1, 0.6);
+            break;
+          case 'hit': {
+            const k = e.kind === 'heavy' ? 1.6 : e.kind === 'missile' ? 1.3 : 0.7;
+            explode(e.x, e.y, k);
+            if (e.side === 0) shake = Math.min(1, shake + (e.kind === 'heavy' ? 0.35 : 0.12));
+            break;
+          }
+          case 'rock': {
+            const x = B.cellX(F, e.c) + C / 2;
+            debris(x, e.r * C + C / 2, 6, '#4a3c33');
+            smoke(x, e.r * C + C / 2, 2, 0.8, '90,78,66');
+            break;
+          }
+          case 'destroyed': {
+            const r = e.rect;
+            explode(r.x + r.w / 2, r.y + r.h / 2, 2.2);
+            debris(r.x + r.w / 2, r.y + r.h / 2, 14, '#4a525e', 1.3);
+            if (selected && selected.side === e.side && selected.id === e.id) select(null);
+            if (e.side === 0) {
+              shake = 1;
+              toast(e.type === 'core' ? 'Your core is gone.' : `Lost your ${ROOMS[e.type].name}.`);
+            } else toast(e.type === 'core' ? 'Their core is breached!' : `Destroyed their ${ROOMS[e.type].name}.`);
+            break;
+          }
+          case 'flak': {
+            fx.tracers.push({ x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, life: 0.15 });
+            const room = F.byId.get(e.id);
+            if (room) {
+              room._fx = e.x2;
+              room._fy = e.y2;
+              room._ft = M.time;
+            }
+            smoke(e.x2, e.y2, 1, 0.5, '80,80,80');
+            if (e.hit) {
+              flash(e.x2, e.y2, 26, '#ffe066');
+              spark(e.x2, e.y2, 6, '#ffe066', 0.6);
+            }
+            break;
+          }
+          case 'dug':
+            if (e.side === 0 && e.vein) {
+              const x = B.cellX(F, e.c) + C / 2;
+              floater(x, e.r * C + C / 2, e.vein === 1 ? `+${Math.round(6 * F.income)} ore` : '+2 crystal', e.vein === 1 ? RES_INFO.ore.color : RES_INFO.crystal.color);
+            }
+            break;
+          case 'built':
+            if (e.side === 0) {
+              const room = F.byId.get(e.id);
+              if (room) {
+                const p = B.roomCentre(F, room);
+                floater(p.x, p.y, `${ROOMS[e.type].name} ready`, '#9ff0b8');
+              }
+            }
+            break;
+          case 'haul':
+            if (e.side === 0) {
+              const room = F.byId.get(e.id);
+              if (room) {
+                const p = B.roomCentre(F, room);
+                floater(p.x + 30, p.y - 10, Object.entries(e.got).map(([k, v]) => `+${v} ${k}`).join(' '), RES_INFO.ore.color);
+              }
+            }
+            break;
+          case 'salvage':
+            if (e.side === 0) {
+              toast(`Salvage hauled in: ${Object.entries(e.got).map(([k, v]) => `+${v} ${k}`).join(', ')}.`);
+              const room = F.byId.get(e.id);
+              if (room) {
+                const p = B.roomCentre(F, room);
+                floater(p.x + 30, p.y - 10, Object.entries(e.got).map(([k, v]) => `+${v} ${k}`).join(' '), RES_INFO.crystal.color);
+              }
+            }
+            break;
+          case 'glint':
+            if (e.side === 0 && glintTips < 3) {
+              glintTips++;
+              toast(F.rooms.some((r) => r.type === 'grapple') ? 'Salvage glints in the chasm. Click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm could fish it out.');
+            }
+            break;
+          case 'starving':
+            if (e.side === 0) toast('Your crew are out of food or water. Everything slows, and they will start to leave.', 4000);
+            break;
+          case 'crewLeft':
+            if (e.side === 0) toast('A hungry crew member walked out.');
+            break;
+          case 'arrive':
+            if (e.side === 0) {
+              const core = F.byId.get(F.coreId);
+              if (core) {
+                const p = B.roomCentre(F, core);
+                floater(p.x, p.y - 30, '+1 crew', '#ffd38a');
+              }
+            }
+            break;
+          case 'planFailed':
+            if (e.side === 0) toast(`Blueprint dropped (${ROOMS[e.type].name}): ${e.why}.`, 3500);
+            break;
+          case 'ceasefireOver':
+            showBanner('The ceasefire is over', 'war');
+            break;
+          case 'over':
+            endT = 1.8;
+            break;
+        }
+      }
+      if (M.ceasefire > 0 && M.ceasefire <= 60 && !warned60) {
+        warned60 = true;
+        showBanner('One minute of ceasefire left', 'warn');
+      }
+    }
+
+    // ================================================================ match flow
+    function startMatch(opts) {
+      M = B.createMatch({ seed: opts.seed, diff: opts.diff });
+      afterLoad();
+      save();
+    }
+    function afterLoad() {
+      fx.parts.length = 0;
+      fx.floaters.length = 0;
+      fx.tracers.length = 0;
+      bakes[0] = bakes[1] = null;
+      selected = null;
+      targeting = null;
+      buildType = null;
+      mode = 'select';
+      endT = 0;
+      shake = 0;
+      warned60 = M.ceasefire <= 60;
+      if (M.time === 0) B.step(M, DT); // fills in housing, power and rates before the first frame
+      paused = false;
+      speed = 1;
+      banner.hidden = true;
+      setMode('select');
+      setCat(cat);
+      frameView('home', true);
+      renderStocks();
+      renderHud();
+    }
+    function save() {
+      if (!M) return;
+      try {
+        if (M.over) storage.remove('save');
+        else storage.set('save', B.serialise(M));
+      } catch (err) {
+        // storage full or unavailable: keep playing
+      }
+    }
+    function loadSave() {
+      const s = storage.get('save', null);
+      if (!s) return null;
+      try {
+        return B.restore(s);
+      } catch (err) {
+        console.warn('[brinkhold] could not read the saved siege', err);
+        return null;
+      }
+    }
+    function bestText(d) {
+      const b = storage.get(`best-${d}`, null);
+      return b == null ? '—' : fmtTime(b);
+    }
+    function randSeed() {
+      return 1 + Math.floor(Math.random() * 99999);
+    }
+    function newMatchDialog(canCancel) {
+      const seedIn = h('input', { class: 'bh-input', type: 'text', inputmode: 'numeric', maxlength: '6', value: String(randSeed()), 'aria-label': 'Wall seed' });
+      const content = h(
+        'div',
+        { class: 'bh-newgame' },
+        h('label', { class: 'bh-field' }, h('span', {}, 'Wall seed'), h('span', { class: 'bh-field__row' }, seedIn, h('button', { type: 'button', class: 'bh-btn', onclick: () => (seedIn.value = String(randSeed())) }, 'Random'))),
+        h('p', { class: 'bh-small' }, 'Both holds get the same cliff, veins and all.'),
+      );
+      overlay.show({
+        kicker: 'Brinkhold',
+        title: canCancel ? 'New siege' : 'Hold the brink',
+        text: 'Two holds face each other across a bottomless chasm. Dig in, crew and power your hold, arm the cliff face, and break their Command Core before they break yours.',
+        content,
+        stats: [
+          ['Fastest win, Easy', bestText('easy')],
+          ['Normal', bestText('normal')],
+          ['Hard', bestText('hard')],
+        ],
+        options: [{ id: 'diff', label: 'Enemy', value: storage.get('diff', 'normal'), choices: ['easy', 'normal', 'hard'].map((d) => ({ value: d, label: B.DIFFS[d].name })) }],
+        buttons: [
+          {
+            label: 'Start',
+            primary: true,
+            onClick: (v) => {
+              storage.set('diff', v.diff);
+              const seed = Math.max(1, Math.min(999999, parseInt(seedIn.value, 10) || randSeed()));
+              overlay.hide();
+              startMatch({ seed, diff: v.diff });
+              if (!storage.get('seenHelp', false)) {
+                storage.set('seenHelp', true);
+                showHelp();
+              } else toast(`Ceasefire for ${fmtTime(M.ceasefire)}. Build up before the guns open.`, 3500);
+            },
+          },
+          canCancel && { label: 'Back', onClick: () => openMenu() },
+        ].filter(Boolean),
+      });
+    }
+    function helpList() {
+      return h(
+        'ul',
+        { class: 'bh-help' },
+        h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. Lose yours and it is over. The ceasefire at the start is your time to build.'),
+        h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew and the core’s drone dig it out. Orange veins give ore, cyan veins give crystal.'),
+        h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
+        h('li', {}, h('b', {}, 'Keep it running: '), 'crew run rooms and need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit.'),
+        h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Click glints in the chasm to send a grapple after salvage.'),
+        h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
+        h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
+      );
+    }
+    function showHelp(fromMenu) {
+      overlay.show({
+        kicker: 'Brinkhold',
+        title: 'How to hold the brink',
+        content: helpList(),
+        buttons: [{ label: fromMenu ? 'Back' : 'Dig in', primary: true, onClick: () => (fromMenu ? openMenu() : overlay.hide()) }],
+      });
+    }
+    function openMenu() {
+      if (!M) return newMatchDialog(false);
+      const c0 = M.sides[0].byId.get(M.sides[0].coreId);
+      const c1 = M.sides[1].byId.get(M.sides[1].coreId);
+      const pct = (c) => `${c ? Math.ceil((c.hp / ROOMS.core.hp) * 100) : 0}%`;
+      overlay.show({
+        kicker: `${B.DIFFS[M.diff].name} · wall ${M.seed}`,
+        title: M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : 'Paused',
+        stats: [
+          ['Time', fmtTime(M.time)],
+          ['Your core', pct(c0)],
+          ['Their core', pct(c1)],
+        ],
+        buttons: [
+          !M.over && { label: 'Resume', primary: true, onClick: () => overlay.hide() },
+          { label: 'How to play', onClick: () => showHelp(true) },
+          { label: 'New siege', primary: !!M.over, onClick: () => newMatchDialog(true) },
+          { label: 'Leave', onClick: () => exit() },
+        ].filter(Boolean),
+      });
+    }
+    function endMatch() {
+      const won = M.winner === 0;
+      for (const el of ui.querySelectorAll(':scope > .kit-toast')) el.remove(); // the results card says it all
+      storage.remove('save');
+      let best = null;
+      if (won) best = kit.best(storage, `best-${M.diff}`, Math.round(M.time), { lowerIsBetter: true });
+      const S0 = M.sides[0].stats;
+      const S1 = M.sides[1].stats;
+      const rows = [
+        ['Rooms built', 'built'],
+        ['Rock dug', 'dug'],
+        ['Shots fired', 'shots'],
+        ['Hits', 'hits'],
+        ['Damage dealt', 'dealt'],
+        ['Rooms lost', 'lost'],
+        ['Shots downed', 'intercepts'],
+        ['Grapple hauls', 'hauls'],
+      ];
+      const table = h(
+        'table',
+        { class: 'bh-results' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'You'), h('th', {}, 'Them'))),
+        h('tbody', {}, rows.map(([label, k]) => h('tr', {}, h('th', {}, label), h('td', {}, String(Math.round(S0[k]))), h('td', {}, String(Math.round(S1[k])))))),
+      );
+      overlay.show({
+        kicker: won ? 'Victory' : 'Defeat',
+        title: won ? 'Their core is rubble' : 'Your core has fallen',
+        text: `${B.DIFFS[M.diff].name} · ${fmtTime(M.time)}${best && best.isNew ? ' · fastest win yet' : best ? ` · fastest ${fmtTime(best.best)}` : ''}`,
+        content: table,
+        buttons: [
+          { label: 'New siege', primary: true, onClick: () => newMatchDialog(false) },
+          { label: 'Look around', onClick: () => overlay.hide() },
+          { label: 'Leave', onClick: () => exit() },
+        ],
+      });
+    }
+
+    // ================================================================ main loop
+    let acc = 0;
+    let uiT = 0;
+    let miniT = 0;
+    let saveT = 0;
+    const loop = kit.loop(signal, (dt) => {
+      frameDt = dt;
+      if (M && !overlay.visible) {
+        const pan = (700 / cam.z) * dt;
+        let moved = false;
+        if (keys.isDown('KeyA', 'ArrowLeft')) (cam.x -= pan), (moved = true);
+        if (keys.isDown('KeyD', 'ArrowRight')) (cam.x += pan), (moved = true);
+        if (keys.isDown('KeyW', 'ArrowUp')) (cam.y -= pan), (moved = true);
+        if (keys.isDown('KeyS', 'ArrowDown')) (cam.y += pan), (moved = true);
+        if (moved) {
+          flight = null;
+          clampCam();
+          if (hover) {
+            const p = toWorld(hover.sx, hover.sy);
+            hover = { ...p, sx: hover.sx, sy: hover.sy };
+            updateGhost();
+          }
+        }
+      }
+      if (flight) {
+        flight.t = Math.min(1, flight.t + dt * 2.4);
+        const e = flight.t * flight.t * (3 - 2 * flight.t);
+        cam.x = lerp(flight.from.x, flight.x, e);
+        cam.y = lerp(flight.from.y, flight.y, e);
+        cam.z = lerp(flight.from.z, flight.z, e);
+        clampCam();
+        if (flight.t >= 1) flight = null;
+      }
+      let simDt = 0;
+      if (M && !paused && !overlay.visible && !M.over) {
+        acc += dt * speed;
+        let n = 0;
+        while (acc >= DT && n < 12) {
+          B.step(M, DT);
+          acc -= DT;
+          n++;
+        }
+        if (n >= 12) acc = 0;
+        simDt = dt * speed;
+      }
+      handleEvents();
+      updateFx(simDt, dt);
+      draw();
+      if (bannerT > 0) {
+        bannerT -= dt;
+        if (bannerT <= 0) banner.hidden = true;
+      }
+      if (endT > 0 && M) {
+        endT -= dt;
+        if (endT <= 0) {
+          endT = 0;
+          renderHud();
+          endMatch();
+        }
+      }
+      if (!M) return;
+      uiT += dt;
+      if (uiT > 0.25) {
+        uiT = 0;
+        renderStocks();
+        renderHud();
+        if (selected && selected.plan && !F0().plans.includes(selected.plan)) select(null);
+        if (selected && !selected.plan && !selectedRoom()) select(null);
+        for (const f of live) f();
+        updateGhost();
+      }
+      updateHint();
+      miniT += dt;
+      if (miniT > 0.2) {
+        miniT = 0;
+        drawMini();
+      }
+      saveT += dt;
+      if (saveT > 20) {
+        saveT = 0;
+        save();
+      }
+    });
+
+    // ================================================================ start
+    makeRockPattern();
+    makeHatch();
+    makeFogSprite();
+    for (const type of B.BUILDABLE) {
+      const s = ROOMS[type];
+      const icon = h('canvas', { class: 'bh-pal__icon', width: 104, height: 72, 'aria-hidden': 'true' });
+      const t = icon.getContext('2d');
+      const extra = s.mount === 'face' ? 26 : 0;
+      const k = Math.min(92 / (s.w * C + extra), 62 / (s.h * C + (type === 'grapple' ? 10 : 0)));
+      t.setTransform(k, 0, 0, k, (104 - (s.w * C + extra) * k) / 2 + 2, (72 - s.h * C * k) / 2 + (type === 'grapple' ? 4 : 0));
+      art(t, type, 0, 0, s.w * C, s.h * C, { t: 0.4, lit: 1, ang: -0.35, recoil: 0, charge: 0.7, loaded: true, hook: null });
+      const b = h('button', { type: 'button', class: 'bh-pal', 'aria-pressed': 'false', 'data-type': type, onclick: () => chooseBuild(type) }, icon, h('span', { class: 'bh-pal__name' }, s.name), h('span', { class: 'bh-pal__cost' }, costNodes(s.cost)));
+      b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && showTip(b, type), { signal });
+      b.addEventListener('pointerleave', hideTip, { signal });
+      palBtns[type] = b;
+    }
+    setCat('life');
+    resize();
+
+    const existing = loadSave();
+    loop.start();
+    if (existing) {
+      M = existing;
+      afterLoad();
+      toast(`Back on the brink: ${B.DIFFS[M.diff].name}, ${fmtTime(M.time)} in.`);
+    } else newMatchDialog(false);
+
+    window.addEventListener('pagehide', save, { signal });
+    window.addEventListener(
+      'blur',
+      () => {
+        save();
+        if (M && !M.over) {
+          paused = true;
+          renderHud();
+        }
+      },
+      { signal },
+    );
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (!document.hidden) return;
+        save();
+        if (M && !M.over) {
+          paused = true;
+          renderHud();
+        }
+      },
+      { signal },
+    );
+
+    if (DEBUG) {
+      window.__brinkhold = {
+        B,
+        get M() {
+          return M;
+        },
+        get cam() {
+          return cam;
+        },
+        get mode() {
+          return mode;
+        },
+        get selected() {
+          return selected;
+        },
+        get ghost() {
+          return ghost;
+        },
+        get paused() {
+          return paused;
+        },
+        get speed() {
+          return speed;
+        },
+        start(opts = {}) {
+          overlay.hide();
+          startMatch({ seed: 7, diff: 'normal', ...opts });
+          return M.seed;
+        },
+        fast(seconds) {
+          const n = Math.round(seconds / DT);
+          for (let i = 0; i < n && !M.over; i++) B.step(M, DT);
+          handleEvents();
+          renderStocks();
+          renderHud();
+          for (const f of live) f();
+        },
+        screenOf(x, y) {
+          const r = canvas.getBoundingClientRect();
+          const p = toScreen(x, y);
+          return { x: r.left + p.x, y: r.top + p.y };
+        },
+        cellScreen(side, c, r) {
+          const F = M.sides[side];
+          return this.screenOf(B.cellX(F, c) + C / 2, r * C + C / 2);
+        },
+        frame(which) {
+          frameView(which, true);
+        },
+        look(x, y, z) {
+          flight = null;
+          cam.x = x;
+          cam.y = y;
+          if (z) cam.z = z;
+          clampCam();
+        },
+        setPaused(v) {
+          paused = v;
+          renderHud();
+        },
+        save,
+      };
+    }
+
+    return () => {
+      save();
+      if (DEBUG) delete window.__brinkhold;
+    };
+  },
+});
