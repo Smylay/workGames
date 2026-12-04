@@ -1,5 +1,5 @@
 // Brinkhold on a phone: the panel becomes a bottom sheet that folds, nothing scrolls sideways,
-// and a tap on the palette then a tap on the hold places a room.
+// and a tap on the palette then a tap on the hold lays a room's blueprint.
 const { run, sleep } = require('./harness.cjs');
 
 function check(ok, msg) {
@@ -49,7 +49,8 @@ run(
       const core = F.byId.get(F.coreId);
       for (let r = W.B.SKY; r < W.B.SKY + 6; r++) {
         for (let c = 0; c < W.B.GW - 1; c++) {
-          if (!W.B.checkPlace(F, 'foundry', c, r).ok) continue;
+          const chk = W.B.checkPlan(F, 'foundry', c, r);
+          if (!chk.ok || chk.cells.length > 1) continue;
           const p = W.cellScreen(0, c, r);
           const panel = document.querySelector('.bh-panel').getBoundingClientRect();
           if (p.y > 60 && p.y < panel.top - 10 && p.x > 10 && p.x < innerWidth - 10) return { c, r, ...p, core: [core.c, core.r] };
@@ -60,8 +61,8 @@ run(
     check(spot, 'no on-screen spot that fits a foundry');
     await page.touchscreen.tap(spot.x, spot.y);
     await sleep(200);
-    const rooms = await T(() => window.__brinkhold.M.sides[0].rooms.map((r) => r.type));
-    check(rooms.includes('foundry'), `tapping should place the foundry: ${JSON.stringify({ rooms, spot })}`);
+    const rooms = await T(() => window.__brinkhold.M.sides[0].plans.map((r) => r.type));
+    check(rooms.includes('foundry'), `tapping should lay a foundry blueprint: ${JSON.stringify({ rooms, spot })}`);
     await shot('placed');
 
     // Fold the sheet away and back.
