@@ -82,10 +82,13 @@ Done:
 - [x] Armour plates, flak that shoots shells down, repair drones; autocannons, howitzers, missile racks and an ion lance, all needing crew, power and ammo
 - [x] Blueprints that dig themselves in, auto-targeting with per-gun or all-gun targets, a ceasefire to build up, pause and 1–3× speed, autosave
 - [x] Phone layout with a folding bottom sheet
+- [x] v2 depth: a bigger hold, walking crew who haul every item, dig, build, mend, drink, eat and sleep; floors and ladders; rock ceilings that need Support Beams within two cells or crack and cave in; Reinforcement that rusts and needs mending; guns that wreck rock, beams and ladders; research tiers from Research Labs; goods passing through shared walls; stockpile limits; AI that digs galleries, props them and bridges shot-out floors
 
 To do:
 
-- [ ] **Human balance pass.** The AI was tuned against itself, an idle player and a scripted two-room howitzer rush. The rush still wins about 1 seed in 9 (Normal seed 2, Hard seed 6); nobody has played a full match by hand.
+- [ ] **v2 AI pacing (known weak).** AI-vs-AI runs: first guns at about 20–35 min (target 12–15), research tier 2 at about 20–27 min and tier 3 at 40–60, matches end at 50–80 min or not at all. Gun count stays low (1–6) because face slots run out (one per gallery end) and the economy is alloy-starved early. Some losing holds still starve while food or water sits out of reach.
+- [ ] **v2 UI gaps.** No room inventory or worker panel, no structure overlay toggle, no research tier screen (only an Orders line), blueprint placement hints are noisy for inside rooms, floaters pile up at high speed.
+- [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only.
 - [ ] Sound: guns, impacts, digging.
 - [ ] Performance check on a slow office PC late in a long match (many rooms, shots and particles).
 
@@ -97,7 +100,7 @@ To do:
 - [x] Arcade jet-combat roguelite: Contrail
 - [x] Horde tower defence on fixed paths: Swarmbreak
 - [x] Logistics: Throughput (traffic and supply chains in a growing town)
-- [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm)
+- [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones

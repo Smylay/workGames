@@ -9,7 +9,11 @@ WorkGames.registerGame('brinkhold', {
     await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js')]);
     if (signal.aborted) return null;
     const B = WorkGames.brinkhold;
-    const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, ROOMS, STONE, OPEN, AIR, VOID } = B;
+    const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, STONE, OPEN, AIR, VOID, RUBBLE, LADDER, BEAM } = B;
+    // Rooms and the structure pieces (ladders, beams, reinforcement) in one table: a piece is a 1×1 build.
+    const ROOMS = Object.assign({}, B.ROOMS);
+    for (const k in B.FIX) ROOMS[k] = { ...B.FIX[k], w: 1, h: 1, mount: 'fix', crew: 0, power: 0 };
+    const isFixType = (t) => !!B.FIX[t];
     const DEBUG = /[?&]debug\b/.test(location.search);
     const DT = 1 / 30; // simulation step (s)
 
@@ -41,8 +45,10 @@ WorkGames.registerGame('brinkhold', {
       core: '#46e8ff', geo: '#ff7a2f', condenser: '#5ec8ff', farm: '#7dff9a', quarters: '#ffcf86', mine: '#ffa64d',
       grapple: '#c9d2de', foundry: '#ff5a1f', shellworks: '#ffcf4a', missilefab: '#ff4a6a', depot: '#a9b3c4', repair: '#6bff9e',
       plate: '#8a929f', flak: '#ffe066', autocannon: '#ff7a4a', howitzer: '#ff9442', missile: '#ff4a6a', lance: '#7af0ff',
+      lab: '#b48cff', breaker: '#ffb36b', ladder: '#c9a86a', beam: '#9aa6b4', reinforce: '#7f8c9c',
     };
     const CATS = [
+      { id: 'structure', name: 'Structure' },
       { id: 'life', name: 'Life' },
       { id: 'industry', name: 'Industry' },
       { id: 'defence', name: 'Defence' },
@@ -52,6 +58,7 @@ WorkGames.registerGame('brinkhold', {
       inside: 'Goes in dug-out rock, or on solid ground',
       face: 'Hangs on the cliff face, open to the chasm',
       clad: 'Bolts onto rock or any room',
+      fix: 'Drag to lay a run of them',
     };
     const STATUS_TEXT = {
       ceasefire: 'Ready, holding fire for the ceasefire',
@@ -777,10 +784,156 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, px, py, acc, lit * (0.4 + 0.6 * ch_));
           break;
         }
+        case 'ladder':
+          drawLadder(t, x, y, 1);
+          break;
+        case 'beam':
+          drawBeam(t, x, y, 1);
+          break;
+        case 'reinforce':
+          t.fillStyle = '#3a332e';
+          t.fillRect(x, y, w, hh);
+          drawPlating(t, x, y, 1);
+          break;
         default:
           shellInside(t, x, y, w, hh);
       }
     }
+    function drawLadder(t, x, y, hp) {
+      t.fillStyle = hp < 0.5 ? '#8a5a3a' : '#a88a58';
+      t.fillRect(x + 10, y, 3, C);
+      t.fillRect(x + C - 13, y, 3, C);
+      t.fillStyle = hp < 0.5 ? '#6e4a32' : '#8c7348';
+      for (let k = 4; k < C; k += 9) t.fillRect(x + 10, y + k, C - 20, 2.5);
+    }
+    function drawBeam(t, x, y, hp) {
+      t.fillStyle = hp < 0.5 ? '#7a5a50' : '#6d7784';
+      t.fillRect(x + 15, y, 10, C);
+      t.fillStyle = hp < 0.5 ? '#9a6a5a' : '#9aa6b4';
+      t.fillRect(x + 12, y, 16, 4);
+      t.fillRect(x + 12, y + C - 4, 16, 4);
+      t.fillStyle = 'rgba(0,0,0,0.35)';
+      t.fillRect(x + 22, y + 4, 3, C - 8);
+      t.fillStyle = '#c9d2de';
+      t.fillRect(x + 18, y + 8, 2, 2);
+      t.fillRect(x + 18, y + C - 10, 2, 2);
+    }
+    function drawPlating(t, x, y, k) {
+      // Steel plates bolted to the rock; rust creeps in as they wear.
+      t.fillStyle = k > 0.5 ? `rgba(120,132,148,${0.35 + 0.35 * k})` : `rgba(150,92,60,${0.35 + 0.4 * k})`;
+      t.fillRect(x + 3, y + 3, C - 6, C - 6);
+      t.strokeStyle = 'rgba(20,22,26,0.7)';
+      t.lineWidth = 1;
+      t.strokeRect(x + 3.5, y + 3.5, C - 7, C - 7);
+      t.beginPath();
+      t.moveTo(x + C / 2, y + 3);
+      t.lineTo(x + C / 2, y + C - 3);
+      t.stroke();
+      t.fillStyle = '#d7dde6';
+      for (const [bx, by] of [[7, 7], [C - 9, 7], [7, C - 9], [C - 9, C - 9]]) t.fillRect(x + bx, y + by, 2, 2);
+    }
+    /** A crew member, feet at (x, y). */
+    function drawCrew(t, cr, side) {
+      const walking = cr.act === 'walk';
+      const climbing = walking && cr.path && cr.path[cr.pi] != null && Math.abs(cr.path[cr.pi] - cr.at) === GW;
+      const ph = M.time * 9 + cr.id * 1.7;
+      const bob = walking ? Math.abs(Math.sin(ph)) * 1.5 : 0;
+      const x = cr.x * C;
+      const y = cr.y * C - 1;
+      const resting = cr.job && cr.job.k === 'rest' && cr.act === 'work';
+      const suit = side === 0 ? '#3c6f8f' : '#8f4a3c';
+      if (resting) {
+        t.fillStyle = suit;
+        t.fillRect(x - 9, y - 6, 14, 5);
+        t.fillStyle = '#e0bf9c';
+        t.fillRect(x + 5, y - 7, 5, 5);
+        return;
+      }
+      const sw = walking && !climbing ? Math.sin(ph) * 3 : 0;
+      t.strokeStyle = '#1d2228';
+      t.lineWidth = 2.5;
+      t.beginPath();
+      t.moveTo(x - 1.5, y - 8 - bob);
+      t.lineTo(x - 1.5 + sw, y);
+      t.moveTo(x + 1.5, y - 8 - bob);
+      t.lineTo(x + 1.5 - sw, y);
+      t.stroke();
+      t.fillStyle = suit;
+      t.fillRect(x - 4, y - 17 - bob, 8, 10);
+      const starving = cr.water <= 0 || cr.food <= 0;
+      t.fillStyle = starving ? '#b98f8a' : '#e0bf9c';
+      t.beginPath();
+      t.arc(x, y - 20.5 - bob, 3.5, 0, Math.PI * 2);
+      t.fill();
+      t.fillStyle = '#ffcf4a';
+      t.fillRect(x - 4, y - 25 - bob, 8, 3);
+      if (cr.act === 'work' && cr.job && (cr.job.k === 'dig' || cr.job.k === 'build' || cr.job.k === 'repair')) {
+        // Swinging a tool
+        const a = Math.sin(M.time * 14 + cr.id) * 0.8 - 0.4;
+        t.strokeStyle = '#c9d2de';
+        t.lineWidth = 2;
+        t.beginPath();
+        t.moveTo(x + 3 * cr.face, y - 14);
+        t.lineTo(x + (3 + Math.cos(a) * 9) * cr.face, y - 14 + Math.sin(a) * 9);
+        t.stroke();
+      }
+      if (cr.carry) {
+        t.fillStyle = (RES_INFO[cr.carry.k] || {}).color || '#ccc';
+        t.fillRect(x - 4, y - 33 - bob, 8, 6);
+        t.strokeStyle = 'rgba(0,0,0,0.5)';
+        t.lineWidth = 1;
+        t.strokeRect(x - 4, y - 33 - bob, 8, 6);
+      }
+      if (cr.act === 'work' && cr.job && cr.job.k === 'op') {
+        t.fillStyle = 'rgba(255,207,74,0.9)';
+        t.fillRect(x - 1, y - 29 - bob, 2, 2);
+      }
+    }
+
+    // ================================================================ v2 sim glue
+    /** Fields the panel reads, worked out from the crew and the rooms each frame. */
+    function derive(F) {
+      F.stock = F.totals || {};
+      let store = 0;
+      for (const room of F.rooms) if (room.built !== 0 && B.ROOMS[room.type].store) store += B.ROOMS[room.type].store;
+      // The stores' shelves are shared by everything: show how full they are against alloy's line.
+      F.cap = {};
+      for (const k of B.RES) F.cap[k] = k === 'alloy' ? store : 0;
+      F.housing = F.beds || 0;
+      let idle = 0;
+      let diggers = 0;
+      let starving = false;
+      for (const cr of F.crew) {
+        if (!cr.post && (!cr.job || cr.act === 'idle')) idle++;
+        if (cr.job && cr.job.k === 'dig') diggers++;
+        if (cr.water <= 0 || cr.food <= 0) starving = true;
+      }
+      F.idle = idle;
+      F.diggers = diggers;
+      F.starving = starving;
+      if (F._marksVer !== M.time) {
+        F._marksVer = M.time;
+        const marks = [];
+        for (let i = 0; i < GW * GH; i++) if (F.mark[i]) marks.push(i);
+        F.marks = marks;
+      }
+      for (const room of F.rooms) {
+        room.staffed = room.type === 'core' || (room.staff || 0) > 0;
+        room.build = room.built === 0 || room.built === false ? 1 : 0;
+      }
+    }
+    function canAfford(F, type) {
+      const cost = ROOMS[type].cost || {};
+      for (const k in cost) if ((F.totals[k] || 0) < cost[k]) return false;
+      return true;
+    }
+    function missingRes(F, type) {
+      const cost = ROOMS[type].cost || {};
+      const out = [];
+      for (const k in cost) if ((F.totals[k] || 0) < cost[k]) out.push(k);
+      return out.join(' and ') || 'supplies';
+    }
+    const diggable = (F, i) => !(F.unsafe && F.unsafe[i]);
 
     // ================================================================ terrain textures
     const vnoise = (x, y) => {
@@ -882,7 +1035,17 @@ WorkGames.registerGame('brinkhold', {
           const x = c * C;
           const y = r * C;
           if (k === STONE) rockCell(t, x, y, c, r, F.vein[i]);
-          else if (k === OPEN) {
+          else if (k === RUBBLE) {
+            t.fillStyle = '#141316';
+            t.fillRect(x, y, C, C);
+            for (let n = 0; n < 9; n++) {
+              const a = hash(c * 13 + n, r * 7);
+              const b = hash(c + n * 3, r * 11);
+              t.fillStyle = n % 3 ? '#4a3f37' : '#5d4f44';
+              const sz = 8 + a * 10;
+              t.fillRect(x + a * (C - sz), y + C - sz - b * (C - sz) * 0.8, sz, sz * 0.8);
+            }
+          } else if (k === OPEN) {
             t.fillStyle = '#0d0c0e';
             t.fillRect(x, y, C, C);
             t.fillStyle = '#141316';
@@ -1120,7 +1283,7 @@ WorkGames.registerGame('brinkhold', {
           let n = F.diggers;
           for (const i of F.marks) {
             if (!n) break;
-            if (!F.mark[i] || F.kind[i] !== STONE || !B.diggable(F, i)) continue;
+            if (!F.mark[i] || F.kind[i] !== STONE || !diggable(F, i)) continue;
             n--;
             if (Math.random() < dt * 4) {
               const c = i % GW;
@@ -1217,7 +1380,7 @@ WorkGames.registerGame('brinkhold', {
         }
         g.strokeStyle = 'rgba(255,190,70,0.25)';
         g.stroke();
-        const k = 1 - room.build / B.buildTime(s);
+        const k = 0.5;
         g.fillStyle = 'rgba(0,0,0,0.6)';
         g.fillRect(x + 4, y + hh - 8, w - 8, 4);
         g.fillStyle = '#ffb547';
@@ -1349,6 +1512,7 @@ WorkGames.registerGame('brinkhold', {
         }
         g.stroke();
       }
+      drawStructure(F);
       if (F.side === 0) {
         // Marked rock and how far the digging has got
         g.fillStyle = hatch;
@@ -1387,6 +1551,7 @@ WorkGames.registerGame('brinkhold', {
         g.setLineDash([]);
       }
       for (const room of F.rooms) drawRoom(F, room);
+      for (const cr of F.crew) drawCrew(g, cr, F.side);
       // Repair drones
       for (const room of F.rooms) {
         if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
@@ -1401,6 +1566,52 @@ WorkGames.registerGame('brinkhold', {
         glow(g, x, y, 12, '#6bff9e', 0.6);
       }
       g.restore();
+    }
+    /** Ladders, beams, plating on the rock, and ceilings that are cracking. */
+    function drawStructure(F) {
+      const N = GW * GH;
+      const rmax = B.reinfMax(F);
+      const pulse = 0.5 + 0.5 * Math.sin(M.time * 8);
+      for (let i = 0; i < N; i++) {
+        const c = i % GW;
+        const r = (i / GW) | 0;
+        const x = c * C;
+        const y = r * C;
+        const f = F.fix[i];
+        if (f === LADDER) drawLadder(g, x, y, F.fixHp[i] / ROOMS.ladder.hp);
+        else if (f === BEAM) drawBeam(g, x, y, F.fixHp[i] / ROOMS.beam.hp);
+        if (F.reinf[i] > 0 && F.kind[i] === STONE) drawPlating(g, x, y, clamp(F.reinf[i] / rmax, 0, 1));
+        if (F.crack[i] > 0) {
+          // About to come down: red flicker and dust off the ceiling.
+          g.fillStyle = `rgba(255,70,40,${0.12 + 0.18 * pulse})`;
+          g.fillRect(x, y, C, C);
+          g.strokeStyle = 'rgba(255,110,70,0.9)';
+          g.lineWidth = 1.5;
+          g.beginPath();
+          g.moveTo(x + 4, y + 2);
+          g.lineTo(x + 14, y + 8);
+          g.lineTo(x + 22, y + 3);
+          g.lineTo(x + 34, y + 9);
+          g.stroke();
+          if (Math.random() < 0.05) debris(B.cellX(F, c) + C / 2, y + 4, 1, '#5a4a3e', 0.3);
+        } else if (F.side === 0 && F.weak && F.weak[i]) {
+          g.strokeStyle = 'rgba(255,160,60,0.55)';
+          g.setLineDash([4, 4]);
+          g.lineWidth = 1.5;
+          g.strokeRect(x + 2, y + 2, C - 4, C - 4);
+          g.setLineDash([]);
+        }
+        if (F.side === 0 && F.mark[i] && F.unsafe && F.unsafe[i]) {
+          g.strokeStyle = `rgba(255,80,80,${0.5 + 0.3 * pulse})`;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(x + 8, y + 8);
+          g.lineTo(x + C - 8, y + C - 8);
+          g.moveTo(x + C - 8, y + 8);
+          g.lineTo(x + 8, y + C - 8);
+          g.stroke();
+        }
+      }
     }
     function drawGlints() {
       const now = performance.now() / 1000;
@@ -1790,6 +2001,7 @@ WorkGames.registerGame('brinkhold', {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawBackdrop();
       if (!M) return;
+      for (const F of M.sides) derive(F);
       worldTransform();
       const a = toWorld(0, 0);
       const b = toWorld(cw, ch);
@@ -1851,17 +2063,21 @@ WorkGames.registerGame('brinkhold', {
     }
     function roomState(F, room) {
       const s = ROOMS[room.type];
+      if (F.idle == null) derive(F);
       if (room.build > 0) return { text: `Building, ${Math.ceil(room.build)} s left`, lvl: 'info' };
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
-      if (!room.staffed) return { text: `No crew: it needs ${s.crew} and you have ${F.idle} spare`, lvl: 'bad', icon: 'crew' };
+      if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
       if (s.cat === 'weapons' || room.type === 'flak') return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
-      if (s.in) for (const k in s.in) if (F.stock[k] < 0.5) return { text: `Waiting for ${k}`, lvl: 'warn' };
-      if (s.out) for (const k in s.out) if (F.stock[k] >= F.cap[k] - 0.5) return { text: `Store full of ${k}: build a Depot`, lvl: 'warn' };
+      if (room.status && room.status !== 'working') {
+        const st = room.status;
+        const bad = /^needs|full/.test(st);
+        return { text: st === 'shelves full' ? 'Shelves full: haulers or a Depot needed' : st[0].toUpperCase() + st.slice(1), lvl: bad ? 'warn' : 'ok' };
+      }
       return { text: 'Working', lvl: 'ok' };
     }
     function effectLine(type) {
@@ -1904,12 +2120,20 @@ WorkGames.registerGame('brinkhold', {
     }
     function advice() {
       const F = F0();
+      derive(F);
       const out = [];
       const n = (t) => F.rooms.filter((r) => r.type === t).length;
       const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
       if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
+      const T = B.TIERS;
+      if (F.tier < T.length - 1) {
+        if (!n('lab')) out.push({ lvl: 'info', text: `Research tier ${F.tier}. Build a Research Lab to unlock tier ${F.tier + 1} rooms and guns.` });
+        else out.push({ lvl: 'info', text: `Research tier ${F.tier}: ${Math.floor(F.research)} of ${T[F.tier + 1]} towards tier ${F.tier + 1}${F.tier >= 2 ? ' (labs burn crystal now)' : ''}.` });
+      }
+      if (F.crack && F.crack.some((v) => v > 0)) out.push({ lvl: 'bad', text: 'A ceiling is cracking! Prop it with a Support Beam (Structure) before it caves in.' });
+      if (F.marks.some((i) => F.unsafe && F.unsafe[i])) out.push({ lvl: 'warn', text: 'Some marked rock is too wide to dig safely. Add Support Beams: rock ceilings only hold two cells from a beam or wall.' });
       if (!n('foundry')) out.push({ lvl: 'warn', text: 'Build a Foundry (Industry). It turns ore into alloy, and alloy builds everything.' });
       if (!n('mine') && !n('grapple')) out.push({ lvl: 'warn', text: 'No steady ore: build a Mine Shaft in the rock, or a Grapple Arm on the cliff face.' });
       const water = F.prod.water - F.use.water;
@@ -1917,7 +2141,7 @@ WorkGames.registerGame('brinkhold', {
       const food = F.prod.food - F.use.food;
       if (food < -0.001 && F.stock.food / -food < 240) out.push({ lvl: F.stock.food < 20 ? 'bad' : 'warn', text: `Food runs out in ${fmtTime(F.stock.food / -food)}. Build a Fungus Vat.` });
       const idle = F.rooms.filter((r) => r.build === 0 && r.enabled && !r.staffed && ROOMS[r.type].crew).length;
-      if (idle) out.push({ lvl: 'warn', text: `${idle} room${idle > 1 ? 's have' : ' has'} no crew. Build a Bunkhouse: new crew arrive while there are spare bunks.` });
+      if (idle && F.crew.length >= F.beds) out.push({ lvl: 'warn', text: `${idle} room${idle > 1 ? 's have' : ' has'} no crew. Build a Bunkhouse: new crew arrive while there are spare bunks.` });
       if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
       if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
@@ -1984,7 +2208,7 @@ WorkGames.registerGame('brinkhold', {
         if (!ghost) return 'Point at your hold to place it.';
         if (!ghost.ok) return ghost.why;
         if (ghost.cells.length) return `Click to plan it: your crew dig ${ghost.cells.length} cell${ghost.cells.length > 1 ? 's' : ''}, then it builds.`;
-        if (!ghost.afford) return `Short of ${B.missingRes(F0(), type)}: click to plan it, and it builds when you can pay.`;
+        if (!ghost.afford) return `Short of ${missingRes(F0(), type)}: click to plan it, and it builds when you can pay.`;
         return 'Click to build.';
       }, 'bh-place');
       return [
@@ -2029,7 +2253,7 @@ WorkGames.registerGame('brinkhold', {
         row('Status', liveText(() => {
           const left = plan.cells.filter((i) => F.kind[i] === STONE).length;
           if (left) return `Digging, ${left} cell${left > 1 ? 's' : ''} to go`;
-          return B.canAfford(F, plan.type) ? 'Building' : `Waiting for ${B.missingRes(F, plan.type)}`;
+          return canAfford(F, plan.type) ? 'Building' : `Waiting for ${missingRes(F, plan.type)}`;
         })),
         row('Cost', h('span', {}, costNodes(s.cost))),
         h('div', { class: 'bh-actions' }, btn('Cancel blueprint', () => {
@@ -2171,20 +2395,21 @@ WorkGames.registerGame('brinkhold', {
 
     function renderStocks() {
       const F = F0();
+      derive(F);
       for (const k of B.RES) {
         const e = stockEls[k];
         const v = String(Math.floor(F.stock[k]));
         if (e.val.textContent !== v) e.val.textContent = v;
-        const cap = `/${F.cap[k]}`;
+        const cap = k === 'water' || k === 'food' || !F.cap[k] ? '' : `/${F.cap[k]}`;
         if (e.cap.textContent !== cap) e.cap.textContent = cap;
         const net = ((F.prod[k] || 0) - (F.use[k] || 0)) * 60;
         const txt = Math.abs(net) < 0.05 ? '' : `${net > 0 ? '+' : '−'}${Math.abs(net) < 10 ? fmt1(Math.abs(net)) : Math.round(Math.abs(net))}`;
         if (e.rate.textContent !== txt) e.rate.textContent = txt;
         e.rate.dataset.dir = net > 0 ? 'up' : 'down';
-        e.el.classList.toggle('is-full', F.stock[k] >= F.cap[k] - 0.5);
+        e.el.classList.toggle('is-full', F.cap[k] > 0 && F.stock[k] >= F.cap[k] - 0.5);
         e.el.classList.toggle('is-empty', F.stock[k] < 1 && (k === 'water' || k === 'food'));
       }
-      crewVal.textContent = String(F.crew);
+      crewVal.textContent = String(F.crew.length);
       crewSub.textContent = `/${F.housing} · ${F.idle} spare`;
       const sup = F.power.supply;
       const dem = F.power.demand;
@@ -2193,7 +2418,7 @@ WorkGames.registerGame('brinkhold', {
       powText.textContent = `${fmt1(dem)} / ${fmt1(sup)}`;
       for (const type of B.BUILDABLE) {
         const b = palBtns[type];
-        if (b) b.classList.toggle('is-poor', !B.canAfford(F, type));
+        if (b) b.classList.toggle('is-poor', !canAfford(F, type));
       }
     }
     function renderHud() {
@@ -2364,8 +2589,8 @@ WorkGames.registerGame('brinkhold', {
       if (key !== ghostKey) {
         ghostKey = key;
         const chk = B.checkPlan(F, buildType, c, r);
-        ghost = { c, r, ok: chk.ok, why: chk.why, cells: chk.cells || [], afford: B.canAfford(F, buildType) };
-      } else ghost.afford = B.canAfford(F, buildType);
+        ghost = { c, r, ok: chk.ok, why: chk.why, cells: chk.cells || [], afford: canAfford(F, buildType) };
+      } else ghost.afford = canAfford(F, buildType);
     }
     function buildHints() {
       const F = F0();
@@ -2373,7 +2598,6 @@ WorkGames.registerGame('brinkhold', {
       if (hints && hints.key === key) return hints.spots;
       const spots = [];
       const s = ROOMS[buildType];
-      const field = B.digField(F);
       for (let r = 0; r + s.h <= GH; r++) {
         for (let c = 0; c + s.w <= GW; c++) {
           if (B.checkPlace(F, buildType, c, r).ok) {
@@ -2388,7 +2612,7 @@ WorkGames.registerGame('brinkhold', {
             if (F.roomAt[B.idx(x, y)]) blocked = true;
           }
           if (blocked || (s.mount !== 'inside' && rock)) continue;
-          const chk = B.checkPlan(F, buildType, c, r, field);
+          const chk = B.checkPlan(F, buildType, c, r);
           if (chk.ok && chk.cells.length <= 3) spots.push([c, r, false]);
         }
       }
@@ -2405,7 +2629,7 @@ WorkGames.registerGame('brinkhold', {
       if (res.room) {
         const p = B.roomCentre(F, res.room);
         floater(p.x, p.y - 10, `−${costText(ROOMS[type].cost)}`, '#ffd27a');
-      } else toast(res.plan.cells.length ? `Blueprint laid: ${res.plan.cells.length} cell${res.plan.cells.length > 1 ? 's' : ''} to dig first.` : `Blueprint laid: it builds when you have the ${B.missingRes(F, type)}.`);
+      } else toast(res.plan.cells.length ? `Blueprint laid: ${res.plan.cells.length} cell${res.plan.cells.length > 1 ? 's' : ''} to dig first.` : `Blueprint laid: it builds when you have the ${missingRes(F, type)}.`);
       ghostKey = '';
       hints = null;
       updateGhost();
@@ -2448,6 +2672,15 @@ WorkGames.registerGame('brinkhold', {
         const { c, r } = B.cellAt(F, q.x, q.y);
         if (!B.inGrid(c, r)) continue;
         const i = B.idx(c, r);
+        if (paint.fix) {
+          const chk = B.checkPlan(F, paint.fix, c, r);
+          if (!chk.ok) {
+            paint.why = chk.why;
+            continue;
+          }
+          if (B.placePlan(M, F, paint.fix, c, r).ok) paint.n++;
+          continue;
+        }
         if (paint.on === null) {
           if (F.kind[i] !== STONE) continue;
           paint.on = !F.mark[i];
@@ -2505,7 +2738,7 @@ WorkGames.registerGame('brinkhold', {
           text = `Dig ${ghost.cells.length}, then build`;
           lvl = 'warn';
         } else if (!ghost.afford) {
-          text = `Needs ${B.missingRes(F0(), buildType)}: plan it`;
+          text = `Needs ${missingRes(F0(), buildType)}: plan it`;
           lvl = 'warn';
         } else {
           text = `Build ${ROOMS[buildType].name}`;
@@ -2549,6 +2782,9 @@ WorkGames.registerGame('brinkhold', {
         drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y, moved: false, button: e.button, pan };
         if (!pan && e.button === 0 && mode === 'dig') {
           paint = { on: null, last: null };
+          paintAt(toWorld(e.offsetX, e.offsetY));
+        } else if (!pan && e.button === 0 && mode === 'build' && isFixType(buildType)) {
+          paint = { fix: buildType, last: null, n: 0, why: '' };
           paintAt(toWorld(e.offsetX, e.offsetY));
         }
       },
@@ -2600,7 +2836,13 @@ WorkGames.registerGame('brinkhold', {
     const endPointer = (e) => {
       const d = drag;
       pointers.delete(e.pointerId);
-      if (paint) paint = null;
+      if (paint) {
+        if (paint.fix && !paint.n && paint.why) toast(paint.why);
+        paint = null;
+        ghostKey = '';
+        hints = null;
+        updateGhost();
+      }
       else if (d && !d.pinch && !d.moved && M) {
         if (d.button === 0) clickAt(e.offsetX, e.offsetY);
         else if (d.button === 2) cancelAction();
@@ -2699,6 +2941,29 @@ WorkGames.registerGame('brinkhold', {
       for (const e of ev) {
         const F = e.side != null ? M.sides[e.side] : null;
         switch (e.t) {
+          case 'tier':
+            if (e.side === 0) toast(`Research tier ${e.tier} reached: new rooms and guns unlocked.`, 3600);
+            break;
+          case 'cracking':
+            if (e.side === 0) toast('A ceiling is cracking: prop it with a beam!', 3000);
+            break;
+          case 'collapse': {
+            const F2 = M.sides[e.side];
+            const y = (e.r + 0.5) * C;
+            for (let c = e.c0; c <= e.c1; c++) {
+              const x = B.cellX(F2, c) + C / 2;
+              debris(x, y, 6, '#5a4a3e', 0.8);
+              smoke(x, y, 3, 1.4, '90,78,66');
+            }
+            if (e.side === 0) {
+              shake = Math.min(1, shake + 0.5);
+              toast('Cave-in! Rubble has to be dug out again.', 3200);
+            }
+            break;
+          }
+          case 'crewDied':
+            if (e.side === 0 && (e.why === 'thirst' || e.why === 'hunger')) toast(`A crew member died of ${e.why}.`, 2600);
+            break;
           case 'fire':
             flash(e.x, e.y, e.kind === 'heavy' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' ? '#ff8a5a' : '#ffd27a');
             if (e.kind !== 'beam') smoke(e.x, e.y, e.kind === 'heavy' ? 3 : 1, 0.6);
@@ -2910,9 +3175,11 @@ WorkGames.registerGame('brinkhold', {
         'ul',
         { class: 'bh-help' },
         h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. Lose yours and it is over. The ceasefire at the start is your time to build.'),
-        h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew and the core’s drone dig it out. Orange veins give ore, cyan veins give crystal.'),
+        h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
-        h('li', {}, h('b', {}, 'Keep it running: '), 'crew run rooms and need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit.'),
+        h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
+        h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
+        h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs unlock heavier rooms and guns in tiers.'),
         h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Click glints in the chasm to send a grapple after salvage.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
         h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
@@ -2991,6 +3258,7 @@ WorkGames.registerGame('brinkhold', {
     let saveT = 0;
     const loop = kit.loop(signal, (dt) => {
       frameDt = dt;
+      if (M) for (const F of M.sides) derive(F);
       if (M && !overlay.visible) {
         const pan = (700 / cam.z) * dt;
         let moved = false;
