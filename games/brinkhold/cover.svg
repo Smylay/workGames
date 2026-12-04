@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#07050a"/>
+      <stop offset="0.3" stop-color="#1c0c10"/>
+      <stop offset="0.46" stop-color="#4a1f1a"/>
+      <stop offset="0.62" stop-color="#1e0f0f"/>
+      <stop offset="1" stop-color="#020203"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff7a52" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff5a3a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rockL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1d1715"/>
+      <stop offset="0.85" stop-color="#2e2521"/>
+      <stop offset="1" stop-color="#4a2a24"/>
+    </linearGradient>
+    <linearGradient id="rockR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#1d1715"/>
+      <stop offset="0.85" stop-color="#2e2521"/>
+      <stop offset="1" stop-color="#4a2a24"/>
+    </linearGradient>
+    <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#030204" stop-opacity="0"/>
+      <stop offset="1" stop-color="#030204" stop-opacity="0.96"/>
+    </linearGradient>
+    <radialGradient id="glowC" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#46e8ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#46e8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowO" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb547" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="boom" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff1c2"/>
+      <stop offset="0.35" stop-color="#ffb35a" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="strata" width="40" height="17" patternUnits="userSpaceOnUse">
+      <rect width="40" height="2" y="9" fill="#000" opacity="0.28"/>
+    </pattern>
+  </defs>
+
+  <rect width="640" height="360" fill="url(#sky)"/>
+  <circle cx="420" cy="70" r="90" fill="url(#sun)"/>
+  <circle cx="420" cy="70" r="20" fill="#ff9a7a" opacity="0.25"/>
+
+  <!-- far walls of the chasm -->
+  <path d="M0 150 L60 150 L60 118 L84 118 L84 150 L170 146 L176 110 L190 110 L192 146 L262 150 L268 200 L258 260 L270 360 L0 360 Z" fill="#1a1214"/>
+  <path d="M640 150 L580 150 L580 126 L560 126 L560 150 L470 148 L466 104 L452 104 L450 148 L378 152 L372 210 L384 280 L370 360 L640 360 Z" fill="#1a1214"/>
+  <g fill="#ff8f4a" opacity="0.55">
+    <rect x="240" y="170" width="3" height="3"/><rect x="226" y="196" width="3" height="3"/><rect x="250" y="232" width="3" height="3"/>
+    <rect x="392" y="182" width="3" height="3"/><rect x="404" y="214" width="3" height="3"/><rect x="388" y="250" width="3" height="3"/>
+  </g>
+  <rect x="260" y="178" width="58" height="5" fill="#140e11"/>
+  <rect x="338" y="182" width="44" height="5" fill="#140e11"/>
+  <path d="M316 183 Q326 230 318 280" stroke="#241a1e" stroke-width="1.5" fill="none"/>
+  <ellipse cx="320" cy="250" rx="170" ry="26" fill="#a07870" opacity="0.07"/>
+  <ellipse cx="300" cy="300" rx="220" ry="30" fill="#a07870" opacity="0.06"/>
+
+  <!-- left hold -->
+  <path d="M0 150 L168 150 L168 178 L176 178 L176 222 L188 222 L188 268 L196 268 L196 360 L0 360 Z" fill="url(#rockL)"/>
+  <path d="M0 150 L168 150 L168 178 L176 178 L176 222 L188 222 L188 268 L196 268 L196 360 L0 360 Z" fill="url(#strata)"/>
+  <rect x="0" y="148" width="168" height="4" fill="#5a463b"/>
+  <g fill="#ff8a3c">
+    <rect x="34" y="250" width="5" height="4" transform="rotate(30 36 252)"/><rect x="44" y="258" width="4" height="4"/><rect x="30" y="264" width="4" height="3"/>
+  </g>
+  <g fill="#7ff6ff">
+    <path d="M118 312 l3 -12 l3 12 z"/><path d="M126 316 l2 -9 l3 9 z"/>
+  </g>
+  <!-- tunnels -->
+  <rect x="44" y="160" width="116" height="26" fill="#0d0c0e"/>
+  <rect x="90" y="186" width="22" height="70" fill="#0d0c0e"/>
+  <rect x="60" y="230" width="104" height="26" fill="#0d0c0e"/>
+  <!-- rooms -->
+  <rect x="48" y="163" width="38" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+  <rect x="53" y="167" width="20" height="12" fill="#ff6a24" opacity="0.75"/>
+  <circle cx="63" cy="173" r="16" fill="url(#glowO)" opacity="0.6"/>
+  <rect x="116" y="163" width="40" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+  <g fill="#ffcf86"><rect x="120" y="168" width="7" height="5"/><rect x="130" y="168" width="7" height="5"/><rect x="144" y="168" width="7" height="5"/></g>
+  <rect x="66" y="233" width="40" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+  <path d="M74 238 h18 l-3 12 h-12 z" fill="#ff5a1f" opacity="0.8"/>
+  <rect x="120" y="233" width="40" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+  <g fill="#ffcf4a"><rect x="126" y="243" width="6" height="5" rx="2"/><rect x="138" y="243" width="6" height="5" rx="2"/><rect x="150" y="243" width="6" height="5" rx="2"/></g>
+  <!-- core on the lip -->
+  <path d="M74 148 L74 124 L84 114 L112 114 L122 124 L122 148 Z" fill="#10141a" stroke="#3f4a58" stroke-width="2"/>
+  <circle cx="98" cy="134" r="18" fill="url(#glowC)"/>
+  <circle cx="98" cy="134" r="8" fill="#061317" stroke="#46e8ff" stroke-width="2"/>
+  <circle cx="98" cy="134" r="4" fill="#46e8ff"/>
+  <line x1="114" y1="114" x2="114" y2="98" stroke="#5b6573" stroke-width="2"/>
+  <circle cx="114" cy="97" r="2.5" fill="#ff3b3b"/>
+  <!-- plates -->
+  <rect x="124" y="128" width="20" height="20" fill="#3a4049" stroke="#4d5560"/>
+  <rect x="124" y="108" width="20" height="20" fill="#3a4049" stroke="#4d5560"/>
+  <!-- guns on the face -->
+  <rect x="168" y="152" width="22" height="22" rx="3" fill="#242930"/>
+  <g transform="translate(182 161) rotate(-28)"><rect x="-2" y="-2.5" width="22" height="5" fill="#7d8794"/></g>
+  <path d="M174 166 a8 8 0 0 1 16 0 z" fill="#353c47"/>
+  <rect x="176" y="182" width="40" height="40" rx="4" fill="#242930"/>
+  <g transform="translate(198 200) rotate(-22)"><rect x="-4" y="-5" width="40" height="10" fill="#6f7987"/><rect x="30" y="-6" width="5" height="12" fill="#2a2f37"/></g>
+  <circle cx="198" cy="200" r="11" fill="#2f3641" stroke="#4b5563" stroke-width="2"/>
+  <!-- grapple -->
+  <rect x="188" y="236" width="20" height="20" rx="3" fill="#242930"/>
+  <line x1="196" y1="242" x2="214" y2="230" stroke="#9aa4b2" stroke-width="3"/>
+  <line x1="214" y1="230" x2="222" y2="318" stroke="#cdd6e2" stroke-width="1" opacity="0.8"/>
+  <path d="M219 318 a3 3 0 0 0 6 0" stroke="#cdd6e2" stroke-width="2" fill="none"/>
+  <circle cx="246" cy="300" r="14" fill="url(#glowC)" opacity="0.7"/>
+  <path d="M246 293 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2 z" fill="#effeff"/>
+
+  <!-- right hold (mirrored) -->
+  <g transform="translate(640 0) scale(-1 1)">
+    <path d="M0 150 L168 150 L168 182 L178 182 L178 230 L186 230 L186 276 L198 276 L198 360 L0 360 Z" fill="url(#rockL)"/>
+    <path d="M0 150 L168 150 L168 182 L178 182 L178 230 L186 230 L186 276 L198 276 L198 360 L0 360 Z" fill="url(#strata)"/>
+    <rect x="0" y="148" width="168" height="4" fill="#5a463b"/>
+    <rect x="40" y="162" width="120" height="26" fill="#0d0c0e"/>
+    <rect x="96" y="188" width="22" height="60" fill="#0d0c0e"/>
+    <rect x="48" y="166" width="40" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+    <rect x="120" y="166" width="38" height="20" fill="#14181e" stroke="#3a434f" stroke-width="2"/>
+    <path d="M70 148 L70 124 L80 114 L108 114 L118 124 L118 148 Z" fill="#10141a" stroke="#3f4a58" stroke-width="2"/>
+    <circle cx="94" cy="134" r="18" fill="url(#glowC)" opacity="0.7"/>
+    <circle cx="94" cy="134" r="8" fill="#061317" stroke="#46e8ff" stroke-width="2"/>
+    <rect x="120" y="128" width="20" height="20" fill="#3a4049" stroke="#4d5560"/>
+    <rect x="168" y="154" width="22" height="22" rx="3" fill="#242930"/>
+    <g transform="translate(182 163) rotate(-20)"><rect x="-2" y="-2.5" width="22" height="5" fill="#7d8794"/></g>
+    <rect x="178" y="186" width="40" height="40" rx="4" fill="#242930"/>
+    <g transform="translate(200 204) rotate(-30)"><rect x="-4" y="-5" width="40" height="10" fill="#6f7987"/></g>
+    <circle cx="200" cy="204" r="11" fill="#2f3641" stroke="#4b5563" stroke-width="2"/>
+    <rect x="186" y="236" width="20" height="40" rx="3" fill="#242930"/>
+  </g>
+
+  <!-- shells in flight -->
+  <path d="M212 190 Q330 60 452 176" stroke="#ffd27a" stroke-width="1.2" stroke-dasharray="3 6" fill="none" opacity="0.55"/>
+  <circle cx="420" cy="142" r="3" fill="#fff1c2"/>
+  <path d="M414 136 L420 142" stroke="#ffd27a" stroke-width="2"/>
+  <path d="M440 192 Q330 40 206 156" stroke="#ff9a6a" stroke-width="1.2" stroke-dasharray="3 6" fill="none" opacity="0.4"/>
+  <!-- missile -->
+  <path d="M300 92 q-30 -10 -60 6" stroke="#8a7f7f" stroke-width="5" fill="none" opacity="0.35" stroke-linecap="round"/>
+  <g transform="translate(304 92) rotate(20)"><rect x="-8" y="-2" width="13" height="4" fill="#d7dbe2"/><path d="M5 -2 l4 2 l-4 2 z" fill="#ff4a6a"/></g>
+  <!-- impact on the far wall -->
+  <circle cx="458" cy="182" r="26" fill="url(#boom)"/>
+  <g stroke="#ffd27a" stroke-width="1.5">
+    <line x1="458" y1="182" x2="440" y2="168"/><line x1="458" y1="182" x2="446" y2="196"/><line x1="458" y1="182" x2="470" y2="164"/>
+  </g>
+  <!-- ion lance beam -->
+  <line x1="200" y1="210" x2="452" y2="232" stroke="#7af0ff" stroke-width="8" opacity="0.18"/>
+  <line x1="200" y1="210" x2="452" y2="232" stroke="#7af0ff" stroke-width="3" opacity="0.6"/>
+  <line x1="200" y1="210" x2="452" y2="232" stroke="#ffffff" stroke-width="1"/>
+  <circle cx="452" cy="232" r="16" fill="url(#glowC)"/>
+
+  <rect y="250" width="640" height="110" fill="url(#deep)"/>
+  <g fill="#b0a6a2" opacity="0.35">
+    <rect x="40" y="40" width="2" height="1.5"/><rect x="140" y="80" width="2" height="1.5"/><rect x="300" y="30" width="2" height="1.5"/>
+    <rect x="520" y="60" width="2" height="1.5"/><rect x="600" y="120" width="2" height="1.5"/><rect x="250" y="130" width="2" height="1.5"/>
+  </g>
+  <g fill="#ff8c46" opacity="0.6"><rect x="330" y="300" width="2" height="2"/><rect x="280" y="260" width="1.5" height="1.5"/><rect x="360" y="240" width="1.5" height="1.5"/></g>
+</svg>

@@ -33,6 +33,18 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'brinkhold',
+    title: 'Brinkhold',
+    description:
+      'Your hold clings to the lip of a bottomless chasm, and theirs glares back from the far wall. Dig down into the cliff, power and crew it, mine ore from the rock and fish scrap from the void, then hang guns on the cliff face and shell their Command Core into the dark.',
+    genre: 'arcade',
+    tags: ['Strategy', 'Base building', 'Artillery'],
+    players: '1 Player vs AI',
+    playtime: '15–30 min',
+    controls: 'Drag, WASD or arrows to pan, wheel to zoom, Tab to look across the chasm. Pick a room in the panel and click your hold to build. X to dig, T to aim a gun, Space pause, 1–3 speed, Esc cancel',
+    isNew: true,
+  },
+  {
     id: 'throughput',
     title: 'Throughput',
     description:
