@@ -333,4 +333,32 @@ for (const seed of [1, 2]) {
   }
   check(has(), `seed ${seed}: an AI that has been raided should start a Barracks within six minutes`);
 }
+// ---- a raided AI keeps a kit's shells back from its guns, so that it can still drill soldiers
+{
+  // The floor is a raid response only: a hold that has never been raided keeps none, and one that has keeps four
+  // shells for every soldier it is short of.
+  const M = B.createMatch({ seed: 2, diff: 'normal', ai: [0, 1], ceasefire: 0 });
+  run(M, 20 * 60);
+  check(M.sides[1].shellFloor === 0, `a hold that was never raided should keep no shell floor (${M.sides[1].shellFloor})`);
+  M.sides[1].stats.raided = 1;
+  run(M, 60);
+  const F = M.sides[1];
+  check(F.shellFloor > 0 && F.shellFloor % 4 === 0, `a raided hold short of soldiers should keep whole kits of shells back (${F.shellFloor})`);
+}
+// Seed 1 played out: side 0 raids at 39 minutes, side 1 has no Barracks and its guns have spent every shell by the time one is
+// built, so it could drill nobody and lost its whole crew and then its core at 56. With the floor it drills three, clears the
+// raiders and goes on to 60 minutes with a crew of 60.
+{
+  const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1] });
+  // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
+  while (!M.over && M.time < 52 * 60) {
+    B.step(M, 0.05);
+    M.events.length = 0;
+  }
+  const F = M.sides[1];
+  check(F.stats.raided >= 1, `setup: seed 1 should have raided side 1 by 52 minutes (${F.stats.raided})`);
+  check(!M.over, 'the raided hold should still stand at 52 minutes');
+  check(B.soldierCount(F) >= 3, `the raided hold should have drilled soldiers (${B.soldierCount(F)})`);
+  check(F.crew.length > 20, `the raided hold should have kept its crew (${F.crew.length})`);
+}
 console.log('[brinkhold-blimp] ok');

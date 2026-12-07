@@ -260,6 +260,7 @@
       crew: [],
       nextCrew: 1,
       garrison: 0, // soldiers wanted: the barracks drills workers until this many are on strength
+      shellFloor: 0, // shells the guns must leave in the stores for soldiers' kits (set by the AI only; not saved)
       raid: [], // hostile units inside this hold: { id, owner, at, x, y, hp, mode, cool, target, ... }
       nextRaid: 1,
       claims: new Map(), // task key -> crew id
@@ -1742,7 +1743,8 @@
     let best = null;
     for (const room of F.tasks.sources) {
       if (room.id === not || !offered(room, item)) continue;
-      const avail = Math.floor((room.inv[item] || 0) - (room.res[item] || 0));
+      let avail = Math.floor((room.inv[item] || 0) - (room.res[item] || 0));
+      if (item === 'shells' && F.shellFloor > 0 && ROOMS[room.type].store) avail -= F.shellFloor; // the guns do not eat the soldiers' kits
       if (avail < 1) continue;
       const st = nearest(f, room.stands);
       if (!st) continue;
@@ -3732,7 +3734,11 @@
     aiRubble(M, F);
     // A small garrison, once there is a barracks to drill it in.
     // Two more once a blimp has come over: it will come again.
-    F.garrison = barracksFor(F) ? Math.min(8, Math.floor(workerCount(F) / 12) + Math.min(2, F.stats.raided)) : 0;
+    const wantG = Math.min(8, Math.floor(workerCount(F) / 12) + Math.min(2, F.stats.raided));
+    F.garrison = barracksFor(F) ? wantG : 0;
+    // Once raided, keep a kit's shells in the stores for every soldier still to be drilled, Barracks or not yet: the guns
+    // used them all while the Barracks was going up, and a hold with no shells could not issue a kit to anyone.
+    F.shellFloor = F.stats.raided > 0 ? KIT.shells * Math.max(0, Math.min(wantG, garrisonMax(F)) - soldierCount(F)) : 0; // recruits still drilling are not counted: their kit is issued when they finish
     aiRaid(M, F);
     // Give up on blueprints that have sat for minutes without anyone starting them.
     for (const p of [...F.plans]) {
