@@ -63,8 +63,8 @@ await run(
     check(panel.some((t) => /^Soldiers/.test(t) && /0 on strength/.test(t)), `the panel should count soldiers: ${JSON.stringify(panel)}`);
     check(panel.some((t) => /^Garrison/.test(t)), `the panel should have a garrison row: ${JSON.stringify(panel)}`);
     check(panel.some((t) => /^Drill/.test(t) && /No garrison wanted/.test(t)), `the drill line should say nothing is wanted: ${JSON.stringify(panel)}`);
-    const plus = page.locator('.bh-step button', { hasText: '+' });
-    const minus = page.locator('.bh-step button', { hasText: '−' });
+    const plus = page.locator('.bh-row', { hasText: 'Garrison' }).locator('.bh-step button', { hasText: '+' });
+    const minus = page.locator('.bh-row', { hasText: 'Garrison' }).locator('.bh-step button', { hasText: '−' });
     check((await plus.count()) === 1 && (await minus.count()) === 1, 'the garrison stepper should have a plus and a minus');
     await plus.click();
     await plus.click();
@@ -136,7 +136,7 @@ await run(
     const p = await T((b) => window.__brinkhold.cellScreen(0, b.c + 1, b.r), bar);
     await page.touchscreen.tap(p.x, p.y);
     await sleep(300);
-    const plus = page.locator('.bh-step button', { hasText: '+' });
+    const plus = page.locator('.bh-row', { hasText: 'Garrison' }).locator('.bh-step button', { hasText: '+' });
     await plus.scrollIntoViewIfNeeded();
     await plus.tap();
     await plus.tap();

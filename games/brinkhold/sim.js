@@ -945,7 +945,7 @@
     startJob(F, cr, { k: 'drill', room: room.id, t: 0 }, room.stands[cr.id % room.stands.length]);
   }
   function makeRaider(F, owner, at, hp) {
-    return { id: F.nextRaid++, owner, at, x: colOf(at) + 0.5, y: rowOf(at) + 1, hp: hp || RAIDER_HP, mode: 'walk', cool: 0.5, target: null, think: 0, path: null, pi: 0, pver: -1, goal: -1, face: -1, carry: null, water: 1, food: 1 };
+    return { id: F.nextRaid++, owner, at, x: colOf(at) + 0.5, y: rowOf(at) + 1, hp: hp || RAIDER_HP, mx: hp || RAIDER_HP, mode: 'walk', cool: 0.5, target: null, think: 0, path: null, pi: 0, pver: -1, goal: -1, face: -1, carry: null, water: 1, food: 1 };
   }
   /** Put a raider belonging to `owner` into hold F, on a cell crew can stand in. */
   function spawnRaider(M, F, owner, at) {
@@ -1231,6 +1231,8 @@
   }
   const worldX = (F, c) => (F.side === 0 ? c * C : WORLD_W - c * C);
   const blimpsOf = (M, side) => M.blimps.filter((b) => b.owner === side).length;
+  /** Seconds until blimp b is over its column (0 once it is). */
+  const blimpEta = (M, b) => (b.phase === 'fly' ? Math.abs(worldX(M.sides[1 - b.owner], b.col + 0.5) - b.x) / BLIMP.speed : 0);
   /** Soldiers at the barracks that could climb aboard: standing to or asleep near it, not out on a job or in a fight. */
   function boarders(F) {
     const room = barracksFor(F);
@@ -1312,7 +1314,7 @@
           rd.mode = 'dig';
           rd.col = b.col;
           foe.raid.push(rd);
-          M.events.push({ t: 'raiders', side: foe.side, owner: b.owner, x: rd.x, y: rd.y });
+          M.events.push({ t: 'raiders', side: foe.side, owner: b.owner, x: rd.x, y: rd.y, dig: 1 });
         }
         if (!b.cargo.length && b.t >= BLIMP.hang) {
           b.phase = 'leave';
@@ -3974,7 +3976,7 @@
           nextPlan: F.nextPlan,
           crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post, ...(cr.sol ? { sol: 1 } : {}) })),
           garrison: F.garrison,
-          raid: F.raid.map((rd) => ({ id: rd.id, owner: rd.owner, at: rd.at, hp: r1(rd.hp), ...(rd.mode === 'dig' ? { dig: 1, col: rd.col } : {}) })),
+          raid: F.raid.map((rd) => ({ id: rd.id, owner: rd.owner, at: rd.at, hp: r1(rd.hp), mx: rd.mx, ...(rd.mode === 'dig' ? { dig: 1, col: rd.col } : {}) })),
           rope: Array.from(F.rope, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           nextRaid: F.nextRaid,
           nextCrew: F.nextCrew,
@@ -4065,6 +4067,7 @@
       F.raid = (s.raid || []).map((rd) => makeRaider(F, rd.owner, rd.at, rd.hp));
       F.raid.forEach((rd, k) => {
         rd.id = s.raid[k].id;
+        if (s.raid[k].mx) rd.mx = s.raid[k].mx;
         if (s.raid[k].dig) {
           rd.mode = 'dig';
           rd.col = s.raid[k].col;
@@ -4099,6 +4102,6 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
