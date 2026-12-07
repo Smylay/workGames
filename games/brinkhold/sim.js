@@ -62,6 +62,14 @@
   const REPAIR_RATE = 14; // hp per second for one crew member
   const REPAIR_COST = 1 / 25; // alloy per hp
   const BUF = 20; // default output buffer of a producing room
+  const SOLDIER_HP = 150;
+  const SOLDIER_HIT = 14; // one blow; soldiers and raiders each strike once a second
+  const RAIDER_HP = 100;
+  const RAIDER_HIT = 12;
+  const BLOW_EVERY = 1;
+  const DRILL_TIME = 30; // seconds a recruit drills at the barracks
+  const KIT = { alloy: 25, shells: 4 }; // what a soldier is issued
+  const DRAFT_MIN = 4; // workers never fall below this, or half the crew
   const SCRAP = 0.15; // alloy per second the core scrapes together while stocks are low
   const SCRAP_BELOW = 80;
   const IN_BUF = 10; // least input a producing room asks to have on hand
@@ -101,7 +109,7 @@
   // 4x2 room needs no prop, anything wider needs a beam behind it. The AI builds the 4x2 and 3x2 ones; its galleries
   // are two rows high, so it leaves the tall ones (1x3, 2x3, 3x3) to you.
   Object.assign(ROOMS, {
-    barracks: { name: 'Barracks', cat: 'life', tier: 1, w: 4, h: 2, mount: 'inside', hp: 340, crew: 0, power: 2, beds: 12, cost: { alloy: 110 }, work: 26, text: 'Twelve bunks in one long hall. Four cells wide: rock or a beam must stand within two cells of each end.' },
+    barracks: { name: 'Barracks', cat: 'life', tier: 1, w: 4, h: 2, mount: 'inside', hp: 340, crew: 0, power: 2, beds: 12, drill: true, cost: { alloy: 110 }, work: 26, text: 'Twelve bunks in one long hall, and the drill ground where workers become soldiers. Four cells wide: rock or a beam must stand within two cells of each end.' },
     hydro: { name: 'Hydroponics Hall', cat: 'life', tier: 2, w: 4, h: 2, mount: 'inside', hp: 300, crew: 2, power: 3, in: { water: 0.12 }, out: { food: 0.6 }, cost: { alloy: 150 }, work: 30, text: 'Racks of fungus under lamps: the food of over three Fungus Vats for two hands instead of three.' },
     fogcol: { name: 'Fog Column', cat: 'life', tier: 1, w: 1, h: 3, mount: 'face', hp: 140, crew: 1, power: 2, out: { water: 0.85 }, cost: { alloy: 80 }, work: 18, text: 'A tall comb on the cliff face that drinks the fog: the water of nearly three Mist Condensers for one hand.' },
     geoplant: { name: 'Geothermal Plant', cat: 'life', tier: 2, w: 3, h: 2, mount: 'inside', deep: true, hp: 320, crew: 2, power: 0, gen: 16, genDepth: 0.3, cost: { alloy: 140 }, work: 28, text: 'A turbine hall over a deep heat well: the power of three Geotherm Taps for two hands.' },
@@ -246,6 +254,9 @@
       nextPlan: 1,
       crew: [],
       nextCrew: 1,
+      garrison: 0, // soldiers wanted: the barracks drills workers until this many are on strength
+      raid: [], // hostile units inside this hold: { id, owner, at, x, y, hp, mode, cool, target, ... }
+      nextRaid: 1,
       claims: new Map(), // task key -> crew id
       tier: 1,
       research: 0,
@@ -843,6 +854,233 @@
     }
   }
 
+  // ================================================================ soldiers and raiders
+  const workerCount = (F) => F.crew.reduce((n, cr) => n + (cr.sol ? 0 : 1), 0);
+  const soldierCount = (F) => F.crew.reduce((n, cr) => n + (cr.sol ? 1 : 0), 0);
+  /** Most soldiers the hold can field: workers never fall under DRAFT_MIN or half the crew. */
+  function garrisonMax(F) {
+    const total = F.crew.length;
+    return Math.max(0, total - Math.max(DRAFT_MIN, Math.ceil(total / 2)));
+  }
+  function setGarrison(F, n) {
+    F.garrison = Math.max(0, Math.min(99, Math.round(n) || 0));
+  }
+  /** The drill ground: the first built, switched-on room that drills. */
+  function barracksFor(F) {
+    for (const room of F.rooms) if (room.built && room.enabled && ROOMS[room.type].drill && room.stands && room.stands.length) return room;
+    return null;
+  }
+  const freeIn = (room, k) => Math.max(0, (room.inv[k] || 0) - ((room.res && room.res[k]) || 0));
+  /** Can the stores' unreserved stock (not the works' shelves, which spend() never touches) cover this? */
+  function canSpend(F, cost) {
+    for (const k in cost) {
+      let have = 0;
+      for (const room of F.rooms) if (room.built && ROOMS[room.type].store) have += freeIn(room, k);
+      if (have < cost[k]) return false;
+    }
+    return true;
+  }
+  /** Take kit from the stores' unreserved stock, all of it or none. */
+  function spend(F, cost) {
+    const free = freeIn;
+    if (!canSpend(F, cost)) return false;
+    for (const k in cost) {
+      let n = cost[k];
+      for (const room of F.rooms) {
+        if (n <= 0) break;
+        if (!room.built || !ROOMS[room.type].store) continue;
+        const take = Math.min(n, free(room, k));
+        room.inv[k] -= take;
+        n -= take;
+      }
+    }
+    return true;
+  }
+  /** The nearest raider this walk field can reach, or null: raiders digging in off the walk graph are not one to chase. */
+  function nearestRaider(F, f) {
+    let best = null;
+    for (const rd of F.raid) {
+      const d = f.dist[rd.at];
+      if (d < 0) continue;
+      if (!best || d < best.d || (d === best.d && rd.id < best.rd.id)) best = { rd, d };
+    }
+    return best;
+  }
+  /** Beside or on the same cell (a ladder joins cells above and below). */
+  function adjacent(a, b) {
+    if (a === b) return true;
+    const dc = Math.abs(colOf(a) - colOf(b));
+    const dr = Math.abs(rowOf(a) - rowOf(b));
+    return dc + dr === 1;
+  }
+  /** Start drilling one worker, if the garrison is short, the barracks is open and the stores can issue the kit. */
+  function draft(M, F) {
+    const room = barracksFor(F);
+    if (!room) return;
+    let have = 0;
+    for (const cr of F.crew) if (cr.sol || (cr.job && cr.job.k === 'drill')) have++;
+    if (have >= Math.min(F.garrison, garrisonMax(F))) return;
+    if (!canSpend(F, KIT)) return; // the same count spend() uses: shells on a works' shelf are not issued
+    const st = room.stands[0];
+    const fl = field(F, st);
+    let best = null;
+    for (const cr of F.crew) {
+      if (cr.sol || cr.carry) continue;
+      if (cr.job && cr.job.k !== 'op' && cr.job.k !== 'rest') continue; // not mid-build, mid-dig or mid-haul
+      const d = fl.dist[cr.at];
+      if (d < 0) continue;
+      if (!best || d < best.d || (d === best.d && cr.id < best.cr.id)) best = { cr, d };
+    }
+    if (!best) return;
+    const cr = best.cr;
+    if (cr.job) endJob(F, cr);
+    cr.post = 0;
+    startJob(F, cr, { k: 'drill', room: room.id, t: 0 }, room.stands[cr.id % room.stands.length]);
+  }
+  function makeRaider(F, owner, at, hp) {
+    return { id: F.nextRaid++, owner, at, x: colOf(at) + 0.5, y: rowOf(at) + 1, hp: hp || RAIDER_HP, mode: 'walk', cool: 0.5, target: null, think: 0, path: null, pi: 0, pver: -1, goal: -1, face: -1, carry: null, water: 1, food: 1 };
+  }
+  /** Put a raider belonging to `owner` into hold F, on a cell crew can stand in. */
+  function spawnRaider(M, F, owner, at) {
+    walkGraph(F);
+    if (!F.node[at]) return null;
+    const rd = makeRaider(F, owner, at);
+    F.raid.push(rd);
+    M.events.push({ t: 'raiders', side: F.side, owner, x: rd.x, y: rd.y });
+    return rd;
+  }
+  function killRaider(M, F, rd) {
+    const k = F.raid.indexOf(rd);
+    if (k < 0) return;
+    F.raid.splice(k, 1);
+    M.sides[rd.owner].stats.raidersLost = (M.sides[rd.owner].stats.raidersLost || 0) + 1;
+    M.events.push({ t: 'raiderDied', side: F.side, owner: rd.owner, x: rd.x, y: rd.y });
+  }
+  /** Soldiers strike the raiders beside them, once a second, and wake to defend the hold. */
+  function fights(M, F, dt) {
+    for (const cr of F.crew) {
+      if (!cr.sol) continue;
+      cr.cool = Math.max(0, (cr.cool || 0) - dt);
+      if (!F.raid.length) continue;
+      const near = nearestRaider(F, field(F, cr.at));
+      let foe = null;
+      for (const rd of F.raid) if (adjacent(cr.at, rd.at) && (!foe || rd.hp < foe.hp || (rd.hp === foe.hp && rd.id < foe.id))) foe = rd;
+      if (foe) {
+        if (cr.job && (cr.job.k === 'chase' || cr.job.k === 'muster' || cr.job.k === 'rest')) endJob(F, cr);
+        cr.act = 'fight';
+        if (cr.cool <= 0) {
+          cr.cool = BLOW_EVERY;
+          cr.blow = M.time;
+          foe.hp -= SOLDIER_HIT;
+          if (foe.hp <= 0) killRaider(M, F, foe);
+        }
+      } else if (near && cr.job && (cr.job.k === 'rest' || cr.job.k === 'muster' || cr.job.k === 'chase') && (cr.rethink = (cr.rethink || 0) - dt) <= 0) {
+        cr.rethink = 0.5;
+        endJob(F, cr); // look again: the nearest raider has moved, or one has arrived
+      }
+    }
+  }
+  /** What a raider goes for: the nearest of our crew, else the most worthwhile room. */
+  function raiderTarget(F, rd) {
+    const f = field(F, rd.at);
+    let best = null;
+    for (const cr of F.crew) {
+      const d = f.dist[cr.at];
+      if (d < 0) continue;
+      const sc = d - (cr.sol ? 4 : 0);
+      if (!best || sc < best.sc || (sc === best.sc && cr.id < best.id)) best = { sc, k: 'crew', id: cr.id };
+    }
+    if (best && best.sc <= 14) return { k: best.k, id: best.id };
+    let pick = null;
+    for (const room of F.rooms) {
+      if (!room.built || !room.stands || !room.stands.length) continue;
+      const st = nearest(f, room.stands);
+      if (!st) continue;
+      const sc = st.d * 0.5 - (TARGET_WEIGHT[room.type] || 4);
+      if (!pick || sc < pick.sc || (sc === pick.sc && room.id < pick.id)) pick = { sc, id: room.id };
+    }
+    return pick ? { k: 'room', id: pick.id } : null;
+  }
+  function raiderFall(F, rd) {
+    const c = colOf(rd.at);
+    for (let r = rowOf(rd.at) + 1; r < GH; r++) {
+      const i = idx(c, r);
+      if (isRockK(F.kind[i])) break;
+      if (F.node[i]) {
+        rd.hp -= (r - rowOf(rd.at)) * 12;
+        rd.at = i;
+        rd.x = c + 0.5;
+        rd.y = r + 1;
+        rd.path = null;
+        return;
+      }
+    }
+    rd.hp = 0;
+  }
+  function raiders(M, F, dt) {
+    if (!F.raid.length) return;
+    walkGraph(F);
+    for (let k = F.raid.length - 1; k >= 0; k--) {
+      const rd = F.raid[k];
+      if (rd.hp <= 0) {
+        killRaider(M, F, rd);
+        continue;
+      }
+      if (!F.node[rd.at]) {
+        raiderFall(F, rd);
+        if (rd.hp <= 0) {
+          killRaider(M, F, rd);
+          continue;
+        }
+      }
+      rd.cool = Math.max(0, rd.cool - dt);
+      rd.think -= dt;
+      const tg = rd.target;
+      const alive = tg && (tg.k === 'crew' ? F.crew.some((c) => c.id === tg.id) : F.byId.has(tg.id));
+      if (!alive || rd.think <= 0) {
+        rd.think = 0.6;
+        rd.target = raiderTarget(F, rd);
+      }
+      if (!rd.target) continue;
+      let goal = -1;
+      let victim = null;
+      if (rd.target.k === 'crew') {
+        victim = F.crew.find((c) => c.id === rd.target.id);
+        goal = victim ? victim.at : -1;
+        if (victim && adjacent(rd.at, victim.at)) {
+          if (rd.cool <= 0) {
+            rd.cool = BLOW_EVERY;
+            rd.blow = M.time;
+            victim.hp -= RAIDER_HIT;
+            if (victim.hp <= 0) crewDies(M, F, victim, 'raid');
+          }
+          continue;
+        }
+      } else {
+        const room = F.byId.get(rd.target.id);
+        if (!room || !room.stands) continue;
+        if (room.stands.includes(rd.at)) {
+          if (rd.cool <= 0) {
+            rd.cool = BLOW_EVERY;
+            rd.blow = M.time;
+            damageCell(M, M.sides[rd.owner], F, colOf(rd.at), rowOf(rd.at), RAIDER_HIT, 1);
+          }
+          continue;
+        }
+        const st = nearest(field(F, rd.at), room.stands);
+        goal = st ? st.cell : -1;
+      }
+      if (goal < 0) continue;
+      if (rd.goal !== goal || rd.pver !== F.walkVer || !rd.path) {
+        if (!setGoal(F, rd, goal)) {
+          rd.target = null;
+          continue;
+        }
+      }
+      if (rd.path && rd.pi < rd.path.length) stepAlong(F, rd, dt);
+    }
+  }
+
   // ================================================================ what needs doing
   /** Can a hauler take item k out of this room? Stores give anything; works give what they make. */
   function offered(room, k) {
@@ -1125,7 +1363,7 @@
 
   /** Hand out room posts: the most important rooms get crew first, and some hands stay free. */
   function posts(M, F) {
-    const n = F.crew.length;
+    const n = workerCount(F);
     // Enough free hands for the carrying and building waiting to be done.
     // Only work someone could start now counts: an order for alloy with none in store does not.
     const T = F.tasks;
@@ -1182,6 +1420,10 @@
     const filled = new Map();
     for (const cr of F.crew) {
       if (!cr.post) continue;
+      if (cr.sol) {
+        cr.post = 0;
+        continue;
+      }
       const k = open.get(cr.post) || 0;
       const f = filled.get(cr.post) || 0;
       if (f < k) filled.set(cr.post, f + 1);
@@ -1200,7 +1442,7 @@
       while (f < k) {
         let best = null;
         for (const cr of F.crew) {
-          if (cr.post) continue;
+          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill')) continue;
           const busy = cr.job && cr.job.k !== 'rest' && cr.job.k !== 'eat' && cr.job.k !== 'drink';
           const d = fl.dist[cr.at];
           if (d < 0) continue;
@@ -1356,10 +1598,18 @@
       deliver(M, F, cr, f);
       if (cr.job) return;
     }
+    if (cr.sol && nearestRaider(F, f)) {
+      assignSoldier(F, cr, f); // a raider they can reach comes before a meal
+      return;
+    }
     if (cr.water < 0.35 && seek(F, cr, f, 'water')) return;
     if (cr.food < 0.35 && seek(F, cr, f, 'food')) return;
     if (cr.rest < 0.25 && sleep(F, cr, f)) {
       cr.post = 0; // someone else can mind the room while they sleep
+      return;
+    }
+    if (cr.sol) {
+      assignSoldier(F, cr, f);
       return;
     }
     if (cr.post) {
@@ -1436,6 +1686,19 @@
     if (startJob(F, cr, best.job, best.goal) && best.after) best.after();
   }
 
+  /** A soldier chases the nearest raider, or musters at the drill ground. */
+  function assignSoldier(F, cr, f) {
+    const best = nearestRaider(F, f);
+    if (best) {
+      if (best.d > 1) startJob(F, cr, { k: 'chase' }, best.rd.at);
+      return;
+    }
+    const room = barracksFor(F);
+    if (!room) return;
+    const st = room.stands[cr.id % room.stands.length];
+    if (st !== cr.at && f.dist[st] >= 0) startJob(F, cr, { k: 'muster' }, st);
+  }
+
   /** Walk along the path. True once there. */
   function stepAlong(F, cr, dt) {
     while (cr.pi < cr.path.length && dt > 0) {
@@ -1496,7 +1759,7 @@
           crewDies(M, F, cr, cr.water <= 0 ? 'thirst' : 'hunger');
           continue;
         }
-      } else if (cr.hp < 100) cr.hp = Math.min(100, cr.hp + dt * 0.5);
+      } else if (cr.hp < (cr.sol ? SOLDIER_HP : 100)) cr.hp = Math.min(cr.sol ? SOLDIER_HP : 100, cr.hp + dt * 0.5);
       if (!F.node[cr.at]) {
         fall(M, F, cr);
         if (F.crew[k] !== cr) continue;
@@ -1683,6 +1946,33 @@
         }
         return;
       }
+      case 'chase':
+      case 'muster':
+        endJob(F, cr); // there: they stand to, and the next look sends them on
+        return;
+      case 'drill': {
+        const room = F.byId.get(j.room);
+        if (!room || !room.built || !room.enabled) {
+          endJob(F, cr); // the drill ground is gone or shut: they stay a worker
+          return;
+        }
+        j.t += dt;
+        if (j.t < DRILL_TIME) return;
+        if (soldierCount(F) >= garrisonMax(F)) {
+          endJob(F, cr);
+          return;
+        }
+        if (!spend(F, KIT)) {
+          endJob(F, cr); // no kit after all: back to work, rather than stand here without ever eating
+          return;
+        }
+        cr.sol = 1;
+        cr.post = 0;
+        cr.hp = SOLDIER_HP;
+        endJob(F, cr);
+        M.events.push({ t: 'drafted', side: F.side, x: cr.x, y: cr.y });
+        return;
+      }
       case 'drink':
       case 'eat': {
         const room = F.byId.get(j.room);
@@ -1826,7 +2116,7 @@
     }
     // New hands come while there are spare bunks, water and food.
     // A skeleton crew always turns up, so a hold that lost everyone can start again.
-    if (F.crew.length < F.beds && (((t.water || 0) >= 4 && (t.food || 0) >= 4) || F.crew.length < 3)) {
+    if (F.crew.length < F.beds && (((t.water || 0) >= 4 && (t.food || 0) >= 4) || workerCount(F) < 3)) {
       F.arriveT += dt * inc;
       if (F.arriveT >= ARRIVE) {
         F.arriveT = 0;
@@ -2984,7 +3274,8 @@
     const cnt = (t) => n[t] || 0;
     const t = F.totals;
     const inc = F.income;
-    const crew = F.crew.length;
+    const crew = workerCount(F); // the hands: what the rooms and the foundry count wants are sized by
+    const mouths = F.crew.length; // everyone who needs a bunk, water and food, soldiers too
     const skip = F.ai.skip;
     const ok = (type) => !(skip[type] > M.time) && !(not && not.has(type)) && usable(F, type);
     let supply = 0;
@@ -3006,8 +3297,8 @@
     const big = (type, alloy) => F.tier >= 2 && (t.alloy || 0) >= alloy && ok(type);
     if (supply - demand < 1.5 && ok('geo')) return big('geoplant', 160) ? 'geoplant' : 'geo';
     // Crew top up from about a third full, so a unit lasts them two thirds of a belly.
-    const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((crew + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
-    const food = cnt('farm') * ROOMS.farm.out.food * inc - ((crew + 2) * HUNGER) / 0.65;
+    const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((mouths + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
+    const food = cnt('farm') * ROOMS.farm.out.food * inc - ((mouths + 2) * HUNGER) / 0.65;
     const tr = trend(F);
     const plannedWater = F.plans.some((p) => p.type === 'condenser');
     const plannedFood = F.plans.some((p) => p.type === 'farm');
@@ -3028,7 +3319,7 @@
       }
     }
     // Hands before rooms: a room nobody can work is alloy wasted.
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
+    if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
     if (oreIn < cnt('foundry') * 0.6 * inc + 0.05 && (t.ore || 0) < 120 && cnt('mine') < 9 && ok('mine')) return 'mine';
     // Shelf space: a depot before the stores fill and the works stop.
@@ -3059,7 +3350,7 @@
     if (cnt('foundry') < foundryWant && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
     if (!cnt('lab') && ok('lab')) return 'lab';
     if ((t.ore || 0) > 120 && (net.ore || 0) > 0.1 && cnt('foundry') < 6 && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
+    if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     if (F.tier >= 2 && !cnt('grapple') && ok('grapple')) return 'grapple'; // crystal from salvage
     let shellUse = 0;
     for (const room of F.rooms) {
@@ -3092,7 +3383,7 @@
       const type = AI_LATE[(F.ai.late + k) % AI_LATE.length];
       if (!ok(type)) continue;
       if (type === 'plateCore' && plates >= CORE_COVER.length) continue;
-      if (type === 'quarters' && (beds > crew + 2 || beds >= 72)) continue;
+      if (type === 'quarters' && (beds > mouths + 2 || beds >= 72)) continue;
       const real = ROOMS[type];
       if (real && real.cost.crystal && (t.crystal || 0) < real.cost.crystal) continue;
       F.ai.late++;
@@ -3147,6 +3438,8 @@
     const f = field(F, st[0]);
     aiShore(M, F);
     aiRubble(M, F);
+    // A small garrison, once there is a barracks to drill it in.
+    F.garrison = barracksFor(F) ? Math.min(6, Math.floor(workerCount(F) / 12)) : 0;
     // Give up on blueprints that have sat for minutes without anyone starting them.
     for (const p of [...F.plans]) {
       if (isFix(p.type) || p.prog > 0 || M.time - (p.at || 0) < 300) continue;
@@ -3317,8 +3610,11 @@
         F.taskT = 0.5;
         buildTasks(M, F);
         posts(M, F);
+        draft(M, F);
       }
       runCrew(M, F, dt);
+      fights(M, F, dt);
+      raiders(M, F, dt);
       work(M, F, dt);
       F.corrT = (F.corrT || 0) + dt;
       if (F.corrT >= 1) {
@@ -3379,7 +3675,10 @@
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
-          crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post })),
+          crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post, ...(cr.sol ? { sol: 1 } : {}) })),
+          garrison: F.garrison,
+          raid: F.raid.map((rd) => ({ id: rd.id, owner: rd.owner, at: rd.at, hp: r1(rd.hp) })),
+          nextRaid: F.nextRaid,
           nextCrew: F.nextCrew,
           tier: F.tier,
           research: r1(F.research),
@@ -3459,9 +3758,13 @@
       F.nextPlan = s.nextPlan;
       for (const c of s.crew) {
         const cr = addCrew(F, colOf(c.at), rowOf(c.at));
-        Object.assign(cr, { id: c.id, water: c.water, food: c.food, rest: c.rest, hp: c.hp, carry: c.carry, post: c.post });
+        Object.assign(cr, { id: c.id, water: c.water, food: c.food, rest: c.rest, hp: c.hp, carry: c.carry, post: c.post, sol: c.sol ? 1 : 0 });
       }
       F.nextCrew = s.nextCrew;
+      F.garrison = s.garrison || 0;
+      F.raid = (s.raid || []).map((rd) => makeRaider(F, rd.owner, rd.at, rd.hp));
+      F.raid.forEach((rd, k) => (rd.id = s.raid[k].id));
+      F.nextRaid = s.nextRaid || F.raid.reduce((m, rd) => Math.max(m, rd.id + 1), 1);
       F.arriveT = s.arriveT;
       Object.assign(F.stats, s.stats);
       if (F.ai && s.ai) {
@@ -3485,6 +3788,6 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
-    autopilot, serialise, restore, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
