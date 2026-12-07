@@ -1883,9 +1883,14 @@ WorkGames.registerGame('brinkhold', {
         g.stroke();
       };
       const anyAuto = F0.rooms.some((r) => ROOMS[r.type].cat === 'weapons' && !r.target && r.build === 0);
-      if (anyAuto && F1.byId.get(F0.autoTgt) && M.ceasefire <= 0) {
-        const rc = B.roomRect(F1, F1.byId.get(F0.autoTgt));
-        reticle(rc.x - 3, rc.y - 3, rc.w + 6, rc.h + 6, '#ff9a6a', 0.45);
+      if (anyAuto && M.ceasefire <= 0) {
+        if (F0.autoCell >= 0) {
+          // Auto fire is breaching the rock over their buried core.
+          reticle(B.cellX(F1, F0.autoCell % GW) - 2, ((F0.autoCell / GW) | 0) * C - 2, C + 4, C + 4, '#ff9a6a', 0.45);
+        } else if (F1.byId.get(F0.autoTgt)) {
+          const rc = B.roomRect(F1, F1.byId.get(F0.autoTgt));
+          reticle(rc.x - 3, rc.y - 3, rc.w + 6, rc.h + 6, '#ff9a6a', 0.45);
+        }
       }
       for (const t of marked.values()) {
         if (t.room) {
@@ -2359,6 +2364,7 @@ WorkGames.registerGame('brinkhold', {
       const F1 = M.sides[1];
       if (!room.target) {
         const o = F1.byId.get(M.sides[0].autoTgt);
+        if (M.sides[0].autoCell >= 0) return 'Auto: blasting through to their core';
         return `Auto${o ? `: their ${ROOMS[o.type].name}` : ''}`;
       }
       if (room.target.room) {

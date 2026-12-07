@@ -70,4 +70,62 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   check(F.fix[found.beam] === B.BEAM, 'demolishing the room should leave its beam');
 }
 
+// ---- the core is buried: Easy 5 cells of rock, Normal 3, Hard 2, over the chasm side and on top
+{
+  const cover = { easy: 5, normal: 3, hard: 2 };
+  for (const diff of Object.keys(cover)) {
+    for (const seed of [1, 2, 3, 7, 11, 19, 42]) {
+      const M = B.createMatch({ seed, diff, ai: [] });
+      for (const F of M.sides) {
+        const core = F.byId.get(F.coreId);
+        const tag = `${diff} seed ${seed} side ${F.side}`;
+        for (let dr = 0; dr < 2; dr++) {
+          let n = 0;
+          for (let c = core.c + 2; c < B.GW && F.kind[idx(c, core.r + dr)] === B.STONE; c++) n++;
+          check(n >= cover[diff], `${tag}: only ${n} cells of rock between the core and the chasm (want ${cover[diff]})`);
+        }
+        let up = 0;
+        for (let r = core.r - 1; r >= 0 && F.kind[idx(core.c, r)] === B.STONE; r--) up++;
+        check(up >= cover[diff], `${tag}: only ${up} cells of rock on top of the core`);
+        check(!B.exposedRoom(F, core), `${tag}: the core starts exposed`);
+        check(weakCount(F) === 0, `${tag}: the start has unheld ceiling`);
+        check(F.crew.every((cr) => F.node[cr.at] || F.node[cr.at - B.GW]), `${tag}: crew start out of reach`);
+      }
+    }
+  }
+}
+
+// ---- guns dig toward a buried core, and a cave-in cannot crush it
+{
+  const M = B.createMatch({ seed: 7, diff: 'hard', ai: [] });
+  const foe = M.sides[1];
+  const core = foe.byId.get(foe.coreId);
+  let shots = 0;
+  while (!B.exposedRoom(foe, core) && shots < 60) {
+    const cell = B.breachCell(foe, core);
+    check(cell >= 0, 'there should always be a cell to breach');
+    check(B.colOf(cell) >= core.c - 1 && Math.abs(B.rowOf(cell) - core.r) <= 4, `the breach cell is nowhere near the core: ${B.colOf(cell)},${B.rowOf(cell)}`);
+    foe.kind[cell] = B.OPEN; // as if shelled away
+    foe.ver++;
+    shots++;
+  }
+  check(B.exposedRoom(foe, core), 'blasting the cover should expose the core');
+  check(shots >= 2 && shots <= 12, `the way in took ${shots} cells`);
+  foe.structDirty = true;
+  B.structure(foe);
+  let crushed = 0;
+  for (let y = core.r; y < core.r + 2; y++) for (let x = core.c; x < core.c + 2; x++) crushed += foe.weak[idx(x, y)];
+  check(crushed === 0, 'the core must never count as an unheld ceiling');
+}
+
+// ---- both holds play on from the new start without anything caving in at once
+for (const diff of ['easy', 'hard']) {
+  const M = B.createMatch({ seed: 3, diff, ai: [0, 1], ceasefire: 99999 });
+  stepFor(M, 360);
+  for (const F of M.sides) {
+    check(F.stats.collapses === 0, `${diff}: side ${F.side} had a cave-in in the first 6 minutes`);
+    check(F.rooms.length > 3, `${diff}: side ${F.side} built only ${F.rooms.length} rooms in 6 minutes`);
+  }
+}
+
 console.log('[brinkhold-sim] ok');

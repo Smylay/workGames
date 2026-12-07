@@ -107,9 +107,9 @@
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
   const DIFFS = {
-    easy: { name: 'Easy', income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, jitter: 6 },
-    normal: { name: 'Normal', income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, jitter: 3 },
-    hard: { name: 'Hard', income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, jitter: 1 },
+    easy: { name: 'Easy', cover: 5, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, jitter: 6 },
+    normal: { name: 'Normal', cover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, jitter: 3 },
+    hard: { name: 'Hard', cover: 2, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, jitter: 1 },
   };
 
   const idx = (c, r) => r * GW + c;
@@ -143,7 +143,7 @@
 
   // ================================================================ terrain
   /** The cliff and its veins. Both sides get the same wall, mirrored, so the fight is fair. */
-  function makeTerrain(seed) {
+  function makeTerrain(seed, cover) {
     const rng = rngFrom(seed * 9301 + 49297);
     const face = new Int8Array(ROCK); // rock spans columns 0 .. face[r]-1 of rock row r
     let f = GW - 6 - (rng() < 0.5 ? 1 : 0);
@@ -157,14 +157,18 @@
       face[r] = f;
     }
     const land = face[0];
-    const coreC = land - 8;
-    const coreR = SKY - 2;
-    const shaft = coreC + 1;
-    // A shaft from the core down to a first, propped-up gallery two cells high.
-    const open = [idx(shaft, SKY), idx(shaft, SKY + 1)];
-    for (let r = SKY + 2; r <= SKY + 3; r++) for (let c = shaft - 3; c <= shaft + 3; c++) open.push(idx(c, r));
-    const ladders = [idx(shaft, SKY), idx(shaft, SKY + 1), idx(shaft, SKY + 2), idx(shaft, SKY + 3)];
-    const beams = [idx(shaft - 2, SKY + 2), idx(shaft - 2, SKY + 3), idx(shaft + 2, SKY + 2), idx(shaft + 2, SKY + 3)];
+    // The core is buried in the wall near the top corner, `cover` cells of rock on the chasm side and
+    // on top. The first gallery runs on the same two rows, from the core back into the land.
+    const gal0 = SKY + cover;
+    let thin = GW;
+    for (let r = gal0 - 1; r <= gal0 + 2; r++) thin = Math.min(thin, face[r - SKY]); // the face is jagged: take its thinnest
+    const coreC = thin - cover - 2;
+    const coreR = gal0;
+    const shaft = coreC - 4;
+    const open = [];
+    for (let r = gal0; r <= gal0 + 1; r++) for (let c = shaft - 3; c < coreC + 2; c++) open.push(idx(c, r)); // hall, then the core's own cells
+    const ladders = [idx(shaft, gal0), idx(shaft, gal0 + 1)];
+    const beams = [idx(shaft - 2, gal0), idx(shaft - 2, gal0 + 1), idx(shaft + 2, gal0), idx(shaft + 2, gal0 + 1)];
     const keep = new Set();
     for (const i of open) for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) keep.add(idx(colOf(i) + dc, rowOf(i) + dr));
     const vein = new Uint8Array(N);
@@ -186,7 +190,7 @@
     };
     blobs(1, 24, SKY + 2, [3, 6]);
     blobs(2, 10, SKY + 10, [2, 4]);
-    return { face, land, coreC, coreR, shaft, open, ladders, beams, vein };
+    return { face, land, coreC, coreR, shaft, gal0, cover, open, ladders, beams, vein };
   }
 
   // ================================================================ hold
@@ -196,6 +200,9 @@
       face: T.face,
       landEdge: T.land,
       shaft: T.shaft,
+      gal0: T.gal0, // top row of the first gallery, which the core shares
+      gals: Math.floor((GH - 3 - T.gal0) / 3) + 1,
+      cover: T.cover,
       kind: new Uint8Array(N),
       rockHp: new Float32Array(N),
       vein: T.vein.slice(),
@@ -238,6 +245,7 @@
       income: opts.income || 1,
       aimMul: opts.aim || 1,
       autoTgt: 0,
+      autoCell: -1, // when the auto target is rock to blast through, its cell
       autoT: 0,
       taskT: 0,
       tasks: null,
@@ -263,7 +271,7 @@
     const core = addRoom(F, 'core', T.coreC, T.coreR);
     F.coreId = core.id;
     for (const k of RES) if (START[k]) core.inv[k] = START[k];
-    for (let k = 0; k < START_CREW; k++) addCrew(F, T.coreC + (k % 2), SKY - 1);
+    for (let k = 0; k < START_CREW; k++) addCrew(F, T.coreC + (k % 2), T.coreR + 1);
     return F;
   }
 
@@ -352,6 +360,7 @@
     if (!inGrid(c, r)) return c < 0 ? r >= SKY : false;
     const i = idx(c, r);
     if (isRockK(F.kind[i]) && !(extra && extra.dug === i)) return true;
+    if (F.coreId && F.roomAt[i] === F.coreId) return true; // the core is a hardened block: it holds the roof and can't be crushed
     if (F.fix[i] === BEAM && F.ground[i]) return true;
     return !!(extra && extra.beams && extra.beams.has(i));
   }
@@ -377,7 +386,7 @@
       d = pillarAt(F, c, r, extra) ? 0 : d + 1;
       const i = idx(c, r);
       let weak = 0;
-      if (underRock(F, c, r, extra)) {
+      if (underRock(F, c, r, extra) && !(F.coreId && F.roomAt[i] === F.coreId)) {
         const reach = SPAN + (F.reinf[idx(c, r - 1)] > 0 ? REINF_SPAN : 0);
         if (Math.min(d, left[c]) > reach) weak = 1;
       }
@@ -2039,9 +2048,64 @@
 
   // ================================================================ combat
   const TARGET_WEIGHT = { lance: 14, breaker: 13, howitzer: 12, missile: 11, autocannon: 8, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  /**
+   * Cells shells can fly through: the chasm and sky, plus dug-out or blasted cells joined to them.
+   * Cached until the hold changes.
+   */
+  function reachSet(F) {
+    if (F.reach && F.reachVer === F.ver) return F.reach;
+    F.reachVer = F.ver;
+    const out = F.reach || (F.reach = new Uint8Array(N));
+    const q = F.reachQ || (F.reachQ = new Int32Array(N));
+    out.fill(0);
+    let qh = 0;
+    let qt = 0;
+    for (let i = 0; i < N; i++) {
+      const k = F.kind[i];
+      if ((k === AIR || k === VOID) && !F.roomAt[i]) {
+        out[i] = 1;
+        q[qt++] = i;
+      }
+    }
+    while (qh < qt) {
+      const i = q[qh++];
+      const c = i % GW;
+      const near = [c > 0 ? i - 1 : -1, c < GW - 1 ? i + 1 : -1, i >= GW ? i - GW : -1, i < N - GW ? i + GW : -1];
+      for (const j of near) {
+        if (j < 0 || out[j] || F.kind[j] !== OPEN || F.roomAt[j]) continue;
+        out[j] = 1;
+        q[qt++] = j;
+      }
+    }
+    return out;
+  }
+  /** Can a shell reach this room's wall? Open air beside it, or a blasted way in. */
   function exposedRoom(F, room) {
-    for (const [x, y] of around(room.c, room.r, room.w, room.h)) if (isAir(F, x, y)) return true;
+    const reach = reachSet(F);
+    for (const [x, y] of around(room.c, room.r, room.w, room.h)) {
+      if (inGrid(x, y) ? reach[idx(x, y)] : isAir(F, x, y)) return true;
+    }
     return false;
+  }
+  /** The rock cell to shoot to get at a buried room: the frontier cell nearest to it. -1 if none. */
+  function breachCell(F, room) {
+    const reach = reachSet(F);
+    const cx = room.c + room.w / 2;
+    const cy = room.r + room.h / 2;
+    let best = -1;
+    let bd = Infinity;
+    for (let i = 0; i < N; i++) {
+      if (!isRockK(F.kind[i]) || F.roomAt[i]) continue;
+      const c = i % GW;
+      const r = (i / GW) | 0;
+      if (!((c > 0 && reach[i - 1]) || (c < GW - 1 && reach[i + 1]) || (r > 0 && reach[i - GW]) || (r < GH - 1 && reach[i + GW]))) continue;
+      const d = Math.hypot(c + 0.5 - cx, (r + 0.5 - cy) * 1.5); // shells come across the chasm, not down from above
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
   }
   function pickAuto(M, F) {
     const foe = M.sides[1 - F.side];
@@ -2050,11 +2114,22 @@
     for (const room of foe.rooms) {
       let w = TARGET_WEIGHT[room.type] || 3;
       if (room.type === 'core' && room.hp < ROOMS.core.hp * 0.4) w = 13;
-      if (!exposedRoom(foe, room)) w *= 0.3;
+      if (!exposedRoom(foe, room)) {
+        if (room.type === 'core') {
+          // The core is buried: blast the rock between, harder the longer the siege drags on.
+          const cell = breachCell(foe, room);
+          if (cell >= 0) {
+            const wb = w + Math.min(5, Math.max(0, M.time - M.warAt) / 300) + rand(M) * jitter;
+            if (!best || wb > best.w) best = { cell, w: wb };
+          }
+          continue;
+        }
+        w *= 0.3;
+      }
       w += (1 - room.hp / ROOMS[room.type].hp) * 2 + rand(M) * jitter;
-      if (!best || w > best.w) best = { room, w };
+      if (!best || w > best.w) best = { room: room.id, w };
     }
-    return best ? best.room.id : 0;
+    return best || { room: 0, w: 0 };
   }
   function resolveTarget(M, F, room) {
     const foe = M.sides[1 - F.side];
@@ -2068,10 +2143,14 @@
         return { x: cellX(foe, t.c) + C / 2, y: t.r * C + C / 2 };
       } else room.target = null;
     }
-    if (!foe.byId.get(F.autoTgt) || M.time >= F.autoT) {
-      F.autoTgt = pickAuto(M, F);
+    const stale = F.autoCell >= 0 ? !isRockK(foe.kind[F.autoCell]) : !foe.byId.get(F.autoTgt);
+    if (stale || M.time >= F.autoT) {
+      const pick = pickAuto(M, F);
+      F.autoTgt = pick.room || 0;
+      F.autoCell = pick.cell != null ? pick.cell : -1;
       F.autoT = M.time + 4;
     }
+    if (F.autoCell >= 0) return { x: cellX(foe, colOf(F.autoCell)) + C / 2, y: rowOf(F.autoCell) * C + C / 2 };
     const o = foe.byId.get(F.autoTgt);
     return o ? roomCentre(foe, o) : null;
   }
@@ -2397,16 +2476,16 @@
   // third row, propped by beams every five columns. Inside rooms sit on gallery floors. Rooms that
   // need the chasm are carved into the lip of rock left at the face end of each gallery.
   const LIP = 2;
-  const galRow = (k) => SKY + 2 + 3 * k;
-  const GALS = Math.floor((GH - 3 - (SKY + 2)) / 3) + 1;
+  const galRow = (F, k) => F.gal0 + 3 * k;
   function galEnd(F, k) {
-    const g = galRow(k);
+    const g = galRow(F, k);
+    if (k === 0) return F.byId.get(F.coreId) ? F.byId.get(F.coreId).c - 1 : F.shaft + 3; // gallery 0 ends at the core
     return Math.min(F.face[g - SKY], F.face[g + 1 - SKY]) - 1 - LIP;
   }
   function newAi(D, F) {
     const S = F.shaft;
     const gal = [];
-    for (let k = 0; k < GALS; k++) gal.push({ l: S, r: S, open: false });
+    for (let k = 0; k < F.gals; k++) gal.push({ l: S, r: S, open: false });
     gal[0] = { l: Math.max(0, S - 3), r: S + 3, open: true };
     return { t: 1, think: D.think, snag: D.snag, jitter: D.jitter, glint: null, skip: {}, late: 0, gal, exp: null, hist: [] };
   }
@@ -2426,7 +2505,7 @@
   }
   /** Dig gallery k from column a to b, with beams in the listed columns (bottom row first). */
   function aiDigSpan(M, F, k, a, b, beams) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     const cells = [];
     for (const x of beams) {
       aiPlan(M, F, 'beam', x, g + 1);
@@ -2440,18 +2519,18 @@
     return cells;
   }
   function canOpen(F, k) {
-    if (k <= 0 || k >= GALS) return false;
+    if (k <= 0 || k >= F.gals) return false;
     const gl = F.ai.gal;
     if (!gl[k - 1].open || gl[k].open) return false;
     // The shaft must be down to the gallery above.
-    const above = idx(F.shaft, galRow(k - 1) + 1);
+    const above = idx(F.shaft, galRow(F, k - 1) + 1);
     return F.fix[above] === LADDER;
   }
   function aiOpen(M, F, k) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     const S = F.shaft;
     const E = galEnd(F, k);
-    for (let r = galRow(k - 1) + 2; r <= g + 1; r++) aiPlan(M, F, 'ladder', S, r);
+    for (let r = galRow(F, k - 1) + 2; r <= g + 1; r++) aiPlan(M, F, 'ladder', S, r);
     if (E < S + 1) {
       // The face comes in too close here: just run the shaft on down through.
       F.ai.gal[k] = { l: S, r: S, open: true, shaft: true };
@@ -2482,7 +2561,7 @@
     return { a: to, b: gl.l - 1, beams: b >= 0 ? [b] : [] };
   }
   function segVeins(F, k, seg) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     let ore = 0;
     let crystal = 0;
     for (let x = seg.a - 1; x <= seg.b + 1; x++) {
@@ -2499,7 +2578,7 @@
   function aiExpand(M, F, face, wantCrystal) {
     const gl = F.ai.gal;
     let best = null;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open || gl[k].shaft) continue;
       for (const dir of face ? [1] : [-1, 1]) {
         const seg = segment(F, k, dir);
@@ -2510,7 +2589,7 @@
       }
     }
     let open = -1;
-    for (let k = 1; k < GALS; k++) {
+    for (let k = 1; k < F.gals; k++) {
       if (canOpen(F, k)) {
         open = k;
         break;
@@ -2574,9 +2653,9 @@
   /** Clear rubble out of the galleries, and bridge holes shot through their floors with ladders. */
   function aiRubble(M, F) {
     const gl = F.ai.gal;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open) continue;
-      const g = galRow(k);
+      const g = galRow(F, k);
       for (let x = gl[k].l; x <= gl[k].r; x++) {
         for (const y of [g, g + 1]) {
           const i = idx(x, y);
@@ -2611,11 +2690,11 @@
       const weapon = s.cat === 'weapons' || type === 'flak';
       // On the clifftop, beside the core.
       if (f.dist[idx(land - 1, SKY - 1)] >= 0) consider(land - s.w, SKY - s.h, [], weapon ? 1 : 4);
-      for (let k = 0; k < GALS; k++) {
-        if (!gl[k].open) continue;
+      for (let k = 0; k < F.gals; k++) {
+        if (!gl[k].open || k === 0) continue; // gallery 0 ends at the core
         const E = galEnd(F, k);
-        if (gl[k].r < E || f.dist[idx(E, galRow(k) + 1)] < 0) continue;
-        const g = galRow(k);
+        if (gl[k].r < E || f.dist[idx(E, galRow(F, k) + 1)] < 0) continue;
+        const g = galRow(F, k);
         const lo = Math.min(F.face[g - SKY], F.face[g + 1 - SKY]);
         const c = s.h === 2 ? lo - s.w : F.face[g + 1 - SKY] - 1;
         const r = s.h === 2 ? g : g + 1;
@@ -2629,9 +2708,9 @@
     }
     if (s.mount === 'clad') return null;
     const core = F.byId.get(F.coreId);
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open) continue;
-      const g = galRow(k);
+      const g = galRow(F, k);
       const r = s.h === 2 ? g : g + 1;
       // Beams stand behind rooms, so rooms may run right to the end of the gallery.
       const last = Math.min(gl[k].r, galEnd(F, k));
@@ -2681,9 +2760,9 @@
   function freeSlots(F, f) {
     let n = 0;
     const gl = F.ai.gal;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open || gl[k].shaft) continue;
-      const r = galRow(k) + 1;
+      const r = galRow(F, k) + 1;
       const last = Math.min(gl[k].r, galEnd(F, k));
       let run = 0;
       for (let c = Math.max(0, gl[k].l); c <= last; c++) {
@@ -2698,26 +2777,33 @@
     }
     return n;
   }
-  const CORE_PLATES = [[0, -1], [1, -1], [2, 0], [-1, 0], [2, -1], [-1, -1]];
+  // The core is buried, so the AI armours the rock around it instead of bolting plates on. These are
+  // the cells crew can reach from the core's own floor (offsets from the core's top left corner).
+  const CORE_COVER = [[2, 1], [2, 0], [3, 1], [1, -1], [0, -1], [2, 2], [1, 2], [0, 2]];
+  const coverCell = (F, core, [dc, dr]) => {
+    const c = core.c + dc;
+    const r = core.r + dr;
+    return inGrid(c, r) ? idx(c, r) : -1;
+  };
   function platesNearCore(F) {
     const core = F.byId.get(F.coreId);
     if (!core) return 0;
     let n = 0;
-    for (const [dc, dr] of CORE_PLATES) {
-      const id = roomOn(F, core.c + dc, core.r + dr);
-      const o = id && F.byId.get(id);
-      if (o && o.type === 'plate') n++;
-      else if (inGrid(core.c + dc, core.r + dr)) {
-        const p = planById(F, F.planAt[idx(core.c + dc, core.r + dr)]);
-        if (p && p.type === 'plate') n++;
-      }
+    for (const o of CORE_COVER) {
+      const i = coverCell(F, core, o);
+      if (i < 0) continue;
+      if (F.reinf[i] > 0 || (F.planAt[i] && planById(F, F.planAt[i]) && planById(F, F.planAt[i]).type === 'reinforce')) n++;
     }
     return n;
   }
   function aiPlate(M, F) {
     const core = F.byId.get(F.coreId);
     if (!core) return false;
-    for (const [dc, dr] of CORE_PLATES) if (placePlan(M, F, 'plate', core.c + dc, core.r + dr).ok) return true;
+    for (const o of CORE_COVER) {
+      const i = coverCell(F, core, o);
+      if (i < 0 || F.kind[i] !== STONE || F.reinf[i] > 0 || F.planAt[i] || F.beamAt[i]) continue;
+      if (placePlan(M, F, 'reinforce', colOf(i), rowOf(i)).ok) return true;
+    }
     return false;
   }
   /** Rock worth armouring: around the guns and the face ends of the galleries. */
@@ -2879,7 +2965,7 @@
     for (let k = 0; k < AI_LATE.length; k++) {
       const type = AI_LATE[(F.ai.late + k) % AI_LATE.length];
       if (!ok(type)) continue;
-      if (type === 'plateCore' && plates >= CORE_PLATES.length) continue;
+      if (type === 'plateCore' && plates >= CORE_COVER.length) continue;
       if (type === 'quarters' && (beds > crew + 2 || beds >= 72)) continue;
       const real = ROOMS[type];
       if (real && real.cost.crystal && (t.crystal || 0) < real.cost.crystal) continue;
@@ -2907,7 +2993,7 @@
     if (!cnt('shellworks') && !skip('shellworks')) return 'shellworks';
     const gun = gunType(M, F, cnt, ours);
     if (!ours && !skip(gun)) return gun;
-    if (plates < Math.min(CORE_PLATES.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
+    if (plates < Math.min(CORE_COVER.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
     if (ours < Math.min(4, guns + 1) && !skip(gun)) return gun;
     if (heavy && F.tier >= 2 && cnt('flak') < Math.min(3, heavy) && (F.totals.crystal || 0) >= 1 && !skip('flak')) return 'flak';
     return null;
@@ -3032,7 +3118,7 @@
     const seed = opts.seed >>> 0 || 1;
     const diff = DIFFS[opts.diff] ? opts.diff : 'normal';
     const D = DIFFS[diff];
-    const T = makeTerrain(seed);
+    const T = makeTerrain(seed, D.cover);
     const M = {
       seed,
       diff,
@@ -3112,7 +3198,7 @@
   };
   function serialise(M) {
     return {
-      v: 2,
+      v: 3,
       seed: M.seed,
       diff: M.diff,
       time: M.time,
@@ -3154,7 +3240,7 @@
     };
   }
   function restore(save) {
-    if (!save || save.v !== 2) return null;
+    if (!save || save.v !== 3) return null;
     const M = createMatch({ seed: save.seed, diff: save.diff, ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1] });
     M.time = save.time;
     M.ceasefire = save.ceasefire;
@@ -3241,7 +3327,7 @@
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
-    snagGlint, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, resolveTarget,
+    snagGlint, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, veinsTouching, structure, digSafe, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));

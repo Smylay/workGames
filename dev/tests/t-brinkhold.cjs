@@ -61,7 +61,7 @@ run(
     const shaft = await T(() => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
-      let r = W.B.SKY;
+      let r = F.gal0;
       while (F.fix[W.B.idx(F.shaft, r)] === W.B.LADDER) r++;
       return { c: F.shaft, r };
     });
