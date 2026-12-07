@@ -83,14 +83,18 @@ Done:
 - [x] Blueprints that dig themselves in, auto-targeting with per-gun or all-gun targets, a ceasefire to build up, pause and 1–3× speed, autosave
 - [x] Phone layout with a folding bottom sheet
 - [x] v2 depth: a bigger hold, walking crew who haul every item, dig, build, mend, drink, eat and sleep; floors and ladders; rock ceilings that need Support Beams within two cells or crack and cave in; Reinforcement that rusts and needs mending; guns that wreck rock, beams and ladders; research tiers from Research Labs; goods passing through shared walls; stockpile limits; AI that digs galleries, props them and bridges shot-out floors
+- [x] Beams stand behind rooms (rooms stack with no beam gap; a bracket shows over the room), ladders keep their own column and are drawn as metal, marks laid while paused show at once
+- [x] Buried core: starts under rock near the top corner on the chasm side (5 cells Easy, 3 Normal, 2 Hard). Shells must blast through the cover first; the AI reinforces its cover rock; hall, shaft and crew arrival follow it
+- [x] Wreckage rising from the valley: pieces drift across the chasm, grapples catch common ones in reach on their own, rare ones (crystal pods, hull plates) are clicked to send a hook, the AI does the same after a reaction delay by difficulty
+- [x] Room panel (crew at work, stock, beams behind with a confirmed pull-out), research screen (tier progress and unlocks, `R`), structure view (`G`: held and cracking ceilings, grounded beams), placement hints limited to spots the crew can walk to, merged "ready" and "+N" labels at speed
+- [x] Frame rate: the sky and far walls are baked once the camera sits still, the vignette is a CSS overlay, and fog, lamps, rooms, crew, beams, ladders, cracks and particles outside the view are skipped. On top of that, adaptive sharpness drops the canvas resolution (down to 0.4×) when the frame rate sags below about 42 fps and sharpens again when the PC keeps up. Measured on a 60-minute state with the CPU throttled 4×: idle 13 → 20 fps at full resolution, and about 42 fps at the lowest step (was 35)
 
 To do:
 
-- [ ] **v2 AI pacing (known weak).** AI-vs-AI runs: first guns at about 20–35 min (target 12–15), research tier 2 at about 20–27 min and tier 3 at 40–60, matches end at 50–80 min or not at all. Gun count stays low (1–6) because face slots run out (one per gallery end) and the economy is alloy-starved early. Some losing holds still starve while food or water sits out of reach.
-- [ ] **v2 UI gaps.** No room inventory or worker panel, no structure overlay toggle, no research tier screen (only an Orders line), blueprint placement hints are noisy for inside rooms, floaters pile up at high speed.
-- [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only.
+- [ ] **AI pacing, partly fixed.** AI-vs-AI on Normal, 6 seeds, 80 min: first guns now at 14–18 min (target 12–15), tier 2 at 10–22 min (target 20), tier 3 at 43–78 min (target 35), and only 2 of 6 matches ended (at 70 and 78 min); the rest stalemate with cores at 4,100–5,000 HP. Still missing: more cliff-face slots (1×1 face rooms need a ladder to be reachable), something that breaks a stalemate, and holds that starve when food sits in a part of the hold cut off by war damage. Easy AI builds no grapples by 30 min.
+- [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only. The buried core's cover depth, wreckage supply and AI reaction delays are all unplayed.
+- [ ] **Draw cost, what is left.** At 4× throttle a full-resolution frame is still about 50 ms idle and 68 ms while panning, so a very slow PC leans on the adaptive sharpness. The big remaining items are the baked-rock blit, per-frame room art (about 25% of the fortress pass) and the backdrop, which is redrawn every frame while the camera moves.
 - [ ] Sound: guns, impacts, digging.
-- [ ] Performance check on a slow office PC late in a long match (many rooms, shots and particles).
 
 ## New games
 

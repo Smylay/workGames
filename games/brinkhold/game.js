@@ -74,6 +74,8 @@ WorkGames.registerGame('brinkhold', {
     let M = null;
     let speed = 1;
     let paused = false;
+    let showStruct = false; // structure view: which ceilings hold and which will crack
+    let structTip = false;
     let mode = 'select'; // 'select' | 'dig' | 'build' | 'target'
     let buildType = null;
     let cat = 'life';
@@ -88,7 +90,7 @@ WorkGames.registerGame('brinkhold', {
     let endT = 0;
     let shake = 0;
     let warned60 = false;
-    let glintTips = 0;
+    let wreckTips = 0;
     const cam = { x: 400, y: 400, z: 0.8 };
     const fx = { parts: [], floaters: [], tracers: [] };
     const bakes = [null, null];
@@ -96,6 +98,7 @@ WorkGames.registerGame('brinkhold', {
     // ================================================================ DOM
     const ui = h('div', { class: 'bh' });
     const canvas = h('canvas', { class: 'bh-canvas' });
+    const vignette = h('div', { class: 'bh-vignette' }); // a CSS overlay: the screen-wide gradient is the GPU's job, not the canvas's
     const g = canvas.getContext('2d');
 
     const warLabel = h('span', { class: 'bh-war__label' }, 'Ceasefire');
@@ -111,7 +114,9 @@ WorkGames.registerGame('brinkhold', {
       h('button', { type: 'button', class: 'bh-speed__btn', title: v ? `${v}× speed (${v})` : 'Pause (Space)', 'aria-label': v ? `${v}× speed` : 'Pause', 'aria-pressed': 'false', onclick: () => setSpeed(v) }, v ? `${v}×` : '❚❚'),
     );
     const menuBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => openMenu() }, '☰');
-    const topBar = h('div', { class: 'bh-top bh-box' }, h('div', { class: 'bh-war' }, warLabel, warTime), myCore.el, foeCore.el, h('div', { class: 'bh-speed' }, speedBtns), menuBtn);
+    const structBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Structure view (G): which ceilings hold and which will crack', 'aria-label': 'Structure view', 'aria-pressed': 'false', onclick: () => toggleStruct() }, '▦');
+    const researchBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Research (R)', 'aria-label': 'Research', onclick: () => showResearch() }, '⚗');
+    const topBar = h('div', { class: 'bh-top bh-box' }, h('div', { class: 'bh-war' }, warLabel, warTime), myCore.el, foeCore.el, h('div', { class: 'bh-speed' }, speedBtns), structBtn, researchBtn, menuBtn);
 
     const mini = h('canvas', { class: 'bh-mini', width: 480, height: 150, title: 'Click to look there' });
     const gm = mini.getContext('2d');
@@ -169,7 +174,7 @@ WorkGames.registerGame('brinkhold', {
       panelBody,
     );
 
-    ui.append(canvas, topBar, mini, panel, banner, pausedTag, hint, tip);
+    ui.append(canvas, vignette, topBar, mini, panel, banner, pausedTag, hint, tip);
     root.append(ui);
     const overlay = kit.overlay(root);
     overlay.el.classList.add('bh-overlay');
@@ -178,12 +183,61 @@ WorkGames.registerGame('brinkhold', {
     let cw = 1;
     let ch = 1;
     let dpr = 1;
+    // Adaptive sharpness. Frame time here is nearly all canvas fill (about 3,000 rects a frame by the late game),
+    // so it scales with pixel count: on a PC that can't hold 60 fps the picture is drawn at fewer pixels
+    // (the CSS size stays put) and sharpens again once the PC keeps up.
+    const QUALITY = [1, 0.8, 0.65, 0.5, 0.4];
+    let qLevel = 0;
+    let qSharpest = 0; // set once a step up failed, so it doesn't flicker between two levels
+    let qAvg = 1 / 60;
+    let qSlow = 0;
+    let qFast = 0;
+    let qClock = 0;
+    let qUpAt = -99;
+    let qToast = false;
+    function adaptQuality(dt) {
+      if (document.hidden || overlay.visible) return;
+      qClock += dt;
+      if (qClock < 2) return; // start-up hitches don't count
+      qAvg += (dt - qAvg) * 0.04;
+      if (qAvg > 0.024) {
+        qSlow += dt;
+        qFast = 0;
+      } else {
+        qSlow = Math.max(0, qSlow - dt);
+        qFast = qAvg < 0.0185 ? qFast + dt : 0;
+      }
+      let to = qLevel;
+      if (qSlow > 1.5 && qLevel < QUALITY.length - 1) {
+        to = Math.min(QUALITY.length - 1, qLevel + (qAvg > 0.045 ? 2 : 1)); // under about 22 fps: skip a level
+        if (qClock - qUpAt < 40) qSharpest = to;
+      } else if (qFast > 20 && qLevel > qSharpest) {
+        to = qLevel - 1;
+        qUpAt = qClock;
+      }
+      if (to === qLevel) return;
+      setQuality(to);
+      if (to > 0 && !qToast) {
+        qToast = true;
+        toast('Frame rate is low, so the picture is drawn softer. It sharpens again if your PC keeps up.', 4500);
+      }
+    }
+    function setQuality(level) {
+      qLevel = level;
+      qAvg = 1 / 60;
+      qSlow = 0;
+      qFast = 0;
+      resize();
+    }
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.max(0.4, Math.min(window.devicePixelRatio || 1, 2) * QUALITY[qLevel]);
       cw = Math.max(1, ui.clientWidth);
       ch = Math.max(1, ui.clientHeight);
       canvas.width = Math.round(cw * dpr);
       canvas.height = Math.round(ch * dpr);
+      const vi = Math.round(Math.min(cw, ch) * 0.35);
+      const vo = Math.round(Math.max(cw, ch) * 0.75);
+      vignette.style.background = `radial-gradient(circle ${vo}px at 50% 50%, rgba(0,0,0,0) ${vi}px, rgba(0,0,0,0.5) ${vo}px)`;
       clampCam();
     }
     const ro = new ResizeObserver(resize);
@@ -799,12 +853,28 @@ WorkGames.registerGame('brinkhold', {
           shellInside(t, x, y, w, hh);
       }
     }
+    /** A steel ladder: two rails with rungs between, rusting as it wears. */
     function drawLadder(t, x, y, hp) {
-      t.fillStyle = hp < 0.5 ? '#8a5a3a' : '#a88a58';
+      const worn = hp < 0.5;
+      t.fillStyle = worn ? '#8a6a58' : '#a9b4c2';
       t.fillRect(x + 10, y, 3, C);
       t.fillRect(x + C - 13, y, 3, C);
-      t.fillStyle = hp < 0.5 ? '#6e4a32' : '#8c7348';
+      t.fillStyle = worn ? '#6e5244' : '#7d8999';
       for (let k = 4; k < C; k += 9) t.fillRect(x + 10, y + k, C - 20, 2.5);
+      t.fillStyle = 'rgba(255,255,255,0.35)';
+      t.fillRect(x + 10, y, 1, C);
+      t.fillRect(x + C - 13, y, 1, C);
+    }
+    /** What shows of a beam that stands behind a room: only its brackets, top and bottom, and a thin edge. */
+    function drawBracket(t, x, y, hp) {
+      t.fillStyle = hp < 0.5 ? 'rgba(154,106,90,0.85)' : 'rgba(154,166,180,0.85)';
+      t.fillRect(x + 12, y + 1, 16, 3);
+      t.fillRect(x + 12, y + C - 4, 16, 3);
+      t.fillStyle = 'rgba(20,24,30,0.55)';
+      t.fillRect(x + 12, y + 4, 1, 4);
+      t.fillRect(x + 27, y + 4, 1, 4);
+      t.fillRect(x + 12, y + C - 8, 1, 4);
+      t.fillRect(x + 27, y + C - 8, 1, 4);
     }
     function drawBeam(t, x, y, hp) {
       t.fillStyle = hp < 0.5 ? '#7a5a50' : '#6d7784';
@@ -911,12 +981,10 @@ WorkGames.registerGame('brinkhold', {
       F.idle = idle;
       F.diggers = diggers;
       F.starving = starving;
-      if (F._marksVer !== M.time) {
-        F._marksVer = M.time;
-        const marks = [];
-        for (let i = 0; i < GW * GH; i++) if (F.mark[i]) marks.push(i);
-        F.marks = marks;
-      }
+      // Rebuilt every frame (1,400 cells is nothing) so marks laid while paused show at once.
+      const marks = F.marks || (F.marks = []);
+      marks.length = 0;
+      for (let i = 0; i < GW * GH; i++) if (F.mark[i]) marks.push(i);
       for (const room of F.rooms) {
         room.staffed = room.type === 'core' || (room.staff || 0) > 0;
         room.build = room.built === 0 || room.built === false ? 1 : 0;
@@ -1232,7 +1300,30 @@ WorkGames.registerGame('brinkhold', {
       debris(x, y, Math.round(4 * k), '#3a332e', k);
     }
     function floater(x, y, text, color = '#e8eef5') {
-      fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8 });
+      // "+8 ore" labels that pile up in the same spot (fast speed, busy hauling) merge into one total.
+      const m = /^([+−-])(\d+) (.+)$/.exec(text);
+      // Rooms finishing together (fast speed, a big queue clearing) become one "3 rooms ready" label.
+      if (/ ready$/.test(text)) {
+        for (const f of fx.floaters) {
+          if (!f.ready || f.life < 0.5 || Math.abs(f.x - x) > 520 || Math.abs(f.y - y) > 260) continue;
+          f.ready++;
+          f.text = `${f.ready} rooms ready`;
+          f.life = f.max;
+          return;
+        }
+        fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8, merge: null, ready: 1 });
+        return;
+      }
+      if (m) {
+        for (const f of fx.floaters) {
+          if (!f.merge || f.merge.unit !== m[3] || f.merge.sign !== m[1] || f.life < 0.5 || Math.abs(f.x - x) > 70 || Math.abs(f.y - y) > 50) continue;
+          f.merge.n += Number(m[2]);
+          f.text = `${m[1]}${f.merge.n} ${m[3]}`;
+          f.life = f.max;
+          return;
+        }
+      }
+      fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8, merge: m ? { sign: m[1], n: Number(m[2]), unit: m[3] } : null });
     }
     function capParts() {
       if (fx.parts.length > 900) fx.parts.splice(0, fx.parts.length - 900);
@@ -1320,8 +1411,8 @@ WorkGames.registerGame('brinkhold', {
       const tipY = room.r * C - 4;
       if (room.build > 0) return { tipX, tipY, x: tipX, y: tipY + 12 };
       if (room.snag) {
-        const gl = M.glints.find((q) => q.id === room.snag);
-        const k = clamp(room.snagT / B.SNAG_TIME, 0, 1);
+        const gl = M.wreck.find((q) => q.id === room.snag);
+        const k = clamp(room.snagT / (room.snagDur || B.SNAG_TIME), 0, 1);
         if (gl) {
           const gx = F.side === 0 ? gl.x : WORLD_W - gl.x;
           const out = k < 0.5 ? k * 2 : 2 - k * 2;
@@ -1329,9 +1420,8 @@ WorkGames.registerGame('brinkhold', {
           return { tipX, tipY, x: lerp(tipX, gx, e), y: lerp(tipY + 12, gl.y, e), carrying: k > 0.5 };
         }
       }
-      const k = room.timer / ROOMS.grapple.haul;
-      const depth = Math.pow(Math.sin(Math.PI * k), 0.8) * 320;
-      return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 8 * Math.min(1, depth / 100), y: tipY + 12 + depth, load: k > 0.5 && depth > 20 };
+      // Idle: the hook hangs and sways a little.
+      return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
     function drawRoom(F, room) {
@@ -1393,12 +1483,22 @@ WorkGames.registerGame('brinkhold', {
     }
 
     // ================================================================ drawing
-    function drawBackdrop() {
+    // The sky, sun and far walls only change when the camera moves, so once it has sat still for a few frames
+    // they are drawn once into an offscreen picture and blitted. Only the blinking lights stay live.
+    // What the camera sees, in world units and (per fortress, in its own mirrored frame) in cells. The draw loops skip
+    // everything outside it: a late-game hold has hundreds of rooms, beams and crew, and the screen shows a slice.
+    let cull = { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
+    let fv = { x0: -1e9, x1: 1e9, y0: -1e9, y1: 1e9, c0: 0, c1: GW - 1, r0: 0, r1: GH - 1 };
+    const seen = (x, y, w, h, m = 80) => x + w + m >= fv.x0 && x - m <= fv.x1 && y + h + m >= fv.y0 && y - m <= fv.y1;
+    let bdCache = null;
+    let bdKey = '';
+    let bdStill = 0;
+    function drawBackdropStatic(t) {
       const Y = (wy) => (wy - cam.y) * cam.z + ch / 2;
       const y0 = Y(-1200);
       const y1 = Y(BOTTOM_Y + 600);
       const f = (wy) => clamp((wy + 1200) / (BOTTOM_Y + 1800), 0, 1);
-      const gr = g.createLinearGradient(0, y0, 0, Math.max(y0 + 1, y1));
+      const gr = t.createLinearGradient(0, y0, 0, Math.max(y0 + 1, y1));
       gr.addColorStop(0, '#050408');
       gr.addColorStop(f(-300), '#120a0f');
       gr.addColorStop(f(GROUND_Y - 140), '#2c1314');
@@ -1406,54 +1506,95 @@ WorkGames.registerGame('brinkhold', {
       gr.addColorStop(f(GROUND_Y + 260), '#1e100f');
       gr.addColorStop(f(BOTTOM_Y - 200), '#0a0709');
       gr.addColorStop(1, '#030204');
-      g.fillStyle = gr;
-      g.fillRect(0, 0, cw, ch);
+      t.fillStyle = gr;
+      t.fillRect(0, 0, cw, ch);
       // A sick sun behind the smog
       const sp = 0.06;
       const sx = (WORLD_W * 0.62 - (far.mid + (cam.x - far.mid) * sp)) * cam.z * 0.6 + cw / 2;
       const sy = (-420 - (GROUND_Y + (cam.y - GROUND_Y) * sp)) * cam.z * 0.6 + ch / 2;
-      glow(g, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
-      g.fillStyle = 'rgba(255,150,120,0.18)';
-      circle(g, sx, sy, 34 * cam.z);
-      g.fill();
+      glow(t, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
+      t.fillStyle = 'rgba(255,150,120,0.18)';
+      circle(t, sx, sy, 34 * cam.z);
+      t.fill();
       // Far walls
       for (const L of far.layers) {
         const zl = cam.z * L.zk;
         const lx = far.mid + (cam.x - far.mid) * L.p;
         const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
-        g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
-        g.fillStyle = L.col;
-        g.fill(L.path);
+        t.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+        t.fillStyle = L.col;
+        t.fill(L.path);
         if (L.bridge) {
-          g.fillStyle = '#1a1316';
-          g.fill(L.bridge.path);
-          g.strokeStyle = 'rgba(40,30,34,0.9)';
-          g.lineWidth = 2;
-          g.beginPath();
-          g.moveTo(L.bridge.x1, L.bridge.by + 14);
-          g.quadraticCurveTo(L.bridge.x1 + 40, L.bridge.by + 220, L.bridge.x1 + 10, L.bridge.by + 420);
-          g.moveTo(L.bridge.x2, L.bridge.by + 20);
-          g.quadraticCurveTo(L.bridge.x2 - 30, L.bridge.by + 160, L.bridge.x2 - 6, L.bridge.by + 300);
-          g.stroke();
+          t.fillStyle = '#1a1316';
+          t.fill(L.bridge.path);
+          t.strokeStyle = 'rgba(40,30,34,0.9)';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.moveTo(L.bridge.x1, L.bridge.by + 14);
+          t.quadraticCurveTo(L.bridge.x1 + 40, L.bridge.by + 220, L.bridge.x1 + 10, L.bridge.by + 420);
+          t.moveTo(L.bridge.x2, L.bridge.by + 20);
+          t.quadraticCurveTo(L.bridge.x2 - 30, L.bridge.by + 160, L.bridge.x2 - 6, L.bridge.by + 300);
+          t.stroke();
         }
-        const now = performance.now() / 1000;
         for (const l of L.lights) {
-          const on = !l.blink || Math.sin(now * (1.5 + l.r * 2) + l.r * 20) > 0.3;
-          if (!on) continue;
-          g.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
-          g.fillRect(l.x - 2, l.y - 2, 4, 4);
-          if (l.blink) glow(g, l.x, l.y, 16, '#ff3b3b', 0.5);
+          if (l.blink) continue;
+          t.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
+          t.fillRect(l.x - 2, l.y - 2, 4, 4);
         }
       }
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      t.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Smog haze over the horizon
       const hy = Y(GROUND_Y);
-      const haze = g.createLinearGradient(0, hy - 260 * cam.z, 0, hy + 340 * cam.z);
+      const haze = t.createLinearGradient(0, hy - 260 * cam.z, 0, hy + 340 * cam.z);
       haze.addColorStop(0, 'rgba(90,40,34,0)');
       haze.addColorStop(0.45, 'rgba(90,40,34,0.22)');
       haze.addColorStop(1, 'rgba(40,20,20,0)');
-      g.fillStyle = haze;
-      g.fillRect(0, hy - 260 * cam.z, cw, 600 * cam.z);
+      t.fillStyle = haze;
+      t.fillRect(0, hy - 260 * cam.z, cw, 600 * cam.z);
+    }
+    function drawBackdrop() {
+      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}`;
+      if (key !== bdKey) {
+        bdKey = key;
+        bdStill = 0;
+        bdCache = null;
+      } else bdStill++;
+      if (bdCache) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(bdCache, 0, 0);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else if (bdStill >= 3) {
+        // Still for three frames: bake it (this frame's draw goes to the picture, then the picture to the screen).
+        bdCache = document.createElement('canvas');
+        bdCache.width = canvas.width;
+        bdCache.height = canvas.height;
+        const t = bdCache.getContext('2d');
+        t.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawBackdropStatic(t);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(bdCache, 0, 0);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else drawBackdropStatic(g); // the camera is moving: straight onto the screen as before
+      // Blinking lights on the far walls
+      const now = performance.now() / 1000;
+      for (const L of far.layers) {
+        let setup = false;
+        for (const l of L.lights) {
+          if (!l.blink) continue;
+          if (!(Math.sin(now * (1.5 + l.r * 2) + l.r * 20) > 0.3)) continue;
+          if (!setup) {
+            const zl = cam.z * L.zk;
+            const lx = far.mid + (cam.x - far.mid) * L.p;
+            const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
+            g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+            setup = true;
+          }
+          g.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
+          g.fillRect(l.x - 2, l.y - 2, 4, 4);
+          glow(g, l.x, l.y, 16, '#ff3b3b', 0.5);
+        }
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     function worldTransform() {
       const jx = shake ? (Math.random() - 0.5) * shake * 8 : 0;
@@ -1461,9 +1602,14 @@ WorkGames.registerGame('brinkhold', {
       g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (cw / 2 - cam.x * cam.z + jx), dpr * (ch / 2 - cam.y * cam.z + jy));
     }
     function drawFog(front) {
+      const vx0 = cam.x - cw / 2 / cam.z - 80;
+      const vx1 = cam.x + cw / 2 / cam.z + 80;
+      const vy0 = cam.y - ch / 2 / cam.z - 80;
+      const vy1 = cam.y + ch / 2 / cam.z + 80;
       for (let k = 0; k < fogs.length; k++) {
         if ((k % 3 === 0) !== front) continue;
         const f = fogs[k];
+        if (f.x + f.r * 1.6 < vx0 || f.x - f.r * 1.6 > vx1 || f.y + f.r * 0.5 < vy0 || f.y - f.r * 0.5 > vy1) continue;
         g.globalAlpha = f.a * (front ? 0.7 : 1);
         g.drawImage(fogSprite, f.x - f.r * 1.6, f.y - f.r * 0.5, f.r * 3.2, f.r);
       }
@@ -1472,6 +1618,18 @@ WorkGames.registerGame('brinkhold', {
     function drawFortress(F) {
       g.save();
       if (F.side === 1) g.transform(-1, 0, 0, 1, WORLD_W, 0);
+      const lx0 = F.side === 1 ? WORLD_W - cull.x1 : cull.x0;
+      const lx1 = F.side === 1 ? WORLD_W - cull.x0 : cull.x1;
+      fv = {
+        x0: lx0,
+        x1: lx1,
+        y0: cull.y0,
+        y1: cull.y1,
+        c0: clamp(Math.floor(lx0 / C) - 1, 0, GW - 1),
+        c1: clamp(Math.floor(lx1 / C) + 1, 0, GW - 1),
+        r0: clamp(Math.floor(cull.y0 / C) - 1, 0, GH - 1),
+        r1: clamp(Math.floor(cull.y1 / C) + 1, 0, GH - 1),
+      };
       g.fillStyle = rockPat;
       g.fillRect(-3000, GROUND_Y, 3000, BOTTOM_Y - GROUND_Y + 4000);
       g.fillRect(0, BOTTOM_Y, F.face[ROCK - 1] * C, 4000);
@@ -1484,6 +1642,7 @@ WorkGames.registerGame('brinkhold', {
       g.drawImage(bk.cv, 0, 0);
       const now = performance.now() / 1000;
       for (const l of bk.lamps) {
+        if (!seen(l.x, l.y, 0, 0, 30)) continue;
         const a = 0.55 + 0.25 * Math.sin(now * 2 + l.f * 30) * (l.f < 0.15 ? 1 : 0.2);
         g.fillStyle = '#ffcf7a';
         g.fillRect(l.x - 2, l.y - 1, 4, 2);
@@ -1492,13 +1651,12 @@ WorkGames.registerGame('brinkhold', {
       // Damaged rock
       g.strokeStyle = 'rgba(0,0,0,0.65)';
       g.lineWidth = 1.5;
-      for (let i = 0; i < GW * GH; i++) {
+      for (let r = fv.r0; r <= fv.r1; r++) for (let c = fv.c0; c <= fv.c1; c++) {
+        const i = r * GW + c;
         if (F.kind[i] !== STONE) continue;
         const max = F.vein[i] ? 70 : 50;
         const dmg = 1 - F.rockHp[i] / max;
         if (dmg < 0.05) continue;
-        const c = i % GW;
-        const r = (i / GW) | 0;
         const n = 1 + Math.floor(dmg * 4);
         g.beginPath();
         for (let k = 0; k < n; k++) {
@@ -1550,8 +1708,19 @@ WorkGames.registerGame('brinkhold', {
         }
         g.setLineDash([]);
       }
-      for (const room of F.rooms) drawRoom(F, room);
-      for (const cr of F.crew) drawCrew(g, cr, F.side);
+      for (const room of F.rooms) if (seen(room.c * C, room.r * C, room.w * C, room.h * C, 200)) drawRoom(F, room);
+      // A beam behind a room shows only its brackets over the room's wall.
+      for (const room of F.rooms) {
+        if (!seen(room.c * C, room.r * C, room.w * C, room.h * C, 40)) continue;
+        for (let y = room.r; y < room.r + room.h; y++) {
+          for (let x = room.c; x < room.c + room.w; x++) {
+            const i = y * GW + x;
+            if (F.fix[i] === BEAM) drawBracket(g, x * C, y * C, F.fixHp[i] / ROOMS.beam.hp);
+          }
+        }
+      }
+      if (showStruct && F.side === 0) drawStructView(F);
+      for (const cr of F.crew) if (seen(cr.x * C, cr.y * C, 0, 0, 40)) drawCrew(g, cr, F.side);
       // Repair drones
       for (const room of F.rooms) {
         if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
@@ -1567,19 +1736,39 @@ WorkGames.registerGame('brinkhold', {
       }
       g.restore();
     }
+    /** Structure view, drawn over the rooms: every ceiling green where it holds, orange where it will crack, and the beams that stand on something. */
+    function drawStructView(F) {
+      const pulse = 0.5 + 0.5 * Math.sin(M.time * 6);
+      for (let r = Math.max(1, fv.r0); r <= fv.r1; r++) {
+        for (let c = fv.c0; c <= fv.c1; c++) {
+          const i = r * GW + c;
+          const f = F.fix[i];
+          if (F.kind[i] === OPEN && B.isRockK(F.kind[i - GW])) {
+            const weak = F.weak[i];
+            g.fillStyle = weak ? `rgba(255,150,40,${0.22 + 0.12 * pulse})` : 'rgba(80,220,140,0.13)';
+            g.fillRect(c * C, r * C, C, C);
+            g.fillStyle = weak ? 'rgba(255,170,60,0.95)' : 'rgba(110,240,170,0.8)';
+            g.fillRect(c * C, r * C, C, 3);
+          }
+          if (f === BEAM) {
+            g.fillStyle = F.ground[i] ? 'rgba(110,240,170,0.95)' : 'rgba(255,110,90,0.95)';
+            g.fillRect(c * C + 8, r * C + 1, C - 16, 4);
+          }
+        }
+      }
+    }
     /** Ladders, beams, plating on the rock, and ceilings that are cracking. */
     function drawStructure(F) {
       const N = GW * GH;
       const rmax = B.reinfMax(F);
       const pulse = 0.5 + 0.5 * Math.sin(M.time * 8);
-      for (let i = 0; i < N; i++) {
-        const c = i % GW;
-        const r = (i / GW) | 0;
+      for (let r = fv.r0; r <= fv.r1; r++) for (let c = fv.c0; c <= fv.c1; c++) {
+        const i = r * GW + c;
         const x = c * C;
         const y = r * C;
         const f = F.fix[i];
         if (f === LADDER) drawLadder(g, x, y, F.fixHp[i] / ROOMS.ladder.hp);
-        else if (f === BEAM) drawBeam(g, x, y, F.fixHp[i] / ROOMS.beam.hp);
+        else if (f === BEAM && !F.roomAt[i]) drawBeam(g, x, y, F.fixHp[i] / ROOMS.beam.hp);
         if (F.reinf[i] > 0 && F.kind[i] === STONE) drawPlating(g, x, y, clamp(F.reinf[i] / rmax, 0, 1));
         if (F.crack[i] > 0) {
           // About to come down: red flicker and dust off the ceiling.
@@ -1613,14 +1802,18 @@ WorkGames.registerGame('brinkhold', {
         }
       }
     }
-    function drawGlints() {
+    const WRECK_NAME = { scrap: 'Drifting scrap', crystal: 'Crystal pod', hulk: 'Hull plate' };
+    const lootText = (loot) => Object.entries(loot).map(([k, v]) => `${v} ${k}`).join(', ');
+    /** Wreckage riding the updraft out of the valley: scrap, crystal pods and whole hull plates. */
+    function drawWreck() {
       const now = performance.now() / 1000;
-      for (const gl of M.glints) {
-        let x = gl.x;
-        let y = gl.y;
-        if (gl.snag) {
-          const F = M.sides[gl.side];
-          const room = F.byId.get(gl.snag);
+      const hov = hoverWreck();
+      for (const p of M.wreck) {
+        let x = p.x;
+        let y = p.y;
+        if (p.snag) {
+          const F = M.sides[p.by];
+          const room = F && F.byId.get(p.snag);
           if (room) {
             const hk = hookOf(F, room);
             if (hk.carrying) {
@@ -1629,27 +1822,88 @@ WorkGames.registerGame('brinkhold', {
             }
           }
         }
-        const fade = gl.life < 5 && !gl.snag ? gl.life / 5 : 1;
-        const tw = 0.7 + 0.3 * Math.sin(now * 5 + gl.id);
-        const mine = gl.side === 0;
-        glow(g, x, y, mine ? 34 : 22, '#bff8ff', (mine ? 0.75 : 0.4) * fade * tw);
+        const tw = 0.7 + 0.3 * Math.sin(now * 4 + p.id);
         g.save();
         g.translate(x, y);
-        g.rotate(now * 0.8 + gl.id);
-        g.fillStyle = `rgba(240,255,255,${0.9 * fade})`;
-        g.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const r = k % 2 ? 2 : mine ? 9 : 6;
-          g.lineTo(Math.cos((k * Math.PI) / 4) * r, Math.sin((k * Math.PI) / 4) * r);
-        }
-        g.closePath();
-        g.fill();
-        g.restore();
-        if (mine && !gl.snag && hover && hoverGlint() === gl) {
-          g.strokeStyle = 'rgba(191,248,255,0.8)';
-          g.lineWidth = 1.5 / cam.z;
-          circle(g, x, y, 20);
+        g.rotate(Math.sin(now * 0.6 + p.id) * 0.5 + p.id);
+        if (p.kind === 'crystal') {
+          glow(g, 0, 0, 46, '#7ff3ff', 0.55 * tw);
+          g.fillStyle = '#9ff7ff';
+          g.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const r = k % 2 ? 7 : 15;
+            g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2b7f8c';
+          g.lineWidth = 1.5;
           g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.7)';
+          g.fillRect(-2, -9, 3, 7);
+        } else if (p.kind === 'hulk') {
+          glow(g, 0, 0, 52, '#ffb547', 0.4 * tw);
+          g.fillStyle = '#76808f';
+          g.beginPath();
+          g.moveTo(-22, -6);
+          g.lineTo(18, -10);
+          g.lineTo(24, 4);
+          g.lineTo(-12, 10);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2d333c';
+          g.lineWidth = 2;
+          g.stroke();
+          g.fillStyle = '#c3ccd8';
+          for (const [bx, by] of [[-15, -2], [-4, -3], [8, -3], [17, 0]]) g.fillRect(bx, by, 2.5, 2.5);
+          g.fillStyle = '#ffb547';
+          g.fillRect(-20, 6, 24, 2);
+        } else {
+          g.scale(1.3, 1.3);
+          g.fillStyle = '#6a625a';
+          g.beginPath();
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2;
+            const r = 8 + hash(p.id, k) * 6;
+            g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2f2a25';
+          g.lineWidth = 1.5;
+          g.stroke();
+          g.fillStyle = '#8f877b';
+          g.fillRect(-3, -4, 5, 3);
+          g.fillStyle = `rgba(255,217,160,${0.5 * tw})`;
+          g.fillRect(2, 2, 3, 2);
+        }
+        g.restore();
+        if (p.rare && !p.snag) {
+          // A rare piece pulses, so it reads from across the chasm.
+          g.strokeStyle = `rgba(255,255,255,${0.15 + 0.2 * tw})`;
+          g.lineWidth = 1.5 / cam.z;
+          circle(g, x, y, 30 + 4 * Math.sin(now * 3 + p.id));
+          g.stroke();
+        }
+        if (hov === p) {
+          g.strokeStyle = 'rgba(191,248,255,0.9)';
+          g.lineWidth = 1.5 / cam.z;
+          circle(g, x, y, 24);
+          g.stroke();
+          const label = `${WRECK_NAME[p.kind]} · ${lootText(p.loot)}`;
+          g.font = `${12 / cam.z}px system-ui, sans-serif`;
+          g.fillStyle = 'rgba(8,10,14,0.8)';
+          const w = g.measureText(label).width + 12 / cam.z;
+          // Keep the label clear of the side panel instead of sliding under it.
+          const pl = panel.getBoundingClientRect().left - ui.getBoundingClientRect().left;
+          const visR = pl > cw * 0.5 ? pl - 8 : cw - 8;
+          const lx = x - Math.max(0, toScreen(x + w / 2, y).x - visR) / cam.z;
+          g.fillRect(lx - w / 2, y - 48 / cam.z - 8 / cam.z, w, 18 / cam.z);
+          g.fillStyle = '#e8f6ff';
+          g.textAlign = 'center';
+          g.fillText(label, lx, y - 48 / cam.z + 5 / cam.z);
+          g.textAlign = 'start';
         }
       }
     }
@@ -1711,6 +1965,7 @@ WorkGames.registerGame('brinkhold', {
     }
     function drawParts() {
       for (const p of fx.parts) {
+        if (p.x < cull.x0 - 60 || p.x > cull.x1 + 60 || p.y < cull.y0 - 60 || p.y > cull.y1 + 60) continue;
         const k = p.life / p.max;
         if (p.kind === 'flash') glow(g, p.x, p.y, p.size * (1.3 - k * 0.3), p.color, k);
         else if (p.kind === 'spark') {
@@ -1860,9 +2115,14 @@ WorkGames.registerGame('brinkhold', {
         g.stroke();
       };
       const anyAuto = F0.rooms.some((r) => ROOMS[r.type].cat === 'weapons' && !r.target && r.build === 0);
-      if (anyAuto && F1.byId.get(F0.autoTgt) && M.ceasefire <= 0) {
-        const rc = B.roomRect(F1, F1.byId.get(F0.autoTgt));
-        reticle(rc.x - 3, rc.y - 3, rc.w + 6, rc.h + 6, '#ff9a6a', 0.45);
+      if (anyAuto && M.ceasefire <= 0) {
+        if (F0.autoCell >= 0) {
+          // Auto fire is breaching the rock over their buried core.
+          reticle(B.cellX(F1, F0.autoCell % GW) - 2, ((F0.autoCell / GW) | 0) * C - 2, C + 4, C + 4, '#ff9a6a', 0.45);
+        } else if (F1.byId.get(F0.autoTgt)) {
+          const rc = B.roomRect(F1, F1.byId.get(F0.autoTgt));
+          reticle(rc.x - 3, rc.y - 3, rc.w + 6, rc.h + 6, '#ff9a6a', 0.45);
+        }
       }
       for (const t of marked.values()) {
         if (t.room) {
@@ -1990,12 +2250,6 @@ WorkGames.registerGame('brinkhold', {
           g.fillRect(x, y, a.s * 1.4, a.s);
         }
       }
-      // Vignette
-      const vg = g.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(0,0,0,0.5)');
-      g.fillStyle = vg;
-      g.fillRect(0, 0, cw, ch);
     }
     function draw() {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2006,9 +2260,10 @@ WorkGames.registerGame('brinkhold', {
       const a = toWorld(0, 0);
       const b = toWorld(cw, ch);
       const v = { x0: a.x - 50, y0: a.y - 50, x1: b.x + 50, y1: b.y + 50 };
+      cull = v;
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
-      drawGlints();
+      drawWreck();
       drawShots();
       drawParts();
       drawFog(true);
@@ -2089,7 +2344,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.vein) parts.push(`+${fmt1(s.vein * 60)} more per touching ore vein`);
       if (s.house) parts.push(`${s.house} bunks`);
       if (s.store) parts.push('raises every storage limit');
-      if (s.haul) parts.push(`3–7 ore every ${s.haul} s, plus salvage`);
+      if (type === 'grapple') parts.push('catches wreckage: scrap, crystal, alloy');
       if (s.repair) parts.push(`mends ${s.repair} HP/s using alloy`);
       if (s.range) parts.push(`range ${s.range}`);
       if (s.dmg) parts.push(`${s.dmg} damage${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s`);
@@ -2145,7 +2400,7 @@ WorkGames.registerGame('brinkhold', {
       if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
       if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
-      if (M.glints.some((gl) => gl.side === 0 && !gl.snag)) out.push({ lvl: 'info', text: n('grapple') ? 'Salvage is glinting in the chasm: click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm can fish it out.' });
+      if (M.wreck.some((p) => p.rare && !p.snag && p.side === 0)) out.push({ lvl: 'info', text: n('grapple') ? 'A rare piece of wreckage is rising: click it to send a grapple before it climbs out of reach.' : 'Wreckage is rising from the valley. A Grapple Arm can catch it.' });
       if (out.length < 2) out.push({ lvl: 'info', text: 'Click their rooms across the chasm to aim every gun at one, or select a gun to give it its own target.' });
       return out.slice(0, 5);
     }
@@ -2266,7 +2521,11 @@ WorkGames.registerGame('brinkhold', {
       const s = ROOMS[room.type];
       const parts = [head(room.type, room.type === 'core' ? 'Your heart' : null), liveState(F, room)];
       parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))));
-      if (s.crew) parts.push(row('Crew', liveText(() => `${s.crew}${room.staffed ? '' : ' needed'}`)));
+      if (s.crew) parts.push(row('Crew', liveText(() => `${room.here || 0} of ${s.crew} at work`)));
+      parts.push(row(s.store ? 'Stored' : 'Holding', liveText(() => {
+        const held = Object.entries(room.inv || {}).filter(([, v]) => v >= 0.5).map(([k, v]) => `${Math.floor(v)} ${k}`).join(', ');
+        return (held || 'Nothing') + (s.store ? ` (${Math.floor(B.invTotal(room))}/${s.store})` : '');
+      })));
       if (s.gen) parts.push(row('Power made', liveText(() => fmt1(room.staffed || room.type === 'core' ? s.gen + (s.genDepth ? s.genDepth * Math.max(0, room.r - SKY + 0.5) : 0) : 0))));
       if (s.power) parts.push(row('Power used', h('span', {}, String(s.power))));
       if (s.house) parts.push(row('Bunks', h('span', {}, String(s.house))));
@@ -2281,8 +2540,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.in) for (const k in s.in) parts.push(row(`${RES_INFO[k].name} in`, liveText(() => `−${fmt1(s.in[k] * room.eff * 60)}/min`)));
       if (s.vein) parts.push(row('Ore veins', liveText(() => `${B.veinsTouching(F, room)} touching`)));
       if (room.type === 'grapple') {
-        parts.push(row('Next haul', liveText(() => (room.snag ? 'Reeling in salvage' : room.eff > 0 ? `${Math.ceil((s.haul - room.timer) / Math.max(0.05, room.eff))} s` : 'Stopped'))));
-        parts.push(h('p', { class: 'bh-small' }, 'Click a glint in the chasm to send it after salvage.'));
+        parts.push(row('Hook', liveText(() => (room.snag ? 'Out after wreckage' : room.eff > 0 ? 'Watching for wreckage' : 'Stopped'))));
+        parts.push(h('p', { class: 'bh-small' }, 'Takes small pieces drifting close by itself. Click a pulsing rare piece in the chasm to send it out.'));
       }
       if (room.type === 'repair') parts.push(row('Mending', liveText(() => {
         const o = room.mending && F.byId.get(room.mending);
@@ -2328,6 +2587,27 @@ WorkGames.registerGame('brinkhold', {
           select(null);
         }, { danger: true });
         acts.push(demo);
+        // Beams standing behind the room: say so, and let them be pulled out.
+        const beams = [];
+        for (let y = room.r; y < room.r + room.h; y++) for (let x = room.c; x < room.c + room.w; x++) if (F.fix[y * GW + x] === BEAM) beams.push(y * GW + x);
+        if (beams.length) {
+          parts.push(row('Beams behind', h('span', {}, `${beams.length} holding up the roof`)));
+          let sure = false;
+          const pull = btn('Pull out beams', () => {
+            if (!sure) {
+              sure = true;
+              pull.textContent = 'Confirm: the roof may crack';
+              setTimeout(() => {
+                sure = false;
+                if (pull.isConnected) pull.textContent = 'Pull out beams';
+              }, 3000);
+              return;
+            }
+            for (const i of beams) B.removeFix(M, F, i);
+            renderCtx();
+          }, { danger: true });
+          acts.push(pull);
+        }
         parts.push(h('div', { class: 'bh-actions' }, acts));
       }
       return parts;
@@ -2336,6 +2616,7 @@ WorkGames.registerGame('brinkhold', {
       const F1 = M.sides[1];
       if (!room.target) {
         const o = F1.byId.get(M.sides[0].autoTgt);
+        if (M.sides[0].autoCell >= 0) return 'Auto: blasting through to their core';
         return `Auto${o ? `: their ${ROOMS[o.type].name}` : ''}`;
       }
       if (room.target.room) {
@@ -2555,16 +2836,16 @@ WorkGames.registerGame('brinkhold', {
       }
       return null;
     }
-    function hoverGlint() {
+    function hoverWreck() {
       if (!hover || !M) return null;
-      const lim = Math.max(26, 16 / cam.z);
+      const lim = Math.max(30, 18 / cam.z);
       let best = null;
-      for (const gl of M.glints) {
-        if (gl.side !== 0 || gl.snag) continue;
-        const d = Math.hypot(gl.x - hover.x, gl.y - hover.y);
-        if (d < lim && (!best || d < best.d)) best = { gl, d };
+      for (const p of M.wreck) {
+        if (p.snag) continue;
+        const d = Math.hypot(p.x - hover.x, p.y - hover.y);
+        if (d < lim && (!best || d < best.d)) best = { p, d };
       }
-      return best ? best.gl : null;
+      return best ? best.p : null;
     }
     function anchorFor(p, type) {
       const s = ROOMS[type];
@@ -2598,10 +2879,12 @@ WorkGames.registerGame('brinkhold', {
       if (hints && hints.key === key) return hints.spots;
       const spots = [];
       const s = ROOMS[buildType];
+      // Only offer spots the crew can walk to from home: a spot on the far side of solid rock is no hint at all.
+      const reachable = (c, r) => B.planStands(F, { type: buildType, c, r }).length > 0;
       for (let r = 0; r + s.h <= GH; r++) {
         for (let c = 0; c + s.w <= GW; c++) {
           if (B.checkPlace(F, buildType, c, r).ok) {
-            spots.push([c, r, true]);
+            if (reachable(c, r)) spots.push([c, r, true]);
             continue;
           }
           let rock = 0;
@@ -2613,7 +2896,7 @@ WorkGames.registerGame('brinkhold', {
           }
           if (blocked || (s.mount !== 'inside' && rock)) continue;
           const chk = B.checkPlan(F, buildType, c, r);
-          if (chk.ok && chk.cells.length <= 3) spots.push([c, r, false]);
+          if (chk.ok && chk.cells.length <= 3 && reachable(c, r)) spots.push([c, r, false]);
         }
       }
       hints = { key, spots };
@@ -2689,10 +2972,10 @@ WorkGames.registerGame('brinkhold', {
       }
       paint.last = p;
     }
-    function snag(gl) {
-      const why = B.snagGlint(M, 0, gl.id);
+    function snag(p) {
+      const why = B.snagWreck(M, 0, p.id);
       if (why) toast(why);
-      else floater(gl.x, gl.y - 16, 'Grapple away', '#bff8ff');
+      else floater(p.x, p.y - 16, 'Grapple away', '#bff8ff');
     }
     function clickAt(sx, sy) {
       const p = toWorld(sx, sy);
@@ -2703,8 +2986,8 @@ WorkGames.registerGame('brinkhold', {
       }
       if (mode === 'target') return targetAt(p);
       if (mode === 'dig') return;
-      const gl = hoverGlint();
-      if (gl) return snag(gl);
+      const piece = hoverWreck();
+      if (piece) return snag(piece);
       const hit = pick(p);
       select(hit);
     }
@@ -2719,7 +3002,7 @@ WorkGames.registerGame('brinkhold', {
       let c = 'default';
       if (mode === 'build' || mode === 'target') c = 'crosshair';
       else if (mode === 'dig') c = 'cell';
-      else if (hover && M && (hoverGlint() || pick(hover))) c = 'pointer';
+      else if (hover && M && (hoverWreck() || pick(hover))) c = 'pointer';
       if (drag && drag.moved && !paint) c = 'grabbing';
       if (canvas.style.cursor !== c) canvas.style.cursor = c;
     }
@@ -2923,6 +3206,8 @@ WorkGames.registerGame('brinkhold', {
       if (e.code === 'Space') return setSpeed(0);
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setSpeed(Number(e.code.slice(5)));
       if (e.code === 'KeyH') return frameView('home');
+      if (e.code === 'KeyG') return toggleStruct();
+      if (e.code === 'KeyR') return showResearch();
       if (e.code === 'KeyX') return setMode(mode === 'dig' ? 'select' : 'dig');
       if (e.code === 'KeyT') {
         const room = selectedRoom();
@@ -3040,10 +3325,10 @@ WorkGames.registerGame('brinkhold', {
               }
             }
             break;
-          case 'glint':
-            if (e.side === 0 && glintTips < 3) {
-              glintTips++;
-              toast(F.rooms.some((r) => r.type === 'grapple') ? 'Salvage glints in the chasm. Click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm could fish it out.');
+          case 'wreck':
+            if (e.side === 0 && e.rare && wreckTips < 3) {
+              wreckTips++;
+              toast(F.rooms.some((r) => r.type === 'grapple') ? 'Something rare is rising out of the valley. Click it to send a grapple.' : 'Something rare is rising out of the valley. A Grapple Arm could catch it.');
             }
             break;
           case 'starving':
@@ -3170,19 +3455,62 @@ WorkGames.registerGame('brinkhold', {
         ].filter(Boolean),
       });
     }
+    function toggleStruct() {
+      showStruct = !showStruct;
+      structBtn.setAttribute('aria-pressed', String(showStruct));
+      if (showStruct && !structTip) {
+        structTip = true;
+        toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. Beams stand on the floor.', 4200);
+      }
+    }
+    /** Tier progress and what each tier unlocks. */
+    function showResearch() {
+      if (!M) return;
+      const F = F0();
+      const labs = F.rooms.filter((r) => r.type === 'lab' && r.built !== 0);
+      let rate = 0;
+      for (const r of labs) if (r.status === 'researching') rate += ROOMS.lab.research * (r.eff || 0);
+      const list = h('div', { class: 'bh-tiers' });
+      for (const t of [1, 2, 3]) {
+        const have = F.tier >= t;
+        const next = F.tier + 1 === t;
+        const need = B.TIERS[t];
+        const names = Object.keys(ROOMS)
+          .filter((k) => k !== 'core' && (ROOMS[k].tier || 1) === t && ROOMS[k].cat)
+          .map((k) => ROOMS[k].name);
+        const frac = have ? 1 : next ? clamp(F.research / need, 0, 1) : 0;
+        let note = have ? 'Unlocked' : next ? `${Math.floor(F.research)} / ${need} research` : `Needs tier ${t - 1} first`;
+        if (next) note += !labs.length ? ' · build a Research Lab' : rate > 0 ? ` · about ${Math.ceil((need - F.research) / rate / 60)} min at ${fmt1(rate)}/s` : ' · the lab is stalled (crew, power or crystal)';
+        list.append(
+          h(
+            'div',
+            { class: `bh-tier${have ? ' is-done' : next ? ' is-next' : ''}` },
+            h('div', { class: 'bh-tier__head' }, h('b', {}, `Tier ${t}`), h('span', {}, note)),
+            h('div', { class: 'bh-tier__bar' }, h('i', { style: `width:${Math.round(frac * 100)}%` })),
+            h('p', {}, names.join(', ')),
+          ),
+        );
+      }
+      overlay.show({
+        kicker: 'Research',
+        title: `Tier ${F.tier} of 3`,
+        content: list,
+        buttons: [{ label: 'Back to the siege', primary: true, onClick: () => overlay.hide() }],
+      });
+    }
     function helpList() {
       return h(
         'ul',
         { class: 'bh-help' },
-        h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. Lose yours and it is over. The ceasefire at the start is your time to build.'),
+        h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
-        h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
+        h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Beams can stand behind rooms, so a room needs no gap for them (ladders still need their own column). Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
         h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs unlock heavier rooms and guns in tiers.'),
-        h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Click glints in the chasm to send a grapple after salvage.'),
+        h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Grapple Arms catch wreckage rising from the valley: small pieces on their own, rare ones when you click them.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
-        h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
+        h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, G for structure view, R for research, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
       );
     }
     function showHelp(fromMenu) {
@@ -3258,6 +3586,7 @@ WorkGames.registerGame('brinkhold', {
     let saveT = 0;
     const loop = kit.loop(signal, (dt) => {
       frameDt = dt;
+      adaptQuality(dt);
       if (M) for (const F of M.sides) derive(F);
       if (M && !overlay.visible) {
         const pan = (700 / cam.z) * dt;
@@ -3409,6 +3738,17 @@ WorkGames.registerGame('brinkhold', {
         },
         get paused() {
           return paused;
+        },
+        get quality() {
+          return qLevel;
+        },
+        floater,
+        get floaters() {
+          return fx.floaters;
+        },
+        setQuality(level) {
+          qSharpest = 0;
+          setQuality(level);
         },
         get speed() {
           return speed;

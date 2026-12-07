@@ -76,12 +76,12 @@
   const ROOMS = {
     core: { name: 'Command Core', w: 2, h: 2, mount: 'core', hp: 5000, armour: 8, crew: 0, power: 0, gen: 8, beds: 8, store: 400, cost: {}, text: 'The heart of the hold: stores, bunks and power. Lose it and the fight is over.' },
     geo: { name: 'Geotherm Tap', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', deep: true, hp: 220, crew: 1, power: 0, gen: 6, genDepth: 0.25, cost: { alloy: 50 }, work: 18, text: 'Power from the heat of the wall. The deeper it sits, the more it makes.' },
-    condenser: { name: 'Mist Condenser', cat: 'life', tier: 1, w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.22 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
+    condenser: { name: 'Mist Condenser', cat: 'life', tier: 1, w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.32 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
     farm: { name: 'Fungus Vat', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 1, in: { water: 0.04 }, out: { food: 0.18 }, cost: { alloy: 40 }, work: 14, text: 'Grows food in the dark from a little water.' },
     quarters: { name: 'Bunkhouse', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 0, power: 1, beds: 4, cost: { alloy: 40 }, work: 14, text: 'Four bunks. Tired crew sleep here, and new hands arrive while bunks are spare.' },
     depot: { name: 'Depot', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 0, power: 0, store: 300, cost: { alloy: 30 }, work: 12, text: 'Shelves for 300 of anything. Haulers stock it from the works and draw from it.' },
     mine: { name: 'Mine Shaft', cat: 'industry', tier: 1, w: 1, h: 2, mount: 'inside', deep: true, hp: 180, crew: 1, power: 2, out: { ore: 0.4 }, vein: 0.1, cost: { alloy: 55 }, work: 16, text: 'Bores for ore. Each ore vein touching it adds more.' },
-    grapple: { name: 'Grapple Arm', cat: 'industry', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, haul: 16, cost: { alloy: 40 }, work: 12, text: 'Fishes scrap out of the void. Click a glint in the chasm to send it after salvage.' },
+    grapple: { name: 'Grapple Arm', cat: 'industry', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, cost: { alloy: 40 }, work: 12, text: 'Catches wreckage that rises out of the chasm: small pieces on its own, rare ones when you click them.' },
     foundry: { name: 'Foundry', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 1, power: 3, in: { ore: 0.6 }, out: { alloy: 0.6 }, cost: { alloy: 70 }, work: 20, text: 'Smelts ore into alloy, which builds everything.' },
     shellworks: { name: 'Shell Works', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 180, crew: 1, power: 2, in: { alloy: 0.12 }, out: { shells: 0.4 }, cost: { alloy: 80 }, work: 18, text: 'Turns alloy into shells for autocannons, howitzers and breakers.' },
     lab: { name: 'Research Lab', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 3, research: 1.5, cost: { alloy: 90 }, work: 22, text: 'Works out better rooms and weapons. Past the second tier it burns a little crystal.' },
@@ -107,9 +107,9 @@
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
   const DIFFS = {
-    easy: { name: 'Easy', income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, jitter: 6 },
-    normal: { name: 'Normal', income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, jitter: 3 },
-    hard: { name: 'Hard', income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, jitter: 1 },
+    easy: { name: 'Easy', cover: 5, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6 },
+    normal: { name: 'Normal', cover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
+    hard: { name: 'Hard', cover: 2, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
   };
 
   const idx = (c, r) => r * GW + c;
@@ -143,7 +143,7 @@
 
   // ================================================================ terrain
   /** The cliff and its veins. Both sides get the same wall, mirrored, so the fight is fair. */
-  function makeTerrain(seed) {
+  function makeTerrain(seed, cover) {
     const rng = rngFrom(seed * 9301 + 49297);
     const face = new Int8Array(ROCK); // rock spans columns 0 .. face[r]-1 of rock row r
     let f = GW - 6 - (rng() < 0.5 ? 1 : 0);
@@ -157,14 +157,18 @@
       face[r] = f;
     }
     const land = face[0];
-    const coreC = land - 8;
-    const coreR = SKY - 2;
-    const shaft = coreC + 1;
-    // A shaft from the core down to a first, propped-up gallery two cells high.
-    const open = [idx(shaft, SKY), idx(shaft, SKY + 1)];
-    for (let r = SKY + 2; r <= SKY + 3; r++) for (let c = shaft - 3; c <= shaft + 3; c++) open.push(idx(c, r));
-    const ladders = [idx(shaft, SKY), idx(shaft, SKY + 1), idx(shaft, SKY + 2), idx(shaft, SKY + 3)];
-    const beams = [idx(shaft - 2, SKY + 2), idx(shaft - 2, SKY + 3), idx(shaft + 2, SKY + 2), idx(shaft + 2, SKY + 3)];
+    // The core is buried in the wall near the top corner, `cover` cells of rock on the chasm side and
+    // on top. The first gallery runs on the same two rows, from the core back into the land.
+    const gal0 = SKY + cover;
+    let thin = GW;
+    for (let r = gal0 - 1; r <= gal0 + 2; r++) thin = Math.min(thin, face[r - SKY]); // the face is jagged: take its thinnest
+    const coreC = thin - cover - 2;
+    const coreR = gal0;
+    const shaft = coreC - 4;
+    const open = [];
+    for (let r = gal0; r <= gal0 + 1; r++) for (let c = shaft - 3; c < coreC + 2; c++) open.push(idx(c, r)); // hall, then the core's own cells
+    const ladders = [idx(shaft, gal0), idx(shaft, gal0 + 1)];
+    const beams = [idx(shaft - 2, gal0), idx(shaft - 2, gal0 + 1), idx(shaft + 2, gal0), idx(shaft + 2, gal0 + 1)];
     const keep = new Set();
     for (const i of open) for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) keep.add(idx(colOf(i) + dc, rowOf(i) + dr));
     const vein = new Uint8Array(N);
@@ -186,7 +190,7 @@
     };
     blobs(1, 24, SKY + 2, [3, 6]);
     blobs(2, 10, SKY + 10, [2, 4]);
-    return { face, land, coreC, coreR, shaft, open, ladders, beams, vein };
+    return { face, land, coreC, coreR, shaft, gal0, cover, open, ladders, beams, vein };
   }
 
   // ================================================================ hold
@@ -196,6 +200,9 @@
       face: T.face,
       landEdge: T.land,
       shaft: T.shaft,
+      gal0: T.gal0, // top row of the first gallery, which the core shares
+      gals: Math.floor((GH - 3 - T.gal0) / 3) + 1,
+      cover: T.cover,
       kind: new Uint8Array(N),
       rockHp: new Float32Array(N),
       vein: T.vein.slice(),
@@ -208,7 +215,8 @@
       mark: new Uint8Array(N), // dig marks
       digP: new Float32Array(N),
       roomAt: new Int32Array(N),
-      planAt: new Int32Array(N),
+      planAt: new Int32Array(N), // plan id of a room, ladder or reinforcement planned in this cell
+      beamAt: new Int32Array(N), // plan id of a beam planned here: beams sit behind rooms, so they get their own layer
       node: new Uint8Array(N), // cells crew can stand in
       rooms: [],
       byId: new Map(),
@@ -237,6 +245,7 @@
       income: opts.income || 1,
       aimMul: opts.aim || 1,
       autoTgt: 0,
+      autoCell: -1, // when the auto target is rock to blast through, its cell
       autoT: 0,
       taskT: 0,
       tasks: null,
@@ -262,7 +271,7 @@
     const core = addRoom(F, 'core', T.coreC, T.coreR);
     F.coreId = core.id;
     for (const k of RES) if (START[k]) core.inv[k] = START[k];
-    for (let k = 0; k < START_CREW; k++) addCrew(F, T.coreC + (k % 2), SKY - 1);
+    for (let k = 0; k < START_CREW; k++) addCrew(F, T.coreC + (k % 2), T.coreR + 1);
     return F;
   }
 
@@ -351,6 +360,7 @@
     if (!inGrid(c, r)) return c < 0 ? r >= SKY : false;
     const i = idx(c, r);
     if (isRockK(F.kind[i]) && !(extra && extra.dug === i)) return true;
+    if (F.coreId && F.roomAt[i] === F.coreId) return true; // the core is a hardened block: it holds the roof and can't be crushed
     if (F.fix[i] === BEAM && F.ground[i]) return true;
     return !!(extra && extra.beams && extra.beams.has(i));
   }
@@ -376,7 +386,7 @@
       d = pillarAt(F, c, r, extra) ? 0 : d + 1;
       const i = idx(c, r);
       let weak = 0;
-      if (underRock(F, c, r, extra)) {
+      if (underRock(F, c, r, extra) && !(F.coreId && F.roomAt[i] === F.coreId)) {
         const reach = SPAN + (F.reinf[idx(c, r - 1)] > 0 ? REINF_SPAN : 0);
         if (Math.min(d, left[c]) > reach) weak = 1;
       }
@@ -391,7 +401,7 @@
     for (let r = GH - 1; r >= 0; r--) {
       for (let c = 0; c < GW; c++) {
         const i = idx(c, r);
-        F.ground[i] = F.fix[i] === BEAM && (rockAt(F, c, r + 1) || (inGrid(c, r + 1) && F.ground[idx(c, r + 1)])) ? 1 : 0;
+        F.ground[i] = F.fix[i] === BEAM && (rockAt(F, c, r + 1) || roomOn(F, c, r + 1) > 0 || (inGrid(c, r + 1) && F.ground[idx(c, r + 1)])) ? 1 : 0;
       }
     }
     for (let r = 0; r < GH; r++) rowWeak(F, r, F.weak);
@@ -560,7 +570,7 @@
         const i = idx(x, y);
         if (F.roomAt[i]) return { ok: false, why: 'Something is already there' };
         if (F.planAt[i] && F.planAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
-        if (F.fix[i]) return { ok: false, why: `Take the ${F.fix[i] === LADDER ? 'ladder' : 'beam'} out first` };
+        if (F.fix[i] === LADDER) return { ok: false, why: 'Take the ladder out first' };
         const k = F.kind[i];
         if (isRockK(k) && !opts.dig) return { ok: false, why: 'Dig the rock out first' };
         if (s.mount === 'inside') {
@@ -609,22 +619,27 @@
     if (!s) return { ok: false, why: 'Can’t build that' };
     if (!inGrid(c, r)) return { ok: false, why: 'Off the edge of the hold' };
     const i = idx(c, r);
-    if (F.planAt[i] && F.planAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
     const k = F.kind[i];
+    // A beam sits behind a room, so a room's plan doesn't block it; ladders and rooms still need their own cell.
+    if (type === 'beam') {
+      if (F.beamAt[i] && F.beamAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
+      const q = F.planAt[i] && F.planAt[i] !== opts.plan ? planById(F, F.planAt[i]) : null;
+      if (q && q.type === 'ladder') return { ok: false, why: 'A ladder is planned there' };
+    } else if ((F.planAt[i] && F.planAt[i] !== opts.plan) || (F.beamAt[i] && F.beamAt[i] !== opts.plan)) return { ok: false, why: 'Already planned there' };
     if (type === 'reinforce') {
       if (k !== STONE) return { ok: false, why: 'Reinforcement bolts onto solid rock' };
       if (F.reinf[i] > 0) return { ok: false, why: 'Already reinforced' };
       return { ok: true, why: '' };
     }
-    if (F.roomAt[i]) return { ok: false, why: 'A room is in the way' };
+    if (F.roomAt[i] && type !== 'beam') return { ok: false, why: 'A room is in the way' };
     if (F.fix[i]) return { ok: false, why: F.fix[i] === LADDER ? 'There is a ladder there' : 'There is a beam there' };
     if (k === VOID) return { ok: false, why: 'Nothing to fix it to over the chasm' };
     if (isRockK(k) && !opts.dig) return { ok: false, why: 'Dig the rock out first' };
     if (type === 'beam') {
       if (r < SKY) return { ok: false, why: 'Beams prop up rock ceilings: put them underground' };
       const below = idx(c, r + 1);
-      const ok = rockAt(F, c, r + 1) || (inGrid(c, r + 1) && (F.fix[below] === BEAM || (opts.beams && opts.beams.has(below))));
-      if (!ok) return { ok: false, why: 'A beam must stand on rock or on another beam' };
+      const ok = rockAt(F, c, r + 1) || roomOn(F, c, r + 1) > 0 || (inGrid(c, r + 1) && (F.fix[below] === BEAM || (opts.beams && opts.beams.has(below))));
+      if (!ok) return { ok: false, why: 'A beam must stand on rock, a room or another beam' };
     }
     return { ok: true, why: '' };
   }
@@ -668,7 +683,8 @@
     const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0 };
     if (opts.first) F.plans.unshift(plan);
     else F.plans.push(plan);
-    for (const i of footprint(type, c, r)) F.planAt[i] = plan.id;
+    const layer = type === 'beam' ? F.beamAt : F.planAt;
+    for (const i of footprint(type, c, r)) layer[i] = plan.id;
     for (const i of plan.cells) setMark(F, colOf(i), rowOf(i), true);
     F.taskT = 0;
     return { ok: true, why: '', plan };
@@ -680,7 +696,8 @@
     const k = F.plans.indexOf(plan);
     if (k < 0) return false;
     F.plans.splice(k, 1);
-    for (const i of footprint(plan.type, plan.c, plan.r)) if (F.planAt[i] === plan.id) F.planAt[i] = 0;
+    const layer = plan.type === 'beam' ? F.beamAt : F.planAt;
+    for (const i of footprint(plan.type, plan.c, plan.r)) if (layer[i] === plan.id) layer[i] = 0;
     for (const i of plan.cells) if (F.mark[i] && !F.plans.some((p) => p.cells.includes(i))) setMark(F, colOf(i), rowOf(i), false);
     F.claims.delete(`b${plan.id}`);
     return true;
@@ -875,13 +892,17 @@
     }
     return out;
   }
+  const roomPlanned = (F, i) => {
+    const p = F.planAt[i] ? planById(F, F.planAt[i]) : null;
+    return !!p && !isFix(p.type);
+  };
   /** A beam planned on top of a beam that isn't up yet, or a room on a room, waits for it. */
   function waitsOn(F, p) {
     const s = specOf(p.type);
     const below = p.r + (s.h || 1);
     for (let x = p.c; x < p.c + (s.w || 1); x++) {
       if (!inGrid(x, below)) continue;
-      const q = F.planAt[idx(x, below)];
+      const q = (p.type === 'beam' ? F.beamAt : F.planAt)[idx(x, below)];
       const o = q && q !== p.id ? planById(F, q) : null;
       if (o && (isFix(p.type) ? p.type === 'beam' && o.type === 'beam' : !isFix(o.type))) return true;
     }
@@ -1848,23 +1869,18 @@
   function grapple(M, F, room, dt) {
     if (room.snag) {
       room.snagT += dt * room.eff;
-      if (room.snagT >= SNAG_TIME) finishSnag(M, F, room);
+      if (room.snagT >= (room.snagDur || SNAG_TIME)) finishSnag(M, F, room);
       return;
     }
     if (invTotal(room) >= BUF) {
       room.status = 'shelves full';
       return;
     }
-    room.status = 'fishing';
-    room.timer += dt * room.eff;
-    if (room.timer < ROOMS.grapple.haul) return;
-    room.timer = 0;
-    const got = { ore: Math.round((3 + rand(M) * 4) * F.income) };
-    if (rand(M) < 0.18) got.alloy = Math.round((3 + rand(M) * 4) * F.income);
-    if (rand(M) < 0.06) got.crystal = 1;
-    for (const k in got) room.inv[k] = (room.inv[k] || 0) + got[k];
-    F.stats.hauls++;
-    M.events.push({ t: 'haul', side: F.side, id: room.id, got });
+    if (!room.built || room.eff <= 0 || !canSee(F, room)) return;
+    room.status = 'watching';
+    // Small pieces drifting close are taken on its own; rare ones wait for an order.
+    const p = nearestWreck(M, F, room, AUTO_REACH, false);
+    if (p) startSnag(M, F, room, p);
   }
 
   // ================================================================ the rock settles
@@ -1902,9 +1918,8 @@
         const room = F.byId.get(rid);
         if (room) destroyRoom(M, F, room, 'crushed');
       }
-      const pid = F.planAt[j];
-      if (pid) {
-        const p = planById(F, pid);
+      for (const pid of [F.planAt[j], F.beamAt[j]]) {
+        const p = pid ? planById(F, pid) : null;
         if (p) cancelPlan(F, p);
       }
     }
@@ -1939,63 +1954,125 @@
     }
   }
 
-  // ================================================================ salvage glints in the chasm
-  function spawnGlint(M, side) {
-    const F = M.sides[side];
-    const row = SKY + 3 + Math.floor(rand(M) * (ROCK - 8));
-    const faceX = side === 0 ? F.face[row - SKY] * C : WORLD_W - F.face[row - SKY] * C;
-    const off = 70 + rand(M) * 130;
-    const g = { id: M.nextGlint++, side, x: faceX + (side === 0 ? off : -off), y: row * C + rand(M) * C, life: 30, snag: 0 };
-    M.glints.push(g);
-    M.events.push({ t: 'glint', side, id: g.id });
-    if (F.ai) F.ai.glint = { id: g.id, at: M.time + 3 + rand(M) * 6 };
+  // ================================================================ wreckage rising from the valley
+  // Pieces of old wrecks drift up out of the valley on the updraft. Grapple arms take the small ones
+  // that come close on their own; the rare ones (crystal pods, whole hulls) ride further out and need
+  // a click, or the AI's attention, before they rise out of reach.
+  const AUTO_REACH = 560; // px from an arm's tip within which it takes common pieces by itself
+  const CLICK_REACH = 1250; // and how far out it will go after a piece it is sent for
+  const COMMON_EVERY = [24, 38]; // seconds between pieces rising near each cliff
+  const RARE_EVERY = [70, 110];
+  const MAX_FACE_X = (GW - 2) * C; // the most the cliff can stick out: pieces spawn clear of it
+  function wreckLoot(M, kind) {
+    if (kind === 'crystal') return { crystal: 5 + Math.floor(rand(M) * 4), alloy: 10 + Math.round(rand(M) * 10) };
+    if (kind === 'hulk') return { alloy: 45 + Math.round(rand(M) * 25) };
+    const loot = { ore: 7 + Math.round(rand(M) * 8) };
+    if (rand(M) < 0.3) loot.alloy = 4 + Math.round(rand(M) * 5);
+    if (rand(M) < 0.15) loot.crystal = 1;
+    return loot;
   }
-  /** Send a grapple after a glint. Returns '' or why not. */
-  function snagGlint(M, side, glintId) {
-    const g = M.glints.find((x) => x.id === glintId && x.side === side);
-    if (!g || g.snag) return 'Gone';
+  /** A piece rises near `side`'s cliff. `anywhere` scatters it up the chasm, for the first minute. */
+  function spawnWreck(M, side, rare, anywhere) {
+    const kind = rare ? (rand(M) < 0.65 ? 'crystal' : 'hulk') : 'scrap';
+    const off = rare ? 500 + rand(M) * 260 : 40 + rand(M) * 260;
+    const y = anywhere ? 150 + rand(M) * (BOTTOM_Y - 250) : BOTTOM_Y + 40 + rand(M) * 160;
+    const x = side === 0 ? MAX_FACE_X + off : WORLD_W - MAX_FACE_X - off;
+    const p = {
+      id: M.nextWreck++,
+      side,
+      kind,
+      rare,
+      x,
+      y,
+      vy: -(18 + rand(M) * 12),
+      drift: (side === 0 ? 1 : -1) * (2 + rand(M) * 7), // slowly out towards the middle
+      phase: rand(M) * 6.28,
+      loot: wreckLoot(M, kind),
+      snag: 0,
+      by: -1,
+      age: 0,
+    };
+    M.wreck.push(p);
+    M.events.push({ t: 'wreck', side, id: p.id, rare });
+  }
+  /** The nearest free piece within `reach` of an arm's tip. */
+  function nearestWreck(M, F, room, reach, rareToo) {
+    const tip = muzzle(F, room);
+    let best = null;
+    for (const p of M.wreck) {
+      if (p.snag || (p.rare && !rareToo)) continue;
+      const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+      if (d <= reach && (!best || d < best.d)) best = { p, d };
+    }
+    return best ? best.p : null;
+  }
+  function startSnag(M, F, room, p) {
+    const tip = muzzle(F, room);
+    const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+    room.snag = p.id;
+    room.snagT = 0;
+    room.snagDur = Math.max(3, Math.min(10, 2 + d / 150)); // out and back
+    p.snag = room.id;
+    p.by = F.side;
+  }
+  /** Send a grapple after a piece. Returns '' or why not. */
+  function snagWreck(M, side, wreckId) {
+    const p = M.wreck.find((x) => x.id === wreckId);
+    if (!p || p.snag) return 'Gone';
     const F = M.sides[side];
     let best = null;
+    let any = false;
     for (const room of F.rooms) {
-      if (room.type !== 'grapple' || !room.built || room.snag || room.eff <= 0 || !canSee(F, room)) continue;
-      const p = roomCentre(F, room);
-      const d = Math.hypot(p.x - g.x, p.y - g.y);
-      if (!best || d < best.d) best = { room, d };
+      if (room.type !== 'grapple' || !room.built) continue;
+      any = true;
+      if (room.snag || room.eff <= 0 || !canSee(F, room)) continue;
+      const tip = muzzle(F, room);
+      const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+      if (d <= CLICK_REACH && (!best || d < best.d)) best = { room, d };
     }
-    if (!best) return F.rooms.some((r) => r.type === 'grapple') ? 'Every grapple is busy, or has nobody working it' : 'Build a Grapple Arm on the cliff face first';
-    best.room.snag = g.id;
-    best.room.snagT = 0;
-    g.snag = best.room.id;
+    if (!best) return any ? 'No free grapple can reach it' : 'Build a Grapple Arm on the cliff face first';
+    startSnag(M, F, best.room, p);
     return '';
   }
   function finishSnag(M, F, room) {
-    const g = M.glints.find((x) => x.id === room.snag);
+    const p = M.wreck.find((x) => x.id === room.snag);
     room.snag = 0;
     room.snagT = 0;
-    if (!g) return;
-    M.glints.splice(M.glints.indexOf(g), 1);
-    const got = { alloy: Math.round((25 + rand(M) * 15) * F.income), crystal: 2 + Math.floor(rand(M) * 3) };
+    if (!p) return;
+    M.wreck.splice(M.wreck.indexOf(p), 1);
+    const got = {};
+    for (const k in p.loot) got[k] = Math.max(1, Math.round(p.loot[k] * (k === 'crystal' ? 1 : F.income)));
     for (const k in got) room.inv[k] = (room.inv[k] || 0) + got[k];
-    M.events.push({ t: 'salvage', side: F.side, id: room.id, got });
+    F.stats.hauls++;
+    M.events.push({ t: 'salvage', side: F.side, id: room.id, got, rare: p.rare });
   }
-  function glints(M, dt) {
+  function wreckage(M, dt) {
     for (let s = 0; s < 2; s++) {
-      M.glintT[s] -= dt;
-      if (M.glintT[s] <= 0) {
-        M.glintT[s] = 60 + rand(M) * 50;
-        spawnGlint(M, s);
+      M.wreckT[s] -= dt;
+      if (M.wreckT[s] <= 0) {
+        M.wreckT[s] = COMMON_EVERY[0] + rand(M) * (COMMON_EVERY[1] - COMMON_EVERY[0]);
+        spawnWreck(M, s, false, false);
+      }
+      M.rareT[s] -= dt;
+      if (M.rareT[s] <= 0) {
+        M.rareT[s] = RARE_EVERY[0] + rand(M) * (RARE_EVERY[1] - RARE_EVERY[0]);
+        spawnWreck(M, s, true, false);
       }
     }
-    for (let i = M.glints.length - 1; i >= 0; i--) {
-      const g = M.glints[i];
-      g.y -= 8 * dt;
-      if (g.snag) {
-        const room = M.sides[g.side].byId.get(g.snag);
-        if (!room || room.snag !== g.id) g.snag = 0;
-        else continue;
+    for (let i = M.wreck.length - 1; i >= 0; i--) {
+      const p = M.wreck[i];
+      p.age += dt;
+      if (p.snag) {
+        // A piece on a hook stays put until it is reeled in; if the arm is gone it is let go.
+        const F = M.sides[p.by];
+        const room = F && F.byId.get(p.snag);
+        if (room && room.snag === p.id) continue;
+        p.snag = 0;
+        p.by = -1;
       }
-      g.life -= dt;
-      if (g.life <= 0) M.glints.splice(i, 1);
+      p.y += p.vy * dt;
+      p.x += (p.drift + Math.sin(M.time * 0.5 + p.phase) * 9) * dt;
+      if (p.y < -260) M.wreck.splice(i, 1);
     }
   }
 
@@ -2028,9 +2105,64 @@
 
   // ================================================================ combat
   const TARGET_WEIGHT = { lance: 14, breaker: 13, howitzer: 12, missile: 11, autocannon: 8, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  /**
+   * Cells shells can fly through: the chasm and sky, plus dug-out or blasted cells joined to them.
+   * Cached until the hold changes.
+   */
+  function reachSet(F) {
+    if (F.reach && F.reachVer === F.ver) return F.reach;
+    F.reachVer = F.ver;
+    const out = F.reach || (F.reach = new Uint8Array(N));
+    const q = F.reachQ || (F.reachQ = new Int32Array(N));
+    out.fill(0);
+    let qh = 0;
+    let qt = 0;
+    for (let i = 0; i < N; i++) {
+      const k = F.kind[i];
+      if ((k === AIR || k === VOID) && !F.roomAt[i]) {
+        out[i] = 1;
+        q[qt++] = i;
+      }
+    }
+    while (qh < qt) {
+      const i = q[qh++];
+      const c = i % GW;
+      const near = [c > 0 ? i - 1 : -1, c < GW - 1 ? i + 1 : -1, i >= GW ? i - GW : -1, i < N - GW ? i + GW : -1];
+      for (const j of near) {
+        if (j < 0 || out[j] || F.kind[j] !== OPEN || F.roomAt[j]) continue;
+        out[j] = 1;
+        q[qt++] = j;
+      }
+    }
+    return out;
+  }
+  /** Can a shell reach this room's wall? Open air beside it, or a blasted way in. */
   function exposedRoom(F, room) {
-    for (const [x, y] of around(room.c, room.r, room.w, room.h)) if (isAir(F, x, y)) return true;
+    const reach = reachSet(F);
+    for (const [x, y] of around(room.c, room.r, room.w, room.h)) {
+      if (inGrid(x, y) ? reach[idx(x, y)] : isAir(F, x, y)) return true;
+    }
     return false;
+  }
+  /** The rock cell to shoot to get at a buried room: the frontier cell nearest to it. -1 if none. */
+  function breachCell(F, room) {
+    const reach = reachSet(F);
+    const cx = room.c + room.w / 2;
+    const cy = room.r + room.h / 2;
+    let best = -1;
+    let bd = Infinity;
+    for (let i = 0; i < N; i++) {
+      if (!isRockK(F.kind[i]) || F.roomAt[i]) continue;
+      const c = i % GW;
+      const r = (i / GW) | 0;
+      if (!((c > 0 && reach[i - 1]) || (c < GW - 1 && reach[i + 1]) || (r > 0 && reach[i - GW]) || (r < GH - 1 && reach[i + GW]))) continue;
+      const d = Math.hypot(c + 0.5 - cx, (r + 0.5 - cy) * 1.5); // shells come across the chasm, not down from above
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
   }
   function pickAuto(M, F) {
     const foe = M.sides[1 - F.side];
@@ -2039,11 +2171,22 @@
     for (const room of foe.rooms) {
       let w = TARGET_WEIGHT[room.type] || 3;
       if (room.type === 'core' && room.hp < ROOMS.core.hp * 0.4) w = 13;
-      if (!exposedRoom(foe, room)) w *= 0.3;
+      if (!exposedRoom(foe, room)) {
+        if (room.type === 'core') {
+          // The core is buried: blast the rock between, harder the longer the siege drags on.
+          const cell = breachCell(foe, room);
+          if (cell >= 0) {
+            const wb = w + Math.min(5, Math.max(0, M.time - M.warAt) / 300) + rand(M) * jitter;
+            if (!best || wb > best.w) best = { cell, w: wb };
+          }
+          continue;
+        }
+        w *= 0.3;
+      }
       w += (1 - room.hp / ROOMS[room.type].hp) * 2 + rand(M) * jitter;
-      if (!best || w > best.w) best = { room, w };
+      if (!best || w > best.w) best = { room: room.id, w };
     }
-    return best ? best.room.id : 0;
+    return best || { room: 0, w: 0 };
   }
   function resolveTarget(M, F, room) {
     const foe = M.sides[1 - F.side];
@@ -2057,10 +2200,14 @@
         return { x: cellX(foe, t.c) + C / 2, y: t.r * C + C / 2 };
       } else room.target = null;
     }
-    if (!foe.byId.get(F.autoTgt) || M.time >= F.autoT) {
-      F.autoTgt = pickAuto(M, F);
+    const stale = F.autoCell >= 0 ? !isRockK(foe.kind[F.autoCell]) : !foe.byId.get(F.autoTgt);
+    if (stale || M.time >= F.autoT) {
+      const pick = pickAuto(M, F);
+      F.autoTgt = pick.room || 0;
+      F.autoCell = pick.cell != null ? pick.cell : -1;
       F.autoT = M.time + 4;
     }
+    if (F.autoCell >= 0) return { x: cellX(foe, colOf(F.autoCell)) + C / 2, y: rowOf(F.autoCell) * C + C / 2 };
     const o = foe.byId.get(F.autoTgt);
     return o ? roomCentre(foe, o) : null;
   }
@@ -2386,23 +2533,23 @@
   // third row, propped by beams every five columns. Inside rooms sit on gallery floors. Rooms that
   // need the chasm are carved into the lip of rock left at the face end of each gallery.
   const LIP = 2;
-  const galRow = (k) => SKY + 2 + 3 * k;
-  const GALS = Math.floor((GH - 3 - (SKY + 2)) / 3) + 1;
+  const galRow = (F, k) => F.gal0 + 3 * k;
   function galEnd(F, k) {
-    const g = galRow(k);
+    const g = galRow(F, k);
+    if (k === 0) return F.byId.get(F.coreId) ? F.byId.get(F.coreId).c - 1 : F.shaft + 3; // gallery 0 ends at the core
     return Math.min(F.face[g - SKY], F.face[g + 1 - SKY]) - 1 - LIP;
   }
   function newAi(D, F) {
     const S = F.shaft;
     const gal = [];
-    for (let k = 0; k < GALS; k++) gal.push({ l: S, r: S, open: false });
+    for (let k = 0; k < F.gals; k++) gal.push({ l: S, r: S, open: false });
     gal[0] = { l: Math.max(0, S - 3), r: S + 3, open: true };
-    return { t: 1, think: D.think, snag: D.snag, jitter: D.jitter, glint: null, skip: {}, late: 0, gal, exp: null, hist: [] };
+    return { t: 1, think: D.think, snag: D.snag, react: D.react, jitter: D.jitter, seen: {}, skip: {}, late: 0, gal, exp: null, hist: [] };
   }
   function aiPlan(M, F, type, c, r, opts) {
     if (!inGrid(c, r)) return false;
     const i = idx(c, r);
-    if (F.planAt[i]) return true;
+    if ((type === 'beam' ? F.beamAt : F.planAt)[i]) return true;
     if ((type === 'beam' && F.fix[i] === BEAM) || (type === 'ladder' && F.fix[i] === LADDER)) return true;
     return placePlan(M, F, type, c, r, opts).ok;
   }
@@ -2410,12 +2557,12 @@
     if (!inGrid(c, r)) return;
     const i = idx(c, r);
     if (!isRockK(F.kind[i])) return;
-    if (!F.planAt[i]) setMark(F, c, r, true);
+    if (!F.planAt[i] && !F.beamAt[i]) setMark(F, c, r, true);
     if (out) out.push(i);
   }
   /** Dig gallery k from column a to b, with beams in the listed columns (bottom row first). */
   function aiDigSpan(M, F, k, a, b, beams) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     const cells = [];
     for (const x of beams) {
       aiPlan(M, F, 'beam', x, g + 1);
@@ -2429,18 +2576,18 @@
     return cells;
   }
   function canOpen(F, k) {
-    if (k <= 0 || k >= GALS) return false;
+    if (k <= 0 || k >= F.gals) return false;
     const gl = F.ai.gal;
     if (!gl[k - 1].open || gl[k].open) return false;
     // The shaft must be down to the gallery above.
-    const above = idx(F.shaft, galRow(k - 1) + 1);
+    const above = idx(F.shaft, galRow(F, k - 1) + 1);
     return F.fix[above] === LADDER;
   }
   function aiOpen(M, F, k) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     const S = F.shaft;
     const E = galEnd(F, k);
-    for (let r = galRow(k - 1) + 2; r <= g + 1; r++) aiPlan(M, F, 'ladder', S, r);
+    for (let r = galRow(F, k - 1) + 2; r <= g + 1; r++) aiPlan(M, F, 'ladder', S, r);
     if (E < S + 1) {
       // The face comes in too close here: just run the shaft on down through.
       F.ai.gal[k] = { l: S, r: S, open: true, shaft: true };
@@ -2471,7 +2618,7 @@
     return { a: to, b: gl.l - 1, beams: b >= 0 ? [b] : [] };
   }
   function segVeins(F, k, seg) {
-    const g = galRow(k);
+    const g = galRow(F, k);
     let ore = 0;
     let crystal = 0;
     for (let x = seg.a - 1; x <= seg.b + 1; x++) {
@@ -2488,7 +2635,7 @@
   function aiExpand(M, F, face, wantCrystal) {
     const gl = F.ai.gal;
     let best = null;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open || gl[k].shaft) continue;
       for (const dir of face ? [1] : [-1, 1]) {
         const seg = segment(F, k, dir);
@@ -2499,7 +2646,7 @@
       }
     }
     let open = -1;
-    for (let k = 1; k < GALS; k++) {
+    for (let k = 1; k < F.gals; k++) {
       if (canOpen(F, k)) {
         open = k;
         break;
@@ -2539,14 +2686,15 @@
     let y = r;
     const top = idx(c, r);
     if (isRockK(F.kind[top])) {
-      if (!F.mark[top] || F.planAt[top]) return false;
+      if (!F.mark[top] || F.planAt[top] || F.beamAt[top]) return false;
       rows.push(r);
       y++;
     }
     for (; y < GH; y++) {
       const i = idx(c, y);
       if (isRockK(F.kind[i]) || F.fix[i] === BEAM) break;
-      if (F.roomAt[i] || F.fix[i] || F.planAt[i] || F.kind[i] !== OPEN) return false;
+      // A beam may stand behind a room; only ladders and other plans in the column are in the way.
+      if (F.fix[i] === LADDER || F.beamAt[i] || (F.planAt[i] && !F.roomAt[i] && !roomPlanned(F, i)) || F.kind[i] !== OPEN) return false;
       rows.push(y);
       if (rows.length > 3) return false;
     }
@@ -2562,20 +2710,20 @@
   /** Clear rubble out of the galleries, and bridge holes shot through their floors with ladders. */
   function aiRubble(M, F) {
     const gl = F.ai.gal;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open) continue;
-      const g = galRow(k);
+      const g = galRow(F, k);
       for (let x = gl[k].l; x <= gl[k].r; x++) {
         for (const y of [g, g + 1]) {
           const i = idx(x, y);
-          if (F.kind[i] === RUBBLE && !F.mark[i] && !F.planAt[i]) setMark(F, x, y, true);
+          if (F.kind[i] === RUBBLE && !F.mark[i] && !F.planAt[i] && !F.beamAt[i]) setMark(F, x, y, true);
         }
       }
       // The walkway, out as far as the face rooms' access.
       const to = Math.min(GW - 1, Math.max(gl[k].r, galEnd(F, k) + LIP));
       for (let x = Math.max(0, gl[k].l); x <= to; x++) {
         const i = idx(x, g + 1);
-        if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i] || F.node[i]) continue;
+        if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i] || F.beamAt[i] || F.node[i]) continue;
         // Only where it joins walkway on at least one side.
         if ((x > 0 && F.node[i - 1]) || (x < GW - 1 && F.node[i + 1])) aiPlan(M, F, 'ladder', x, g + 1);
       }
@@ -2599,11 +2747,11 @@
       const weapon = s.cat === 'weapons' || type === 'flak';
       // On the clifftop, beside the core.
       if (f.dist[idx(land - 1, SKY - 1)] >= 0) consider(land - s.w, SKY - s.h, [], weapon ? 1 : 4);
-      for (let k = 0; k < GALS; k++) {
-        if (!gl[k].open) continue;
+      for (let k = 0; k < F.gals; k++) {
+        if (!gl[k].open || k === 0) continue; // gallery 0 ends at the core
         const E = galEnd(F, k);
-        if (gl[k].r < E || f.dist[idx(E, galRow(k) + 1)] < 0) continue;
-        const g = galRow(k);
+        if (gl[k].r < E || f.dist[idx(E, galRow(F, k) + 1)] < 0) continue;
+        const g = galRow(F, k);
         const lo = Math.min(F.face[g - SKY], F.face[g + 1 - SKY]);
         const c = s.h === 2 ? lo - s.w : F.face[g + 1 - SKY] - 1;
         const r = s.h === 2 ? g : g + 1;
@@ -2611,22 +2759,21 @@
         for (let x = E + 1; x < c; x++) extra.push([x, g + 1]);
         // A beam at the gallery's end holds up the rock over the room.
         const beams = F.fix[idx(E, g + 1)] === BEAM ? [] : [[E, g + 1], [E, g]];
-        if (beams.length && (F.roomAt[idx(E, g + 1)] || F.roomAt[idx(E, g)])) continue;
         consider(c, r, extra, k * 1.5 + (weapon ? 0 : 2), beams);
       }
       return best;
     }
     if (s.mount === 'clad') return null;
     const core = F.byId.get(F.coreId);
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open) continue;
-      const g = galRow(k);
+      const g = galRow(F, k);
       const r = s.h === 2 ? g : g + 1;
-      // Keep the end column free for the beam that props up a face room.
-      const last = Math.min(gl[k].r, galEnd(F, k) - 1);
+      // Beams stand behind rooms, so rooms may run right to the end of the gallery.
+      const last = Math.min(gl[k].r, galEnd(F, k));
       for (let c = Math.max(0, gl[k].l); c + s.w - 1 <= last; c++) {
         let open = true;
-        for (const i of footprint(type, c, r)) if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i]) open = false;
+        for (const i of footprint(type, c, r)) if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] === LADDER || F.planAt[i]) open = false;
         if (!open) continue;
         let reach = false;
         for (let x = c; x < c + s.w; x++) if (f.dist[idx(x, g + 1)] >= 0) reach = true;
@@ -2670,14 +2817,14 @@
   function freeSlots(F, f) {
     let n = 0;
     const gl = F.ai.gal;
-    for (let k = 0; k < GALS; k++) {
+    for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open || gl[k].shaft) continue;
-      const r = galRow(k) + 1;
-      const last = Math.min(gl[k].r, galEnd(F, k) - 1);
+      const r = galRow(F, k) + 1;
+      const last = Math.min(gl[k].r, galEnd(F, k));
       let run = 0;
       for (let c = Math.max(0, gl[k].l); c <= last; c++) {
         const i = idx(c, r);
-        const free = F.kind[i] === OPEN && !F.roomAt[i] && !F.fix[i] && !F.planAt[i] && f.dist[i] >= 0;
+        const free = F.kind[i] === OPEN && !F.roomAt[i] && F.fix[i] !== LADDER && !F.planAt[i] && f.dist[i] >= 0;
         run = free ? run + 1 : 0;
         if (run === 2) {
           n++;
@@ -2687,26 +2834,33 @@
     }
     return n;
   }
-  const CORE_PLATES = [[0, -1], [1, -1], [2, 0], [-1, 0], [2, -1], [-1, -1]];
+  // The core is buried, so the AI armours the rock around it instead of bolting plates on. These are
+  // the cells crew can reach from the core's own floor (offsets from the core's top left corner).
+  const CORE_COVER = [[2, 1], [2, 0], [3, 1], [1, -1], [0, -1], [2, 2], [1, 2], [0, 2]];
+  const coverCell = (F, core, [dc, dr]) => {
+    const c = core.c + dc;
+    const r = core.r + dr;
+    return inGrid(c, r) ? idx(c, r) : -1;
+  };
   function platesNearCore(F) {
     const core = F.byId.get(F.coreId);
     if (!core) return 0;
     let n = 0;
-    for (const [dc, dr] of CORE_PLATES) {
-      const id = roomOn(F, core.c + dc, core.r + dr);
-      const o = id && F.byId.get(id);
-      if (o && o.type === 'plate') n++;
-      else if (inGrid(core.c + dc, core.r + dr)) {
-        const p = planById(F, F.planAt[idx(core.c + dc, core.r + dr)]);
-        if (p && p.type === 'plate') n++;
-      }
+    for (const o of CORE_COVER) {
+      const i = coverCell(F, core, o);
+      if (i < 0) continue;
+      if (F.reinf[i] > 0 || (F.planAt[i] && planById(F, F.planAt[i]) && planById(F, F.planAt[i]).type === 'reinforce')) n++;
     }
     return n;
   }
   function aiPlate(M, F) {
     const core = F.byId.get(F.coreId);
     if (!core) return false;
-    for (const [dc, dr] of CORE_PLATES) if (placePlan(M, F, 'plate', core.c + dc, core.r + dr).ok) return true;
+    for (const o of CORE_COVER) {
+      const i = coverCell(F, core, o);
+      if (i < 0 || F.kind[i] !== STONE || F.reinf[i] > 0 || F.planAt[i] || F.beamAt[i]) continue;
+      if (placePlan(M, F, 'reinforce', colOf(i), rowOf(i)).ok) return true;
+    }
     return false;
   }
   /** Rock worth armouring: around the guns and the face ends of the galleries. */
@@ -2732,7 +2886,7 @@
   }
   function aiReinforce(M, F) {
     for (const { i } of reinfSpots(F)) {
-      if (F.reinf[i] > 0 || F.planAt[i]) continue;
+      if (F.reinf[i] > 0 || F.planAt[i] || F.beamAt[i]) continue;
       if (placePlan(M, F, 'reinforce', colOf(i), rowOf(i)).ok) return true;
     }
     return false;
@@ -2805,9 +2959,19 @@
     const settled = M.time > 240;
     if (!plannedWater && ok('condenser') && (water < 0.05 || (settled && manned('condenser') && (net.water || 0) < -0.005 && t.water < 35))) return 'condenser';
     if (!plannedFood && ok('farm') && (food < 0.03 || (settled && manned('farm') && (net.food || 0) < -0.005 && t.food < 35))) return 'farm';
+    // The first two guns come before the rest of the growth once the ceasefire is within seven minutes of ending.
+    const warT0 = M.time - M.warAt;
+    if (warT0 > -420) {
+      let armed = 0;
+      for (const type of WEAPONS) armed += cnt(type);
+      if (armed < 2) {
+        const g0 = gunType(M, F, cnt, armed);
+        if (ok(g0)) return g0;
+      }
+    }
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return 'quarters';
-    const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.25 * inc;
+    const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
     if (oreIn < cnt('foundry') * 0.6 * inc + 0.05 && (t.ore || 0) < 120 && cnt('mine') < 9 && ok('mine')) return 'mine';
     // Shelf space: a depot before the stores fill and the works stop.
     let held = 0;
@@ -2868,7 +3032,7 @@
     for (let k = 0; k < AI_LATE.length; k++) {
       const type = AI_LATE[(F.ai.late + k) % AI_LATE.length];
       if (!ok(type)) continue;
-      if (type === 'plateCore' && plates >= CORE_PLATES.length) continue;
+      if (type === 'plateCore' && plates >= CORE_COVER.length) continue;
       if (type === 'quarters' && (beds > crew + 2 || beds >= 72)) continue;
       const real = ROOMS[type];
       if (real && real.cost.crystal && (t.crystal || 0) < real.cost.crystal) continue;
@@ -2896,7 +3060,7 @@
     if (!cnt('shellworks') && !skip('shellworks')) return 'shellworks';
     const gun = gunType(M, F, cnt, ours);
     if (!ours && !skip(gun)) return gun;
-    if (plates < Math.min(CORE_PLATES.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
+    if (plates < Math.min(CORE_COVER.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
     if (ours < Math.min(4, guns + 1) && !skip(gun)) return gun;
     if (heavy && F.tier >= 2 && cnt('flak') < Math.min(3, heavy) && (F.totals.crystal || 0) >= 1 && !skip('flak')) return 'flak';
     return null;
@@ -2953,12 +3117,17 @@
     }
     // While saving up for something dear, only rooms that grow the income may jump the queue.
     let saving = false;
+    let savingWar = false; // saving for the first guns: only necessities may jump the queue
+    let weapons = 0;
+    for (const room of F.rooms) if (ROOMS[room.type].cat === 'weapons') weapons++;
+    for (const p of F.plans) if (!isFix(p.type) && ROOMS[p.type].cat === 'weapons') weapons++;
     for (let k = 0; k < 5; k++) {
       const want = aiWant(M, F, not);
       if (k === 0) ai.lastWant = want;
       if (!want) return;
       not.add(want);
       if (saving && !GROWTH.has(want)) continue;
+      if (savingWar && !NEEDS.has(want)) continue;
       if (want === 'plateCore') {
         if (alloy >= 30 && aiPlate(M, F)) return;
         ai.skip.plateCore = M.time + 40;
@@ -2973,6 +3142,7 @@
       const urgent = want === 'geo' || want === 'condenser' || want === 'farm' || want === 'foundry' || want === 'mine';
       if ((s.cost.alloy || 0) * (urgent ? 0.4 : 0.7) > alloy) {
         saving = true;
+        if (WAR_WISH.has(want) && weapons < 2 && M.time - M.warAt > -300) savingWar = true;
         continue;
       }
       const spot = aiSlot(M, F, want, f);
@@ -2999,6 +3169,8 @@
   }
 
   const GROWTH = new Set(['geo', 'condenser', 'farm', 'quarters', 'mine', 'foundry', 'depot']);
+  const NEEDS = new Set(['geo', 'condenser', 'farm']); // power, water and food
+  const WAR_WISH = new Set(['shellworks', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance', 'flak']);
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
     const F = M.sides[side];
@@ -3007,10 +3179,17 @@
   function aiStep(M, F, dt) {
     const ai = F.ai;
     ai.t -= dt;
-    if (ai.glint && M.time >= ai.glint.at) {
-      if (rand(M) < ai.snag) snagGlint(M, F.side, ai.glint.id);
-      ai.glint = null;
+    // Rare wreckage: after a reaction delay that depends on the difficulty, send an arm if it can reach.
+    for (const p of M.wreck) {
+      if (!p.rare || p.snag || ai.seen[p.id] === Infinity) continue;
+      if (ai.seen[p.id] == null) {
+        const [lo, hi] = ai.react;
+        ai.seen[p.id] = M.time + lo + rand(M) * (hi - lo);
+      }
+      if (M.time < ai.seen[p.id]) continue;
+      ai.seen[p.id] = rand(M) < ai.snag ? (snagWreck(M, F.side, p.id) ? M.time + 5 : Infinity) : Infinity;
     }
+    for (const k in ai.seen) if (!M.wreck.some((p) => p.id === +k)) delete ai.seen[k];
     if (ai.t > 0) return;
     ai.t = ai.think;
     aiThink(M, F);
@@ -3021,7 +3200,7 @@
     const seed = opts.seed >>> 0 || 1;
     const diff = DIFFS[opts.diff] ? opts.diff : 'normal';
     const D = DIFFS[diff];
-    const T = makeTerrain(seed);
+    const T = makeTerrain(seed, D.cover);
     const M = {
       seed,
       diff,
@@ -3031,9 +3210,10 @@
       sides: [],
       shots: [],
       beams: [],
-      glints: [],
-      glintT: [40, 40],
-      nextGlint: 1,
+      wreck: [],
+      wreckT: [8, 8],
+      rareT: [55, 70],
+      nextWreck: 1,
       nextShot: 1,
       events: [],
       over: false,
@@ -3054,6 +3234,9 @@
       structure(F);
       buildTasks(M, F);
     }
+    // A little wreckage is already drifting up when the siege starts.
+    for (const side of [0, 1]) for (let k = 0; k < 3; k++) spawnWreck(M, side, false, true);
+    M.events.length = 0;
     return M;
   }
 
@@ -3087,7 +3270,7 @@
       M.beams[i].t -= dt;
       if (M.beams[i].t <= 0) M.beams.splice(i, 1);
     }
-    glints(M, dt);
+    wreckage(M, dt);
     for (const F of M.sides) if (F.ai && !M.over) aiStep(M, F, dt);
   }
 
@@ -3101,16 +3284,17 @@
   };
   function serialise(M) {
     return {
-      v: 2,
+      v: 3,
       seed: M.seed,
       diff: M.diff,
       time: M.time,
       ceasefire: M.ceasefire,
       warAt: M.warAt,
       rs: M.rs,
-      glintT: M.glintT,
-      nextGlint: M.nextGlint,
-      glints: M.glints.map((g) => ({ ...g })),
+      wreckT: M.wreckT,
+      rareT: M.rareT,
+      nextWreck: M.nextWreck,
+      wreck: M.wreck.map((g) => ({ ...g, loot: { ...g.loot } })),
       ai: M.sides.map((F) => !!F.ai),
       sides: M.sides.map((F) => {
         const list = (arr, keep) => {
@@ -3127,7 +3311,7 @@
           crack: list(F.crack, (v) => v > 0.05),
           marks: Array.from(F.mark, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           dig: list(F.digP, (v) => v > 0),
-          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), inv: invOut(r.inv), b: r.built })),
+          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), inv: invOut(r.inv), b: r.built })),
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
@@ -3143,21 +3327,23 @@
     };
   }
   function restore(save) {
-    if (!save || save.v !== 2) return null;
+    if (!save || save.v !== 3) return null;
     const M = createMatch({ seed: save.seed, diff: save.diff, ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1] });
     M.time = save.time;
     M.ceasefire = save.ceasefire;
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;
     M.rs = save.rs >>> 0;
-    M.glintT = save.glintT;
-    M.nextGlint = save.nextGlint;
-    M.glints = save.glints || [];
+    M.wreckT = save.wreckT;
+    M.rareT = save.rareT;
+    M.nextWreck = save.nextWreck;
+    M.wreck = save.wreck || [];
     save.sides.forEach((s, side) => {
       const F = M.sides[side];
       for (const room of [...F.rooms]) removeRoom(F, room);
       F.crew = [];
       F.plans = [];
       F.planAt.fill(0);
+      F.beamAt.fill(0);
       F.claims.clear();
       F.vein.fill(0);
       for (const [i, v] of s.vein) F.vein[i] = v;
@@ -3192,6 +3378,7 @@
         room.target = r.tg;
         room.snag = r.sn || 0;
         room.snagT = r.snT || 0;
+        room.snagDur = r.sd || 0;
         room.inv = { ...r.inv };
         if (r.type === 'core') F.coreId = room.id;
       }
@@ -3199,7 +3386,7 @@
       for (const p of s.plans) {
         const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0 };
         F.plans.push(plan);
-        for (const i of footprint(p.type, p.c, p.r)) F.planAt[i] = plan.id;
+        for (const i of footprint(p.type, p.c, p.r)) (p.type === 'beam' ? F.beamAt : F.planAt)[i] = plan.id;
       }
       F.nextPlan = s.nextPlan;
       for (const c of s.crew) {
@@ -3229,7 +3416,7 @@
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
-    snagGlint, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, resolveTarget,
-    autopilot, serialise, restore, veinsTouching, structure, digSafe, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
+    autopilot, serialise, restore, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));

@@ -1,0 +1,188 @@
+// Brinkhold rules, headless in Node (no browser): beams behind rooms, the start layout, and more
+// as the sim grows. Fails with a non-zero exit code on the first broken rule.
+require('../../games/brinkhold/sim.js');
+const B = globalThis.WorkGames.brinkhold;
+
+function check(ok, msg) {
+  if (!ok) {
+    console.error(`[brinkhold-sim] FAIL: ${msg}`);
+    process.exit(1);
+  }
+}
+const idx = (c, r) => r * B.GW + c;
+const stepFor = (M, secs) => {
+  for (let t = 0; t < secs; t += 1 / 30) {
+    B.step(M, 1 / 30);
+    M.events.length = 0;
+  }
+};
+const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
+
+// ---- beams stand behind rooms
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [] });
+  const F = M.sides[0];
+  const beamCell = F.fix.findIndex((v, i) => v === B.BEAM && !F.roomAt[i] && B.rowOf(i) >= B.SKY);
+  check(beamCell >= 0, 'the starting hold should have a beam to build over');
+  const c = B.colOf(beamCell);
+  const r = B.rowOf(beamCell);
+  check(B.checkFix(F, 'beam', c, r).why === 'There is a beam there', 'a second beam in the same cell should be refused');
+  // A 1x1 room over the beam: only ladders block a room.
+  const spot = ['plate', 'condenser', 'autocannon'].find((t) => B.checkPlace(F, t, c, r).ok);
+  const depotOver = B.checkPlace(F, 'depot', c, r);
+  check(depotOver.ok || /floor|Something|chasm|ground/.test(depotOver.why), `a depot over a beam should not say "take the beam out": ${depotOver.why}`);
+  void spot;
+  // A ladder in a room's cell is still refused; a beam is not.
+  const ladderCell = F.fix.findIndex((v) => v === B.LADDER);
+  check(ladderCell >= 0, 'the starting hold should have a ladder');
+  check(!B.checkPlace(F, 'depot', B.colOf(ladderCell), B.rowOf(ladderCell)).ok, 'a room may not go over a ladder');
+}
+
+// ---- a room built over a beam leaves it standing and holding the roof
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [] });
+  const F = M.sides[0];
+  // Find two free floor cells in a row next to an existing beam, in the opening gallery.
+  let found = null;
+  for (let i = 0; i < B.N && !found; i++) {
+    if (F.fix[i] !== B.BEAM || F.roomAt[i]) continue;
+    const c = B.colOf(i);
+    const r = B.rowOf(i);
+    for (const c0 of [c, c - 1]) {
+      const chk = B.checkPlan(F, 'depot', c0, r);
+      if (chk.ok && !chk.cells.length) found = { c0, r, beam: i };
+    }
+  }
+  check(found, 'no spot for a depot over a beam');
+  const before = weakCount(F);
+  const pl = B.placePlan(M, F, 'depot', found.c0, found.r);
+  check(pl.ok, `could not plan the depot: ${pl.why}`);
+  const bp = B.placePlan(M, F, 'beam', found.c0 === B.colOf(found.beam) ? found.c0 + 1 : found.c0, found.r);
+  check(bp.ok, `a beam behind a planned room should be allowed: ${bp.why}`);
+  stepFor(M, 900);
+  const depot = F.rooms.find((x) => x.type === 'depot');
+  check(depot, 'the crew should have built the depot');
+  check(F.fix[found.beam] === B.BEAM, 'the beam should stay behind the room');
+  check(F.ground[found.beam] === 1, 'a beam behind a room still stands on the floor');
+  check(weakCount(F) <= before, 'building over the beam should not weaken the roof');
+  // Taking the room down leaves the beam.
+  B.demolish(M, F, depot);
+  check(F.fix[found.beam] === B.BEAM, 'demolishing the room should leave its beam');
+}
+
+// ---- the core is buried: Easy 5 cells of rock, Normal 3, Hard 2, over the chasm side and on top
+{
+  const cover = { easy: 5, normal: 3, hard: 2 };
+  for (const diff of Object.keys(cover)) {
+    for (const seed of [1, 2, 3, 7, 11, 19, 42]) {
+      const M = B.createMatch({ seed, diff, ai: [] });
+      for (const F of M.sides) {
+        const core = F.byId.get(F.coreId);
+        const tag = `${diff} seed ${seed} side ${F.side}`;
+        for (let dr = 0; dr < 2; dr++) {
+          let n = 0;
+          for (let c = core.c + 2; c < B.GW && F.kind[idx(c, core.r + dr)] === B.STONE; c++) n++;
+          check(n >= cover[diff], `${tag}: only ${n} cells of rock between the core and the chasm (want ${cover[diff]})`);
+        }
+        let up = 0;
+        for (let r = core.r - 1; r >= 0 && F.kind[idx(core.c, r)] === B.STONE; r--) up++;
+        check(up >= cover[diff], `${tag}: only ${up} cells of rock on top of the core`);
+        check(!B.exposedRoom(F, core), `${tag}: the core starts exposed`);
+        check(weakCount(F) === 0, `${tag}: the start has unheld ceiling`);
+        check(F.crew.every((cr) => F.node[cr.at] || F.node[cr.at - B.GW]), `${tag}: crew start out of reach`);
+      }
+    }
+  }
+}
+
+// ---- guns dig toward a buried core, and a cave-in cannot crush it
+{
+  const M = B.createMatch({ seed: 7, diff: 'hard', ai: [] });
+  const foe = M.sides[1];
+  const core = foe.byId.get(foe.coreId);
+  let shots = 0;
+  while (!B.exposedRoom(foe, core) && shots < 60) {
+    const cell = B.breachCell(foe, core);
+    check(cell >= 0, 'there should always be a cell to breach');
+    check(B.colOf(cell) >= core.c - 1 && Math.abs(B.rowOf(cell) - core.r) <= 4, `the breach cell is nowhere near the core: ${B.colOf(cell)},${B.rowOf(cell)}`);
+    foe.kind[cell] = B.OPEN; // as if shelled away
+    foe.ver++;
+    shots++;
+  }
+  check(B.exposedRoom(foe, core), 'blasting the cover should expose the core');
+  check(shots >= 2 && shots <= 12, `the way in took ${shots} cells`);
+  foe.structDirty = true;
+  B.structure(foe);
+  let crushed = 0;
+  for (let y = core.r; y < core.r + 2; y++) for (let x = core.c; x < core.c + 2; x++) crushed += foe.weak[idx(x, y)];
+  check(crushed === 0, 'the core must never count as an unheld ceiling');
+}
+
+// ---- both holds play on from the new start without anything caving in at once
+for (const diff of ['easy', 'hard']) {
+  const M = B.createMatch({ seed: 3, diff, ai: [0, 1], ceasefire: 99999 });
+  stepFor(M, 360);
+  for (const F of M.sides) {
+    check(F.stats.collapses === 0, `${diff}: side ${F.side} had a cave-in in the first 6 minutes`);
+    check(F.rooms.length > 3, `${diff}: side ${F.side} built only ${F.rooms.length} rooms in 6 minutes`);
+  }
+}
+
+// ---- wreckage rises from the valley, drifts, and is caught by grapples
+{
+  const M = B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
+  check(M.wreck.length >= 6 && M.wreck.length <= 12, `the match should start with some wreckage drifting, not ${M.wreck.length}`);
+  const first = M.wreck[0];
+  const y0 = first.y;
+  const frozen = new Map();
+  let caught = 0;
+  let rareSeen = 0;
+  let rareCaught = 0;
+  let frozenChecks = 0;
+  for (let t = 0; t < 30 * 60; t += 0.1) {
+    B.step(M, 0.1);
+    for (const e of M.events) {
+      if (e.t === 'wreck' && e.rare) rareSeen++;
+      if (e.t === 'salvage') (caught++, e.rare && rareCaught++);
+    }
+    M.events.length = 0;
+    for (const p of M.wreck) {
+      check(Number.isFinite(p.x) && Number.isFinite(p.y), 'a piece of wreckage has a broken position');
+      if (p.snag) {
+        const was = frozen.get(p.id);
+        if (was) {
+          check(was[0] === p.x && was[1] === p.y, 'a piece on a hook must stay where it is until it is reeled in');
+          frozenChecks++;
+        } else frozen.set(p.id, [p.x, p.y]);
+      } else frozen.delete(p.id);
+    }
+    if (t > 9.9 && t < 10.05) check(M.wreck.includes(first) ? first.y < y0 : true, 'wreckage should rise up the chasm');
+    check(M.wreck.length <= 30, 'wreckage is piling up');
+  }
+  check(rareSeen >= 15, `rare wreckage came only ${rareSeen} times in 30 minutes`);
+  check(caught >= 5, `the grapples caught only ${caught} pieces in 30 minutes`);
+  check(frozenChecks > 0, 'no piece was ever seen on a hook');
+  console.log(`[brinkhold-sim] wreckage: ${caught} caught (${rareCaught} rare) of ~${rareSeen} rare`);
+}
+{
+  const M = B.createMatch({ seed: 5, diff: 'normal', ai: [] });
+  const why = B.snagWreck(M, 0, M.wreck[0].id);
+  check(/Grapple Arm/.test(why), `with no grapple, clicking wreckage should say so: "${why}"`);
+  check(B.snagWreck(M, 0, 99999) === 'Gone', 'a missing piece should be reported gone');
+}
+
+// ---- placement hints only count spots the crew can walk to
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [] });
+  const F = M.sides[0];
+  const core = F.byId.get(F.coreId);
+  // A spot right in the starting hall is reachable.
+  let near = null;
+  for (let r = core.r; r <= core.r + 1 && !near; r++) for (let c = 0; c < B.GW - 1 && !near; c++) if (B.checkPlace(F, 'depot', c, r).ok) near = { c, r };
+  check(near, 'there should be a free spot for a depot in the starting hall');
+  check(B.planStands(F, { type: 'depot', c: near.c, r: near.r }).length > 0, 'a spot in the starting hall should be reachable');
+  // Deep in the rock, with no floor within reach, it is not.
+  check(B.planStands(F, { type: 'depot', c: 1, r: B.GH - 3 }).length === 0, 'a spot buried far from any floor should not be reachable');
+}
+
+console.log('[brinkhold-sim] ok');
