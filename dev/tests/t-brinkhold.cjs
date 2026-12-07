@@ -131,6 +131,44 @@ run(
     check(panel.some((t) => /^Crew/.test(t) && /of 1 at work/.test(t)), `the room panel should list its crew: ${JSON.stringify(panel)}`);
     check(panel.some((t) => /^(Holding|Stored)/.test(t)), `the room panel should list what it holds: ${JSON.stringify(panel)}`);
     await shot('room-panel');
+    check(!panel.some((t) => /^Beams behind/.test(t)), `a room with no beam behind it should not list one: ${JSON.stringify(panel)}`);
+    // A beam standing behind the foundry shows as a row, and pulling it out takes a second click.
+    const beam = await T(() => {
+      const W = window.__brinkhold;
+      const F = W.M.sides[0];
+      W.setPaused(true); // nothing is delivered to the core while the stock is held aside
+      window.__beamStock = { ...F.byId.get(F.coreId).inv }; // pulling a beam refunds alloy: put it back after, so the economy is untouched
+      const room = F.rooms.find((x) => x.type === 'foundry');
+      const i = [room.r * W.B.GW + room.c, room.r * W.B.GW + room.c + 1].find((j) => F.fix[j] !== W.B.BEAM);
+      F.fix[i] = W.B.BEAM;
+      F.fixHp[i] = W.B.FIX.beam.hp;
+      F.ver++;
+      F.structDirty = true;
+      return i;
+    });
+    await page.keyboard.press('Escape');
+    await page.mouse.click(fp.x + 8, fp.y + 8);
+    await sleep(250);
+    const withBeam = await page.locator('.bh-row').allInnerTexts();
+    check(withBeam.some((t) => /^Beams behind/.test(t) && /1 holding up the roof/.test(t)), `the room panel should list the beam behind it: ${JSON.stringify(withBeam)}`);
+    await shot('room-panel-beam');
+    const pull = page.locator('.bh-actions button', { hasText: 'Pull out beams' });
+    check((await pull.count()) === 1, 'the room panel should offer to pull out the beams');
+    await pull.click();
+    await sleep(100);
+    const asked = await T((i) => ({ fix: window.__brinkhold.M.sides[0].fix[i] === window.__brinkhold.B.BEAM }), beam);
+    check(asked.fix, 'the first click on Pull out beams must only ask, not pull');
+    check((await page.locator('.bh-actions button', { hasText: 'Confirm: the roof may crack' }).count()) === 1, 'the first click should ask for confirmation');
+    await page.locator('.bh-actions button', { hasText: 'Confirm: the roof may crack' }).click();
+    await sleep(150);
+    const pulled = await T((i) => window.__brinkhold.M.sides[0].fix[i], beam);
+    check(pulled === 0, 'the second click should pull the beam out');
+    check(!(await page.locator('.bh-row').allInnerTexts()).some((t) => /^Beams behind/.test(t)), 'the Beams behind row should go once the beams are out');
+    await T(() => {
+      const F = window.__brinkhold.M.sides[0];
+      F.byId.get(F.coreId).inv = window.__beamStock;
+      window.__brinkhold.setPaused(false);
+    });
     await page.keyboard.press('Escape');
 
     // ---- structure view (G) and the research screen (R)
@@ -146,6 +184,25 @@ run(
     check((await page.locator(`${overlay} .bh-tier.is-next`).count()) === 1, 'exactly one tier should be the next goal');
     await shot('research');
     await page.locator(`${overlay} button`, { hasText: 'Back to the siege' }).click();
+    // R opens it and R closes it; Esc closes it too, and does not go on to open the menu.
+    await page.keyboard.press('KeyR');
+    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.keyboard.press('KeyR');
+    await sleep(150);
+    check((await page.locator(overlay).count()) === 0, 'R should close the research screen it opened');
+    await page.keyboard.press('KeyR');
+    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    check((await page.locator(overlay).count()) === 0, 'Esc should close the research screen, and not open the menu');
+    // Other overlays are not the research screen: R and Esc leave the menu alone.
+    await page.locator('.bh-top button[aria-label="Menu"]').click();
+    await page.waitForSelector(`${overlay} button:has-text("Resume")`);
+    await page.keyboard.press('KeyR');
+    await page.keyboard.press('Escape');
+    await sleep(150);
+    check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tier`).count()) === 0, 'R and Esc must not touch the menu');
+    await page.locator(`${overlay} button`, { hasText: 'Resume' }).click();
 
     // ---- floaters pile up at high speed: they merge instead of overprinting
     const merged = await T(() => {
@@ -158,6 +215,28 @@ run(
       return t;
     });
     check(merged.length === 2 && merged.includes('3 rooms ready') && merged.includes('+12 ore'), `floaters should merge: ${JSON.stringify(merged)}`);
+
+    // ---- a haul: a floater for every piece, a toast only for one you clicked or a rare one
+    const hauls = await T(() => {
+      const W = window.__brinkhold;
+      W.floaters.length = 0;
+      const id = W.M.sides[0].coreId;
+      const toasts = () => [...document.querySelectorAll('.kit-toast')].map((t) => t.textContent).join(' | ');
+      const haul = (got, rare, ordered) => {
+        W.M.events.push({ t: 'salvage', side: 0, id, got, rare, ordered });
+        W.fast(0.1);
+        return toasts();
+      };
+      const auto = haul({ ore: 11 }, false, false);
+      const floated = W.floaters.some((f) => /\+11 ore/.test(f.text));
+      const clicked = haul({ ore: 22 }, false, true);
+      const rare = haul({ crystal: 33 }, true, true);
+      return { auto, floated, clicked, rare };
+    });
+    check(hauls.floated, 'an automatic catch should still show its floater');
+    check(!/\+11 ore/.test(hauls.auto), `an automatic common catch should not toast: ${hauls.auto}`);
+    check(/\+22 ore/.test(hauls.clicked), `a clicked piece should toast: ${hauls.clicked}`);
+    check(/\+33 crystal/.test(hauls.rare), `a rare piece should toast: ${hauls.rare}`);
 
     // ---- slow PC: the picture drops resolution, and the hook puts it back
     const q = await T(() => {
@@ -193,7 +272,55 @@ run(
       W.frame('home');
     });
 
+    // ---- a grapple's cable stays drawn while its hook is on screen, even with the arm itself far off the edge
+    for (const side of [0, 1]) {
+      const rig = await T((side) => {
+        const W = window.__brinkhold;
+        const B = W.B;
+        const F = W.M.sides[side];
+        W.setPaused(true);
+        let spot = null;
+        for (let r = B.SKY; r < B.GH && !spot; r++) for (let c = 0; c < B.GW && !spot; c++) if (B.checkPlace(F, 'grapple', c, r).ok) spot = { c, r };
+        if (!spot) return null;
+        const core = F.byId.get(F.coreId);
+        window.__stock = { ...core.inv }; // the rigged arm is free and demolishing it refunds half: put the stock back afterwards so the war below plays as before
+        const arm = B.addRoom(F, 'grapple', spot.c, spot.r);
+        const tip = B.muzzle(F, arm);
+        const dir = side === 0 ? 1 : -1;
+        const piece = { id: 9100 + side, side, kind: 'scrap', rare: false, x: tip.x + dir * 1000, y: tip.y - 30, vy: 0, drift: 0, phase: 0, loot: { ore: 5 }, snag: arm.id, by: side, age: 0 };
+        W.M.wreck.push(piece);
+        arm.snag = piece.id;
+        arm.snagDur = 6;
+        arm.snagT = 3; // the hook is out at the piece
+        W.look(piece.x, piece.y, 1);
+        return { arm: arm.id, piece: piece.id, x: piece.x, y: piece.y, far: tip.x };
+      }, side);
+      check(rig, `side ${side}: no place for a grapple arm`);
+      await sleep(250);
+      const seen = await T(([s, id]) => window.__brinkhold.drawn(s, id), [side, rig.arm]);
+      await shot(`cable-${side === 0 ? 'home' : 'enemy'}`);
+      check(seen, `side ${side}: the arm is 1000 px off screen but its hook is on screen, so the cable should still be drawn`);
+      await T((s) => window.__brinkhold.look(s === 0 ? window.__brinkhold.B.WORLD_W : 0, 300, 1), side); // the far end of the world
+      await sleep(250);
+      check(!(await T(([s, id]) => window.__brinkhold.drawn(s, id), [side, rig.arm])), `side ${side}: with neither the arm nor its hook in view it should be skipped`);
+      await T(([s, rig]) => {
+        const W = window.__brinkhold;
+        const F = W.M.sides[s];
+        const arm = F.byId.get(rig.arm);
+        W.M.wreck.splice(W.M.wreck.findIndex((p) => p.id === rig.piece), 1);
+        arm.snag = 0;
+        W.B.demolish(W.M, F, arm);
+        F.byId.get(F.coreId).inv = window.__stock;
+        W.frame('home');
+      }, [side, rig]);
+    }
+
     // ---- hand our hold to the autopilot and play into the war
+    // 22 simulated minutes on purpose, not the 34 it once was. Since the AI buys its first guns at 14-18 minutes, a
+    // 34-minute war is a real one (tried: we lose 3-5 rooms, and in 1 run of 2 every gun was shot away before the
+    // finish below, so nothing could win). 22 minutes is enough for both sides to fire (asserted) and for the save,
+    // return and victory flow below to run on a hold that still has guns. How the war balances is a ROADMAP item,
+    // not something this test judges.
     const war = await T(() => {
       const W = window.__brinkhold;
       W.B.autopilot(W.M, 0);
@@ -235,24 +362,42 @@ run(
     await shot('resumed');
 
     // ---- finish it: their core nearly gone, every gun on it
+    // This tests the victory path (the win, the best-time record, the results table), not the fight. So the loop below
+    // holds their core at 30 HP, wears their plates and reinforcement thin and keeps our shells topped up; with the
+    // enemy's own armour and repairs left alone, a stalemate (see the ROADMAP) would make this step flaky.
     const end = await T(() => {
       const W = window.__brinkhold;
       const A = W.M.sides[1];
       const F = W.M.sides[0];
       for (const r of F.rooms) if (W.B.ROOMS[r.type].cat === 'weapons') r.target = { room: A.coreId };
       // Hold their core at 30 HP (their crew would mend it) until a gun finishes it.
+      let steps = 0;
+      let byShell = false;
       for (let s = 0; s < 1200 && !W.M.over; s++) {
         const core = A.byId.get(A.coreId);
         if (core) core.hp = Math.min(core.hp, 30);
+        // Whether any of our guns is left to fire depends on how the 22-minute war went, and that depends on how many
+        // live frames the page got earlier (so on the machine's load): roughly one run in three ends with every gun shot
+        // away, uncrewed or stuck reloading, and 1200 s then change nothing (the old finish failed 3 of 14 runs under
+        // load and 2 of 5 alone). A working gun needs 3 to 6 minutes here (183 to 370 s measured, longer when loaded),
+        // so after 420 s a shell is dropped on their core through the same shot code a gun's shell takes. The win, the
+        // record and the results table are what is under test, and they still run for real.
+        if (s === 420 && core) {
+          const C = W.B.C;
+          W.M.shots.push({ id: W.M.nextShot++, side: 0, kind: 'shell', x: W.B.cellX(A, core.c) + C / 2, y: core.r * C + C / 2, tx: 0, ty: 0, vx: 0, vy: 0, dmg: 500, splash: 0, radius: 1, rockMul: 1, pen: 1, t: 0, life: 5 });
+          byShell = true;
+        }
         // Their armour plates would soak it all: wear them thin too, and keep our guns loaded.
         for (const r of A.rooms) if (r.type === 'plate') r.hp = Math.min(r.hp, 1);
         for (let i = 0; i < A.reinf.length; i++) if (A.reinf[i] > 1) A.reinf[i] = 1;
         for (const r of F.rooms) if (r.type === 'autocannon') r.inv.shells = Math.max(r.inv.shells || 0, 12);
         W.fast(1);
+        steps++;
       }
       const core = A.byId.get(A.coreId);
-      return { over: W.M.over, winner: W.M.winner, exposed: core ? W.B.exposedRoom(A, core) : null, coreHp: core && core.hp, autoCell: F.autoCell, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
+      return { steps, byShell, over: W.M.over, winner: W.M.winner, exposed: core ? W.B.exposedRoom(A, core) : null, coreHp: core && core.hp, autoCell: F.autoCell, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
     });
+    console.log(`[brinkhold] finish: ${end.steps} simulated seconds, ${end.byShell ? 'no gun could do it, so a shell was dropped on the core' : 'our guns did it'}`);
     check(end.over && end.winner === 0, `we should have won: ${JSON.stringify(end)}`);
     await page.waitForSelector(`${overlay} .bh-results`, { timeout: 6000 });
     await shot('victory');
