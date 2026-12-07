@@ -34,7 +34,8 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   for (const t of Object.keys(B.ROOMS)) {
     if (t === 'core') continue;
     const why = B.checkPlace(F, t, c, r).why || '';
-    check(!/beam|take (it|the)|remove|pull/i.test(why), `a ${t} over a beam was refused because of the beam: "${why}"`);
+    // A wide room can overlap the shaft's ladder, and "Take the ladder out first" is a fair refusal: only the beam must not be the reason.
+    check(!/beam|take it out|remove it|pull it/i.test(why), `a ${t} over a beam was refused because of the beam: "${why}"`);
   }
   const depotOver = B.checkPlace(F, 'depot', c, r);
   check(depotOver.ok || depotOver.why === 'Needs a floor of rock under it', `a depot over a beam should only ever be refused for its floor: "${depotOver.why}"`);

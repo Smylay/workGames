@@ -46,6 +46,8 @@ WorkGames.registerGame('brinkhold', {
       grapple: '#c9d2de', foundry: '#ff5a1f', shellworks: '#ffcf4a', missilefab: '#ff4a6a', depot: '#a9b3c4', repair: '#6bff9e',
       plate: '#8a929f', flak: '#ffe066', autocannon: '#ff7a4a', howitzer: '#ff9442', missile: '#ff4a6a', lance: '#7af0ff',
       lab: '#b48cff', breaker: '#ffb36b', ladder: '#c9a86a', beam: '#9aa6b4', reinforce: '#7f8c9c',
+      barracks: '#ffcf86', hydro: '#7dff9a', fogcol: '#5ec8ff', geoplant: '#ff7a2f', reactor: '#9fffe0',
+      vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -926,6 +928,280 @@ WorkGames.registerGame('brinkhold', {
           circle(t, px, py, 13);
           t.fill();
           lamp(t, px, py, acc, lit * (0.4 + 0.6 * ch_));
+          break;
+        }
+        // ---- the bunker rooms: bigger halls, drawn to scale with the room
+        case 'barracks': {
+          shellInside(t, x, y, w, hh);
+          const per = 6;
+          const bw = (w - 14) / per;
+          const tier = (hh - 22) / 2;
+          for (let row = 0; row < 2; row++) {
+            for (let k = 0; k < per; k++) {
+              const on = lit > 0.3 && hash(k + row * 7, Math.floor(time / 9) + x) > 0.3;
+              const bx = x + 7 + k * bw;
+              const by = y + 8 + row * (tier + 3);
+              t.fillStyle = '#23262c';
+              t.fillRect(bx, by, bw - 3, tier - 2);
+              t.fillStyle = on ? hexA(acc, 0.5 + 0.35 * lit) : '#2d3138';
+              t.fillRect(bx + 1, by + 2, bw - 5, tier - 6);
+              t.fillStyle = '#d7dbe2';
+              t.fillRect(bx + 1, by + 2, 4, 4);
+              if (on) glow(t, bx + bw / 2, by + tier / 2, 12, acc, 0.18);
+            }
+          }
+          t.fillStyle = '#3a414c';
+          t.fillRect(x + 6, y + hh - 7, w - 12, 2);
+          lamp(t, x + w / 2, y + hh - 11, '#ffcf86', lit);
+          break;
+        }
+        case 'hydro': {
+          shellInside(t, x, y, w, hh);
+          const n = 4;
+          const rw = (w - 16) / n;
+          for (let k = 0; k < n; k++) {
+            const rx = x + 8 + k * rw;
+            t.fillStyle = '#0b1810';
+            rr(t, rx, y + 7, rw - 6, hh - 14, 3);
+            t.fill();
+            t.strokeStyle = '#2f4a3a';
+            t.lineWidth = 1.5;
+            t.stroke();
+            t.fillStyle = hexA('#c58bff', 0.25 + 0.5 * lit); // the grow lamp
+            t.fillRect(rx + 4, y + 10, rw - 14, 2);
+            for (let lv = 0; lv < 3; lv++) {
+              const ly = y + 18 + lv * ((hh - 34) / 3);
+              t.fillStyle = hexA(acc, 0.22 + 0.5 * lit * (0.8 + 0.2 * Math.sin(time * 1.4 + k + lv)));
+              t.fillRect(rx + 4, ly + 6, rw - 14, 3);
+              for (let m = 0; m < 3; m++) {
+                t.beginPath();
+                t.ellipse(rx + 7 + m * ((rw - 20) / 2), ly + 6, 3.5, 3, 0, Math.PI, Math.PI * 2);
+                t.fillStyle = hexA(acc, 0.3 + 0.6 * lit);
+                t.fill();
+              }
+            }
+          }
+          glow(t, x + w / 2, y + hh / 2, w * 0.45, acc, 0.14 * lit);
+          break;
+        }
+        case 'fogcol': {
+          shellFace(t, x, y, w, hh);
+          t.strokeStyle = '#7b8796';
+          t.lineWidth = 1.5;
+          const teeth = 9;
+          for (let k = 0; k < teeth; k++) {
+            const yy = y + 7 + k * ((hh - 34) / (teeth - 1));
+            t.beginPath();
+            t.moveTo(x + w * 0.3, yy);
+            t.lineTo(x + w + 7, yy);
+            t.stroke();
+          }
+          t.fillStyle = '#0b1a24';
+          rr(t, x + 5, y + hh - 22, w * 0.55, 15, 2);
+          t.fill();
+          t.fillStyle = hexA(acc, 0.35 + 0.5 * lit);
+          t.fillRect(x + 7, y + hh - 18, (w * 0.55 - 4) * (0.4 + 0.5 * pulse), 8);
+          if (lit > 0.3) {
+            for (let d = 0; d < 3; d++) {
+              const dk = (time * 0.8 + d / 3) % 1;
+              t.fillStyle = hexA(acc, 1 - dk);
+              circle(t, x + w * 0.5, y + 30 + d * 20 + dk * 8, 1.6);
+              t.fill();
+            }
+          }
+          break;
+        }
+        case 'geoplant': {
+          shellInside(t, x, y, w, hh);
+          const heat = lit * (0.75 + 0.25 * Math.sin(time * 5));
+          t.fillStyle = '#1b0c07';
+          rr(t, x + 7, y + 9, w * 0.34, hh - 18, 3);
+          t.fill();
+          t.fillStyle = hexA('#ff6a24', 0.25 + 0.6 * heat);
+          rr(t, x + 10, y + 13, w * 0.34 - 6, hh - 26, 2);
+          t.fill();
+          glow(t, x + 7 + w * 0.17, y + hh / 2, 38, acc, 0.55 * heat);
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + w * 0.42, y + hh * 0.46, w * 0.14, 6);
+          const tx = x + w * 0.72;
+          const ty = y + hh * 0.5;
+          const R = Math.min(w * 0.2, hh * 0.34);
+          t.strokeStyle = '#8a94a3';
+          t.lineWidth = 2;
+          circle(t, tx, ty, R);
+          t.stroke();
+          const spin = time * (lit > 0.3 ? 4 * lit : 0);
+          t.beginPath();
+          for (let k = 0; k < 6; k++) {
+            t.moveTo(tx, ty);
+            t.lineTo(tx + Math.cos(spin + (k * Math.PI) / 3) * R * 0.9, ty + Math.sin(spin + (k * Math.PI) / 3) * R * 0.9);
+          }
+          t.stroke();
+          t.fillStyle = '#4a525e';
+          circle(t, tx, ty, 4);
+          t.fill();
+          break;
+        }
+        case 'reactor': {
+          shellInside(t, x, y, w, hh);
+          const cx = x + w / 2;
+          const cy = y + hh * 0.5;
+          const R = Math.min(w, hh) * 0.25;
+          glow(t, cx, cy, R * 3.4, acc, (0.3 + 0.35 * pulse) * lit);
+          t.fillStyle = '#061317';
+          circle(t, cx, cy, R + 7);
+          t.fill();
+          t.strokeStyle = acc;
+          t.lineWidth = 2;
+          t.stroke();
+          t.fillStyle = hexA(acc, 0.35 + 0.5 * pulse * lit);
+          circle(t, cx, cy, R * 0.75);
+          t.fill();
+          t.strokeStyle = hexA(acc, 0.5);
+          t.lineWidth = 1.5;
+          for (let k = 0; k < 8; k++) {
+            const a = time * 0.6 * lit + (k * Math.PI) / 4;
+            t.beginPath();
+            t.moveTo(cx + Math.cos(a) * (R + 9), cy + Math.sin(a) * (R + 9));
+            t.lineTo(cx + Math.cos(a) * (R + 14), cy + Math.sin(a) * (R + 14));
+            t.stroke();
+          }
+          t.fillStyle = '#4a525e';
+          for (let k = 0; k < 3; k++) t.fillRect(x + w * (0.25 + k * 0.25) - 2, y + 4, 4, hh * 0.18);
+          for (let k = 0; k < 4; k++) lamp(t, x + 12 + k * 8, y + hh - 9, '#ffb547', lit * (k === 2 ? 0.4 : 1));
+          break;
+        }
+        case 'vault': {
+          t.fillStyle = '#2b3037';
+          rr(t, x + 1, y + 1, w - 2, hh - 2, 4);
+          t.fill();
+          t.strokeStyle = '#4f5866';
+          t.lineWidth = 2;
+          t.stroke();
+          t.fillStyle = '#3a414c';
+          rr(t, x + 8, y + 9, w - 16, hh - 18, 8);
+          t.fill();
+          t.strokeStyle = '#6c7685';
+          t.lineWidth = 1.5;
+          t.stroke();
+          const cx = x + w / 2;
+          const cy = y + hh / 2;
+          const R = Math.min(w, hh) * 0.22;
+          t.strokeStyle = '#aab3c0';
+          t.lineWidth = 3;
+          circle(t, cx, cy, R);
+          t.stroke();
+          t.beginPath();
+          for (let k = 0; k < 4; k++) {
+            t.moveTo(cx - Math.cos(0.4 + (k * Math.PI) / 2) * R, cy - Math.sin(0.4 + (k * Math.PI) / 2) * R);
+            t.lineTo(cx + Math.cos(0.4 + (k * Math.PI) / 2) * R, cy + Math.sin(0.4 + (k * Math.PI) / 2) * R);
+          }
+          t.stroke();
+          t.fillStyle = '#6c7480';
+          for (const [px, py] of [[12, 13], [w - 12, 13], [12, hh - 13], [w - 12, hh - 13], [12, hh / 2], [w - 12, hh / 2]]) {
+            circle(t, x + px, y + py, 1.8);
+            t.fill();
+          }
+          lamp(t, x + w - 12, y + hh - 13, '#ffcf4a', 0.9);
+          break;
+        }
+        case 'smelter': {
+          shellInside(t, x, y, w, hh);
+          const heat = lit * (0.7 + 0.3 * Math.sin(time * 3.1));
+          for (let k = 0; k < 2; k++) {
+            const fx = x + 8 + k * w * 0.3;
+            const fw = w * 0.26;
+            t.fillStyle = '#26140e';
+            t.beginPath();
+            t.moveTo(fx, y + 14);
+            t.lineTo(fx + fw, y + 14);
+            t.lineTo(fx + fw - 4, y + hh - 22);
+            t.lineTo(fx + 4, y + hh - 22);
+            t.closePath();
+            t.fill();
+            t.fillStyle = hexA('#ff5a1f', 0.3 + 0.65 * heat);
+            t.fillRect(fx + 3, y + 15, fw - 6, 7);
+            glow(t, fx + fw / 2, y + 18, 30, acc, 0.5 * heat);
+          }
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 6, y + hh - 17, w - 12, 6);
+          const run = time * 16 * (lit > 0.3 ? lit : 0);
+          for (let k = 0; k < 7; k++) {
+            t.fillStyle = hexA('#ffb547', 0.35 + 0.4 * heat);
+            t.fillRect(x + 8 + ((k * 24 + run) % (w - 22)), y + hh - 16, 9, 4);
+          }
+          t.fillStyle = '#3b424d';
+          t.fillRect(x + w - 15, y + 4, 8, hh * 0.45);
+          break;
+        }
+        case 'armoury': {
+          shellInside(t, x, y, w, hh);
+          const per = 6;
+          const sw = (w * 0.56) / per;
+          for (let row = 0; row < 2; row++) {
+            t.fillStyle = '#2a2f37';
+            t.fillRect(x + 6, y + 8 + row * 20 + 14, w * 0.58, 3);
+            for (let k = 0; k < per; k++) {
+              const sx = x + 8 + k * sw;
+              const sy = y + 8 + row * 20;
+              t.fillStyle = '#8a94a3';
+              rr(t, sx, sy, sw - 3, 14, 2);
+              t.fill();
+              t.fillStyle = acc;
+              t.fillRect(sx, sy, sw - 3, 4);
+            }
+          }
+          const press = Math.max(0, Math.sin(time * 3 * (lit > 0.3 ? 1 : 0)));
+          t.fillStyle = '#5b6573';
+          t.fillRect(x + w * 0.76, y + 6, 12, 8 + press * 10);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + w * 0.68, y + hh - 15, w * 0.28, 5);
+          lamp(t, x + w - 9, y + 9, acc, lit);
+          break;
+        }
+        case 'institute': {
+          shellInside(t, x, y, w, hh);
+          const n = 3;
+          const sw = (w - 12) / n;
+          for (let k = 0; k < n; k++) {
+            const sx = x + 6 + k * sw;
+            t.fillStyle = '#0a0c12';
+            rr(t, sx, y + 8, sw - 5, 20, 2);
+            t.fill();
+            t.strokeStyle = hexA(acc, 0.3 + 0.6 * lit);
+            t.lineWidth = 1.2;
+            t.beginPath();
+            for (let m = 0; m < 6; m++) {
+              const px = sx + 3 + m * ((sw - 11) / 5);
+              const py = y + 24 - 12 * hash(m + k * 9, Math.floor(time / 2) + x);
+              if (m) t.lineTo(px, py);
+              else t.moveTo(px, py);
+            }
+            t.stroke();
+          }
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 6, y + hh - 11, w - 12, 4);
+          glow(t, x + w / 2, y + hh - 24, 22, acc, (0.3 + 0.3 * pulse) * lit);
+          t.fillStyle = hexA(acc, 0.4 + 0.5 * pulse * lit);
+          circle(t, x + w / 2, y + hh - 24, 6);
+          t.fill();
+          break;
+        }
+        case 'bulkhead': {
+          art(t, 'plate', x, y, w, hh, o);
+          t.strokeStyle = '#22262d';
+          t.lineWidth = 2;
+          for (const f of [1 / 3, 2 / 3]) {
+            t.beginPath();
+            t.moveTo(x + 2, y + hh * f);
+            t.lineTo(x + w - 2, y + hh * f);
+            t.stroke();
+            t.fillStyle = '#6c7480';
+            circle(t, x + 7, y + hh * f - 5, 1.6);
+            t.fill();
+            circle(t, x + w - 7, y + hh * f - 5, 1.6);
+            t.fill();
+          }
           break;
         }
         case 'ladder':
@@ -2663,7 +2939,7 @@ WorkGames.registerGame('brinkhold', {
         return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
       })));
       if (room.type === 'flak') parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
-      if (room.type === 'depot') parts.push(h('p', { class: 'bh-small' }, 'Adds 100 water and food, 200 ore, 250 alloy, 150 shells and 20 missiles and crystal to your limits.'));
+      if (s.store) parts.push(h('p', { class: 'bh-small' }, `Shelves for ${s.store} of anything. Every store raises the hold's limit by that much.`));
       if (s.cat === 'weapons') {
         parts.push(row('Damage', h('span', {}, `${s.dmg}${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s${s.pen > 1 ? `, pierces ${s.pen}` : ''}${s.splash ? ', splash' : ''}`)));
         if (s.ammo) for (const k in s.ammo) parts.push(row('Ammo', liveText(() => `${s.ammo[k]} a shot, ${Math.floor(F.stock[k])} in store`)));
@@ -2814,7 +3090,9 @@ WorkGames.registerGame('brinkhold', {
       powText.textContent = `${fmt1(dem)} / ${fmt1(sup)}`;
       for (const type of B.BUILDABLE) {
         const b = palBtns[type];
-        if (b) b.classList.toggle('is-poor', !canAfford(F, type));
+        if (!b) continue;
+        b.classList.toggle('is-poor', !canAfford(F, type));
+        b.classList.toggle('is-locked', (ROOMS[type].tier || 1) > F.tier);
       }
     }
     function renderHud() {
@@ -3593,9 +3871,9 @@ WorkGames.registerGame('brinkhold', {
     function showResearch() {
       if (!M) return;
       const F = F0();
-      const labs = F.rooms.filter((r) => r.type === 'lab' && r.built !== 0);
+      const labs = F.rooms.filter((r) => ROOMS[r.type].research && r.built !== 0); // labs and institutes
       let rate = 0;
-      for (const r of labs) if (r.status === 'researching') rate += ROOMS.lab.research * (r.eff || 0);
+      for (const r of labs) if (r.status === 'researching') rate += ROOMS[r.type].research * (r.eff || 0);
       const list = h('div', { class: 'bh-tiers' });
       for (const t of [1, 2, 3]) {
         const have = F.tier >= t;
@@ -3804,6 +4082,7 @@ WorkGames.registerGame('brinkhold', {
       t.setTransform(k, 0, 0, k, (104 - (s.w * C + extra) * k) / 2 + 2, (72 - s.h * C * k) / 2 + (type === 'grapple' ? 4 : 0));
       art(t, type, 0, 0, s.w * C, s.h * C, { t: 0.4, lit: 1, ang: -0.35, recoil: 0, charge: 0.7, loaded: true, hook: null });
       const b = h('button', { type: 'button', class: 'bh-pal', 'aria-pressed': 'false', 'data-type': type, onclick: () => chooseBuild(type) }, icon, h('span', { class: 'bh-pal__name' }, s.name), h('span', { class: 'bh-pal__cost' }, costNodes(s.cost)));
+      if ((s.tier || 1) > 1) b.dataset.tier = String(s.tier);
       b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && showTip(b, type), { signal });
       b.addEventListener('pointerleave', hideTip, { signal });
       palBtns[type] = b;
