@@ -1120,3 +1120,10 @@
   line-height: 1.4;
   color: #aeb8c4;
 }
+
+.bh-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}

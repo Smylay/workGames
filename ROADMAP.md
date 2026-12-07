@@ -87,13 +87,13 @@ Done:
 - [x] Buried core: starts under rock near the top corner on the chasm side (5 cells Easy, 3 Normal, 2 Hard). Shells must blast through the cover first; the AI reinforces its cover rock; hall, shaft and crew arrival follow it
 - [x] Wreckage rising from the valley: pieces drift across the chasm, grapples catch common ones in reach on their own, rare ones (crystal pods, hull plates) are clicked to send a hook, the AI does the same after a reaction delay by difficulty
 - [x] Room panel (crew at work, stock, beams behind with a confirmed pull-out), research screen (tier progress and unlocks, `R`), structure view (`G`: held and cracking ceilings, grounded beams), placement hints limited to spots the crew can walk to, merged "ready" and "+N" labels at speed
-- [x] Adaptive sharpness: the canvas drops resolution (down to 0.4×) when the frame rate sags below about 42 fps and sharpens again when the PC keeps up. Late-game frame time is canvas fill, not script (about 1–2 ms of script per frame at minute 60)
+- [x] Frame rate: the sky and far walls are baked once the camera sits still, the vignette is a CSS overlay, and fog, lamps, rooms, crew, beams, ladders, cracks and particles outside the view are skipped. On top of that, adaptive sharpness drops the canvas resolution (down to 0.4×) when the frame rate sags below about 42 fps and sharpens again when the PC keeps up. Measured on a 60-minute state with the CPU throttled 4×: idle 13 → 20 fps at full resolution, and about 42 fps at the lowest step (was 35)
 
 To do:
 
 - [ ] **AI pacing, partly fixed.** AI-vs-AI on Normal, 6 seeds, 80 min: first guns now at 14–18 min (target 12–15), tier 2 at 10–22 min (target 20), tier 3 at 43–78 min (target 35), and only 2 of 6 matches ended (at 70 and 78 min); the rest stalemate with cores at 4,100–5,000 HP. Still missing: more cliff-face slots (1×1 face rooms need a ladder to be reachable), something that breaks a stalemate, and holds that starve when food sits in a part of the hold cut off by war damage. Easy AI builds no grapples by 30 min.
 - [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only. The buried core's cover depth, wreckage supply and AI reaction delays are all unplayed.
-- [ ] **Draw cost.** Per frame the late game issues about 3,500 canvas rects and 250 image blits. Baking the static rock and beams into a cached layer would cut that. The adaptive sharpness covers slow PCs for now.
+- [ ] **Draw cost, what is left.** At 4× throttle a full-resolution frame is still about 50 ms idle and 68 ms while panning, so a very slow PC leans on the adaptive sharpness. The big remaining items are the baked-rock blit, per-frame room art (about 25% of the fortress pass) and the backdrop, which is redrawn every frame while the camera moves.
 - [ ] Sound: guns, impacts, digging.
 
 ## New games

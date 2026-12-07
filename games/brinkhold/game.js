@@ -98,6 +98,7 @@ WorkGames.registerGame('brinkhold', {
     // ================================================================ DOM
     const ui = h('div', { class: 'bh' });
     const canvas = h('canvas', { class: 'bh-canvas' });
+    const vignette = h('div', { class: 'bh-vignette' }); // a CSS overlay: the screen-wide gradient is the GPU's job, not the canvas's
     const g = canvas.getContext('2d');
 
     const warLabel = h('span', { class: 'bh-war__label' }, 'Ceasefire');
@@ -173,7 +174,7 @@ WorkGames.registerGame('brinkhold', {
       panelBody,
     );
 
-    ui.append(canvas, topBar, mini, panel, banner, pausedTag, hint, tip);
+    ui.append(canvas, vignette, topBar, mini, panel, banner, pausedTag, hint, tip);
     root.append(ui);
     const overlay = kit.overlay(root);
     overlay.el.classList.add('bh-overlay');
@@ -234,6 +235,9 @@ WorkGames.registerGame('brinkhold', {
       ch = Math.max(1, ui.clientHeight);
       canvas.width = Math.round(cw * dpr);
       canvas.height = Math.round(ch * dpr);
+      const vi = Math.round(Math.min(cw, ch) * 0.35);
+      const vo = Math.round(Math.max(cw, ch) * 0.75);
+      vignette.style.background = `radial-gradient(circle ${vo}px at 50% 50%, rgba(0,0,0,0) ${vi}px, rgba(0,0,0,0.5) ${vo}px)`;
       clampCam();
     }
     const ro = new ResizeObserver(resize);
@@ -1479,12 +1483,22 @@ WorkGames.registerGame('brinkhold', {
     }
 
     // ================================================================ drawing
-    function drawBackdrop() {
+    // The sky, sun and far walls only change when the camera moves, so once it has sat still for a few frames
+    // they are drawn once into an offscreen picture and blitted. Only the blinking lights stay live.
+    // What the camera sees, in world units and (per fortress, in its own mirrored frame) in cells. The draw loops skip
+    // everything outside it: a late-game hold has hundreds of rooms, beams and crew, and the screen shows a slice.
+    let cull = { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
+    let fv = { x0: -1e9, x1: 1e9, y0: -1e9, y1: 1e9, c0: 0, c1: GW - 1, r0: 0, r1: GH - 1 };
+    const seen = (x, y, w, h, m = 80) => x + w + m >= fv.x0 && x - m <= fv.x1 && y + h + m >= fv.y0 && y - m <= fv.y1;
+    let bdCache = null;
+    let bdKey = '';
+    let bdStill = 0;
+    function drawBackdropStatic(t) {
       const Y = (wy) => (wy - cam.y) * cam.z + ch / 2;
       const y0 = Y(-1200);
       const y1 = Y(BOTTOM_Y + 600);
       const f = (wy) => clamp((wy + 1200) / (BOTTOM_Y + 1800), 0, 1);
-      const gr = g.createLinearGradient(0, y0, 0, Math.max(y0 + 1, y1));
+      const gr = t.createLinearGradient(0, y0, 0, Math.max(y0 + 1, y1));
       gr.addColorStop(0, '#050408');
       gr.addColorStop(f(-300), '#120a0f');
       gr.addColorStop(f(GROUND_Y - 140), '#2c1314');
@@ -1492,54 +1506,95 @@ WorkGames.registerGame('brinkhold', {
       gr.addColorStop(f(GROUND_Y + 260), '#1e100f');
       gr.addColorStop(f(BOTTOM_Y - 200), '#0a0709');
       gr.addColorStop(1, '#030204');
-      g.fillStyle = gr;
-      g.fillRect(0, 0, cw, ch);
+      t.fillStyle = gr;
+      t.fillRect(0, 0, cw, ch);
       // A sick sun behind the smog
       const sp = 0.06;
       const sx = (WORLD_W * 0.62 - (far.mid + (cam.x - far.mid) * sp)) * cam.z * 0.6 + cw / 2;
       const sy = (-420 - (GROUND_Y + (cam.y - GROUND_Y) * sp)) * cam.z * 0.6 + ch / 2;
-      glow(g, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
-      g.fillStyle = 'rgba(255,150,120,0.18)';
-      circle(g, sx, sy, 34 * cam.z);
-      g.fill();
+      glow(t, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
+      t.fillStyle = 'rgba(255,150,120,0.18)';
+      circle(t, sx, sy, 34 * cam.z);
+      t.fill();
       // Far walls
       for (const L of far.layers) {
         const zl = cam.z * L.zk;
         const lx = far.mid + (cam.x - far.mid) * L.p;
         const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
-        g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
-        g.fillStyle = L.col;
-        g.fill(L.path);
+        t.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+        t.fillStyle = L.col;
+        t.fill(L.path);
         if (L.bridge) {
-          g.fillStyle = '#1a1316';
-          g.fill(L.bridge.path);
-          g.strokeStyle = 'rgba(40,30,34,0.9)';
-          g.lineWidth = 2;
-          g.beginPath();
-          g.moveTo(L.bridge.x1, L.bridge.by + 14);
-          g.quadraticCurveTo(L.bridge.x1 + 40, L.bridge.by + 220, L.bridge.x1 + 10, L.bridge.by + 420);
-          g.moveTo(L.bridge.x2, L.bridge.by + 20);
-          g.quadraticCurveTo(L.bridge.x2 - 30, L.bridge.by + 160, L.bridge.x2 - 6, L.bridge.by + 300);
-          g.stroke();
+          t.fillStyle = '#1a1316';
+          t.fill(L.bridge.path);
+          t.strokeStyle = 'rgba(40,30,34,0.9)';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.moveTo(L.bridge.x1, L.bridge.by + 14);
+          t.quadraticCurveTo(L.bridge.x1 + 40, L.bridge.by + 220, L.bridge.x1 + 10, L.bridge.by + 420);
+          t.moveTo(L.bridge.x2, L.bridge.by + 20);
+          t.quadraticCurveTo(L.bridge.x2 - 30, L.bridge.by + 160, L.bridge.x2 - 6, L.bridge.by + 300);
+          t.stroke();
         }
-        const now = performance.now() / 1000;
         for (const l of L.lights) {
-          const on = !l.blink || Math.sin(now * (1.5 + l.r * 2) + l.r * 20) > 0.3;
-          if (!on) continue;
-          g.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
-          g.fillRect(l.x - 2, l.y - 2, 4, 4);
-          if (l.blink) glow(g, l.x, l.y, 16, '#ff3b3b', 0.5);
+          if (l.blink) continue;
+          t.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
+          t.fillRect(l.x - 2, l.y - 2, 4, 4);
         }
       }
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      t.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Smog haze over the horizon
       const hy = Y(GROUND_Y);
-      const haze = g.createLinearGradient(0, hy - 260 * cam.z, 0, hy + 340 * cam.z);
+      const haze = t.createLinearGradient(0, hy - 260 * cam.z, 0, hy + 340 * cam.z);
       haze.addColorStop(0, 'rgba(90,40,34,0)');
       haze.addColorStop(0.45, 'rgba(90,40,34,0.22)');
       haze.addColorStop(1, 'rgba(40,20,20,0)');
-      g.fillStyle = haze;
-      g.fillRect(0, hy - 260 * cam.z, cw, 600 * cam.z);
+      t.fillStyle = haze;
+      t.fillRect(0, hy - 260 * cam.z, cw, 600 * cam.z);
+    }
+    function drawBackdrop() {
+      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}`;
+      if (key !== bdKey) {
+        bdKey = key;
+        bdStill = 0;
+        bdCache = null;
+      } else bdStill++;
+      if (bdCache) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(bdCache, 0, 0);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else if (bdStill >= 3) {
+        // Still for three frames: bake it (this frame's draw goes to the picture, then the picture to the screen).
+        bdCache = document.createElement('canvas');
+        bdCache.width = canvas.width;
+        bdCache.height = canvas.height;
+        const t = bdCache.getContext('2d');
+        t.setTransform(dpr, 0, 0, dpr, 0, 0);
+        drawBackdropStatic(t);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.drawImage(bdCache, 0, 0);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      } else drawBackdropStatic(g); // the camera is moving: straight onto the screen as before
+      // Blinking lights on the far walls
+      const now = performance.now() / 1000;
+      for (const L of far.layers) {
+        let setup = false;
+        for (const l of L.lights) {
+          if (!l.blink) continue;
+          if (!(Math.sin(now * (1.5 + l.r * 2) + l.r * 20) > 0.3)) continue;
+          if (!setup) {
+            const zl = cam.z * L.zk;
+            const lx = far.mid + (cam.x - far.mid) * L.p;
+            const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
+            g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+            setup = true;
+          }
+          g.fillStyle = hexA(L.light, 0.35 + l.r * 0.4);
+          g.fillRect(l.x - 2, l.y - 2, 4, 4);
+          glow(g, l.x, l.y, 16, '#ff3b3b', 0.5);
+        }
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     function worldTransform() {
       const jx = shake ? (Math.random() - 0.5) * shake * 8 : 0;
@@ -1547,9 +1602,14 @@ WorkGames.registerGame('brinkhold', {
       g.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * (cw / 2 - cam.x * cam.z + jx), dpr * (ch / 2 - cam.y * cam.z + jy));
     }
     function drawFog(front) {
+      const vx0 = cam.x - cw / 2 / cam.z - 80;
+      const vx1 = cam.x + cw / 2 / cam.z + 80;
+      const vy0 = cam.y - ch / 2 / cam.z - 80;
+      const vy1 = cam.y + ch / 2 / cam.z + 80;
       for (let k = 0; k < fogs.length; k++) {
         if ((k % 3 === 0) !== front) continue;
         const f = fogs[k];
+        if (f.x + f.r * 1.6 < vx0 || f.x - f.r * 1.6 > vx1 || f.y + f.r * 0.5 < vy0 || f.y - f.r * 0.5 > vy1) continue;
         g.globalAlpha = f.a * (front ? 0.7 : 1);
         g.drawImage(fogSprite, f.x - f.r * 1.6, f.y - f.r * 0.5, f.r * 3.2, f.r);
       }
@@ -1558,6 +1618,18 @@ WorkGames.registerGame('brinkhold', {
     function drawFortress(F) {
       g.save();
       if (F.side === 1) g.transform(-1, 0, 0, 1, WORLD_W, 0);
+      const lx0 = F.side === 1 ? WORLD_W - cull.x1 : cull.x0;
+      const lx1 = F.side === 1 ? WORLD_W - cull.x0 : cull.x1;
+      fv = {
+        x0: lx0,
+        x1: lx1,
+        y0: cull.y0,
+        y1: cull.y1,
+        c0: clamp(Math.floor(lx0 / C) - 1, 0, GW - 1),
+        c1: clamp(Math.floor(lx1 / C) + 1, 0, GW - 1),
+        r0: clamp(Math.floor(cull.y0 / C) - 1, 0, GH - 1),
+        r1: clamp(Math.floor(cull.y1 / C) + 1, 0, GH - 1),
+      };
       g.fillStyle = rockPat;
       g.fillRect(-3000, GROUND_Y, 3000, BOTTOM_Y - GROUND_Y + 4000);
       g.fillRect(0, BOTTOM_Y, F.face[ROCK - 1] * C, 4000);
@@ -1570,6 +1642,7 @@ WorkGames.registerGame('brinkhold', {
       g.drawImage(bk.cv, 0, 0);
       const now = performance.now() / 1000;
       for (const l of bk.lamps) {
+        if (!seen(l.x, l.y, 0, 0, 30)) continue;
         const a = 0.55 + 0.25 * Math.sin(now * 2 + l.f * 30) * (l.f < 0.15 ? 1 : 0.2);
         g.fillStyle = '#ffcf7a';
         g.fillRect(l.x - 2, l.y - 1, 4, 2);
@@ -1578,13 +1651,12 @@ WorkGames.registerGame('brinkhold', {
       // Damaged rock
       g.strokeStyle = 'rgba(0,0,0,0.65)';
       g.lineWidth = 1.5;
-      for (let i = 0; i < GW * GH; i++) {
+      for (let r = fv.r0; r <= fv.r1; r++) for (let c = fv.c0; c <= fv.c1; c++) {
+        const i = r * GW + c;
         if (F.kind[i] !== STONE) continue;
         const max = F.vein[i] ? 70 : 50;
         const dmg = 1 - F.rockHp[i] / max;
         if (dmg < 0.05) continue;
-        const c = i % GW;
-        const r = (i / GW) | 0;
         const n = 1 + Math.floor(dmg * 4);
         g.beginPath();
         for (let k = 0; k < n; k++) {
@@ -1636,9 +1708,10 @@ WorkGames.registerGame('brinkhold', {
         }
         g.setLineDash([]);
       }
-      for (const room of F.rooms) drawRoom(F, room);
+      for (const room of F.rooms) if (seen(room.c * C, room.r * C, room.w * C, room.h * C, 200)) drawRoom(F, room);
       // A beam behind a room shows only its brackets over the room's wall.
       for (const room of F.rooms) {
+        if (!seen(room.c * C, room.r * C, room.w * C, room.h * C, 40)) continue;
         for (let y = room.r; y < room.r + room.h; y++) {
           for (let x = room.c; x < room.c + room.w; x++) {
             const i = y * GW + x;
@@ -1647,7 +1720,7 @@ WorkGames.registerGame('brinkhold', {
         }
       }
       if (showStruct && F.side === 0) drawStructView(F);
-      for (const cr of F.crew) drawCrew(g, cr, F.side);
+      for (const cr of F.crew) if (seen(cr.x * C, cr.y * C, 0, 0, 40)) drawCrew(g, cr, F.side);
       // Repair drones
       for (const room of F.rooms) {
         if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
@@ -1666,8 +1739,8 @@ WorkGames.registerGame('brinkhold', {
     /** Structure view, drawn over the rooms: every ceiling green where it holds, orange where it will crack, and the beams that stand on something. */
     function drawStructView(F) {
       const pulse = 0.5 + 0.5 * Math.sin(M.time * 6);
-      for (let r = 1; r < GH; r++) {
-        for (let c = 0; c < GW; c++) {
+      for (let r = Math.max(1, fv.r0); r <= fv.r1; r++) {
+        for (let c = fv.c0; c <= fv.c1; c++) {
           const i = r * GW + c;
           const f = F.fix[i];
           if (F.kind[i] === OPEN && B.isRockK(F.kind[i - GW])) {
@@ -1689,9 +1762,8 @@ WorkGames.registerGame('brinkhold', {
       const N = GW * GH;
       const rmax = B.reinfMax(F);
       const pulse = 0.5 + 0.5 * Math.sin(M.time * 8);
-      for (let i = 0; i < N; i++) {
-        const c = i % GW;
-        const r = (i / GW) | 0;
+      for (let r = fv.r0; r <= fv.r1; r++) for (let c = fv.c0; c <= fv.c1; c++) {
+        const i = r * GW + c;
         const x = c * C;
         const y = r * C;
         const f = F.fix[i];
@@ -1893,6 +1965,7 @@ WorkGames.registerGame('brinkhold', {
     }
     function drawParts() {
       for (const p of fx.parts) {
+        if (p.x < cull.x0 - 60 || p.x > cull.x1 + 60 || p.y < cull.y0 - 60 || p.y > cull.y1 + 60) continue;
         const k = p.life / p.max;
         if (p.kind === 'flash') glow(g, p.x, p.y, p.size * (1.3 - k * 0.3), p.color, k);
         else if (p.kind === 'spark') {
@@ -2177,12 +2250,6 @@ WorkGames.registerGame('brinkhold', {
           g.fillRect(x, y, a.s * 1.4, a.s);
         }
       }
-      // Vignette
-      const vg = g.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(0,0,0,0.5)');
-      g.fillStyle = vg;
-      g.fillRect(0, 0, cw, ch);
     }
     function draw() {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2193,6 +2260,7 @@ WorkGames.registerGame('brinkhold', {
       const a = toWorld(0, 0);
       const b = toWorld(cw, ch);
       const v = { x0: a.x - 50, y0: a.y - 50, x1: b.x + 50, y1: b.y + 50 };
+      cull = v;
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
       drawWreck();
