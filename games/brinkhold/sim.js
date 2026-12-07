@@ -96,6 +96,22 @@
     breaker: { name: 'Rock Breaker', cat: 'weapons', tier: 3, w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 4, reload: 12, mag: { shells: 24 }, ammo: { shells: 6 }, shot: 'breaker', dmg: 45, splash: 0.8, radius: 2, rockMul: 5, spread: 0.018, speed: 430, cost: { alloy: 220, crystal: 6 }, work: 34, text: 'A siege mortar that shatters rock and beams: bring their halls down on them.' },
     lance: { name: 'Ion Lance', cat: 'weapons', tier: 3, w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 14, reload: 11, shot: 'beam', dmg: 170, pen: 4, spread: 0.004, cost: { alloy: 260, crystal: 10 }, work: 38, text: 'A beam that burns through four cells. No ammo, but hungry for power.' },
   };
+  // The bunker rooms: wider and taller than the first nineteen, so a hold has a few big halls and not only closets.
+  // A hall dug into rock is held up by rock within SPAN cells either side, which is exactly four cells wide: a
+  // 4x2 room needs no prop, anything wider needs a beam behind it. The AI builds the 4x2 and 3x2 ones; its galleries
+  // are two rows high, so it leaves the tall ones (1x3, 2x3, 3x3) to you.
+  Object.assign(ROOMS, {
+    barracks: { name: 'Barracks', cat: 'life', tier: 1, w: 4, h: 2, mount: 'inside', hp: 340, crew: 0, power: 2, beds: 12, cost: { alloy: 110 }, work: 26, text: 'Twelve bunks in one long hall. Four cells wide: rock or a beam must stand within two cells of each end.' },
+    hydro: { name: 'Hydroponics Hall', cat: 'life', tier: 2, w: 4, h: 2, mount: 'inside', hp: 300, crew: 2, power: 3, in: { water: 0.12 }, out: { food: 0.6 }, cost: { alloy: 150 }, work: 30, text: 'Racks of fungus under lamps: the food of over three Fungus Vats for two hands instead of three.' },
+    fogcol: { name: 'Fog Column', cat: 'life', tier: 1, w: 1, h: 3, mount: 'face', hp: 140, crew: 1, power: 2, out: { water: 0.85 }, cost: { alloy: 80 }, work: 18, text: 'A tall comb on the cliff face that drinks the fog: the water of nearly three Mist Condensers for one hand.' },
+    geoplant: { name: 'Geothermal Plant', cat: 'life', tier: 2, w: 3, h: 2, mount: 'inside', deep: true, hp: 320, crew: 2, power: 0, gen: 16, genDepth: 0.3, cost: { alloy: 140 }, work: 28, text: 'A turbine hall over a deep heat well: the power of three Geotherm Taps for two hands.' },
+    reactor: { name: 'Deep Reactor', cat: 'life', tier: 3, w: 3, h: 3, mount: 'inside', deep: true, hp: 420, armour: 3, crew: 3, power: 0, gen: 36, genDepth: 0.3, cost: { alloy: 300, crystal: 8 }, work: 44, text: 'A sealed reactor hall bored into the deepest rock, three rows tall. The most power a hold can make in one room.' },
+    vault: { name: 'Vault', cat: 'industry', tier: 1, w: 2, h: 3, mount: 'inside', hp: 560, armour: 5, crew: 0, power: 0, store: 800, cost: { alloy: 110 }, work: 30, text: 'A tall armoured strongroom for 800 of anything. It takes a lot to crack and needs no crew.' },
+    smelter: { name: 'Smelter Hall', cat: 'industry', tier: 2, w: 4, h: 2, mount: 'inside', hp: 320, crew: 2, power: 7, in: { ore: 1.8 }, out: { alloy: 1.8 }, buf: 40, cost: { alloy: 200 }, work: 36, text: 'A furnace hall that smelts as much as three Foundries with two hands and less power. It eats ore fast: put it beside the mines.' },
+    armoury: { name: 'Armoury', cat: 'industry', tier: 2, w: 3, h: 2, mount: 'inside', hp: 300, armour: 2, crew: 2, power: 4, in: { alloy: 0.3 }, out: { shells: 1 }, buf: 40, cost: { alloy: 170 }, work: 32, text: 'Presses shells at two and a half times a Shell Works, for two hands.' },
+    institute: { name: 'Research Institute', cat: 'industry', tier: 2, w: 3, h: 2, mount: 'inside', hp: 300, crew: 2, power: 7, research: 4.2, cost: { alloy: 230 }, work: 36, text: 'Works out the next tier nearly three times as fast as a Research Lab. Burns crystal like one.' },
+    bulkhead: { name: 'Bulkhead', cat: 'defence', tier: 1, w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
+  });
   // Fixtures go in a single open cell; reinforcement goes on rock.
   const FIX = {
     ladder: { name: 'Ladder', cat: 'structure', tier: 1, hp: 60, cost: { alloy: 4 }, work: 3, text: 'Crew can only climb on ladders. Drag to lay a run.' },
@@ -104,7 +120,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'condenser', 'farm', 'quarters', 'depot', 'plate', 'foundry', 'mine', 'grapple', 'shellworks', 'lab', 'missilefab', 'flak', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
@@ -443,7 +459,7 @@
     const rid = F.roomAt[i];
     if (rid) {
       const room = F.byId.get(rid);
-      if (room.type === 'plate') return false;
+      if (ROOMS[room.type].mount === 'clad') return false; // armour is no floor
       return r === room.r + room.h - 1; // a room's floor
     }
     if (F.fix[i] === LADDER) return true;
@@ -525,6 +541,8 @@
     if (c < GW - 1 && F.node[i + 1]) out.push(i + 1);
     if (r > 0 && F.node[i - GW]) out.push(i - GW);
     if (r < GH - 1 && F.node[i + GW]) out.push(i + GW);
+    // Overhead: a digger reaches one open cell above their head, which is what a room three cells tall needs in a two-high hall.
+    if (r < GH - 2 && F.node[i + 2 * GW] && !isRockK(F.kind[i + GW]) && !F.roomAt[i + GW]) out.push(i + 2 * GW);
     return out;
   }
   /** Floor cells of a room, where its crew stand. */
@@ -533,7 +551,7 @@
     const out = [];
     const r = room.r + room.h - 1;
     for (let x = room.c; x < room.c + room.w; x++) if (F.node[idx(x, r)]) out.push(idx(x, r));
-    if (!out.length && room.type === 'plate') return reachFor(F, idx(room.c, room.r));
+    if (!out.length && ROOMS[room.type].mount === 'clad') return reachFor(F, idx(room.c, room.r));
     return out;
   }
   function nearest(f, cells) {
@@ -839,7 +857,7 @@
     if (s.store) return s.store - invTotal(room) - (arriving || !room.inc ? 0 : sumOf(room.inc));
     if (s.mag && s.mag[k] != null) return s.mag[k] - (room.inv[k] || 0) - inc;
     if (s.in && s.in[k] != null) return inBuf(s, k) * 1.3 - (room.inv[k] || 0) - inc;
-    if (room.type === 'lab' && k === 'crystal') return 8 - (room.inv[k] || 0) - inc;
+    if (s.research && k === 'crystal') return 8 - (room.inv[k] || 0) - inc;
     return 0;
   }
   function sumOf(o) {
@@ -923,7 +941,7 @@
     }
     return false;
   }
-  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, autocannon: 2.5, howitzer: 2.5, missile: 2.5, breaker: 2.5, lance: 2.5, mine: 3, foundry: 3.5, lab: 4, shellworks: 4.5, grapple: 5, missilefab: 6 };
+  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, autocannon: 2.5, howitzer: 2.5, missile: 2.5, breaker: 2.5, lance: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
 
   function buildTasks(M, F) {
     walkGraph(F);
@@ -1071,7 +1089,7 @@
             if (have < buf * 0.6) requests.push({ room: room.id, item: it, need: Math.ceil(buf - have), prio: have < 1 ? 470 : 450, at });
           }
         }
-        if (room.type === 'lab' && F.tier === 2) {
+        if (s.research && F.tier === 2) {
           const want = 5 - (room.inv.crystal || 0) - (room.inc.crystal || 0);
           if (want >= 1) requests.push({ room: room.id, item: 'crystal', need: Math.ceil(want), prio: 440, at });
         }
@@ -1090,8 +1108,8 @@
         }
       }
       if (room.hp < s.hp * 0.85) repairs.push({ key: `r${room.id}`, room: room.id, what: 'room', stands: room.stands, prio: room.type === 'core' ? 660 : s.cat === 'weapons' ? 520 : 420, missing: s.hp - room.hp });
-      if ((room.inv.water || 0) >= 1 && (s.store || room.type === 'condenser')) water.push(room);
-      if ((room.inv.food || 0) >= 1 && (s.store || room.type === 'farm')) food.push(room);
+      if ((room.inv.water || 0) >= 1 && (s.store || (s.out && s.out.water))) water.push(room);
+      if ((room.inv.food || 0) >= 1 && (s.store || (s.out && s.out.food))) food.push(room);
     }
     const rmax = reinfMax(F);
     for (let i = 0; i < N; i++) {
@@ -1126,17 +1144,20 @@
       if (s.cat === 'weapons' || room.type === 'flak') {
         if (M.ceasefire > 45) continue;
       }
-      if (room.type === 'lab' && F.tier >= 3) continue;
+      if (s.research && F.tier >= 3) continue; // nothing left to research
       if (room.type === 'grapple' && !canSee(F, room)) continue;
       want.push(room);
     }
     // Water and food come first only while they are short; a full larder lets the works have the hands.
     const t = F.totals || {};
     const need = (k) => ((t[k] || 0) < 25 ? -1 : (t[k] || 0) < 70 ? 1.5 : 6.5);
-    const pri = (room) => (room.type === 'condenser' ? need('water') : room.type === 'farm' ? need('food') : POST_PRI[room.type] ?? 9);
-    // Geotherm taps get hands only as the rooms being staffed need their power.
-    const geos = want.filter((r) => r.type === 'geo').sort((a, b) => genOf(b) - genOf(a));
-    const rest = want.filter((r) => r.type !== 'geo').sort((a, b) => pri(a) - pri(b) || a.id - b.id);
+    const pri = (room) => {
+      const o = ROOMS[room.type].out;
+      return o && o.water ? need('water') : o && o.food ? need('food') : POST_PRI[room.type] ?? 9;
+    };
+    // Power rooms (geotherm taps, plants, reactors) get hands only as the rooms being staffed need their power.
+    const geos = want.filter((r) => ROOMS[r.type].gen).sort((a, b) => genOf(b) - genOf(a));
+    const rest = want.filter((r) => !ROOMS[r.type].gen).sort((a, b) => pri(a) - pri(b) || a.id - b.id);
     const core = F.byId.get(F.coreId);
     let supply = core ? ROOMS.core.gen : 0;
     let demand = 0;
@@ -1144,10 +1165,12 @@
     for (const room of rest) {
       if (room4 <= 0) break;
       const s = ROOMS[room.type];
-      while (s.power && supply < demand + s.power && geos.length && room4 > 1) {
+      // A generator takes all the hands it needs (a plant two, a reactor three), not just one: half a crew is half the power.
+      while (s.power && supply < demand + s.power && geos.length && room4 > ROOMS[geos[0].type].crew) {
         const g = geos.shift();
-        open.set(g.id, 1);
-        room4--;
+        const k = ROOMS[g.type].crew;
+        open.set(g.id, k);
+        room4 -= k;
         supply += genOf(g);
       }
       const k = Math.min(s.crew, room4);
@@ -1833,7 +1856,7 @@
     if (!room.built) return 0;
     if (s.in && s.in[k] != null) return 2;
     if (s.mag && s.mag[k] != null) return 2;
-    if (room.type === 'lab' && k === 'crystal') return 2;
+    if (s.research && k === 'crystal') return 2;
     if (s.store && !stockFull(F, k)) return 1;
     return 0;
   }
@@ -2810,13 +2833,13 @@
         for (let x = c; x < c + s.w; x++) if (f.dist[idx(x, g + 1)] >= 0) reach = true;
         if (!reach) continue;
         let score = Math.abs(c - S) * 0.6 + k * 1.2;
-        if (type === 'geo') score -= k * 3;
+        if (s.gen) score -= k * 3;
         if (type === 'mine') {
           let v = 0;
           for (const [x, y] of around(c, r, s.w, s.h)) if (inGrid(x, y) && F.kind[idx(x, y)] === STONE && F.vein[idx(x, y)] === 1) v++;
           score -= v * 4;
         }
-        if (type === 'quarters' || type === 'depot') score -= k * 0.6;
+        if (s.beds || s.store) score -= k * 0.6;
         // Next to the rooms it trades with, so goods pass through the wall instead of being carried.
         const likes = LIKES[type];
         if (likes) {
@@ -2836,8 +2859,10 @@
   }
   const LIKES = {
     mine: { foundry: 7, depot: 3 },
-    foundry: { mine: 7, shellworks: 4, depot: 4, missilefab: 3 },
+    foundry: { mine: 7, shellworks: 4, armoury: 4, depot: 4, missilefab: 3 },
     shellworks: { foundry: 5, depot: 3 },
+    armoury: { foundry: 5, depot: 3 },
+    barracks: { farm: 1, depot: 1 },
     missilefab: { foundry: 4, depot: 2 },
     depot: { foundry: 3, mine: 3, shellworks: 3, farm: 2 },
     farm: { depot: 2, quarters: 1 },
@@ -2977,7 +3002,9 @@
     for (const p of F.plans) if (ROOMS[p.type]) add(p.type, p.r);
     // Survival and the heart of the economy.
     if (!cnt('foundry') && ok('foundry')) return 'foundry';
-    if (supply - demand < 1.5 && ok('geo')) return 'geo';
+    // From tier 2, with alloy to spare, the bigger bunker rooms: a plant for power, a barracks for beds, an armoury for shells.
+    const big = (type, alloy) => F.tier >= 2 && (t.alloy || 0) >= alloy && ok(type);
+    if (supply - demand < 1.5 && ok('geo')) return big('geoplant', 160) ? 'geoplant' : 'geo';
     // Crew top up from about a third full, so a unit lasts them two thirds of a belly.
     const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((crew + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
     const food = cnt('farm') * ROOMS.farm.out.food * inc - ((crew + 2) * HUNGER) / 0.65;
@@ -3001,7 +3028,7 @@
       }
     }
     // Hands before rooms: a room nobody can work is alloy wasted.
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return 'quarters';
+    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
     if (oreIn < cnt('foundry') * 0.6 * inc + 0.05 && (t.ore || 0) < 120 && cnt('mine') < 9 && ok('mine')) return 'mine';
     // Shelf space: a depot before the stores fill and the works stop.
@@ -3032,14 +3059,15 @@
     if (cnt('foundry') < foundryWant && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
     if (!cnt('lab') && ok('lab')) return 'lab';
     if ((t.ore || 0) > 120 && (net.ore || 0) > 0.1 && cnt('foundry') < 6 && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return 'quarters';
+    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     if (F.tier >= 2 && !cnt('grapple') && ok('grapple')) return 'grapple'; // crystal from salvage
     let shellUse = 0;
     for (const room of F.rooms) {
       const s = ROOMS[room.type];
       if (s.ammo && s.ammo.shells) shellUse += (s.ammo.shells / s.reload) * 0.7;
     }
-    if (shellUse > cnt('shellworks') * 0.4 * inc && (t.shells || 0) < 60 && cnt('shellworks') < 5 && ok('shellworks')) return 'shellworks';
+    const shellCap = cnt('shellworks') * 0.4 + cnt('armoury') * 1;
+    if (shellUse > shellCap * inc && (t.shells || 0) < 60 && cnt('shellworks') + cnt('armoury') < 5 && ok('shellworks')) return big('armoury', 200) ? 'armoury' : 'shellworks';
     if (cnt('missile') && !cnt('missilefab') && ok('missilefab')) return 'missilefab';
     if (warT > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // Growth.
@@ -3068,7 +3096,7 @@
       const real = ROOMS[type];
       if (real && real.cost.crystal && (t.crystal || 0) < real.cost.crystal) continue;
       F.ai.late++;
-      return type;
+      return type === 'quarters' && big('barracks', 160) ? 'barracks' : type;
     }
     return null;
   }
@@ -3170,7 +3198,7 @@
         continue;
       }
       const s = ROOMS[want];
-      const urgent = want === 'geo' || want === 'condenser' || want === 'farm' || want === 'foundry' || want === 'mine';
+      const urgent = want === 'geo' || want === 'geoplant' || want === 'condenser' || want === 'farm' || want === 'foundry' || want === 'mine';
       if ((s.cost.alloy || 0) * (urgent ? 0.4 : 0.7) > alloy) {
         saving = true;
         if (WAR_WISH.has(want) && weapons < 2 && M.time - M.warAt > -300) savingWar = true;
@@ -3199,9 +3227,9 @@
     }
   }
 
-  const GROWTH = new Set(['geo', 'condenser', 'farm', 'quarters', 'mine', 'foundry', 'depot']);
-  const NEEDS = new Set(['geo', 'condenser', 'farm']); // power, water and food
-  const WAR_WISH = new Set(['shellworks', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance', 'flak']);
+  const GROWTH = new Set(['geo', 'geoplant', 'condenser', 'farm', 'quarters', 'barracks', 'mine', 'foundry', 'depot']);
+  const NEEDS = new Set(['geo', 'geoplant', 'condenser', 'farm']); // power, water and food
+  const WAR_WISH = new Set(['shellworks', 'armoury', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance', 'flak']);
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
     const F = M.sides[side];
@@ -3455,7 +3483,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

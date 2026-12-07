@@ -590,6 +590,35 @@
   background: rgba(70, 232, 255, 0.1);
 }
 
+.bh-pal {
+  position: relative;
+}
+
+/* A room from a research tier not reached yet: dimmed, with its tier in the corner. */
+.bh-pal.is-locked .bh-pal__icon,
+.bh-pal.is-locked .bh-pal__name {
+  opacity: 0.4;
+}
+
+.bh-pal[data-tier]::after {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(125, 135, 150, 0.22);
+  color: #9aa5b5;
+  content: 'T' attr(data-tier);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.bh-pal.is-locked[data-tier]::after {
+  background: rgba(255, 138, 122, 0.18);
+  color: #ff8a7a;
+}
+
 .bh-pal.is-poor .bh-pal__cost {
   color: #ff8a7a;
 }

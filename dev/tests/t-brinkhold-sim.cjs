@@ -34,7 +34,8 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   for (const t of Object.keys(B.ROOMS)) {
     if (t === 'core') continue;
     const why = B.checkPlace(F, t, c, r).why || '';
-    check(!/beam|take (it|the)|remove|pull/i.test(why), `a ${t} over a beam was refused because of the beam: "${why}"`);
+    // A wide room can overlap the shaft's ladder, and "Take the ladder out first" is a fair refusal: only the beam must not be the reason.
+    check(!/beam|take it out|remove it|pull it/i.test(why), `a ${t} over a beam was refused because of the beam: "${why}"`);
   }
   const depotOver = B.checkPlace(F, 'depot', c, r);
   check(depotOver.ok || depotOver.why === 'Needs a floor of rock under it', `a depot over a beam should only ever be refused for its floor: "${depotOver.why}"`);
@@ -332,7 +333,9 @@ for (const diff of ['easy', 'hard']) {
   check(room.snag === 0, `a switched-off arm should let go after ${B.SNAG_STALL} s without crew`);
   check(piece.snag !== room.id, 'the piece should be free of the idle arm');
   check(lost.length === 1 && lost[0].id === room.id && lost[0].piece === piece.id && typeof lost[0].ordered === 'boolean', `the release should say so once: ${JSON.stringify(lost)}`);
-  if (F.ai) check(F.ai.seen[piece.id] == null, 'the AI should be able to order a released piece again');
+  // The release clears the AI's "done" mark. The AI's next tick may already have scheduled its reaction to the freed piece
+  // (a time in the future), so what must not be there is the finished mark, Infinity.
+  if (F.ai) check(F.ai.seen[piece.id] !== Infinity, `the AI should be able to order a released piece again (seen ${F.ai.seen[piece.id]})`);
 }
 
 {

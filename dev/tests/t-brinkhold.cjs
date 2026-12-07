@@ -204,6 +204,42 @@ run(
     check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tier`).count()) === 0, 'R and Esc must not touch the menu');
     await page.locator(`${overlay} button`, { hasText: 'Resume' }).click();
 
+    // ---- the build menu: every room has a card in its category, with its tier marked, and a locked one says so
+    await page.locator('.bh-tool', { hasText: 'Select' }).click();
+    const menu = {};
+    for (const cat of ['Structure', 'Life', 'Industry', 'Defence', 'Weapons']) {
+      await page.locator('.bh-cat', { hasText: cat }).click();
+      menu[cat] = await T(() =>
+        Array.from(document.querySelectorAll('.bh-pal')).map((b) => ({ type: b.dataset.type, tier: b.dataset.tier || null, locked: b.classList.contains('is-locked'), icon: !!b.querySelector('canvas') })),
+      );
+    }
+    const every = [].concat(...Object.values(menu));
+    const expectTypes = await T(() => window.__brinkhold.B.BUILDABLE.slice());
+    check(every.length === expectTypes.length && expectTypes.every((t) => every.some((m) => m.type === t)), `every buildable should have exactly one card (${every.length} of ${expectTypes.length})`);
+    check(every.every((m) => m.icon), 'every card should carry its picture');
+    const inCat = (cat, t) => menu[cat].some((m) => m.type === t);
+    check(['hydro', 'geoplant', 'reactor', 'fogcol', 'barracks'].every((t) => inCat('Life', t)), 'Life should hold the new life rooms');
+    check(['vault', 'smelter', 'armoury', 'institute'].every((t) => inCat('Industry', t)), 'Industry should hold the new industry rooms');
+    check(inCat('Defence', 'bulkhead'), 'Defence should hold the bulkhead');
+    const card = (t) => every.find((m) => m.type === t);
+    check(card('geoplant').tier === '2' && card('geoplant').locked, 'a tier 2 room should be marked T2 and locked at tier 1');
+    check(card('reactor').tier === '3' && card('reactor').locked, 'a tier 3 room should be marked T3 and locked at tier 1');
+    check(card('foundry').tier === null && !card('foundry').locked && !card('barracks').locked && !card('vault').locked, 'tier 1 rooms carry no mark and are not locked');
+    // Choosing a locked room and pointing at the hold says why it cannot go there.
+    await page.locator('.bh-cat', { hasText: 'Life' }).click();
+    await page.locator('.bh-pal[data-type="hydro"]').click();
+    const lockSpot = await T(() => {
+      const W = window.__brinkhold;
+      const F = W.M.sides[0];
+      return { c: F.shaft - 5, r: F.gal0 };
+    });
+    p = await cell(0, lockSpot.c, lockSpot.r);
+    await page.mouse.move(p.x, p.y);
+    await sleep(150);
+    const lockGhost = await T(() => window.__brinkhold.ghost);
+    check(lockGhost && !lockGhost.ok && /research tier 2/i.test(lockGhost.why || ''), `a tier 2 room at tier 1 should be refused for its tier: ${JSON.stringify(lockGhost)}`);
+    await page.keyboard.press('Escape');
+
     // ---- floaters pile up at high speed: they merge instead of overprinting
     const merged = await T(() => {
       const W = window.__brinkhold;
