@@ -3593,6 +3593,8 @@
         if (ok(g0)) return g0;
       }
     }
+    // A blimp has been over: soldiers to meet the next, so a Barracks comes before the rest of the growth.
+    if (F.stats.raided > 0 && !cnt('barracks') && !F.plans.some((p) => p.type === 'barracks') && ok('barracks')) return 'barracks';
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
@@ -3635,8 +3637,6 @@
     const shellCap = cnt('shellworks') * 0.4 + cnt('armoury') * 1;
     if (shellUse > shellCap * inc && (t.shells || 0) < 60 && cnt('shellworks') + cnt('armoury') < 5 && ok('shellworks')) return big('armoury', 200) ? 'armoury' : 'shellworks';
     if (cnt('missile') && !cnt('missilefab') && ok('missilefab')) return 'missilefab';
-    if (F.stats.raided > 0 && !cnt('barracks') && ok('barracks')) return 'barracks'; // a blimp has been over: soldiers to meet the next
-    if (F.stats.raided > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + F.stats.raided) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak'; // a blimp has been over
     if (warT > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // Growth.
     const reinf = reinfCount(F);

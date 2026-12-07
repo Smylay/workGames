@@ -127,8 +127,11 @@ function armed(M, F, n) {
   check(A.crew.length === crew0 - B.BLIMP.cap && B.soldierCount(A) === 5 - B.BLIMP.cap, 'the soldiers aboard should have left the crew');
   check(A.stats.raidsSent === 1 && D.stats.raided === 1, 'the raid should be counted on both sides');
   check(blimp.col >= 0 && blimp.col < D.landEdge, 'the blimp should be aimed at a column of their clifftop');
-  check(B.launchBlimp(M, A, 1) && B.launchBlimp(M, A, 1) === null, 'with every soldier gone there is nobody left to send');
-  check(B.whyNoRaid(M, A, 1) !== '', 'and it should say so');
+  check(B.whyNoRaid(M, A, 1) === '', 'the one soldier left can still go');
+  check(B.launchBlimp(M, A, 1), 'so a second blimp should lift off');
+  check(/both blimps/i.test(B.whyNoRaid(M, A, 1)), `a third blimp should be refused while two are out (${B.whyNoRaid(M, A, 1)})`);
+  const bare = duel({ a: 0 });
+  check(/soldier/i.test(B.whyNoRaid(bare.M, bare.A, 1)) && B.launchBlimp(bare.M, bare.A, 1) === null, 'a hold with no soldiers has nobody to send');
 }
 
 // ---- undefended: the blimp flies, the raiders land and dig, and nothing is hurt until they are through
@@ -314,5 +317,20 @@ function armed(M, F, n) {
   check(raids(0, 0) >= 1, 'the AI should raid a hold with no soldiers');
   check(raids(5, 0) === 0, 'the AI should not raid a hold with as many soldiers as it could send');
   check(raids(0, 2) === 0, 'the AI should not raid a hold with two flak guns');
+}
+// ---- a raided AI with no Barracks builds one, ahead of the rest of its growth
+for (const seed of [1, 2]) {
+  const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], ceasefire: 0 });
+  run(M, 25 * 60);
+  const F = M.sides[1];
+  const has = () => F.rooms.some((r) => r.type === 'barracks') || F.plans.some((p) => p.type === 'barracks');
+  check(!has(), `setup: seed ${seed} should have no Barracks at 25 minutes`);
+  F.stats.raided = 1;
+  const core = F.byId.get(F.coreId);
+  for (let k = 0; k < 12; k++) {
+    run(M, 30);
+    core.inv.alloy = Math.max(core.inv.alloy, 400);
+  }
+  check(has(), `seed ${seed}: an AI that has been raided should start a Barracks within six minutes`);
 }
 console.log('[brinkhold-blimp] ok');

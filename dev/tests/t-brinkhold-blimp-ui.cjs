@@ -90,7 +90,7 @@ await run(
     check((await T(() => window.__brinkhold.M.blimps.length)) === 0, 'Launch raid during the ceasefire should do nothing');
     check((await page.locator('.kit-toast').allInnerTexts()).some((t) => /Ceasefire/.test(t)), 'and should say why');
     await T(() => { window.__brinkhold.M.ceasefire = 0; });
-    await sleep(250);
+    await sleep(3800); // let the ceasefire banner the toggle raised go before the pictures
 
     // ---- launch: announced, in the orders, drawn in the air
     await page.locator('button', { hasText: 'Launch raid' }).click();

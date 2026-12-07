@@ -3143,7 +3143,7 @@ WorkGames.registerGame('brinkhold', {
             ),
           ),
         );
-        parts.push(h('p', { class: 'bh-small' }, `A blimp carries up to ${B.BLIMP.cap} soldiers from the Barracks to the other clifftop (about a minute), where they rope down and dig for the hold. It costs ${costText(B.BLIMP.cost)} and needs tier ${B.BLIMP.tier} and the ceasefire over. Their flak can shoot it down with everyone aboard. Raiders get no orders: they dig in and fight.`));
+        parts.push(h('p', { class: 'bh-small' }, `A blimp carries up to ${B.BLIMP.cap} soldiers from the Barracks to the other clifftop (about a minute), where they rope down and dig for the hold. It costs ${costText(B.BLIMP.cost)} and needs tier ${B.BLIMP.tier} and the ceasefire over. Their flak can shoot it down with everyone aboard. Raiders get no orders: they dig in and fight. Soldiers who leave on the blimp are replaced from your workers up to the garrison you set, and each replacement costs a kit.`));
       }
       if (s.out) {
         for (const k in s.out) {
