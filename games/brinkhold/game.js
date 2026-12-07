@@ -3549,7 +3549,7 @@ WorkGames.registerGame('brinkhold', {
         'div',
         { class: 'bh-newgame' },
         h('label', { class: 'bh-field' }, h('span', {}, 'Wall seed'), h('span', { class: 'bh-field__row' }, seedIn, h('button', { type: 'button', class: 'bh-btn', onclick: () => (seedIn.value = String(randSeed())) }, 'Random'))),
-        h('p', { class: 'bh-small' }, 'Both holds get the same cliff, veins and all.'),
+        h('p', { class: 'bh-small' }, 'Both holds get the same cliff. The enemy setting decides how deep each core is buried: on Easy yours is deep and theirs is shallow, on Hard the other way round.'),
       );
       overlay.show({
         kicker: 'Brinkhold',

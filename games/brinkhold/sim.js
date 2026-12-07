@@ -108,10 +108,12 @@
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
+  // `cover` is the rock over YOUR core, `foeCover` the rock over theirs. They run opposite ways on purpose: on Easy you
+  // are buried deep and they are nearly in the open, on Hard the other way round.
   const DIFFS = {
-    easy: { name: 'Easy', cover: 5, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6 },
-    normal: { name: 'Normal', cover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
-    hard: { name: 'Hard', cover: 2, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
+    easy: { name: 'Easy', cover: 5, foeCover: 2, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6 },
+    normal: { name: 'Normal', cover: 3, foeCover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
+    hard: { name: 'Hard', cover: 2, foeCover: 5, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
   };
 
   const idx = (c, r) => r * GW + c;
@@ -3229,7 +3231,11 @@
     const seed = opts.seed >>> 0 || 1;
     const diff = DIFFS[opts.diff] ? opts.diff : 'normal';
     const D = DIFFS[diff];
-    const T = makeTerrain(seed, D.cover);
+    // One terrain per side: the same wall (the face is drawn before cover is used), a core buried to that side's depth.
+    // `opts.cover` is [yours, theirs] and is what a save passes back in.
+    const cover = opts.cover || [D.cover, D.foeCover];
+    const T0 = makeTerrain(seed, cover[0]);
+    const T1 = makeTerrain(seed, cover[1]);
     const M = {
       seed,
       diff,
@@ -3249,8 +3255,8 @@
       winner: -1,
     };
     M.warAt = M.ceasefire;
-    M.sides.push(makeFortress(0, T, { income: 1, aim: 1 }));
-    M.sides.push(makeFortress(1, T, { income: D.income, aim: D.aim }));
+    M.sides.push(makeFortress(0, T0, { income: 1, aim: 1 }));
+    M.sides.push(makeFortress(1, T1, { income: D.income, aim: D.aim }));
     for (const s of opts.ai || [1]) {
       const F = M.sides[s];
       if (s === 0) {
@@ -3316,6 +3322,7 @@
       v: 3,
       seed: M.seed,
       diff: M.diff,
+      cv: M.sides.map((F) => F.cover),
       time: M.time,
       ceasefire: M.ceasefire,
       warAt: M.warAt,
@@ -3357,7 +3364,9 @@
   }
   function restore(save) {
     if (!save || save.v !== 3) return null;
-    const M = createMatch({ seed: save.seed, diff: save.diff, ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1] });
+    // A siege saved before the two holds had their own depth has no `cv`: both were buried to the one difficulty depth.
+    const D = DIFFS[save.diff] || DIFFS.normal;
+    const M = createMatch({ seed: save.seed, diff: save.diff, cover: save.cv || [D.cover, D.cover], ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1] });
     M.time = save.time;
     M.ceasefire = save.ceasefire;
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;

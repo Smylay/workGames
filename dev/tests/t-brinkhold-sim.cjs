@@ -76,29 +76,57 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   check(F.fix[found.beam] === B.BEAM, 'demolishing the room should leave its beam');
 }
 
-// ---- the core is buried: Easy 5 cells of rock, Normal 3, Hard 2, over the chasm side and on top
+// ---- the core is buried, and how deep depends on the side and the difficulty: your own core is buried
+// Easy 5 cells of rock, Normal 3, Hard 2; the enemy's runs the other way (Easy 2, Normal 3, Hard 5), so Easy
+// leaves them nearly in the open and Hard buries them. The rock is over the chasm side and on top.
 {
-  const cover = { easy: 5, normal: 3, hard: 2 };
+  const cover = { easy: [5, 2], normal: [3, 3], hard: [2, 5] }; // [yours, theirs]
   for (const diff of Object.keys(cover)) {
     for (const seed of [1, 2, 3, 7, 11, 19, 42]) {
       const M = B.createMatch({ seed, diff, ai: [] });
       for (const F of M.sides) {
         const core = F.byId.get(F.coreId);
+        const want = cover[diff][F.side];
         const tag = `${diff} seed ${seed} side ${F.side}`;
+        check(F.cover === want, `${tag}: the hold says cover ${F.cover}, want ${want}`);
         for (let dr = 0; dr < 2; dr++) {
           let n = 0;
           for (let c = core.c + 2; c < B.GW && F.kind[idx(c, core.r + dr)] === B.STONE; c++) n++;
-          check(n >= cover[diff], `${tag}: only ${n} cells of rock between the core and the chasm (want ${cover[diff]})`);
+          check(n >= want, `${tag}: only ${n} cells of rock between the core and the chasm (want ${want})`);
+          // "at least" would pass a hold buried far too deep: the first gallery must sit right behind that rock
+          check(n <= want + 3, `${tag}: ${n} cells of rock between the core and the chasm is far more than ${want}`);
         }
         let up = 0;
         for (let r = core.r - 1; r >= 0 && F.kind[idx(core.c, r)] === B.STONE; r--) up++;
-        check(up >= cover[diff], `${tag}: only ${up} cells of rock on top of the core`);
+        check(up >= want, `${tag}: only ${up} cells of rock on top of the core`);
+        check(core.r - B.SKY === want, `${tag}: the core sits ${core.r - B.SKY} rows below the sky, want ${want}`);
         check(!B.exposedRoom(F, core), `${tag}: the core starts exposed`);
         check(weakCount(F) === 0, `${tag}: the start has unheld ceiling`);
         check(F.crew.every((cr) => F.node[cr.at] || F.node[cr.at - B.GW]), `${tag}: crew start out of reach`);
       }
+      // Fair wall: the two holds still face the same cliff, whatever the depth.
+      check(M.sides[0].face.every((v, i) => v === M.sides[1].face[i]), `${diff} seed ${seed}: the two holds should share one cliff profile`);
     }
   }
+  // Your own hold is the same as before on every difficulty; only theirs moved (Normal moved nothing).
+  const same = (a, b) => a.kind.every((v, i) => v === b.kind[i]);
+  for (const diff of ['easy', 'normal', 'hard']) {
+    const M = B.createMatch({ seed: 7, diff, ai: [] });
+    const own = B.createMatch({ seed: 7, diff, ai: [], cover: [B.DIFFS[diff].cover, B.DIFFS[diff].cover] });
+    check(same(M.sides[0], own.sides[0]), `${diff}: your own hold should not change with the enemy's depth`);
+    check(same(M.sides[1], own.sides[1]) === (diff === 'normal'), `${diff}: the enemy hold should differ from the shared-depth one exactly when the depths differ`);
+  }
+  // A save carries the depths. One written before that (no `cv`) comes back with the one shared depth it was made with.
+  const M = B.createMatch({ seed: 7, diff: 'hard', ai: [] });
+  const save = B.serialise(M);
+  check(JSON.stringify(save.cv) === '[2,5]', `a save should carry both depths: ${JSON.stringify(save.cv)}`);
+  const back = B.restore(JSON.parse(JSON.stringify(save)));
+  check(back.sides[0].cover === 2 && back.sides[1].cover === 5, 'a restored hard siege should keep 2 and 5');
+  check(back.sides[1].gal0 === M.sides[1].gal0 && back.sides[1].shaft === M.sides[1].shaft, 'a restored enemy hold should keep its own gallery rows');
+  const old = JSON.parse(JSON.stringify(B.serialise(B.createMatch({ seed: 7, diff: 'easy', ai: [], cover: [5, 5] }))));
+  delete old.cv;
+  const oldBack = B.restore(old);
+  check(oldBack && oldBack.sides[0].cover === 5 && oldBack.sides[1].cover === 5, 'an older Easy save should come back with cover 5 on both holds');
 }
 
 // ---- guns dig toward a buried core
