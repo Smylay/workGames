@@ -201,16 +201,18 @@ WorkGames.registerGame('brinkhold', {
       GAIN: 0.85, // a step down must cut the median gap to this fraction of before, or it did not help
       CALM: 20, // seconds of fast readings before a sharper level is tried
       PROBE: 40, // a sharper level that turns slow within this long failed
-      HOLD: 30, // seconds to wait before the next try after a failed one; doubles each time
-      HOLD_MAX: 240,
+      HOLD: 45, // seconds to wait before the next try after a failed one; doubles each time
+      HOLD_MAX: 900,
+      DEEP: 3, // a step that shows no gain is followed by one this many levels below where the trial began, before giving up
     };
     let qLevel = 0;
     let qToast = false;
     let qLive = true; // debug: a test switches the live feed off and feeds frame gaps itself
-    const qs = { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false };
+    // cap: the gap a failed trial found drawing less could not beat (a 30 fps cap), or 0 while none is known.
+    const qs = { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false, cap: 0 };
     /** A fresh match starts sharp and adapts again from scratch: nothing learned in the last one carries over. */
     function qReset() {
-      Object.assign(qs, { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false });
+      Object.assign(qs, { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false, cap: 0 });
       if (qLevel !== 0) setQuality(0);
     }
     /** Called every frame with the browser's own timestamp: the loop's dt is capped at 0.05 s, which would hide a 30 fps cap. */
@@ -248,7 +250,12 @@ WorkGames.registerGame('brinkhold', {
       else qRead(m, span);
     }
     function qRead(m, span) {
-      if (m > Q.SLOW) {
+      if (qs.cap && m > qs.cap * 1.4) {
+        qs.cap = 0; // much worse than when it gave up: it is the game's drawing now, so look again
+        qs.stopped = false;
+      }
+      const atCap = qs.cap > 0 && m <= qs.cap * 1.15; // as good as this browser lets the match get
+      if (m > Q.SLOW && !atCap) {
         qs.calm = 0;
         if (qs.probeAt >= 0 && qs.clock - qs.probeAt < Q.PROBE) {
           // The sharper level didn't hold: go back, and wait longer before the next try.
@@ -260,7 +267,7 @@ WorkGames.registerGame('brinkhold', {
         }
         if (qs.stopped || qLevel >= QUALITY.length - 1) return;
         // Step softer (two steps if it is bad) and see whether the frames really come faster.
-        qs.trial = { from: qLevel, base: m };
+        qs.trial = { from: qLevel, base: m, deep: false };
         qSet(Math.min(QUALITY.length - 1, qLevel + (m > Q.SEVERE ? 2 : 1)));
         return;
       }
@@ -268,7 +275,11 @@ WorkGames.registerGame('brinkhold', {
         qs.probeAt = -1; // the sharper level held
         qs.fails = 0;
       }
-      qs.calm = m < Q.FAST ? qs.calm + span : 0;
+      // Room to spare: fast in itself, or as fast as the browser's cap allows. (A 50 Hz display never gets under 18.5 ms,
+      // so one that was softened in a battle stays soft until the next match: told apart from a PC that merely sits at 20 ms,
+      // it would make that PC test a sharper level every few minutes for nothing.)
+      const calm = m < Q.FAST || atCap;
+      qs.calm = calm ? qs.calm + span : 0;
       if (qs.calm >= Q.CALM && qLevel > 0 && qs.clock >= qs.holdUntil) {
         qs.probeAt = qs.clock;
         qSet(qLevel - 1);
@@ -276,16 +287,26 @@ WorkGames.registerGame('brinkhold', {
     }
     function qVerdict(m) {
       const tr = qs.trial;
-      qs.trial = null;
       if (m <= tr.base * Q.GAIN) {
+        qs.trial = null;
         if (!qToast) {
           qToast = true;
           toast('Frame rate is low, so the picture is drawn softer. It sharpens again if your PC keeps up.', 4500);
         }
         return;
       }
-      qSet(tr.from); // drawing less changed nothing, so the cap is outside the game: put the picture back
+      // No gain. A 60 Hz display shows whole multiples of 16.7 ms, so one step can leave a 19 ms frame still waiting for
+      // the next refresh: try a deeper step before deciding that drawing less changes nothing.
+      const deep = Math.min(QUALITY.length - 1, tr.from + Q.DEEP);
+      if (!tr.deep && qLevel < deep) {
+        tr.deep = true;
+        qSet(deep);
+        return;
+      }
+      qs.trial = null;
+      qSet(tr.from); // even the deep step changed nothing, so the cap is outside the game: put the picture back
       qs.stopped = true;
+      qs.cap = tr.base;
     }
     function qSet(level) {
       setQuality(level);
@@ -3426,6 +3447,9 @@ WorkGames.registerGame('brinkhold', {
               }
             }
             break;
+          case 'snagLost':
+            if (e.side === 0 && e.ordered) toast('A grapple let go of its piece: the arm has been left without crew or power. Switch it on or crew it to try again.', 4200);
+            break;
           case 'wreck':
             if (e.side === 0 && e.rare && wreckTips < 3) {
               wreckTips++;
@@ -3866,7 +3890,7 @@ WorkGames.registerGame('brinkhold', {
           }
         },
         qState() {
-          return { level: qLevel, stopped: qs.stopped, hold: Math.max(0, qs.holdUntil - qs.clock), probing: qs.probeAt >= 0, trial: !!qs.trial, fails: qs.fails };
+          return { level: qLevel, stopped: qs.stopped, hold: Math.max(0, qs.holdUntil - qs.clock), probing: qs.probeAt >= 0, trial: !!qs.trial, fails: qs.fails, clock: qs.clock };
         },
         /** Did the last frame draw this room? */
         drawn(side, id) {

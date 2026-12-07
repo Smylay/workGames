@@ -136,6 +136,7 @@ run(
     const beam = await T(() => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
+      W.setPaused(true); // nothing is delivered to the core while the stock is held aside
       window.__beamStock = { ...F.byId.get(F.coreId).inv }; // pulling a beam refunds alloy: put it back after, so the economy is untouched
       const room = F.rooms.find((x) => x.type === 'foundry');
       const i = [room.r * W.B.GW + room.c, room.r * W.B.GW + room.c + 1].find((j) => F.fix[j] !== W.B.BEAM);
@@ -166,6 +167,7 @@ run(
     await T(() => {
       const F = window.__brinkhold.M.sides[0];
       F.byId.get(F.coreId).inv = window.__beamStock;
+      window.__brinkhold.setPaused(false);
     });
     await page.keyboard.press('Escape');
 

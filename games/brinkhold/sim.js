@@ -56,7 +56,8 @@
   const REST_RATE = 1 / 25; // in a bunk
   const STARVE_HP = 0.6; // hp per second while parched or starving
   const SNAG_TIME = 5;
-  const SNAG_STALL = 20; // seconds a hooked piece waits for an arm with no crew or power before the hook lets go
+  const SNAG_STALL = 20; // seconds a hooked piece waits for an arm that is switched off or has no power before the hook lets go
+  const SNAG_BREAK = 90; // ...and for an arm whose operator is only away eating or sleeping, who comes back (AI play shows breaks up to about 40 s)
   const CORRODE = 0.08; // reinforcement hp per second lost where the chasm air reaches it
   const REPAIR_RATE = 14; // hp per second for one crew member
   const REPAIR_COST = 1 / 25; // alloy per hp
@@ -1870,14 +1871,26 @@
       }
     }
   }
-  /** An arm that loses its crew or power mid-snag would hold the piece for ever: after a while the hook lets go so another arm can take it. */
+  /**
+   * An arm left without crew or power mid-snag would hold its piece for ever, so after a while the hook lets go and
+   * another arm can take it. Only continuous idleness counts, and an arm that is switched off or unpowered is judged
+   * sooner than one whose operator has just gone for a drink: that one is back well inside SNAG_BREAK.
+   */
   function stallSnag(M, F, room, dt) {
-    if (room.eff >= 0.05) return;
+    if (room.eff >= 0.05) {
+      room.snagStall = 0;
+      return;
+    }
     room.snagStall = (room.snagStall || 0) + dt;
-    if (room.snagStall <= SNAG_STALL) return;
+    const gone = !room.enabled || F.power.ratio < 0.05;
+    if (room.snagStall <= (gone ? SNAG_STALL : SNAG_BREAK)) return;
+    const id = room.snag;
     room.snag = 0; // wreckage() sees the arm no longer holds it and frees the piece
     room.snagT = 0;
     room.snagStall = 0;
+    if (F.ai) delete F.ai.seen[id]; // the AI marks a piece it has sent an arm for as done: let it order this one again
+    M.events.push({ t: 'snagLost', side: F.side, id: room.id, piece: id, ordered: !!room.snagOrdered });
+    room.snagOrdered = false;
   }
   function grapple(M, F, room, dt) {
     if (room.snag) {
@@ -3327,7 +3340,7 @@
           crack: list(F.crack, (v) => v > 0.05),
           marks: Array.from(F.mark, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           dig: list(F.digP, (v) => v > 0),
-          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), inv: invOut(r.inv), b: r.built })),
+          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built })),
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
@@ -3395,6 +3408,8 @@
         room.snag = r.sn || 0;
         room.snagT = r.snT || 0;
         room.snagDur = r.sd || 0;
+        room.snagOrdered = !!r.so;
+        room.snagStall = r.ss || 0;
         room.inv = { ...r.inv };
         if (r.type === 'core') F.coreId = room.id;
       }
@@ -3429,7 +3444,7 @@
   WG.brinkhold = {
     C, GW, SKY, ROCK, GH, N, GAP, WORLD_W, GROUND_Y, BOTTOM_Y, GRAV,
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
-    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
+    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,

@@ -192,9 +192,11 @@ for (const diff of ['easy', 'hard']) {
   let rareSeen = 0;
   let rareCaught = 0;
   let frozenChecks = 0;
+  let dropped = 0;
   for (let t = 0; t < 30 * 60; t += 0.1) {
     B.step(M, 0.1);
     for (const e of M.events) {
+      if (e.t === 'snagLost') dropped++;
       if (e.t === 'wreck' && e.rare) rareSeen++;
       if (e.t === 'salvage') (caught++, e.rare && rareCaught++);
     }
@@ -215,6 +217,9 @@ for (const diff of ['easy', 'hard']) {
   check(rareSeen >= 15, `rare wreckage came only ${rareSeen} times in 30 minutes`);
   check(caught >= 5, `the grapples caught only ${caught} pieces in 30 minutes`);
   check(frozenChecks > 0, 'no piece was ever seen on a hook');
+  // Operators step away to drink and sleep, and an enabled, powered arm waits for them (breaks run up to ~40 s in AI play):
+  // normal play must never make a hook let go.
+  check(dropped === 0, `${dropped} hooks let go of their piece in normal play: arms whose operator is on a break should wait`);
   console.log(`[brinkhold-sim] wreckage: ${caught} caught (${rareCaught} rare) of ~${rareSeen} rare`);
 }
 // ---- a clicked piece is reported as ordered (the game toasts those), an automatic catch is not
@@ -232,6 +237,8 @@ for (const diff of ['easy', 'hard']) {
         const p = M.wreck.find((q) => !q.snag && !q.rare && Math.hypot(q.x - tip.x, q.y - tip.y) > B.AUTO_REACH + 40 && Math.hypot(q.x - tip.x, q.y - tip.y) < B.CLICK_REACH - 40);
         if (p && B.snagWreck(M, 0, p.id) === '') {
           check(room.snagOrdered === true, 'a clicked piece should mark its arm as sent for it');
+          const back = B.restore(JSON.parse(JSON.stringify(B.serialise(M))));
+          check(back.sides[0].byId.get(room.id).snagOrdered === true, 'a save made mid-snag should remember the piece was clicked');
           order = { arm: room.id, id: p.id, done: false };
         }
       }
@@ -263,25 +270,41 @@ for (const diff of ['easy', 'hard']) {
     for (const F of M.sides) for (const room of F.rooms) if (!arm && room.type === 'grapple' && room.snag && room.snagT < 0.3) arm = { room, F };
   }
   check(arm, 'no grapple ever started a snag in 40 minutes');
-  const { room } = arm;
+  const { room, F } = arm;
   const piece = M.wreck.find((p) => p.id === room.snag);
   check(piece && piece.snag === room.id, 'the hooked piece should know its arm');
-  room.enabled = false; // the player switches the arm off: its operator walks away
-  const advance = (secs) => {
+  const lost = [];
+  const advance = (secs, until) => {
     for (let t = 0; t < secs; t += 0.1) {
       B.step(M, 0.1);
+      for (const e of M.events) if (e.t === 'snagLost') lost.push(e);
       M.events.length = 0;
+      if (until && until()) return true;
     }
+    return false;
   };
+  // Only continuous idleness counts. Switch the arm off for 12 s, back on until its operator is back, then off for
+  // another 12 s: a running total of 24 s would have dropped the piece, 12 s in a row must not.
+  room.enabled = false; // the player switches the arm off: its operator walks away
+  advance(12);
+  check(room.eff < 0.05 && room.snag === piece.id, `the arm should be idle but still holding (eff ${room.eff})`);
+  room.enabled = true;
+  check(advance(60, () => room.eff >= 0.05 || !room.snag) && room.snag === piece.id, 'the operator should come back to a switched-on arm');
+  check(room.snagStall === 0, `a working arm should clear its stall time (${room.snagStall})`);
+  room.enabled = false;
   advance(5);
-  check(room.eff < 0.05, `the arm should have stopped working (eff ${room.eff})`);
   const frozenAt = room.snagT;
-  advance(B.SNAG_STALL / 2 - 5);
-  check(room.snag === piece.id && piece.snag === room.id, 'a short stall should not drop the piece');
+  const mid = B.restore(JSON.parse(JSON.stringify(B.serialise(M)))).sides[F.side].byId.get(room.id);
+  check(mid.snag === room.snag && mid.snagStall > 3 && mid.snagStall < 7, `a save should keep the stall time (${mid.snagStall})`);
+  advance(7);
+  check(room.snag === piece.id && piece.snag === room.id, 'two separate stalls must not add up to a release');
   check(Math.abs(room.snagT - frozenAt) < 1e-6, 'a stopped arm should not reel in');
-  advance(B.SNAG_STALL / 2 + 4);
-  check(room.snag === 0, `the arm should have let go after ${B.SNAG_STALL} s without crew`);
+  check(lost.length === 0, 'nothing should have been dropped yet');
+  advance(B.SNAG_STALL + 6);
+  check(room.snag === 0, `a switched-off arm should let go after ${B.SNAG_STALL} s without crew`);
   check(piece.snag !== room.id, 'the piece should be free of the idle arm');
+  check(lost.length === 1 && lost[0].id === room.id && lost[0].piece === piece.id && typeof lost[0].ordered === 'boolean', `the release should say so once: ${JSON.stringify(lost)}`);
+  if (F.ai) check(F.ai.seen[piece.id] == null, 'the AI should be able to order a released piece again');
 }
 
 {
