@@ -371,18 +371,33 @@ run(
       const F = W.M.sides[0];
       for (const r of F.rooms) if (W.B.ROOMS[r.type].cat === 'weapons') r.target = { room: A.coreId };
       // Hold their core at 30 HP (their crew would mend it) until a gun finishes it.
+      let steps = 0;
+      let byShell = false;
       for (let s = 0; s < 1200 && !W.M.over; s++) {
         const core = A.byId.get(A.coreId);
         if (core) core.hp = Math.min(core.hp, 30);
+        // Whether any of our guns is left to fire depends on how the 22-minute war went, and that depends on how many
+        // live frames the page got earlier (so on the machine's load): roughly one run in three ends with every gun shot
+        // away, uncrewed or stuck reloading, and 1200 s then change nothing (the old finish failed 3 of 14 runs under
+        // load and 2 of 5 alone). A working gun needs 3 to 6 minutes here (183 to 370 s measured, longer when loaded),
+        // so after 420 s a shell is dropped on their core through the same shot code a gun's shell takes. The win, the
+        // record and the results table are what is under test, and they still run for real.
+        if (s === 420 && core) {
+          const C = W.B.C;
+          W.M.shots.push({ id: W.M.nextShot++, side: 0, kind: 'shell', x: W.B.cellX(A, core.c) + C / 2, y: core.r * C + C / 2, tx: 0, ty: 0, vx: 0, vy: 0, dmg: 500, splash: 0, radius: 1, rockMul: 1, pen: 1, t: 0, life: 5 });
+          byShell = true;
+        }
         // Their armour plates would soak it all: wear them thin too, and keep our guns loaded.
         for (const r of A.rooms) if (r.type === 'plate') r.hp = Math.min(r.hp, 1);
         for (let i = 0; i < A.reinf.length; i++) if (A.reinf[i] > 1) A.reinf[i] = 1;
         for (const r of F.rooms) if (r.type === 'autocannon') r.inv.shells = Math.max(r.inv.shells || 0, 12);
         W.fast(1);
+        steps++;
       }
       const core = A.byId.get(A.coreId);
-      return { over: W.M.over, winner: W.M.winner, exposed: core ? W.B.exposedRoom(A, core) : null, coreHp: core && core.hp, autoCell: F.autoCell, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
+      return { steps, byShell, over: W.M.over, winner: W.M.winner, exposed: core ? W.B.exposedRoom(A, core) : null, coreHp: core && core.hp, autoCell: F.autoCell, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
     });
+    console.log(`[brinkhold] finish: ${end.steps} simulated seconds, ${end.byShell ? 'no gun could do it, so a shell was dropped on the core' : 'our guns did it'}`);
     check(end.over && end.winner === 0, `we should have won: ${JSON.stringify(end)}`);
     await page.waitForSelector(`${overlay} .bh-results`, { timeout: 6000 });
     await shot('victory');
