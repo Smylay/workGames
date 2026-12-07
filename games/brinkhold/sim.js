@@ -81,7 +81,7 @@
     quarters: { name: 'Bunkhouse', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 0, power: 1, beds: 4, cost: { alloy: 40 }, work: 14, text: 'Four bunks. Tired crew sleep here, and new hands arrive while bunks are spare.' },
     depot: { name: 'Depot', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 0, power: 0, store: 300, cost: { alloy: 30 }, work: 12, text: 'Shelves for 300 of anything. Haulers stock it from the works and draw from it.' },
     mine: { name: 'Mine Shaft', cat: 'industry', tier: 1, w: 1, h: 2, mount: 'inside', deep: true, hp: 180, crew: 1, power: 2, out: { ore: 0.4 }, vein: 0.1, cost: { alloy: 55 }, work: 16, text: 'Bores for ore. Each ore vein touching it adds more.' },
-    grapple: { name: 'Grapple Arm', cat: 'industry', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, haul: 16, cost: { alloy: 40 }, work: 12, text: 'Fishes scrap out of the void. Click a glint in the chasm to send it after salvage.' },
+    grapple: { name: 'Grapple Arm', cat: 'industry', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, cost: { alloy: 40 }, work: 12, text: 'Catches wreckage that rises out of the chasm: small pieces on its own, rare ones when you click them.' },
     foundry: { name: 'Foundry', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 1, power: 3, in: { ore: 0.6 }, out: { alloy: 0.6 }, cost: { alloy: 70 }, work: 20, text: 'Smelts ore into alloy, which builds everything.' },
     shellworks: { name: 'Shell Works', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 180, crew: 1, power: 2, in: { alloy: 0.12 }, out: { shells: 0.4 }, cost: { alloy: 80 }, work: 18, text: 'Turns alloy into shells for autocannons, howitzers and breakers.' },
     lab: { name: 'Research Lab', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 3, research: 1.5, cost: { alloy: 90 }, work: 22, text: 'Works out better rooms and weapons. Past the second tier it burns a little crystal.' },
@@ -107,9 +107,9 @@
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
   const DIFFS = {
-    easy: { name: 'Easy', cover: 5, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, jitter: 6 },
-    normal: { name: 'Normal', cover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, jitter: 3 },
-    hard: { name: 'Hard', cover: 2, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, jitter: 1 },
+    easy: { name: 'Easy', cover: 5, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6 },
+    normal: { name: 'Normal', cover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
+    hard: { name: 'Hard', cover: 2, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
   };
 
   const idx = (c, r) => r * GW + c;
@@ -1869,23 +1869,18 @@
   function grapple(M, F, room, dt) {
     if (room.snag) {
       room.snagT += dt * room.eff;
-      if (room.snagT >= SNAG_TIME) finishSnag(M, F, room);
+      if (room.snagT >= (room.snagDur || SNAG_TIME)) finishSnag(M, F, room);
       return;
     }
     if (invTotal(room) >= BUF) {
       room.status = 'shelves full';
       return;
     }
-    room.status = 'fishing';
-    room.timer += dt * room.eff;
-    if (room.timer < ROOMS.grapple.haul) return;
-    room.timer = 0;
-    const got = { ore: Math.round((3 + rand(M) * 4) * F.income) };
-    if (rand(M) < 0.18) got.alloy = Math.round((3 + rand(M) * 4) * F.income);
-    if (rand(M) < 0.06) got.crystal = 1;
-    for (const k in got) room.inv[k] = (room.inv[k] || 0) + got[k];
-    F.stats.hauls++;
-    M.events.push({ t: 'haul', side: F.side, id: room.id, got });
+    if (!room.built || room.eff <= 0 || !canSee(F, room)) return;
+    room.status = 'watching';
+    // Small pieces drifting close are taken on its own; rare ones wait for an order.
+    const p = nearestWreck(M, F, room, AUTO_REACH, false);
+    if (p) startSnag(M, F, room, p);
   }
 
   // ================================================================ the rock settles
@@ -1959,63 +1954,125 @@
     }
   }
 
-  // ================================================================ salvage glints in the chasm
-  function spawnGlint(M, side) {
-    const F = M.sides[side];
-    const row = SKY + 3 + Math.floor(rand(M) * (ROCK - 8));
-    const faceX = side === 0 ? F.face[row - SKY] * C : WORLD_W - F.face[row - SKY] * C;
-    const off = 70 + rand(M) * 130;
-    const g = { id: M.nextGlint++, side, x: faceX + (side === 0 ? off : -off), y: row * C + rand(M) * C, life: 30, snag: 0 };
-    M.glints.push(g);
-    M.events.push({ t: 'glint', side, id: g.id });
-    if (F.ai) F.ai.glint = { id: g.id, at: M.time + 3 + rand(M) * 6 };
+  // ================================================================ wreckage rising from the valley
+  // Pieces of old wrecks drift up out of the valley on the updraft. Grapple arms take the small ones
+  // that come close on their own; the rare ones (crystal pods, whole hulls) ride further out and need
+  // a click, or the AI's attention, before they rise out of reach.
+  const AUTO_REACH = 560; // px from an arm's tip within which it takes common pieces by itself
+  const CLICK_REACH = 1250; // and how far out it will go after a piece it is sent for
+  const COMMON_EVERY = [24, 38]; // seconds between pieces rising near each cliff
+  const RARE_EVERY = [70, 110];
+  const MAX_FACE_X = (GW - 2) * C; // the most the cliff can stick out: pieces spawn clear of it
+  function wreckLoot(M, kind) {
+    if (kind === 'crystal') return { crystal: 5 + Math.floor(rand(M) * 4), alloy: 10 + Math.round(rand(M) * 10) };
+    if (kind === 'hulk') return { alloy: 45 + Math.round(rand(M) * 25) };
+    const loot = { ore: 7 + Math.round(rand(M) * 8) };
+    if (rand(M) < 0.3) loot.alloy = 4 + Math.round(rand(M) * 5);
+    if (rand(M) < 0.15) loot.crystal = 1;
+    return loot;
   }
-  /** Send a grapple after a glint. Returns '' or why not. */
-  function snagGlint(M, side, glintId) {
-    const g = M.glints.find((x) => x.id === glintId && x.side === side);
-    if (!g || g.snag) return 'Gone';
+  /** A piece rises near `side`'s cliff. `anywhere` scatters it up the chasm, for the first minute. */
+  function spawnWreck(M, side, rare, anywhere) {
+    const kind = rare ? (rand(M) < 0.65 ? 'crystal' : 'hulk') : 'scrap';
+    const off = rare ? 500 + rand(M) * 260 : 40 + rand(M) * 260;
+    const y = anywhere ? 150 + rand(M) * (BOTTOM_Y - 250) : BOTTOM_Y + 40 + rand(M) * 160;
+    const x = side === 0 ? MAX_FACE_X + off : WORLD_W - MAX_FACE_X - off;
+    const p = {
+      id: M.nextWreck++,
+      side,
+      kind,
+      rare,
+      x,
+      y,
+      vy: -(18 + rand(M) * 12),
+      drift: (side === 0 ? 1 : -1) * (2 + rand(M) * 7), // slowly out towards the middle
+      phase: rand(M) * 6.28,
+      loot: wreckLoot(M, kind),
+      snag: 0,
+      by: -1,
+      age: 0,
+    };
+    M.wreck.push(p);
+    M.events.push({ t: 'wreck', side, id: p.id, rare });
+  }
+  /** The nearest free piece within `reach` of an arm's tip. */
+  function nearestWreck(M, F, room, reach, rareToo) {
+    const tip = muzzle(F, room);
+    let best = null;
+    for (const p of M.wreck) {
+      if (p.snag || (p.rare && !rareToo)) continue;
+      const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+      if (d <= reach && (!best || d < best.d)) best = { p, d };
+    }
+    return best ? best.p : null;
+  }
+  function startSnag(M, F, room, p) {
+    const tip = muzzle(F, room);
+    const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+    room.snag = p.id;
+    room.snagT = 0;
+    room.snagDur = Math.max(3, Math.min(10, 2 + d / 150)); // out and back
+    p.snag = room.id;
+    p.by = F.side;
+  }
+  /** Send a grapple after a piece. Returns '' or why not. */
+  function snagWreck(M, side, wreckId) {
+    const p = M.wreck.find((x) => x.id === wreckId);
+    if (!p || p.snag) return 'Gone';
     const F = M.sides[side];
     let best = null;
+    let any = false;
     for (const room of F.rooms) {
-      if (room.type !== 'grapple' || !room.built || room.snag || room.eff <= 0 || !canSee(F, room)) continue;
-      const p = roomCentre(F, room);
-      const d = Math.hypot(p.x - g.x, p.y - g.y);
-      if (!best || d < best.d) best = { room, d };
+      if (room.type !== 'grapple' || !room.built) continue;
+      any = true;
+      if (room.snag || room.eff <= 0 || !canSee(F, room)) continue;
+      const tip = muzzle(F, room);
+      const d = Math.hypot(p.x - tip.x, p.y - tip.y);
+      if (d <= CLICK_REACH && (!best || d < best.d)) best = { room, d };
     }
-    if (!best) return F.rooms.some((r) => r.type === 'grapple') ? 'Every grapple is busy, or has nobody working it' : 'Build a Grapple Arm on the cliff face first';
-    best.room.snag = g.id;
-    best.room.snagT = 0;
-    g.snag = best.room.id;
+    if (!best) return any ? 'No free grapple can reach it' : 'Build a Grapple Arm on the cliff face first';
+    startSnag(M, F, best.room, p);
     return '';
   }
   function finishSnag(M, F, room) {
-    const g = M.glints.find((x) => x.id === room.snag);
+    const p = M.wreck.find((x) => x.id === room.snag);
     room.snag = 0;
     room.snagT = 0;
-    if (!g) return;
-    M.glints.splice(M.glints.indexOf(g), 1);
-    const got = { alloy: Math.round((25 + rand(M) * 15) * F.income), crystal: 2 + Math.floor(rand(M) * 3) };
+    if (!p) return;
+    M.wreck.splice(M.wreck.indexOf(p), 1);
+    const got = {};
+    for (const k in p.loot) got[k] = Math.max(1, Math.round(p.loot[k] * (k === 'crystal' ? 1 : F.income)));
     for (const k in got) room.inv[k] = (room.inv[k] || 0) + got[k];
-    M.events.push({ t: 'salvage', side: F.side, id: room.id, got });
+    F.stats.hauls++;
+    M.events.push({ t: 'salvage', side: F.side, id: room.id, got, rare: p.rare });
   }
-  function glints(M, dt) {
+  function wreckage(M, dt) {
     for (let s = 0; s < 2; s++) {
-      M.glintT[s] -= dt;
-      if (M.glintT[s] <= 0) {
-        M.glintT[s] = 60 + rand(M) * 50;
-        spawnGlint(M, s);
+      M.wreckT[s] -= dt;
+      if (M.wreckT[s] <= 0) {
+        M.wreckT[s] = COMMON_EVERY[0] + rand(M) * (COMMON_EVERY[1] - COMMON_EVERY[0]);
+        spawnWreck(M, s, false, false);
+      }
+      M.rareT[s] -= dt;
+      if (M.rareT[s] <= 0) {
+        M.rareT[s] = RARE_EVERY[0] + rand(M) * (RARE_EVERY[1] - RARE_EVERY[0]);
+        spawnWreck(M, s, true, false);
       }
     }
-    for (let i = M.glints.length - 1; i >= 0; i--) {
-      const g = M.glints[i];
-      g.y -= 8 * dt;
-      if (g.snag) {
-        const room = M.sides[g.side].byId.get(g.snag);
-        if (!room || room.snag !== g.id) g.snag = 0;
-        else continue;
+    for (let i = M.wreck.length - 1; i >= 0; i--) {
+      const p = M.wreck[i];
+      p.age += dt;
+      if (p.snag) {
+        // A piece on a hook stays put until it is reeled in; if the arm is gone it is let go.
+        const F = M.sides[p.by];
+        const room = F && F.byId.get(p.snag);
+        if (room && room.snag === p.id) continue;
+        p.snag = 0;
+        p.by = -1;
       }
-      g.life -= dt;
-      if (g.life <= 0) M.glints.splice(i, 1);
+      p.y += p.vy * dt;
+      p.x += (p.drift + Math.sin(M.time * 0.5 + p.phase) * 9) * dt;
+      if (p.y < -260) M.wreck.splice(i, 1);
     }
   }
 
@@ -2487,7 +2544,7 @@
     const gal = [];
     for (let k = 0; k < F.gals; k++) gal.push({ l: S, r: S, open: false });
     gal[0] = { l: Math.max(0, S - 3), r: S + 3, open: true };
-    return { t: 1, think: D.think, snag: D.snag, jitter: D.jitter, glint: null, skip: {}, late: 0, gal, exp: null, hist: [] };
+    return { t: 1, think: D.think, snag: D.snag, react: D.react, jitter: D.jitter, seen: {}, skip: {}, late: 0, gal, exp: null, hist: [] };
   }
   function aiPlan(M, F, type, c, r, opts) {
     if (!inGrid(c, r)) return false;
@@ -2904,7 +2961,7 @@
     if (!plannedFood && ok('farm') && (food < 0.03 || (settled && manned('farm') && (net.food || 0) < -0.005 && t.food < 35))) return 'farm';
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return 'quarters';
-    const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.25 * inc;
+    const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
     if (oreIn < cnt('foundry') * 0.6 * inc + 0.05 && (t.ore || 0) < 120 && cnt('mine') < 9 && ok('mine')) return 'mine';
     // Shelf space: a depot before the stores fill and the works stop.
     let held = 0;
@@ -3104,10 +3161,17 @@
   function aiStep(M, F, dt) {
     const ai = F.ai;
     ai.t -= dt;
-    if (ai.glint && M.time >= ai.glint.at) {
-      if (rand(M) < ai.snag) snagGlint(M, F.side, ai.glint.id);
-      ai.glint = null;
+    // Rare wreckage: after a reaction delay that depends on the difficulty, send an arm if it can reach.
+    for (const p of M.wreck) {
+      if (!p.rare || p.snag || ai.seen[p.id] === Infinity) continue;
+      if (ai.seen[p.id] == null) {
+        const [lo, hi] = ai.react;
+        ai.seen[p.id] = M.time + lo + rand(M) * (hi - lo);
+      }
+      if (M.time < ai.seen[p.id]) continue;
+      ai.seen[p.id] = rand(M) < ai.snag ? (snagWreck(M, F.side, p.id) ? M.time + 5 : Infinity) : Infinity;
     }
+    for (const k in ai.seen) if (!M.wreck.some((p) => p.id === +k)) delete ai.seen[k];
     if (ai.t > 0) return;
     ai.t = ai.think;
     aiThink(M, F);
@@ -3128,9 +3192,10 @@
       sides: [],
       shots: [],
       beams: [],
-      glints: [],
-      glintT: [40, 40],
-      nextGlint: 1,
+      wreck: [],
+      wreckT: [8, 8],
+      rareT: [55, 70],
+      nextWreck: 1,
       nextShot: 1,
       events: [],
       over: false,
@@ -3151,6 +3216,9 @@
       structure(F);
       buildTasks(M, F);
     }
+    // A little wreckage is already drifting up when the siege starts.
+    for (const side of [0, 1]) for (let k = 0; k < 3; k++) spawnWreck(M, side, false, true);
+    M.events.length = 0;
     return M;
   }
 
@@ -3184,7 +3252,7 @@
       M.beams[i].t -= dt;
       if (M.beams[i].t <= 0) M.beams.splice(i, 1);
     }
-    glints(M, dt);
+    wreckage(M, dt);
     for (const F of M.sides) if (F.ai && !M.over) aiStep(M, F, dt);
   }
 
@@ -3205,9 +3273,10 @@
       ceasefire: M.ceasefire,
       warAt: M.warAt,
       rs: M.rs,
-      glintT: M.glintT,
-      nextGlint: M.nextGlint,
-      glints: M.glints.map((g) => ({ ...g })),
+      wreckT: M.wreckT,
+      rareT: M.rareT,
+      nextWreck: M.nextWreck,
+      wreck: M.wreck.map((g) => ({ ...g, loot: { ...g.loot } })),
       ai: M.sides.map((F) => !!F.ai),
       sides: M.sides.map((F) => {
         const list = (arr, keep) => {
@@ -3224,7 +3293,7 @@
           crack: list(F.crack, (v) => v > 0.05),
           marks: Array.from(F.mark, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           dig: list(F.digP, (v) => v > 0),
-          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), inv: invOut(r.inv), b: r.built })),
+          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), inv: invOut(r.inv), b: r.built })),
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
@@ -3246,9 +3315,10 @@
     M.ceasefire = save.ceasefire;
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;
     M.rs = save.rs >>> 0;
-    M.glintT = save.glintT;
-    M.nextGlint = save.nextGlint;
-    M.glints = save.glints || [];
+    M.wreckT = save.wreckT;
+    M.rareT = save.rareT;
+    M.nextWreck = save.nextWreck;
+    M.wreck = save.wreck || [];
     save.sides.forEach((s, side) => {
       const F = M.sides[side];
       for (const room of [...F.rooms]) removeRoom(F, room);
@@ -3290,6 +3360,7 @@
         room.target = r.tg;
         room.snag = r.sn || 0;
         room.snagT = r.snT || 0;
+        room.snagDur = r.sd || 0;
         room.inv = { ...r.inv };
         if (r.type === 'core') F.coreId = room.id;
       }
@@ -3327,7 +3398,7 @@
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
-    snagGlint, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
+    snagWreck, AUTO_REACH, CLICK_REACH, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, veinsTouching, structure, digSafe, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));

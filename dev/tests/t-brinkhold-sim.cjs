@@ -128,4 +128,47 @@ for (const diff of ['easy', 'hard']) {
   }
 }
 
+// ---- wreckage rises from the valley, drifts, and is caught by grapples
+{
+  const M = B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
+  check(M.wreck.length >= 6 && M.wreck.length <= 12, `the match should start with some wreckage drifting, not ${M.wreck.length}`);
+  const first = M.wreck[0];
+  const y0 = first.y;
+  const frozen = new Map();
+  let caught = 0;
+  let rareSeen = 0;
+  let rareCaught = 0;
+  let frozenChecks = 0;
+  for (let t = 0; t < 30 * 60; t += 0.1) {
+    B.step(M, 0.1);
+    for (const e of M.events) {
+      if (e.t === 'wreck' && e.rare) rareSeen++;
+      if (e.t === 'salvage') (caught++, e.rare && rareCaught++);
+    }
+    M.events.length = 0;
+    for (const p of M.wreck) {
+      check(Number.isFinite(p.x) && Number.isFinite(p.y), 'a piece of wreckage has a broken position');
+      if (p.snag) {
+        const was = frozen.get(p.id);
+        if (was) {
+          check(was[0] === p.x && was[1] === p.y, 'a piece on a hook must stay where it is until it is reeled in');
+          frozenChecks++;
+        } else frozen.set(p.id, [p.x, p.y]);
+      } else frozen.delete(p.id);
+    }
+    if (t > 9.9 && t < 10.05) check(M.wreck.includes(first) ? first.y < y0 : true, 'wreckage should rise up the chasm');
+    check(M.wreck.length <= 30, 'wreckage is piling up');
+  }
+  check(rareSeen >= 15, `rare wreckage came only ${rareSeen} times in 30 minutes`);
+  check(caught >= 5, `the grapples caught only ${caught} pieces in 30 minutes`);
+  check(frozenChecks > 0, 'no piece was ever seen on a hook');
+  console.log(`[brinkhold-sim] wreckage: ${caught} caught (${rareCaught} rare) of ~${rareSeen} rare`);
+}
+{
+  const M = B.createMatch({ seed: 5, diff: 'normal', ai: [] });
+  const why = B.snagWreck(M, 0, M.wreck[0].id);
+  check(/Grapple Arm/.test(why), `with no grapple, clicking wreckage should say so: "${why}"`);
+  check(B.snagWreck(M, 0, 99999) === 'Gone', 'a missing piece should be reported gone');
+}
+
 console.log('[brinkhold-sim] ok');

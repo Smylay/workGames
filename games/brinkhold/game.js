@@ -88,7 +88,7 @@ WorkGames.registerGame('brinkhold', {
     let endT = 0;
     let shake = 0;
     let warned60 = false;
-    let glintTips = 0;
+    let wreckTips = 0;
     const cam = { x: 400, y: 400, z: 0.8 };
     const fx = { parts: [], floaters: [], tracers: [] };
     const bakes = [null, null];
@@ -1334,8 +1334,8 @@ WorkGames.registerGame('brinkhold', {
       const tipY = room.r * C - 4;
       if (room.build > 0) return { tipX, tipY, x: tipX, y: tipY + 12 };
       if (room.snag) {
-        const gl = M.glints.find((q) => q.id === room.snag);
-        const k = clamp(room.snagT / B.SNAG_TIME, 0, 1);
+        const gl = M.wreck.find((q) => q.id === room.snag);
+        const k = clamp(room.snagT / (room.snagDur || B.SNAG_TIME), 0, 1);
         if (gl) {
           const gx = F.side === 0 ? gl.x : WORLD_W - gl.x;
           const out = k < 0.5 ? k * 2 : 2 - k * 2;
@@ -1343,9 +1343,8 @@ WorkGames.registerGame('brinkhold', {
           return { tipX, tipY, x: lerp(tipX, gx, e), y: lerp(tipY + 12, gl.y, e), carrying: k > 0.5 };
         }
       }
-      const k = room.timer / ROOMS.grapple.haul;
-      const depth = Math.pow(Math.sin(Math.PI * k), 0.8) * 320;
-      return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 8 * Math.min(1, depth / 100), y: tipY + 12 + depth, load: k > 0.5 && depth > 20 };
+      // Idle: the hook hangs and sways a little.
+      return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
     function drawRoom(F, room) {
@@ -1636,14 +1635,18 @@ WorkGames.registerGame('brinkhold', {
         }
       }
     }
-    function drawGlints() {
+    const WRECK_NAME = { scrap: 'Drifting scrap', crystal: 'Crystal pod', hulk: 'Hull plate' };
+    const lootText = (loot) => Object.entries(loot).map(([k, v]) => `${v} ${k}`).join(', ');
+    /** Wreckage riding the updraft out of the valley: scrap, crystal pods and whole hull plates. */
+    function drawWreck() {
       const now = performance.now() / 1000;
-      for (const gl of M.glints) {
-        let x = gl.x;
-        let y = gl.y;
-        if (gl.snag) {
-          const F = M.sides[gl.side];
-          const room = F.byId.get(gl.snag);
+      const hov = hoverWreck();
+      for (const p of M.wreck) {
+        let x = p.x;
+        let y = p.y;
+        if (p.snag) {
+          const F = M.sides[p.by];
+          const room = F && F.byId.get(p.snag);
           if (room) {
             const hk = hookOf(F, room);
             if (hk.carrying) {
@@ -1652,27 +1655,84 @@ WorkGames.registerGame('brinkhold', {
             }
           }
         }
-        const fade = gl.life < 5 && !gl.snag ? gl.life / 5 : 1;
-        const tw = 0.7 + 0.3 * Math.sin(now * 5 + gl.id);
-        const mine = gl.side === 0;
-        glow(g, x, y, mine ? 34 : 22, '#bff8ff', (mine ? 0.75 : 0.4) * fade * tw);
+        const tw = 0.7 + 0.3 * Math.sin(now * 4 + p.id);
         g.save();
         g.translate(x, y);
-        g.rotate(now * 0.8 + gl.id);
-        g.fillStyle = `rgba(240,255,255,${0.9 * fade})`;
-        g.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const r = k % 2 ? 2 : mine ? 9 : 6;
-          g.lineTo(Math.cos((k * Math.PI) / 4) * r, Math.sin((k * Math.PI) / 4) * r);
-        }
-        g.closePath();
-        g.fill();
-        g.restore();
-        if (mine && !gl.snag && hover && hoverGlint() === gl) {
-          g.strokeStyle = 'rgba(191,248,255,0.8)';
-          g.lineWidth = 1.5 / cam.z;
-          circle(g, x, y, 20);
+        g.rotate(Math.sin(now * 0.6 + p.id) * 0.5 + p.id);
+        if (p.kind === 'crystal') {
+          glow(g, 0, 0, 46, '#7ff3ff', 0.55 * tw);
+          g.fillStyle = '#9ff7ff';
+          g.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const r = k % 2 ? 7 : 15;
+            g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2b7f8c';
+          g.lineWidth = 1.5;
           g.stroke();
+          g.fillStyle = 'rgba(255,255,255,0.7)';
+          g.fillRect(-2, -9, 3, 7);
+        } else if (p.kind === 'hulk') {
+          glow(g, 0, 0, 52, '#ffb547', 0.4 * tw);
+          g.fillStyle = '#76808f';
+          g.beginPath();
+          g.moveTo(-22, -6);
+          g.lineTo(18, -10);
+          g.lineTo(24, 4);
+          g.lineTo(-12, 10);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2d333c';
+          g.lineWidth = 2;
+          g.stroke();
+          g.fillStyle = '#c3ccd8';
+          for (const [bx, by] of [[-15, -2], [-4, -3], [8, -3], [17, 0]]) g.fillRect(bx, by, 2.5, 2.5);
+          g.fillStyle = '#ffb547';
+          g.fillRect(-20, 6, 24, 2);
+        } else {
+          g.scale(1.3, 1.3);
+          g.fillStyle = '#6a625a';
+          g.beginPath();
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2;
+            const r = 8 + hash(p.id, k) * 6;
+            g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#2f2a25';
+          g.lineWidth = 1.5;
+          g.stroke();
+          g.fillStyle = '#8f877b';
+          g.fillRect(-3, -4, 5, 3);
+          g.fillStyle = `rgba(255,217,160,${0.5 * tw})`;
+          g.fillRect(2, 2, 3, 2);
+        }
+        g.restore();
+        if (p.rare && !p.snag) {
+          // A rare piece pulses, so it reads from across the chasm.
+          g.strokeStyle = `rgba(255,255,255,${0.15 + 0.2 * tw})`;
+          g.lineWidth = 1.5 / cam.z;
+          circle(g, x, y, 30 + 4 * Math.sin(now * 3 + p.id));
+          g.stroke();
+        }
+        if (hov === p) {
+          g.strokeStyle = 'rgba(191,248,255,0.9)';
+          g.lineWidth = 1.5 / cam.z;
+          circle(g, x, y, 24);
+          g.stroke();
+          const label = `${WRECK_NAME[p.kind]} · ${lootText(p.loot)}`;
+          g.font = `${12 / cam.z}px system-ui, sans-serif`;
+          g.fillStyle = 'rgba(8,10,14,0.8)';
+          const w = g.measureText(label).width + 12 / cam.z;
+          g.fillRect(x - w / 2, y - 48 / cam.z - 8 / cam.z, w, 18 / cam.z);
+          g.fillStyle = '#e8f6ff';
+          g.textAlign = 'center';
+          g.fillText(label, x, y - 48 / cam.z + 5 / cam.z);
+          g.textAlign = 'start';
         }
       }
     }
@@ -2036,7 +2096,7 @@ WorkGames.registerGame('brinkhold', {
       const v = { x0: a.x - 50, y0: a.y - 50, x1: b.x + 50, y1: b.y + 50 };
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
-      drawGlints();
+      drawWreck();
       drawShots();
       drawParts();
       drawFog(true);
@@ -2117,7 +2177,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.vein) parts.push(`+${fmt1(s.vein * 60)} more per touching ore vein`);
       if (s.house) parts.push(`${s.house} bunks`);
       if (s.store) parts.push('raises every storage limit');
-      if (s.haul) parts.push(`3–7 ore every ${s.haul} s, plus salvage`);
+      if (type === 'grapple') parts.push('catches wreckage: scrap, crystal, alloy');
       if (s.repair) parts.push(`mends ${s.repair} HP/s using alloy`);
       if (s.range) parts.push(`range ${s.range}`);
       if (s.dmg) parts.push(`${s.dmg} damage${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s`);
@@ -2173,7 +2233,7 @@ WorkGames.registerGame('brinkhold', {
       if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
       if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
-      if (M.glints.some((gl) => gl.side === 0 && !gl.snag)) out.push({ lvl: 'info', text: n('grapple') ? 'Salvage is glinting in the chasm: click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm can fish it out.' });
+      if (M.wreck.some((p) => p.rare && !p.snag && p.side === 0)) out.push({ lvl: 'info', text: n('grapple') ? 'A rare piece of wreckage is rising: click it to send a grapple before it climbs out of reach.' : 'Wreckage is rising from the valley. A Grapple Arm can catch it.' });
       if (out.length < 2) out.push({ lvl: 'info', text: 'Click their rooms across the chasm to aim every gun at one, or select a gun to give it its own target.' });
       return out.slice(0, 5);
     }
@@ -2309,8 +2369,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.in) for (const k in s.in) parts.push(row(`${RES_INFO[k].name} in`, liveText(() => `−${fmt1(s.in[k] * room.eff * 60)}/min`)));
       if (s.vein) parts.push(row('Ore veins', liveText(() => `${B.veinsTouching(F, room)} touching`)));
       if (room.type === 'grapple') {
-        parts.push(row('Next haul', liveText(() => (room.snag ? 'Reeling in salvage' : room.eff > 0 ? `${Math.ceil((s.haul - room.timer) / Math.max(0.05, room.eff))} s` : 'Stopped'))));
-        parts.push(h('p', { class: 'bh-small' }, 'Click a glint in the chasm to send it after salvage.'));
+        parts.push(row('Hook', liveText(() => (room.snag ? 'Out after wreckage' : room.eff > 0 ? 'Watching for wreckage' : 'Stopped'))));
+        parts.push(h('p', { class: 'bh-small' }, 'Takes small pieces drifting close by itself. Click a pulsing rare piece in the chasm to send it out.'));
       }
       if (room.type === 'repair') parts.push(row('Mending', liveText(() => {
         const o = room.mending && F.byId.get(room.mending);
@@ -2584,16 +2644,16 @@ WorkGames.registerGame('brinkhold', {
       }
       return null;
     }
-    function hoverGlint() {
+    function hoverWreck() {
       if (!hover || !M) return null;
-      const lim = Math.max(26, 16 / cam.z);
+      const lim = Math.max(30, 18 / cam.z);
       let best = null;
-      for (const gl of M.glints) {
-        if (gl.side !== 0 || gl.snag) continue;
-        const d = Math.hypot(gl.x - hover.x, gl.y - hover.y);
-        if (d < lim && (!best || d < best.d)) best = { gl, d };
+      for (const p of M.wreck) {
+        if (p.snag) continue;
+        const d = Math.hypot(p.x - hover.x, p.y - hover.y);
+        if (d < lim && (!best || d < best.d)) best = { p, d };
       }
-      return best ? best.gl : null;
+      return best ? best.p : null;
     }
     function anchorFor(p, type) {
       const s = ROOMS[type];
@@ -2718,10 +2778,10 @@ WorkGames.registerGame('brinkhold', {
       }
       paint.last = p;
     }
-    function snag(gl) {
-      const why = B.snagGlint(M, 0, gl.id);
+    function snag(p) {
+      const why = B.snagWreck(M, 0, p.id);
       if (why) toast(why);
-      else floater(gl.x, gl.y - 16, 'Grapple away', '#bff8ff');
+      else floater(p.x, p.y - 16, 'Grapple away', '#bff8ff');
     }
     function clickAt(sx, sy) {
       const p = toWorld(sx, sy);
@@ -2732,8 +2792,8 @@ WorkGames.registerGame('brinkhold', {
       }
       if (mode === 'target') return targetAt(p);
       if (mode === 'dig') return;
-      const gl = hoverGlint();
-      if (gl) return snag(gl);
+      const piece = hoverWreck();
+      if (piece) return snag(piece);
       const hit = pick(p);
       select(hit);
     }
@@ -2748,7 +2808,7 @@ WorkGames.registerGame('brinkhold', {
       let c = 'default';
       if (mode === 'build' || mode === 'target') c = 'crosshair';
       else if (mode === 'dig') c = 'cell';
-      else if (hover && M && (hoverGlint() || pick(hover))) c = 'pointer';
+      else if (hover && M && (hoverWreck() || pick(hover))) c = 'pointer';
       if (drag && drag.moved && !paint) c = 'grabbing';
       if (canvas.style.cursor !== c) canvas.style.cursor = c;
     }
@@ -3069,10 +3129,10 @@ WorkGames.registerGame('brinkhold', {
               }
             }
             break;
-          case 'glint':
-            if (e.side === 0 && glintTips < 3) {
-              glintTips++;
-              toast(F.rooms.some((r) => r.type === 'grapple') ? 'Salvage glints in the chasm. Click it to send a grapple.' : 'Salvage glints in the chasm. A Grapple Arm could fish it out.');
+          case 'wreck':
+            if (e.side === 0 && e.rare && wreckTips < 3) {
+              wreckTips++;
+              toast(F.rooms.some((r) => r.type === 'grapple') ? 'Something rare is rising out of the valley. Click it to send a grapple.' : 'Something rare is rising out of the valley. A Grapple Arm could catch it.');
             }
             break;
           case 'starving':
@@ -3209,7 +3269,7 @@ WorkGames.registerGame('brinkhold', {
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
         h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
         h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs unlock heavier rooms and guns in tiers.'),
-        h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Click glints in the chasm to send a grapple after salvage.'),
+        h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Grapple Arms catch wreckage rising from the valley: small pieces on their own, rare ones when you click them.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
         h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
       );
