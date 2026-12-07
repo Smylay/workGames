@@ -67,6 +67,9 @@
   const RAIDER_HP = 100;
   const RAIDER_HIT = 12;
   const BLOW_EVERY = 1;
+  const RAIDER_DIG = 10; // rock damage a raider does each second: a lone digger takes 6 s over a cell of plain rock, 8 over a vein
+  /** The blimp that carries soldiers over the chasm: it lifts off a hold's clifftop, flies at `speed` px/s, hangs over a column of the other clifftop while the raiders rope down, then leaves. Flak can shoot it down. */
+  const BLIMP = { hp: 500, speed: 60, cap: 4, tier: 2, cost: { alloy: 60 }, y: 130, unload: 0.6, hang: 2, leave: 14, hit: 45, chance: 0.45, max: 2 };
   const DRILL_TIME = 30; // seconds a recruit drills at the barracks
   const KIT = { alloy: 25, shells: 4 }; // what a soldier is issued
   const DRAFT_MIN = 4; // workers never fall below this, or half the crew
@@ -236,6 +239,8 @@
       vein: T.vein.slice(),
       reinf: new Float32Array(N), // reinforcement hp on rock
       fix: new Uint8Array(N), // LADDER or BEAM in an open cell
+      rope: new Uint8Array(N), // a rope raiders left in a shaft they dug: crew can climb it, nobody rebuilds it, and it comes down once the raid is over
+      ropes: 0, // how many cells hold one
       fixHp: new Float32Array(N),
       ground: new Uint8Array(N), // beam that stands on rock, all the way down
       weak: new Uint8Array(N), // open cell under a rock ceiling that nothing holds up
@@ -281,7 +286,7 @@
       taskT: 0,
       tasks: null,
       ai: null,
-      stats: { built: 0, dug: 0, shots: 0, hits: 0, dealt: 0, lost: 0, intercepts: 0, hauls: 0, carried: 0, collapses: 0, died: 0 },
+      stats: { built: 0, dug: 0, shots: 0, hits: 0, dealt: 0, lost: 0, intercepts: 0, hauls: 0, carried: 0, collapses: 0, died: 0, raidsSent: 0, raided: 0, blimpsDown: 0, raidersLost: 0 },
     };
     for (let r = 0; r < GH; r++) {
       for (let c = 0; c < GW; c++) {
@@ -473,7 +478,7 @@
       if (ROOMS[room.type].mount === 'clad') return false; // armour is no floor
       return r === room.r + room.h - 1; // a room's floor
     }
-    if (F.fix[i] === LADDER) return true;
+    if (F.fix[i] === LADDER || F.rope[i]) return true;
     if (k === VOID) return false;
     return floorAt(F, c, r + 1);
   }
@@ -485,7 +490,7 @@
     F.fields.clear();
   }
   function climbable(F, a, b) {
-    return F.fix[a] === LADDER || F.fix[b] === LADDER;
+    return F.fix[a] === LADDER || F.fix[b] === LADDER || F.rope[a] > 0 || F.rope[b] > 0;
   }
   /** Distances in steps from cell `from` to every cell crew can reach. Cached until the map changes. */
   function field(F, from) {
@@ -896,6 +901,8 @@
     }
     return true;
   }
+  /** Raiders are digging in: not yet reachable, but the soldiers stand to where they will come out. */
+  const digging = (F) => F.raid.find((rd) => rd.mode === 'dig');
   /** The nearest raider this walk field can reach, or null: raiders digging in off the walk graph are not one to chase. */
   function nearestRaider(F, f) {
     let best = null;
@@ -974,7 +981,7 @@
           foe.hp -= SOLDIER_HIT;
           if (foe.hp <= 0) killRaider(M, F, foe);
         }
-      } else if (near && cr.job && (cr.job.k === 'rest' || cr.job.k === 'muster' || cr.job.k === 'chase') && (cr.rethink = (cr.rethink || 0) - dt) <= 0) {
+      } else if (cr.job && ((near && (cr.job.k === 'rest' || cr.job.k === 'muster' || cr.job.k === 'chase')) || (digging(F) && cr.job.k === 'muster')) && (cr.rethink = (cr.rethink || 0) - dt) <= 0) {
         cr.rethink = 0.5;
         endJob(F, cr); // look again: the nearest raider has moved, or one has arrived
       }
@@ -1018,12 +1025,19 @@
     rd.hp = 0;
   }
   function raiders(M, F, dt) {
-    if (!F.raid.length) return;
+    if (!F.raid.length) {
+      if (F.ropes) dropRopes(F, dt);
+      return;
+    }
     walkGraph(F);
     for (let k = F.raid.length - 1; k >= 0; k--) {
       const rd = F.raid[k];
       if (rd.hp <= 0) {
         killRaider(M, F, rd);
+        continue;
+      }
+      if (rd.mode === 'dig') {
+        raidDig(M, F, rd, dt);
         continue;
       }
       if (!F.node[rd.at]) {
@@ -1079,6 +1093,246 @@
       }
       if (rd.path && rd.pi < rd.path.length) stepAlong(F, rd, dt);
     }
+  }
+
+
+  // ---------------------------------------------------------------- blimps, ropes and digging raiders
+  function addRope(F, i) {
+    if (F.rope[i]) return;
+    F.rope[i] = 1;
+    F.ropes++;
+    touch(F);
+  }
+  /**
+   * The raid is over: take every rope down at once, but only if everyone who can get home now still can after (someone
+   * on a rope, or on the clifftop it leads to, would be stranded). Otherwise they stay and it is tried again in two seconds.
+   */
+  function dropRopes(F, dt) {
+    F.ropeT = (F.ropeT || 0) - dt;
+    if (F.ropeT > 0) return;
+    F.ropeT = 2;
+    walkGraph(F);
+    const home0 = homeField(F);
+    const safe = home0 ? F.crew.filter((cr) => home0.dist[cr.at] >= 0) : [];
+    const was = [];
+    for (let i = 0; i < N; i++) {
+      if (F.rope[i]) {
+        was.push(i);
+        F.rope[i] = 0;
+      }
+    }
+    const ver = F.ver;
+    touch(F);
+    walkGraph(F);
+    const home1 = homeField(F);
+    if (safe.some((cr) => !F.node[cr.at] || !home1 || home1.dist[cr.at] < 0)) {
+      for (const i of was) F.rope[i] = 1;
+      F.ver = ver; // nothing changed to look at: no need to redraw
+      touch(F);
+      F.ver = ver;
+      return;
+    }
+    F.ropes = 0;
+  }
+  /** Drop a rope from open cell i down through open air to the cell above a floor (which needs none). A room's cells end it: whoever is on the rope falls in. */
+  function ropeDown(F, i) {
+    let j = i;
+    for (let n = 0; n < 12 && j < N; n++) {
+      if (F.kind[j] === VOID || isRockK(F.kind[j]) || F.roomAt[j] || floorAt(F, colOf(j), rowOf(j) + 1)) return;
+      addRope(F, j);
+      j += GW;
+    }
+  }
+  /**
+   * A raider landed on the clifftop digs straight down, one strike a second, only ever at rock: ropes follow the
+   * hole, and once the hole is joined to the hold (open air below, or a room's roof) they carry on as ordinary raiders.
+   */
+  function raidDig(M, F, rd, dt) {
+    rd.cool = Math.max(0, rd.cool - dt);
+    if (rd.path && rd.pi < rd.path.length) {
+      stepAlong(F, rd, dt);
+      return;
+    }
+    const below = rd.at + GW;
+    if (below >= N) {
+      rd.mode = 'walk';
+      return;
+    }
+    const k = F.kind[below];
+    if (isRockK(k)) {
+      if (rd.cool > 0) return;
+      rd.cool = BLOW_EVERY;
+      rd.blow = M.time;
+      damageCell(M, M.sides[rd.owner], F, colOf(below), rowOf(below), RAIDER_DIG, 1);
+      if (!isRockK(F.kind[below])) addRope(F, below);
+      return;
+    }
+    if (F.roomAt[below]) {
+      // The hole opens onto a room's roof: down they go, onto its floor (and take the fall).
+      rd.mode = 'walk';
+      rd.path = null;
+      raiderFall(F, rd);
+      if (rd.hp <= 0) killRaider(M, F, rd);
+      return;
+    }
+    if (!F.rope[below]) ropeDown(F, below);
+    if (!F.rope[below] && !floorAt(F, colOf(below), rowOf(below) + 1)) {
+      rd.mode = 'walk'; // the chasm or the like: nothing to rope, nothing to stand on
+      return;
+    }
+    walkGraph(F);
+    rd.path = [below];
+    rd.pi = 0;
+    // Joined to the hold? Then they are an ordinary raider from here.
+    const home = homeField(F);
+    if (home && home.dist[below] >= 0) rd.mode = 'walk';
+  }
+  /** Where a raid should land on this clifftop: the column with the least rock to dig that opens onto the hold, or null. */
+  function raidSite(F) {
+    walkGraph(F);
+    const home = homeField(F);
+    const core = F.byId.get(F.coreId);
+    if (!home || !core) return null;
+    let best = null;
+    for (let c = 0; c < F.landEdge; c++) {
+      const top = idx(c, SKY - 1);
+      if (F.kind[top] !== AIR || F.roomAt[top] || !F.node[top]) continue;
+      let cost = 0;
+      let r = SKY;
+      for (; r < GH; r++) {
+        const i = idx(c, r);
+        if (!isRockK(F.kind[i])) break;
+        cost += (F.kind[i] === RUBBLE ? RUBBLE_HP : F.vein[i] ? VEIN_HP : ROCK_HP) / RAIDER_DIG + (F.reinf[i] || 0) / Math.max(RAIDER_DIG * 0.15, RAIDER_DIG - reinfArmour(F));
+      }
+      if (r >= GH || F.kind[idx(c, r)] === VOID) continue;
+      if (F.roomAt[idx(c, r)]) cost += 4; // they would drop onto a room's floor and take the fall: an open hall is kinder
+      let joins = false;
+      for (let rr = r; rr < Math.min(GH, r + 12); rr++) {
+        const j = idx(c, rr);
+        if (isRockK(F.kind[j])) break;
+        if (home.dist[j] >= 0) {
+          joins = true;
+          break;
+        }
+      }
+      if (!joins) continue;
+      const score = cost + 0.01 * Math.abs(c - core.c);
+      if (!best || score < best.score) best = { c, score, cost };
+    }
+    return best;
+  }
+  /** Where the soldiers should stand to meet a hole being dug at column c: the first cell they can reach below it. */
+  function underDig(F, f, c) {
+    for (let r = SKY; r < GH; r++) {
+      const i = idx(c, r);
+      if (!isRockK(F.kind[i]) && !F.rope[i] && f.dist[i] >= 0) return i;
+    }
+    return -1;
+  }
+  const worldX = (F, c) => (F.side === 0 ? c * C : WORLD_W - c * C);
+  const blimpsOf = (M, side) => M.blimps.filter((b) => b.owner === side).length;
+  /** Soldiers at the barracks that could climb aboard: standing to or asleep near it, not out on a job or in a fight. */
+  function boarders(F) {
+    const room = barracksFor(F);
+    if (!room) return [];
+    const f = field(F, room.stands[0]);
+    return F.crew.filter((cr) => cr.sol && f.dist[cr.at] >= 0 && f.dist[cr.at] <= 8 && (!cr.job || cr.job.k === 'muster' || cr.job.k === 'rest'));
+  }
+  /** Why side F cannot send `n` soldiers over the chasm now, or '' if it can. */
+  function whyNoRaid(M, F, n) {
+    if (M.over) return 'The match is over';
+    if (F.tier < BLIMP.tier) return `Blimps need tier ${BLIMP.tier}`;
+    if (M.ceasefire > 0) return 'Ceasefire: no raids yet';
+    if (!barracksFor(F)) return 'Needs a working Barracks';
+    if (blimpsOf(M, F.side) >= BLIMP.max) return 'Both blimps are already out';
+    if (!canSpend(F, BLIMP.cost)) return `A blimp costs ${BLIMP.cost.alloy} alloy in the stores`;
+    if (boarders(F).length < Math.max(1, n || 1)) return 'No soldier is free at the Barracks';
+    if (!raidSite(M.sides[1 - F.side])) return 'No way in to their hold from the top';
+    return '';
+  }
+  /** Take n soldiers from the barracks and lift off. Returns the blimp, or null with `why` unsaid: ask whyNoRaid. */
+  function launchBlimp(M, F, n) {
+    n = Math.max(1, Math.min(BLIMP.cap, Math.round(n) || 1));
+    if (whyNoRaid(M, F, n)) return null;
+    const crew = boarders(F)
+      .sort((a, b) => b.hp - a.hp || a.id - b.id)
+      .slice(0, n);
+    if (!spend(F, BLIMP.cost)) return null;
+    const foe = M.sides[1 - F.side];
+    const site = raidSite(foe);
+    for (const cr of crew) {
+      endJob(F, cr);
+      F.crew.splice(F.crew.indexOf(cr), 1);
+    }
+    const b = {
+      id: M.nextBlimp++,
+      owner: F.side,
+      x: worldX(F, F.landEdge - 2),
+      y: BLIMP.y,
+      hp: BLIMP.hp,
+      phase: 'fly',
+      t: 0,
+      col: site.c,
+      cargo: crew.map((cr) => r1(cr.hp)),
+    };
+    M.blimps.push(b);
+    F.stats.raidsSent++;
+    foe.stats.raided++;
+    M.events.push({ t: 'blimpUp', side: F.side, id: b.id, n: crew.length, x: b.x, y: b.y });
+    return b;
+  }
+  function blimpGone(M, b, why) {
+    const k = M.blimps.indexOf(b);
+    if (k >= 0) M.blimps.splice(k, 1);
+    M.events.push({ t: why, side: b.owner, id: b.id, x: b.x, y: b.y, n: b.n || 0 });
+  }
+  /** Fly the blimps: over to their column, rope the raiders down one at a time, then away. */
+  function blimps(M, dt) {
+    for (let k = M.blimps.length - 1; k >= 0; k--) {
+      const b = M.blimps[k];
+      const foe = M.sides[1 - b.owner];
+      const home = M.sides[b.owner];
+      const tx = worldX(foe, b.col + 0.5);
+      b.t += dt;
+      if (b.phase === 'fly') {
+        const d = tx - b.x;
+        const step = BLIMP.speed * dt;
+        if (Math.abs(d) <= step) {
+          b.x = tx;
+          b.phase = 'hang';
+          b.t = 0;
+          b.unloadT = 0;
+        } else b.x += Math.sign(d) * step;
+      } else if (b.phase === 'hang') {
+        b.unloadT -= dt;
+        if (b.cargo.length && b.unloadT <= 0 && b.t >= BLIMP.hang * 0.5) {
+          b.unloadT = BLIMP.unload;
+          const hp = b.cargo.shift();
+          const rd = makeRaider(foe, b.owner, idx(b.col, SKY - 1), hp);
+          rd.mode = 'dig';
+          rd.col = b.col;
+          foe.raid.push(rd);
+          M.events.push({ t: 'raiders', side: foe.side, owner: b.owner, x: rd.x, y: rd.y });
+        }
+        if (!b.cargo.length && b.t >= BLIMP.hang) {
+          b.phase = 'leave';
+          b.t = 0;
+        }
+      } else {
+        const back = worldX(home, home.landEdge - 2);
+        b.x += Math.sign(back - b.x) * BLIMP.speed * dt;
+        if (b.t >= BLIMP.leave) blimpGone(M, b, 'blimpHome');
+      }
+    }
+  }
+  /** Flak found a blimp: it takes a hit, and when it gives out everyone aboard goes down with it. */
+  function blimpHit(M, F, b) {
+    b.hp -= BLIMP.hit;
+    if (b.hp > 0) return;
+    M.sides[b.owner].stats.raidersLost += b.cargo.length;
+    if (b.cargo.length) F.stats.blimpsDown++; // one that already unloaded and was shot on the way out does not count
+    b.n = b.cargo.length;
+    blimpGone(M, b, 'blimpDown');
   }
 
   // ================================================================ what needs doing
@@ -1598,8 +1852,8 @@
       deliver(M, F, cr, f);
       if (cr.job) return;
     }
-    if (cr.sol && nearestRaider(F, f)) {
-      assignSoldier(F, cr, f); // a raider they can reach comes before a meal
+    if (cr.sol && (nearestRaider(F, f) || (digging(F) && cr.water >= 0.35 && cr.food >= 0.35 && cr.rest >= 0.25))) {
+      assignSoldier(F, cr, f); // a raider they can reach comes before a meal, one digging in only if they are fed and rested
       return;
     }
     if (cr.water < 0.35 && seek(F, cr, f, 'water')) return;
@@ -1692,6 +1946,14 @@
     if (best) {
       if (best.d > 1) startJob(F, cr, { k: 'chase' }, best.rd.at);
       return;
+    }
+    const dig = digging(F);
+    if (dig) {
+      const at = underDig(F, f, dig.col);
+      if (at >= 0) {
+        if (at !== cr.at) startJob(F, cr, { k: 'muster' }, at);
+        return;
+      }
     }
     const room = barracksFor(F);
     if (!room) return;
@@ -2859,15 +3121,26 @@
         const d = Math.hypot(p.x - m.x, p.y - m.y);
         if (d < ROOMS.flak.range && (!best || d < best.d)) best = { p, d };
       }
+      // Shells and missiles first: a blimp hanging in range is not a reason to let them through.
+      if (!best) {
+        for (const b of M.blimps) {
+          if (b.owner === F.side) continue;
+          const d = Math.hypot(b.x - m.x, b.y - m.y);
+          if (d < ROOMS.flak.range && (!best || d < best.d)) best = { p: b, d, blimp: true };
+        }
+      }
       if (!best) continue;
       room.timer = ROOMS.flak.cool;
       room.fired = M.time;
-      const chance = best.p.kind === 'missile' ? 0.32 : best.p.kind === 'heavy' || best.p.kind === 'breaker' ? 0.38 : 0.45;
+      const chance = best.blimp ? BLIMP.chance : best.p.kind === 'missile' ? 0.32 : best.p.kind === 'heavy' || best.p.kind === 'breaker' ? 0.38 : 0.45;
       const hit = rand(M) < chance;
       M.events.push({ t: 'flak', side: F.side, id: room.id, x1: m.x, y1: m.y, x2: best.p.x, y2: best.p.y, hit });
       if (hit) {
-        M.shots.splice(M.shots.indexOf(best.p), 1);
-        F.stats.intercepts++;
+        if (best.blimp) blimpHit(M, F, best.p);
+        else {
+          M.shots.splice(M.shots.indexOf(best.p), 1);
+          F.stats.intercepts++;
+        }
       }
     }
   }
@@ -3360,6 +3633,8 @@
     const shellCap = cnt('shellworks') * 0.4 + cnt('armoury') * 1;
     if (shellUse > shellCap * inc && (t.shells || 0) < 60 && cnt('shellworks') + cnt('armoury') < 5 && ok('shellworks')) return big('armoury', 200) ? 'armoury' : 'shellworks';
     if (cnt('missile') && !cnt('missilefab') && ok('missilefab')) return 'missilefab';
+    if (F.stats.raided > 0 && !cnt('barracks') && ok('barracks')) return 'barracks'; // a blimp has been over: soldiers to meet the next
+    if (F.stats.raided > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + F.stats.raided) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak'; // a blimp has been over
     if (warT > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // Growth.
     const reinf = reinfCount(F);
@@ -3425,6 +3700,21 @@
     const dt = b.t - a.t;
     return { water: (b.water - a.water) / dt, food: (b.food - a.food) / dt };
   }
+  /** Send soldiers over in a blimp when the odds look good: tier 2, soldiers to spare, little flak and few soldiers on their side. */
+  function aiRaid(M, F) {
+    const ai = F.ai;
+    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || F.tier < BLIMP.tier || blimpsOf(M, F.side)) return;
+    const n = Math.min(BLIMP.cap, boarders(F).length - 2); // the rest stay to hold the hold
+    if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + 120) return;
+    const foe = M.sides[1 - F.side];
+    let flak = 0;
+    for (const room of foe.rooms) if (room.built && room.type === 'flak') flak++;
+    if (flak >= 2 || soldierCount(foe) >= n + 2 || whyNoRaid(M, F, n)) {
+      ai.raidAt = M.time + 60; // look again in a minute
+      return;
+    }
+    if (launchBlimp(M, F, n)) ai.raidAt = M.time + 420;
+  }
   function aiThink(M, F) {
     const ai = F.ai;
     if (!F.tasks) return;
@@ -3439,7 +3729,9 @@
     aiShore(M, F);
     aiRubble(M, F);
     // A small garrison, once there is a barracks to drill it in.
-    F.garrison = barracksFor(F) ? Math.min(6, Math.floor(workerCount(F) / 12)) : 0;
+    // Two more once a blimp has come over: it will come again.
+    F.garrison = barracksFor(F) ? Math.min(8, Math.floor(workerCount(F) / 12) + Math.min(2, F.stats.raided)) : 0;
+    aiRaid(M, F);
     // Give up on blueprints that have sat for minutes without anyone starting them.
     for (const p of [...F.plans]) {
       if (isFix(p.type) || p.prog > 0 || M.time - (p.at || 0) < 300) continue;
@@ -3565,6 +3857,8 @@
       rs: (seed * 2654435761) >>> 0,
       sides: [],
       shots: [],
+      blimps: [],
+      nextBlimp: 1,
       beams: [],
       wreck: [],
       wreckT: [8, 8],
@@ -3624,6 +3918,7 @@
     }
     for (const F of M.sides) weapons(M, F, dt);
     shots(M, dt);
+    blimps(M, dt);
     for (const F of M.sides) flak(M, F, dt);
     for (let i = M.beams.length - 1; i >= 0; i--) {
       M.beams[i].t -= dt;
@@ -3655,6 +3950,8 @@
       rareT: M.rareT,
       nextWreck: M.nextWreck,
       wreck: M.wreck.map((g) => ({ ...g, loot: { ...g.loot } })),
+      blimps: M.blimps.map((b) => ({ id: b.id, owner: b.owner, x: r1(b.x), y: b.y, hp: r1(b.hp), phase: b.phase, t: r1(b.t), unloadT: r1(b.unloadT || 0), col: b.col, cargo: b.cargo })),
+      nextBlimp: M.nextBlimp,
       ai: M.sides.map((F) => !!F.ai),
       sides: M.sides.map((F) => {
         const list = (arr, keep) => {
@@ -3677,7 +3974,8 @@
           nextPlan: F.nextPlan,
           crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post, ...(cr.sol ? { sol: 1 } : {}) })),
           garrison: F.garrison,
-          raid: F.raid.map((rd) => ({ id: rd.id, owner: rd.owner, at: rd.at, hp: r1(rd.hp) })),
+          raid: F.raid.map((rd) => ({ id: rd.id, owner: rd.owner, at: rd.at, hp: r1(rd.hp), ...(rd.mode === 'dig' ? { dig: 1, col: rd.col } : {}) })),
+          rope: Array.from(F.rope, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           nextRaid: F.nextRaid,
           nextCrew: F.nextCrew,
           tier: F.tier,
@@ -3702,6 +4000,8 @@
     M.rareT = save.rareT;
     M.nextWreck = save.nextWreck;
     M.wreck = save.wreck || [];
+    M.blimps = (save.blimps || []).map((b) => ({ ...b, cargo: [...b.cargo] }));
+    M.nextBlimp = save.nextBlimp || M.blimps.reduce((m, b) => Math.max(m, b.id + 1), 1);
     save.sides.forEach((s, side) => {
       const F = M.sides[side];
       for (const room of [...F.rooms]) removeRoom(F, room);
@@ -3763,7 +4063,18 @@
       F.nextCrew = s.nextCrew;
       F.garrison = s.garrison || 0;
       F.raid = (s.raid || []).map((rd) => makeRaider(F, rd.owner, rd.at, rd.hp));
-      F.raid.forEach((rd, k) => (rd.id = s.raid[k].id));
+      F.raid.forEach((rd, k) => {
+        rd.id = s.raid[k].id;
+        if (s.raid[k].dig) {
+          rd.mode = 'dig';
+          rd.col = s.raid[k].col;
+        }
+      });
+      F.ropes = 0;
+      for (const i of s.rope || []) {
+        F.rope[i] = 1;
+        F.ropes++;
+      }
       F.nextRaid = s.nextRaid || F.raid.reduce((m, rd) => Math.max(m, rd.id + 1), 1);
       F.arriveT = s.arriveT;
       Object.assign(F.stats, s.stats);
@@ -3788,6 +4099,6 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
-    autopilot, serialise, restore, spawnRaider, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
