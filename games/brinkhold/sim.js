@@ -870,14 +870,20 @@
     for (const room of F.rooms) if (room.built && room.enabled && ROOMS[room.type].drill && room.stands && room.stands.length) return room;
     return null;
   }
-  /** Take kit from the stores' unreserved stock, all of it or none. */
-  function spend(F, cost) {
-    const free = (room, k) => Math.max(0, (room.inv[k] || 0) - ((room.res && room.res[k]) || 0));
+  const freeIn = (room, k) => Math.max(0, (room.inv[k] || 0) - ((room.res && room.res[k]) || 0));
+  /** Can the stores' unreserved stock (not the works' shelves, which spend() never touches) cover this? */
+  function canSpend(F, cost) {
     for (const k in cost) {
       let have = 0;
-      for (const room of F.rooms) if (room.built && ROOMS[room.type].store) have += free(room, k);
+      for (const room of F.rooms) if (room.built && ROOMS[room.type].store) have += freeIn(room, k);
       if (have < cost[k]) return false;
     }
+    return true;
+  }
+  /** Take kit from the stores' unreserved stock, all of it or none. */
+  function spend(F, cost) {
+    const free = freeIn;
+    if (!canSpend(F, cost)) return false;
     for (const k in cost) {
       let n = cost[k];
       for (const room of F.rooms) {
@@ -889,6 +895,16 @@
       }
     }
     return true;
+  }
+  /** The nearest raider this walk field can reach, or null: raiders digging in off the walk graph are not one to chase. */
+  function nearestRaider(F, f) {
+    let best = null;
+    for (const rd of F.raid) {
+      const d = f.dist[rd.at];
+      if (d < 0) continue;
+      if (!best || d < best.d || (d === best.d && rd.id < best.rd.id)) best = { rd, d };
+    }
+    return best;
   }
   /** Beside or on the same cell (a ladder joins cells above and below). */
   function adjacent(a, b) {
@@ -904,8 +920,7 @@
     let have = 0;
     for (const cr of F.crew) if (cr.sol || (cr.job && cr.job.k === 'drill')) have++;
     if (have >= Math.min(F.garrison, garrisonMax(F))) return;
-    const t = F.totals || {};
-    for (const k in KIT) if ((t[k] || 0) < KIT[k]) return;
+    if (!canSpend(F, KIT)) return; // the same count spend() uses: shells on a works' shelf are not issued
     const st = room.stands[0];
     const fl = field(F, st);
     let best = null;
@@ -947,6 +962,7 @@
       if (!cr.sol) continue;
       cr.cool = Math.max(0, (cr.cool || 0) - dt);
       if (!F.raid.length) continue;
+      const near = nearestRaider(F, field(F, cr.at));
       let foe = null;
       for (const rd of F.raid) if (adjacent(cr.at, rd.at) && (!foe || rd.hp < foe.hp || (rd.hp === foe.hp && rd.id < foe.id))) foe = rd;
       if (foe) {
@@ -958,7 +974,7 @@
           foe.hp -= SOLDIER_HIT;
           if (foe.hp <= 0) killRaider(M, F, foe);
         }
-      } else if (cr.job && (cr.job.k === 'rest' || cr.job.k === 'muster' || cr.job.k === 'chase') && (cr.rethink = (cr.rethink || 0) - dt) <= 0) {
+      } else if (near && cr.job && (cr.job.k === 'rest' || cr.job.k === 'muster' || cr.job.k === 'chase') && (cr.rethink = (cr.rethink || 0) - dt) <= 0) {
         cr.rethink = 0.5;
         endJob(F, cr); // look again: the nearest raider has moved, or one has arrived
       }
@@ -1582,8 +1598,8 @@
       deliver(M, F, cr, f);
       if (cr.job) return;
     }
-    if (cr.sol && F.raid.length) {
-      assignSoldier(F, cr, f); // a hold under attack comes before a meal
+    if (cr.sol && nearestRaider(F, f)) {
+      assignSoldier(F, cr, f); // a raider they can reach comes before a meal
       return;
     }
     if (cr.water < 0.35 && seek(F, cr, f, 'water')) return;
@@ -1672,12 +1688,7 @@
 
   /** A soldier chases the nearest raider, or musters at the drill ground. */
   function assignSoldier(F, cr, f) {
-    let best = null;
-    for (const rd of F.raid) {
-      const d = f.dist[rd.at];
-      if (d < 0) continue;
-      if (!best || d < best.d || (d === best.d && rd.id < best.rd.id)) best = { rd, d };
-    }
+    const best = nearestRaider(F, f);
     if (best) {
       if (best.d > 1) startJob(F, cr, { k: 'chase' }, best.rd.at);
       return;
@@ -1951,7 +1962,10 @@
           endJob(F, cr);
           return;
         }
-        if (!spend(F, KIT)) return; // waits for the stores to issue the kit
+        if (!spend(F, KIT)) {
+          endJob(F, cr); // no kit after all: back to work, rather than stand here without ever eating
+          return;
+        }
         cr.sol = 1;
         cr.post = 0;
         cr.hp = SOLDIER_HP;
@@ -3260,7 +3274,8 @@
     const cnt = (t) => n[t] || 0;
     const t = F.totals;
     const inc = F.income;
-    const crew = workerCount(F);
+    const crew = workerCount(F); // the hands: what the rooms and the foundry count wants are sized by
+    const mouths = F.crew.length; // everyone who needs a bunk, water and food, soldiers too
     const skip = F.ai.skip;
     const ok = (type) => !(skip[type] > M.time) && !(not && not.has(type)) && usable(F, type);
     let supply = 0;
@@ -3282,8 +3297,8 @@
     const big = (type, alloy) => F.tier >= 2 && (t.alloy || 0) >= alloy && ok(type);
     if (supply - demand < 1.5 && ok('geo')) return big('geoplant', 160) ? 'geoplant' : 'geo';
     // Crew top up from about a third full, so a unit lasts them two thirds of a belly.
-    const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((crew + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
-    const food = cnt('farm') * ROOMS.farm.out.food * inc - ((crew + 2) * HUNGER) / 0.65;
+    const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((mouths + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
+    const food = cnt('farm') * ROOMS.farm.out.food * inc - ((mouths + 2) * HUNGER) / 0.65;
     const tr = trend(F);
     const plannedWater = F.plans.some((p) => p.type === 'condenser');
     const plannedFood = F.plans.some((p) => p.type === 'farm');
@@ -3304,7 +3319,7 @@
       }
     }
     // Hands before rooms: a room nobody can work is alloy wasted.
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
+    if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
     if (oreIn < cnt('foundry') * 0.6 * inc + 0.05 && (t.ore || 0) < 120 && cnt('mine') < 9 && ok('mine')) return 'mine';
     // Shelf space: a depot before the stores fill and the works stop.
@@ -3335,7 +3350,7 @@
     if (cnt('foundry') < foundryWant && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
     if (!cnt('lab') && ok('lab')) return 'lab';
     if ((t.ore || 0) > 120 && (net.ore || 0) > 0.1 && cnt('foundry') < 6 && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
-    if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
+    if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     if (F.tier >= 2 && !cnt('grapple') && ok('grapple')) return 'grapple'; // crystal from salvage
     let shellUse = 0;
     for (const room of F.rooms) {
@@ -3368,7 +3383,7 @@
       const type = AI_LATE[(F.ai.late + k) % AI_LATE.length];
       if (!ok(type)) continue;
       if (type === 'plateCore' && plates >= CORE_COVER.length) continue;
-      if (type === 'quarters' && (beds > crew + 2 || beds >= 72)) continue;
+      if (type === 'quarters' && (beds > mouths + 2 || beds >= 72)) continue;
       const real = ROOMS[type];
       if (real && real.cost.crystal && (t.crystal || 0) < real.cost.crystal) continue;
       F.ai.late++;

@@ -167,6 +167,57 @@ const soldiers = (F) => F.crew.filter((c) => c.sol);
   check(soldiers(h.F).some((c) => c.rest > 0.1) && soldiers(h.F).every((c) => c.rest > 0), 'soldiers should be getting their sleep');
 }
 
+// ---- a raider the soldiers cannot reach (sealed in rock, off the walk graph) must not keep them from eating or sleeping
+{
+  const h = hold({ inv: { water: 200, food: 200, alloy: 160, shells: 24 } });
+  for (const cr of h.F.crew.slice(0, 5)) {
+    cr.sol = 1;
+    cr.hp = B.SOLDIER_HP;
+  }
+  // A one-cell pocket deep in the rock with a floor: a cell crew can stand in, joined to nothing.
+  const pocket = idx(20, h.g + 8);
+  h.F.kind[pocket] = B.OPEN;
+  h.F.ver++;
+  h.F.walkDirty = true;
+  h.F.structDirty = true;
+  stepFor(h.M, 1);
+  const rd = B.spawnRaider(h.M, h.F, 1, pocket);
+  check(rd, 'a raider should fit in the sealed pocket');
+  let slept = 0;
+  for (let t = 0; t < 20 * 60; t += 1) {
+    stepFor(h.M, 1);
+    for (const cr of h.F.crew) if (cr.sol && cr.job && cr.job.k === 'rest' && cr.act === 'work') slept++;
+    h.F.byId.get(h.F.coreId).inv.water = Math.max(h.F.byId.get(h.F.coreId).inv.water, 100); // keep the larder topped up: only the soldiers' habits are on trial
+    h.F.byId.get(h.F.coreId).inv.food = Math.max(h.F.byId.get(h.F.coreId).inv.food, 100);
+  }
+  const starving = soldiers(h.F).filter((c) => c.water <= 0 || c.food <= 0);
+  check(B.soldierCount(h.F) === 5 && starving.length === 0, `soldiers with an unreachable raider about should live (${B.soldierCount(h.F)} of 5, ${starving.length} starving)`);
+  check(slept > 0, 'soldiers should still go to bed while an unreachable raider is in the hold');
+  check(h.F.raid.length === 1, 'the sealed raider should still be there');
+}
+
+// ---- a recruit the stores cannot equip goes back to work: shells on a works' shelf are not kit, and nobody waits in the drill for ever
+{
+  const h = hold({ inv: { water: 150, food: 150, alloy: 300, shells: 0 } }); // 600 in a 400 store: nothing can be hauled in, so the shells stay on the shelf
+  const works = B.addRoom(h.F, 'shellworks', 4, h.floor);
+  works.inv.shells = 50;
+  B.setGarrison(h.F, 2);
+  let stuck = 0;
+  for (let t = 0; t < 200; t += 1) {
+    stepFor(h.M, 1);
+    for (const cr of h.F.crew) if (cr.job && cr.job.k === 'drill' && cr.job.t > B.DRILL_TIME + 5) stuck++;
+  }
+  check(stuck === 0, `nobody should wait in the drill for kit that is not there (${stuck} samples)`);
+  check(B.soldierCount(h.F) === 0, 'with no kit in the stores nobody should be made a soldier');
+  check(h.F.crew.every((c) => c.water > 0 && c.food > 0), 'nobody should starve at the drill ground');
+  // Put the shells in the store: now they are issued.
+  h.core.inv.shells = 20;
+  h.core.inv.water = 60;
+  h.core.inv.food = 60;
+  stepFor(h.M, 100);
+  check(B.soldierCount(h.F) === 2, `with kit in the stores the garrison should fill (${B.soldierCount(h.F)})`);
+}
+
 // ---- a hold that lost every worker still gets new hands, even if soldiers fill the bunks' headcount
 {
   const h = hold({ crew: 8, inv: { water: 0, food: 0, alloy: 100, shells: 24 } });
@@ -344,5 +395,26 @@ function raid(garrison) {
   check(withBarracks > 0, 'no AI hold built a barracks in 55 minutes');
   check(drilled > 0, `an AI hold with a barracks should have drilled soldiers (${drilled})`);
   console.log(`[brinkhold-soldiers] AI holds with a barracks: ${withBarracks}, soldiers drilled: ${drilled}`);
+}
+// ---- the AI counts soldiers as mouths to bed: with the bunks exactly full of crew and four of them soldiers, it must still plan more
+{
+  for (const seed of [4, 2]) {
+    const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], ceasefire: 99999 });
+    stepFor(M, 22 * 60);
+    const F = M.sides[1];
+    const core = F.byId.get(F.coreId);
+    for (const cr of F.crew.slice(0, 4)) {
+      cr.sol = 1;
+      cr.hp = B.SOLDIER_HP;
+    }
+    while (F.crew.length < F.beds) B.addCrew(F, core.c, core.r + 1);
+    const beds = F.beds;
+    let planned = 0;
+    for (let t = 0; t < 300; t += 5) {
+      stepFor(M, 5);
+      planned = Math.max(planned, F.plans.filter((p) => p.type === 'quarters' || p.type === 'barracks').length);
+    }
+    check(planned > 0 || F.beds > beds, `seed ${seed}: with full bunks (${beds}, ${B.soldierCount(F)} soldiers) the AI should plan more quarters`);
+  }
 }
 console.log('[brinkhold-soldiers] ok');
