@@ -14,6 +14,7 @@ WorkGames.registerGame('brinkhold', {
     const ROOMS = Object.assign({}, B.ROOMS);
     for (const k in B.FIX) ROOMS[k] = { ...B.FIX[k], w: 1, h: 1, mount: 'fix', crew: 0, power: 0 };
     const isFixType = (t) => !!B.FIX[t];
+    const BLIMP_HP = B.BLIMP.hp;
     const DEBUG = /[?&]debug\b/.test(location.search);
     const DT = 1 / 30; // simulation step (s)
 
@@ -82,6 +83,7 @@ WorkGames.registerGame('brinkhold', {
     let buildType = null;
     let cat = 'life';
     let selected = null; // { side, id } | { side: 0, plan }
+    let raidN = 3; // soldiers to send on the next blimp
     let targeting = null; // ids of your guns being aimed
     let hover = null; // { x, y, sx, sy }
     let ghost = null;
@@ -1371,12 +1373,35 @@ WorkGames.registerGame('brinkhold', {
       t.fillStyle = '#ff5a4a';
       t.fillRect(x + (rd.face > 0 ? 0 : -3), y - 21.5 - bob, 3, 2);
       drawArms(t, rd, x, y - bob, '#6a2a2a');
-      if (rd.hp < B.RAIDER_HP) {
+      if (rd.hp < rd.mx) {
         t.fillStyle = 'rgba(0,0,0,0.55)';
         t.fillRect(x - 8, y - 32 - bob, 16, 3);
         t.fillStyle = '#ff6a5a';
-        t.fillRect(x - 8, y - 32 - bob, (16 * Math.max(0, rd.hp)) / B.RAIDER_HP, 3);
+        t.fillRect(x - 8, y - 32 - bob, (16 * Math.max(0, rd.hp)) / rd.mx, 3);
       }
+    }
+    /** A knotted rope down a shaft the raiders dug. */
+    function drawRopes(F) {
+      if (!F.ropes) return;
+      g.lineCap = 'round';
+      for (let i = 0; i < F.rope.length; i++) {
+        if (!F.rope[i]) continue;
+        const x = (i % GW) * C + C / 2;
+        const y = Math.floor(i / GW) * C;
+        if (!seen(x, y, 0, C, 40)) continue;
+        g.strokeStyle = '#8a6a3a';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x, y + C);
+        g.stroke();
+        g.strokeStyle = '#d2b074';
+        g.lineWidth = 1.2;
+        g.stroke();
+        g.fillStyle = '#e9d29a';
+        for (let k = 1; k < 4; k++) g.fillRect(x - 3, y + k * 10 - 1, 6, 2.4);
+      }
+      g.lineCap = 'butt';
     }
 
     // ================================================================ v2 sim glue
@@ -2169,6 +2194,7 @@ WorkGames.registerGame('brinkhold', {
         }
       }
       if (showStruct && F.side === 0) drawStructView(F);
+      drawRopes(F);
       for (const cr of F.crew) if (seen(cr.x * C, cr.y * C, 0, 0, 40)) drawCrew(g, cr, F.side);
       for (const rd of F.raid) if (seen(rd.x * C, rd.y * C, 0, 0, 40)) drawRaider(g, rd);
       // Repair drones
@@ -2354,6 +2380,89 @@ WorkGames.registerGame('brinkhold', {
           g.textAlign = 'center';
           g.fillText(label, lx, y - 48 / cam.z + 5 / cam.z);
           g.textAlign = 'start';
+        }
+      }
+    }
+    /** A blimp: a ribbed envelope with fins, a gondola slung under it, a spinning propeller, and the rope the raiders go down. */
+    function drawBlimps() {
+      for (const b of M.blimps) {
+        if (b.x < cull.x0 - 160 || b.x > cull.x1 + 160) continue;
+        const mine = b.owner === 0;
+        // Bound for the other side's clifftop, then back: world x grows to the east, and side 0's foe is east.
+        const out = b.phase === 'leave' ? -1 : 1;
+        const dir = (mine ? 1 : -1) * out;
+        const bob = Math.sin(M.time * 1.3 + b.id * 2) * 3;
+        const hue = mine ? { top: '#f1f6fa', bot: '#8fa7ba', band: '#2fb7c9', dark: '#4b6272' } : { top: '#e9b9a4', bot: '#8f4c40', band: '#2a1d1d', dark: '#4a2b27' };
+        g.save();
+        g.translate(b.x, b.y + bob);
+        g.scale(dir, 1);
+        // The rope hangs while they climb down.
+        if (b.phase === 'hang') {
+          g.strokeStyle = '#d2b074';
+          g.lineWidth = 2;
+          for (const ox of [-10, 8]) {
+            g.beginPath();
+            g.moveTo(ox, 34);
+            g.lineTo(ox, GROUND_Y - (b.y + bob) - 2);
+            g.stroke();
+          }
+        }
+        // Tail fins.
+        g.fillStyle = hue.dark;
+        g.beginPath();
+        g.moveTo(-50, -2);
+        g.lineTo(-76, -26);
+        g.lineTo(-70, -2);
+        g.lineTo(-76, 22);
+        g.closePath();
+        g.fill();
+        // Envelope.
+        const gr = g.createLinearGradient(0, -26, 0, 26);
+        gr.addColorStop(0, hue.top);
+        gr.addColorStop(1, hue.bot);
+        g.fillStyle = gr;
+        g.beginPath();
+        g.ellipse(0, 0, 64, 25, 0, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = hue.dark;
+        g.lineWidth = 1.2;
+        for (let k = -3; k <= 3; k++) {
+          g.beginPath();
+          g.ellipse(k * 15, 0, 5 + Math.abs(k) * -0.2, 24 * Math.sqrt(1 - (k * 15) ** 2 / 64 ** 2), 0, -Math.PI / 2, Math.PI / 2);
+          g.stroke();
+        }
+        g.fillStyle = hue.band;
+        g.beginPath();
+        g.ellipse(0, 3, 64, 5, 0, 0, Math.PI);
+        g.fill();
+        // Gondola, struts, windows.
+        g.strokeStyle = hue.dark;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(-14, 22);
+        g.lineTo(-12, 31);
+        g.moveTo(14, 22);
+        g.lineTo(12, 31);
+        g.stroke();
+        g.fillStyle = hue.dark;
+        rr(g, -20, 30, 40, 13, 4);
+        g.fill();
+        g.fillStyle = '#ffe9a6';
+        for (let k = 0; k < Math.max(1, b.cargo.length); k++) g.fillRect(-14 + k * 9, 33, 6, 6);
+        // Propeller.
+        const a = M.time * 28 + b.id;
+        g.strokeStyle = 'rgba(230,236,244,0.8)';
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.moveTo(-22, 36.5 + Math.sin(a) * 8);
+        g.lineTo(-22, 36.5 - Math.sin(a) * 8);
+        g.stroke();
+        g.restore();
+        if (b.hp < BLIMP_HP) {
+          g.fillStyle = 'rgba(0,0,0,0.55)';
+          g.fillRect(b.x - 30, b.y + bob - 46, 60, 5);
+          g.fillStyle = b.hp / BLIMP_HP > 0.4 ? '#9ff0b8' : '#ff6a5a';
+          g.fillRect(b.x - 30, b.y + bob - 46, (60 * Math.max(0, b.hp)) / BLIMP_HP, 5);
         }
       }
     }
@@ -2715,6 +2824,7 @@ WorkGames.registerGame('brinkhold', {
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
       drawWreck();
+      drawBlimps();
       drawShots();
       drawParts();
       drawFog(true);
@@ -2754,6 +2864,10 @@ WorkGames.registerGame('brinkhold', {
       }
       gm.fillStyle = '#ffd27a';
       for (const p of M.shots) gm.fillRect(p.x - 15, p.y - 15, 30, 30);
+      for (const b of M.blimps) {
+        gm.fillStyle = b.owner === 0 ? '#9fe8ff' : '#ff7a6a';
+        gm.fillRect(b.x - 70, b.y - 26, 140, 52);
+      }
       const a = toWorld(0, 0);
       const b = toWorld(cw, ch);
       gm.strokeStyle = 'rgba(255,255,255,0.75)';
@@ -2833,6 +2947,15 @@ WorkGames.registerGame('brinkhold', {
       const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
       if (F.raid.length) out.push({ lvl: 'bad', text: `${F.raid.length} raider${F.raid.length > 1 ? 's' : ''} in your hold${F.soldiers ? `: ${F.soldiers} soldier${F.soldiers > 1 ? 's' : ''} on the way` : ' and no soldiers. Drill some at a Barracks.'}` });
+      for (const b of M.blimps) {
+        const eta = Math.ceil(B.blimpEta(M, b));
+        if (b.owner === 1) {
+          const flak = F.rooms.filter((r) => r.type === 'flak' && r.built && r.eff > 0).length;
+          out.push({ lvl: 'bad', text: `Enemy blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is leaving'}, ${b.cargo.length} aboard. ${flak ? `${flak} flak gun${flak > 1 ? 's' : ''} ready.` : F.tier >= 2 ? 'No flak: build Flak Points on the cliff face.' : 'Keep soldiers at the Barracks.'}` });
+        } else out.push({ lvl: 'info', text: `Your blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is heading home'}.` });
+      }
+      const digging = M.sides[1].raid.filter((rd) => rd.owner === 0).length;
+      if (digging) out.push({ lvl: 'info', text: `${digging} of your raider${digging > 1 ? 's are' : ' is'} in their hold. No orders: they dig down and go for crew and the most valuable rooms.` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
       if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
       const T = B.TIERS;
@@ -2867,6 +2990,9 @@ WorkGames.registerGame('brinkhold', {
         if (el.textContent !== v) el.textContent = v;
       });
       return el;
+    };
+    const refreshLive = () => {
+      for (const f of live) f(); // a click should show at once, even while the game is paused
     };
     const liveBar = (fn) => {
       const fill = h('i');
@@ -2985,8 +3111,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.drill) {
         parts.push(row('Soldiers', liveText(() => `${F.soldiers || 0} on strength${F.drilling ? `, ${F.drilling} drilling` : ''}`)));
         const gar = liveText(() => String(F.garrison));
-        const less = btn('−', () => B.setGarrison(F, F.garrison - 1), { title: 'Wanted soldiers: one fewer' });
-        const more = btn('+', () => B.setGarrison(F, Math.min(F.garrison + 1, B.garrisonMax(F))), { title: 'Wanted soldiers: one more' });
+        const less = btn('−', () => (B.setGarrison(F, F.garrison - 1), refreshLive()), { title: 'Wanted soldiers: one fewer' });
+        const more = btn('+', () => (B.setGarrison(F, Math.min(F.garrison + 1, B.garrisonMax(F))), refreshLive()), { title: 'Wanted soldiers: one more' });
         parts.push(row('Garrison', h('span', { class: 'bh-step' }, less, gar, more)));
         parts.push(row('Drill', liveText(() => {
           if (!room.enabled) return 'Switched off';
@@ -2997,6 +3123,27 @@ WorkGames.registerGame('brinkhold', {
           return F.drilling ? 'Drilling' : 'Calling a worker';
         })));
         parts.push(h('p', { class: 'bh-small' }, `A worker drilled for ${B.DRILL_TIME} s becomes a soldier and is issued ${costText(B.KIT)}. Soldiers do no work, but they eat, sleep, and fight raiders in the hold. At least ${B.DRAFT_MIN} workers, or half the crew, always stay at work.`));
+        const lessR = btn('−', () => ((raidN = Math.max(1, raidN - 1)), refreshLive()), { title: 'Soldiers to send: one fewer' });
+        const moreR = btn('+', () => ((raidN = Math.min(B.BLIMP.cap, raidN + 1)), refreshLive()), { title: 'Soldiers to send: one more' });
+        parts.push(row('Raid party', h('span', { class: 'bh-step' }, lessR, liveText(() => String(raidN)), moreR)));
+        parts.push(row('Blimp', liveText(() => B.whyNoRaid(M, F, raidN) || `Ready: ${costText(B.BLIMP.cost)}`)));
+        parts.push(
+          h(
+            'div',
+            { class: 'bh-actions' },
+            btn(
+              'Launch raid',
+              () => {
+                const why = B.whyNoRaid(M, F, raidN);
+                if (why) toast(why, 2600);
+                else B.launchBlimp(M, F, raidN);
+                refreshLive();
+              },
+              { primary: true, title: `Send ${raidN} soldier${raidN > 1 ? 's' : ''} over the chasm on a blimp` },
+            ),
+          ),
+        );
+        parts.push(h('p', { class: 'bh-small' }, `A blimp carries up to ${B.BLIMP.cap} soldiers from the Barracks to the other clifftop (about a minute), where they rope down and dig for the hold. It costs ${costText(B.BLIMP.cost)} and needs tier ${B.BLIMP.tier} and the ceasefire over. Their flak can shoot it down with everyone aboard. Raiders get no orders: they dig in and fight. Soldiers who leave on the blimp are replaced from your workers up to the garrison you set, and each replacement costs a kit.`));
       }
       if (s.out) {
         for (const k in s.out) {
@@ -3697,6 +3844,7 @@ WorkGames.registerGame('brinkhold', {
     });
 
     // ================================================================ events from the sim
+    let raidToastAt = 0;
     function handleEvents() {
       if (!M) return;
       const ev = M.events;
@@ -3737,10 +3885,31 @@ WorkGames.registerGame('brinkhold', {
           case 'raiders':
             if (e.side === 0) {
               shake = Math.min(1, shake + 0.3);
-              toast('Raiders in your hold! Soldiers will go for them.', 3600);
+              if (!e.dig) toast('Raiders in your hold! Soldiers will go for them.', 3600);
+              else if (!raidToastAt || M.time - raidToastAt > 8) {
+                raidToastAt = M.time;
+                toast(`Raiders have roped down onto your clifftop and are digging in${F0().soldiers ? ': your soldiers are moving to meet them.' : ', and you have no soldiers.'}`, 4200);
+              }
+            } else if (e.owner === 0 && e.dig && (!raidToastAt || M.time - raidToastAt > 8)) {
+              raidToastAt = M.time;
+              toast('Your raiders are down on their clifftop and digging in.', 3200);
             }
             flash(e.x * C, e.y * C - 14, 30, '#ff6a5a');
             break;
+          case 'blimpUp':
+            if (e.side === 0) toast(`Blimp away with ${e.n} soldier${e.n > 1 ? 's' : ''}. It takes about ${Math.round(B.blimpEta(M, M.blimps.find((b) => b.id === e.id)))} s to reach them.`, 3600);
+            else toast('An enemy blimp is crossing the chasm! Flak can shoot it down; soldiers at the Barracks will meet whoever lands.', 4800);
+            break;
+          case 'blimpDown': {
+            explode(e.x, e.y, 2.2);
+            debris(e.x, e.y, 12, '#6a6f7a', 1.4);
+            smoke(e.x, e.y, 6, 2, '70,70,70');
+            if (e.side === 0) {
+              shake = Math.min(1, shake + 0.4);
+              toast(e.n ? `Your blimp was shot down: ${e.n} soldier${e.n > 1 ? 's' : ''} lost.` : 'Your blimp was shot down on its way home.', 3600);
+            } else toast(e.n ? `Their blimp is down with ${e.n} aboard.` : 'Their empty blimp was shot down.', 3200);
+            break;
+          }
           case 'raiderDied':
             explode(e.x * C, e.y * C - 14, 0.6);
             break;
