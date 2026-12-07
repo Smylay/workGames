@@ -1156,3 +1156,22 @@
   z-index: 1;
   pointer-events: none;
 }
+
+/* The Barracks garrison: - n + */
+.bh-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bh-step .bh-btn {
+  min-width: 28px;
+  padding: 2px 8px;
+  line-height: 1.2;
+}
+
+.bh-step > span {
+  min-width: 1.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

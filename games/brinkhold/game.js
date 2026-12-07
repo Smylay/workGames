@@ -1277,7 +1277,8 @@ WorkGames.registerGame('brinkhold', {
       const x = cr.x * C;
       const y = cr.y * C - 1;
       const resting = cr.job && cr.job.k === 'rest' && cr.act === 'work';
-      const suit = side === 0 ? '#3c6f8f' : '#8f4a3c';
+      const sol = !!cr.sol;
+      const suit = sol ? (side === 0 ? '#2b4a63' : '#63342b') : side === 0 ? '#3c6f8f' : '#8f4a3c';
       if (resting) {
         t.fillStyle = suit;
         t.fillRect(x - 9, y - 6, 14, 5);
@@ -1301,8 +1302,9 @@ WorkGames.registerGame('brinkhold', {
       t.beginPath();
       t.arc(x, y - 20.5 - bob, 3.5, 0, Math.PI * 2);
       t.fill();
-      t.fillStyle = '#ffcf4a';
-      t.fillRect(x - 4, y - 25 - bob, 8, 3);
+      t.fillStyle = sol ? '#9aa5b5' : '#ffcf4a';
+      t.fillRect(x - 4, y - 25 - bob, 8, sol ? 4 : 3);
+      if (sol) drawArms(t, cr, x, y - bob, side === 0 ? '#e7eef7' : '#f0c8c0');
       if (cr.act === 'work' && cr.job && (cr.job.k === 'dig' || cr.job.k === 'build' || cr.job.k === 'repair')) {
         // Swinging a tool
         const a = Math.sin(M.time * 14 + cr.id) * 0.8 - 0.4;
@@ -1326,6 +1328,57 @@ WorkGames.registerGame('brinkhold', {
       }
     }
 
+    /** A soldier's plate on the chest and a rifle held out in front; it flashes when it strikes. */
+    function drawArms(t, cr, x, y, plate) {
+      t.fillStyle = plate;
+      t.fillRect(x - 3, y - 16, 6, 4);
+      const f = cr.face || 1;
+      t.strokeStyle = '#2a3038';
+      t.lineWidth = 2;
+      t.beginPath();
+      t.moveTo(x - 2 * f, y - 12);
+      t.lineTo(x + 10 * f, y - 14);
+      t.stroke();
+      if (cr.blow != null && M.time - cr.blow < 0.18) {
+        t.fillStyle = 'rgba(255,224,140,0.95)';
+        t.beginPath();
+        t.arc(x + 13 * f, y - 14, 4, 0, Math.PI * 2);
+        t.fill();
+      }
+    }
+    /** A raider in a dark suit with a red visor, and a thin health bar once hurt. */
+    function drawRaider(t, rd) {
+      const walking = rd.path && rd.pi < rd.path.length;
+      const ph = M.time * 9 + rd.id * 1.3;
+      const bob = walking ? Math.abs(Math.sin(ph)) * 1.5 : 0;
+      const x = rd.x * C;
+      const y = rd.y * C - 1;
+      const sw = walking ? Math.sin(ph) * 3 : 0;
+      t.strokeStyle = '#14171b';
+      t.lineWidth = 2.5;
+      t.beginPath();
+      t.moveTo(x - 1.5, y - 8 - bob);
+      t.lineTo(x - 1.5 + sw, y);
+      t.moveTo(x + 1.5, y - 8 - bob);
+      t.lineTo(x + 1.5 - sw, y);
+      t.stroke();
+      t.fillStyle = '#2b2326';
+      t.fillRect(x - 4.5, y - 17 - bob, 9, 10);
+      t.fillStyle = '#4a3b3f';
+      t.beginPath();
+      t.arc(x, y - 20.5 - bob, 4, 0, Math.PI * 2);
+      t.fill();
+      t.fillStyle = '#ff5a4a';
+      t.fillRect(x + (rd.face > 0 ? 0 : -3), y - 21.5 - bob, 3, 2);
+      drawArms(t, rd, x, y - bob, '#6a2a2a');
+      if (rd.hp < B.RAIDER_HP) {
+        t.fillStyle = 'rgba(0,0,0,0.55)';
+        t.fillRect(x - 8, y - 32 - bob, 16, 3);
+        t.fillStyle = '#ff6a5a';
+        t.fillRect(x - 8, y - 32 - bob, (16 * Math.max(0, rd.hp)) / B.RAIDER_HP, 3);
+      }
+    }
+
     // ================================================================ v2 sim glue
     /** Fields the panel reads, worked out from the crew and the rooms each frame. */
     function derive(F) {
@@ -1338,13 +1391,19 @@ WorkGames.registerGame('brinkhold', {
       F.housing = F.beds || 0;
       let idle = 0;
       let diggers = 0;
+      let soldiers = 0;
+      let drilling = 0;
       let starving = false;
       for (const cr of F.crew) {
-        if (!cr.post && (!cr.job || cr.act === 'idle')) idle++;
+        if (cr.sol) soldiers++;
+        else if (cr.job && cr.job.k === 'drill') drilling++;
+        else if (!cr.post && (!cr.job || cr.act === 'idle')) idle++;
         if (cr.job && cr.job.k === 'dig') diggers++;
         if (cr.water <= 0 || cr.food <= 0) starving = true;
       }
       F.idle = idle;
+      F.soldiers = soldiers;
+      F.drilling = drilling;
       F.diggers = diggers;
       F.starving = starving;
       // Rebuilt every frame (1,400 cells is nothing) so marks laid while paused show at once.
@@ -2111,6 +2170,7 @@ WorkGames.registerGame('brinkhold', {
       }
       if (showStruct && F.side === 0) drawStructView(F);
       for (const cr of F.crew) if (seen(cr.x * C, cr.y * C, 0, 0, 40)) drawCrew(g, cr, F.side);
+      for (const rd of F.raid) if (seen(rd.x * C, rd.y * C, 0, 0, 40)) drawRaider(g, rd);
       // Repair drones
       for (const room of F.rooms) {
         if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
@@ -2733,7 +2793,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.in) for (const k in s.in) parts.push(`−${fmt1(s.in[k] * 60)} ${k}/min`);
       if (s.out) for (const k in s.out) parts.push(`+${fmt1(s.out[k] * 60)} ${k}/min`);
       if (s.vein) parts.push(`+${fmt1(s.vein * 60)} more per touching ore vein`);
-      if (s.house) parts.push(`${s.house} bunks`);
+      if (s.beds) parts.push(`${s.beds} bunks`);
+      if (s.drill) parts.push(`drills soldiers: ${costText(B.KIT)} each`);
       if (s.store) parts.push('raises every storage limit');
       if (type === 'grapple') parts.push('catches wreckage: scrap, crystal, alloy');
       if (s.repair) parts.push(`mends ${s.repair} HP/s using alloy`);
@@ -2771,6 +2832,7 @@ WorkGames.registerGame('brinkhold', {
       const n = (t) => F.rooms.filter((r) => r.type === t).length;
       const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
+      if (F.raid.length) out.push({ lvl: 'bad', text: `${F.raid.length} raider${F.raid.length > 1 ? 's' : ''} in your hold${F.soldiers ? `: ${F.soldiers} soldier${F.soldiers > 1 ? 's' : ''} on the way` : ' and no soldiers. Drill some at a Barracks.'}` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
       if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
       const T = B.TIERS;
@@ -2919,7 +2981,23 @@ WorkGames.registerGame('brinkhold', {
       })));
       if (s.gen) parts.push(row('Power made', liveText(() => fmt1(room.staffed || room.type === 'core' ? s.gen + (s.genDepth ? s.genDepth * Math.max(0, room.r - SKY + 0.5) : 0) : 0))));
       if (s.power) parts.push(row('Power used', h('span', {}, String(s.power))));
-      if (s.house) parts.push(row('Bunks', h('span', {}, String(s.house))));
+      if (s.beds) parts.push(row('Bunks', h('span', {}, String(s.beds))));
+      if (s.drill) {
+        parts.push(row('Soldiers', liveText(() => `${F.soldiers || 0} on strength${F.drilling ? `, ${F.drilling} drilling` : ''}`)));
+        const gar = liveText(() => String(F.garrison));
+        const less = btn('−', () => B.setGarrison(F, F.garrison - 1), { title: 'Wanted soldiers: one fewer' });
+        const more = btn('+', () => B.setGarrison(F, Math.min(F.garrison + 1, B.garrisonMax(F))), { title: 'Wanted soldiers: one more' });
+        parts.push(row('Garrison', h('span', { class: 'bh-step' }, less, gar, more)));
+        parts.push(row('Drill', liveText(() => {
+          if (!room.enabled) return 'Switched off';
+          if (F.garrison <= (F.soldiers || 0) + (F.drilling || 0)) return F.garrison ? 'Garrison full' : 'No garrison wanted';
+          if (B.garrisonMax(F) <= (F.soldiers || 0) + (F.drilling || 0)) return `Workers must stay: at least ${B.DRAFT_MIN} or half the crew`;
+          const t = F.totals || {};
+          for (const k in B.KIT) if ((t[k] || 0) < B.KIT[k]) return `Waiting for ${RES_INFO[k].name.toLowerCase()}`;
+          return F.drilling ? 'Drilling' : 'Calling a worker';
+        })));
+        parts.push(h('p', { class: 'bh-small' }, `A worker drilled for ${B.DRILL_TIME} s becomes a soldier and is issued ${costText(B.KIT)}. Soldiers do no work, but they eat, sleep, and fight raiders in the hold. At least ${B.DRAFT_MIN} workers, or half the crew, always stay at work.`));
+      }
       if (s.out) {
         for (const k in s.out) {
           parts.push(row(RES_INFO[k].name, liveText(() => {
@@ -3083,6 +3161,7 @@ WorkGames.registerGame('brinkhold', {
       }
       crewVal.textContent = String(F.crew.length);
       crewSub.textContent = `/${F.housing} · ${F.idle} spare`;
+      crewEl.title = `Crew / bunks, and the workers with nothing to do.${F.soldiers ? ` ${F.soldiers} of the crew are soldiers: they do no work.` : ''}`;
       const sup = F.power.supply;
       const dem = F.power.demand;
       powFill.style.width = `${clamp(sup > 0 ? dem / sup : 1, 0, 1) * 100}%`;
@@ -3647,6 +3726,23 @@ WorkGames.registerGame('brinkhold', {
           }
           case 'crewDied':
             if (e.side === 0 && (e.why === 'thirst' || e.why === 'hunger')) toast(`A crew member died of ${e.why}.`, 2600);
+            if (e.side === 0 && e.why === 'raid') floater(e.x * C, e.y * C - 30, 'Crew lost', '#ff8a7a');
+            break;
+          case 'drafted':
+            if (e.side === 0) {
+              floater(e.x * C, e.y * C - 30, '+1 soldier', '#9fd0ff');
+              toast(`Soldier drilled: ${B.soldierCount(F0())} on strength.`, 2400);
+            }
+            break;
+          case 'raiders':
+            if (e.side === 0) {
+              shake = Math.min(1, shake + 0.3);
+              toast('Raiders in your hold! Soldiers will go for them.', 3600);
+            }
+            flash(e.x * C, e.y * C - 14, 30, '#ff6a5a');
+            break;
+          case 'raiderDied':
+            explode(e.x * C, e.y * C - 14, 0.6);
             break;
           case 'fire':
             flash(e.x, e.y, e.kind === 'heavy' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' ? '#ff8a5a' : '#ffd27a');
