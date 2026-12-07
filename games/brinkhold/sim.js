@@ -76,7 +76,7 @@
   const ROOMS = {
     core: { name: 'Command Core', w: 2, h: 2, mount: 'core', hp: 5000, armour: 8, crew: 0, power: 0, gen: 8, beds: 8, store: 400, cost: {}, text: 'The heart of the hold: stores, bunks and power. Lose it and the fight is over.' },
     geo: { name: 'Geotherm Tap', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', deep: true, hp: 220, crew: 1, power: 0, gen: 6, genDepth: 0.25, cost: { alloy: 50 }, work: 18, text: 'Power from the heat of the wall. The deeper it sits, the more it makes.' },
-    condenser: { name: 'Mist Condenser', cat: 'life', tier: 1, w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.22 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
+    condenser: { name: 'Mist Condenser', cat: 'life', tier: 1, w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.32 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
     farm: { name: 'Fungus Vat', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 1, in: { water: 0.04 }, out: { food: 0.18 }, cost: { alloy: 40 }, work: 14, text: 'Grows food in the dark from a little water.' },
     quarters: { name: 'Bunkhouse', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 0, power: 1, beds: 4, cost: { alloy: 40 }, work: 14, text: 'Four bunks. Tired crew sleep here, and new hands arrive while bunks are spare.' },
     depot: { name: 'Depot', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 0, power: 0, store: 300, cost: { alloy: 30 }, work: 12, text: 'Shelves for 300 of anything. Haulers stock it from the works and draw from it.' },
@@ -2959,6 +2959,16 @@
     const settled = M.time > 240;
     if (!plannedWater && ok('condenser') && (water < 0.05 || (settled && manned('condenser') && (net.water || 0) < -0.005 && t.water < 35))) return 'condenser';
     if (!plannedFood && ok('farm') && (food < 0.03 || (settled && manned('farm') && (net.food || 0) < -0.005 && t.food < 35))) return 'farm';
+    // The first two guns come before the rest of the growth once the ceasefire is within seven minutes of ending.
+    const warT0 = M.time - M.warAt;
+    if (warT0 > -420) {
+      let armed = 0;
+      for (const type of WEAPONS) armed += cnt(type);
+      if (armed < 2) {
+        const g0 = gunType(M, F, cnt, armed);
+        if (ok(g0)) return g0;
+      }
+    }
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - crew <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
@@ -3107,12 +3117,17 @@
     }
     // While saving up for something dear, only rooms that grow the income may jump the queue.
     let saving = false;
+    let savingWar = false; // saving for the first guns: only necessities may jump the queue
+    let weapons = 0;
+    for (const room of F.rooms) if (ROOMS[room.type].cat === 'weapons') weapons++;
+    for (const p of F.plans) if (!isFix(p.type) && ROOMS[p.type].cat === 'weapons') weapons++;
     for (let k = 0; k < 5; k++) {
       const want = aiWant(M, F, not);
       if (k === 0) ai.lastWant = want;
       if (!want) return;
       not.add(want);
       if (saving && !GROWTH.has(want)) continue;
+      if (savingWar && !NEEDS.has(want)) continue;
       if (want === 'plateCore') {
         if (alloy >= 30 && aiPlate(M, F)) return;
         ai.skip.plateCore = M.time + 40;
@@ -3127,6 +3142,7 @@
       const urgent = want === 'geo' || want === 'condenser' || want === 'farm' || want === 'foundry' || want === 'mine';
       if ((s.cost.alloy || 0) * (urgent ? 0.4 : 0.7) > alloy) {
         saving = true;
+        if (WAR_WISH.has(want) && weapons < 2 && M.time - M.warAt > -300) savingWar = true;
         continue;
       }
       const spot = aiSlot(M, F, want, f);
@@ -3153,6 +3169,8 @@
   }
 
   const GROWTH = new Set(['geo', 'condenser', 'farm', 'quarters', 'mine', 'foundry', 'depot']);
+  const NEEDS = new Set(['geo', 'condenser', 'farm']); // power, water and food
+  const WAR_WISH = new Set(['shellworks', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance', 'flak']);
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
     const F = M.sides[side];
@@ -3398,7 +3416,7 @@
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
-    snagWreck, AUTO_REACH, CLICK_REACH, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
+    snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, veinsTouching, structure, digSafe, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));

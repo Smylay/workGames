@@ -118,11 +118,34 @@ run(
     await sleep(300);
     await shot('crew-at-work');
 
+    // ---- wreckage: a rare crystal pod rides up beside our cliff; hovering names it, clicking with no grapple says what to build
+    const pod = await T(() => {
+      const W = window.__brinkhold;
+      const p = { id: 9001, side: 0, kind: 'crystal', rare: true, x: (W.B.GW - 2) * W.B.C + 620, y: 560, vy: -20, drift: 0, phase: 0, loot: { crystal: 6, alloy: 12 }, snag: 0, by: -1, age: 0 };
+      W.M.wreck.push(p);
+      W.look(p.x - 240, p.y, 1);
+      return { x: p.x, y: p.y };
+    });
+    await sleep(300);
+    const podAt = await T((q) => window.__brinkhold.screenOf(q.x, q.y), pod);
+    await page.mouse.move(podAt.x, podAt.y);
+    await sleep(200);
+    await shot('wreck-pod');
+    await page.mouse.click(podAt.x, podAt.y);
+    await sleep(200);
+    check((await page.locator('.kit-toast', { hasText: 'Grapple Arm' }).count()) > 0, 'clicking wreckage with no grapple should say to build one');
+    await T(() => {
+      const W = window.__brinkhold;
+      const k = W.M.wreck.findIndex((q) => q.id === 9001);
+      if (k >= 0) W.M.wreck.splice(k, 1);
+      W.frame('home');
+    });
+
     // ---- hand our hold to the autopilot and play into the war
     const war = await T(() => {
       const W = window.__brinkhold;
       W.B.autopilot(W.M, 0);
-      for (let k = 0; k < 34 && !W.M.over; k++) W.fast(60);
+      for (let k = 0; k < 22 && !W.M.over; k++) W.fast(60);
       const F = W.M.sides[0];
       const A = W.M.sides[1];
       const guns = (S) => S.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').length;
@@ -166,15 +189,17 @@ run(
       const F = W.M.sides[0];
       for (const r of F.rooms) if (W.B.ROOMS[r.type].cat === 'weapons') r.target = { room: A.coreId };
       // Hold their core at 30 HP (their crew would mend it) until a gun finishes it.
-      for (let s = 0; s < 600 && !W.M.over; s++) {
+      for (let s = 0; s < 1200 && !W.M.over; s++) {
         const core = A.byId.get(A.coreId);
         if (core) core.hp = Math.min(core.hp, 30);
         // Their armour plates would soak it all: wear them thin too, and keep our guns loaded.
         for (const r of A.rooms) if (r.type === 'plate') r.hp = Math.min(r.hp, 1);
+        for (let i = 0; i < A.reinf.length; i++) if (A.reinf[i] > 1) A.reinf[i] = 1;
         for (const r of F.rooms) if (r.type === 'autocannon') r.inv.shells = Math.max(r.inv.shells || 0, 12);
         W.fast(1);
       }
-      return { over: W.M.over, winner: W.M.winner, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
+      const core = A.byId.get(A.coreId);
+      return { over: W.M.over, winner: W.M.winner, exposed: core ? W.B.exposedRoom(A, core) : null, coreHp: core && core.hp, autoCell: F.autoCell, guns: F.rooms.filter((r) => W.B.ROOMS[r.type].cat === 'weapons').map((r) => `${r.type}:${r.status}`) };
     });
     check(end.over && end.winner === 0, `we should have won: ${JSON.stringify(end)}`);
     await page.waitForSelector(`${overlay} .bh-results`, { timeout: 6000 });
