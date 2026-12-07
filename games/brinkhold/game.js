@@ -4069,13 +4069,18 @@ WorkGames.registerGame('brinkhold', {
         // storage full or unavailable: keep playing
       }
     }
+    /** Set when a saved siege was there but could not be resumed: the new-siege dialog says so. */
+    let lostSave = '';
     function loadSave() {
       const s = storage.get('save', null);
       if (!s) return null;
       try {
-        return B.restore(s);
+        const m = B.restore(s);
+        if (!m) lostSave = "Your saved siege is from an older version and can't be continued.";
+        return m;
       } catch (err) {
         console.warn('[brinkhold] could not read the saved siege', err);
+        lostSave = "Your saved siege couldn't be read.";
         return null;
       }
     }
@@ -4091,6 +4096,7 @@ WorkGames.registerGame('brinkhold', {
       const content = h(
         'div',
         { class: 'bh-newgame' },
+        !canCancel && lostSave && h('p', { class: 'bh-note', role: 'status' }, `${lostSave} Start a new one.`),
         h('label', { class: 'bh-field' }, h('span', {}, 'Wall seed'), h('span', { class: 'bh-field__row' }, seedIn, h('button', { type: 'button', class: 'bh-btn', onclick: () => (seedIn.value = String(randSeed())) }, 'Random'))),
         h('p', { class: 'bh-small' }, 'Both holds get the same cliff. The enemy setting decides how deep each core is buried: on Easy yours is deep and theirs is shallow, on Hard the other way round.'),
       );
