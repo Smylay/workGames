@@ -541,6 +541,8 @@
     if (c < GW - 1 && F.node[i + 1]) out.push(i + 1);
     if (r > 0 && F.node[i - GW]) out.push(i - GW);
     if (r < GH - 1 && F.node[i + GW]) out.push(i + GW);
+    // Overhead: a digger reaches one open cell above their head, which is what a room three cells tall needs in a two-high hall.
+    if (r < GH - 2 && F.node[i + 2 * GW] && !isRockK(F.kind[i + GW]) && !F.roomAt[i + GW]) out.push(i + 2 * GW);
     return out;
   }
   /** Floor cells of a room, where its crew stand. */

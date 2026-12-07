@@ -333,7 +333,9 @@ for (const diff of ['easy', 'hard']) {
   check(room.snag === 0, `a switched-off arm should let go after ${B.SNAG_STALL} s without crew`);
   check(piece.snag !== room.id, 'the piece should be free of the idle arm');
   check(lost.length === 1 && lost[0].id === room.id && lost[0].piece === piece.id && typeof lost[0].ordered === 'boolean', `the release should say so once: ${JSON.stringify(lost)}`);
-  if (F.ai) check(F.ai.seen[piece.id] == null, 'the AI should be able to order a released piece again');
+  // The release clears the AI's "done" mark. The AI's next tick may already have scheduled its reaction to the freed piece
+  // (a time in the future), so what must not be there is the finished mark, Infinity.
+  if (F.ai) check(F.ai.seen[piece.id] !== Infinity, `the AI should be able to order a released piece again (seen ${F.ai.seen[piece.id]})`);
 }
 
 {
