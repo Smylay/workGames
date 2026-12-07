@@ -56,6 +56,7 @@
   const REST_RATE = 1 / 25; // in a bunk
   const STARVE_HP = 0.6; // hp per second while parched or starving
   const SNAG_TIME = 5;
+  const SNAG_STALL = 20; // seconds a hooked piece waits for an arm with no crew or power before the hook lets go
   const CORRODE = 0.08; // reinforcement hp per second lost where the chasm air reaches it
   const REPAIR_RATE = 14; // hp per second for one crew member
   const REPAIR_COST = 1 / 25; // alloy per hp
@@ -355,12 +356,14 @@
   }
 
   // ================================================================ structure
+  /** Is cell i part of the Command Core? It is a hardened block: it holds the roof, is never an unheld ceiling and is never crushed. */
+  const isCoreCell = (F, i) => !!F.coreId && F.roomAt[i] === F.coreId;
   /** Is (c, r) something a ceiling can rest on? Rock, the land, or a beam that stands on rock. */
   function pillarAt(F, c, r, extra) {
     if (!inGrid(c, r)) return c < 0 ? r >= SKY : false;
     const i = idx(c, r);
     if (isRockK(F.kind[i]) && !(extra && extra.dug === i)) return true;
-    if (F.coreId && F.roomAt[i] === F.coreId) return true; // the core is a hardened block: it holds the roof and can't be crushed
+    if (isCoreCell(F, i)) return true;
     if (F.fix[i] === BEAM && F.ground[i]) return true;
     return !!(extra && extra.beams && extra.beams.has(i));
   }
@@ -386,7 +389,7 @@
       d = pillarAt(F, c, r, extra) ? 0 : d + 1;
       const i = idx(c, r);
       let weak = 0;
-      if (underRock(F, c, r, extra) && !(F.coreId && F.roomAt[i] === F.coreId)) {
+      if (underRock(F, c, r, extra) && !isCoreCell(F, i)) {
         const reach = SPAN + (F.reinf[idx(c, r - 1)] > 0 ? REINF_SPAN : 0);
         if (Math.min(d, left[c]) > reach) weak = 1;
       }
@@ -1723,6 +1726,7 @@
       const s = ROOMS[room.type];
       room.eff = room.staff * (s.power ? F.power.ratio : 1);
       if (s.mount === 'face' && !canSee(F, room)) room.eff = 0;
+      if (room.snag) stallSnag(M, F, room, dt); // before the skip below: an idle arm never reaches grapple()
       if (room.eff <= 0 || !room.built) continue;
       if (s.out) {
         let frac = room.eff;
@@ -1866,6 +1870,15 @@
       }
     }
   }
+  /** An arm that loses its crew or power mid-snag would hold the piece for ever: after a while the hook lets go so another arm can take it. */
+  function stallSnag(M, F, room, dt) {
+    if (room.eff >= 0.05) return;
+    room.snagStall = (room.snagStall || 0) + dt;
+    if (room.snagStall <= SNAG_STALL) return;
+    room.snag = 0; // wreckage() sees the arm no longer holds it and frees the piece
+    room.snagT = 0;
+    room.snagStall = 0;
+  }
   function grapple(M, F, room, dt) {
     if (room.snag) {
       room.snagT += dt * room.eff;
@@ -1896,7 +1909,7 @@
       } else if (F.crack[i] > 0) F.crack[i] = Math.max(0, F.crack[i] - dt * 3);
     }
   }
-  /** The ceiling over a run of unheld cells comes down and fills them to the floor. */
+  /** The ceiling over a run of unheld cells comes down and fills them to the floor. It stops at the core: rooms above it fall, the core stands. */
   function caveIn(M, F, i) {
     const r = rowOf(i);
     let a = colOf(i);
@@ -1907,7 +1920,7 @@
     for (let c = a; c <= b; c++) {
       for (let y = r; y < r + 3 && y < GH; y++) {
         const j = idx(c, y);
-        if (F.kind[j] !== OPEN) break;
+        if (F.kind[j] !== OPEN || isCoreCell(F, j)) break;
         cells.add(j);
       }
     }
@@ -2006,11 +2019,13 @@
     }
     return best ? best.p : null;
   }
-  function startSnag(M, F, room, p) {
+  function startSnag(M, F, room, p, ordered) {
     const tip = muzzle(F, room);
     const d = Math.hypot(p.x - tip.x, p.y - tip.y);
     room.snag = p.id;
     room.snagT = 0;
+    room.snagStall = 0;
+    room.snagOrdered = !!ordered; // sent for by a click (or the AI's order), not taken on its own: the game toasts those
     room.snagDur = Math.max(3, Math.min(10, 2 + d / 150)); // out and back
     p.snag = room.id;
     p.by = F.side;
@@ -2031,7 +2046,7 @@
       if (d <= CLICK_REACH && (!best || d < best.d)) best = { room, d };
     }
     if (!best) return any ? 'No free grapple can reach it' : 'Build a Grapple Arm on the cliff face first';
-    startSnag(M, F, best.room, p);
+    startSnag(M, F, best.room, p, true);
     return '';
   }
   function finishSnag(M, F, room) {
@@ -2044,7 +2059,8 @@
     for (const k in p.loot) got[k] = Math.max(1, Math.round(p.loot[k] * (k === 'crystal' ? 1 : F.income)));
     for (const k in got) room.inv[k] = (room.inv[k] || 0) + got[k];
     F.stats.hauls++;
-    M.events.push({ t: 'salvage', side: F.side, id: room.id, got, rare: p.rare });
+    M.events.push({ t: 'salvage', side: F.side, id: room.id, got, rare: p.rare, ordered: !!room.snagOrdered });
+    room.snagOrdered = false;
   }
   function wreckage(M, dt) {
     for (let s = 0; s < 2; s++) {
@@ -3413,9 +3429,9 @@
   WG.brinkhold = {
     C, GW, SKY, ROCK, GH, N, GAP, WORLD_W, GROUND_Y, BOTTOM_Y, GRAV,
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
-    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
+    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

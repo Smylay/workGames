@@ -27,11 +27,17 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   const c = B.colOf(beamCell);
   const r = B.rowOf(beamCell);
   check(B.checkFix(F, 'beam', c, r).why === 'There is a beam there', 'a second beam in the same cell should be refused');
-  // A 1x1 room over the beam: only ladders block a room.
-  const spot = ['plate', 'condenser', 'autocannon'].find((t) => B.checkPlace(F, t, c, r).ok);
+  // Only a ladder blocks a room, not a beam: a room over a beam must never be refused because of the beam,
+  // and the rooms that fit the spot in every other way must be accepted.
+  const accepted = Object.keys(B.ROOMS).filter((t) => B.checkPlace(F, t, c, r).ok);
+  check(accepted.includes('plate') && accepted.includes('mine'), `a plate and a mine shaft should both be allowed over a beam; accepted: ${accepted.join(', ') || 'nothing'}`);
+  for (const t of Object.keys(B.ROOMS)) {
+    if (t === 'core') continue;
+    const why = B.checkPlace(F, t, c, r).why || '';
+    check(!/beam|take (it|the)|remove|pull/i.test(why), `a ${t} over a beam was refused because of the beam: "${why}"`);
+  }
   const depotOver = B.checkPlace(F, 'depot', c, r);
-  check(depotOver.ok || /floor|Something|chasm|ground/.test(depotOver.why), `a depot over a beam should not say "take the beam out": ${depotOver.why}`);
-  void spot;
+  check(depotOver.ok || depotOver.why === 'Needs a floor of rock under it', `a depot over a beam should only ever be refused for its floor: "${depotOver.why}"`);
   // A ladder in a room's cell is still refused; a beam is not.
   const ladderCell = F.fix.findIndex((v) => v === B.LADDER);
   check(ladderCell >= 0, 'the starting hold should have a ladder');
@@ -95,7 +101,7 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   }
 }
 
-// ---- guns dig toward a buried core, and a cave-in cannot crush it
+// ---- guns dig toward a buried core
 {
   const M = B.createMatch({ seed: 7, diff: 'hard', ai: [] });
   const foe = M.sides[1];
@@ -111,11 +117,58 @@ const weakCount = (F) => Array.from(F.weak).reduce((a, b) => a + b, 0);
   }
   check(B.exposedRoom(foe, core), 'blasting the cover should expose the core');
   check(shots >= 2 && shots <= 12, `the way in took ${shots} cells`);
-  foe.structDirty = true;
-  B.structure(foe);
-  let crushed = 0;
-  for (let y = core.r; y < core.r + 2; y++) for (let x = core.c; x < core.c + 2; x++) crushed += foe.weak[idx(x, y)];
-  check(crushed === 0, 'the core must never count as an unheld ceiling');
+}
+
+// ---- a cave-in over the buried core brings down the rooms above it, but never the core.
+// Easy, a hall 2 high and 6 wide dug straight over the core, propped by two columns of beams that stand
+// on the core. Pull the beams and about a minute later the roof comes down. Playing it through is the only
+// way to catch a fill that runs on through the core (the core's cells are open ground, like the hall).
+for (const seed of [7, 3]) {
+  const M = B.createMatch({ seed, diff: 'easy', ai: [], ceasefire: 99999 });
+  const F = M.sides[0];
+  const core = F.byId.get(F.coreId);
+  const tag = `easy seed ${seed}`;
+  const r0 = core.r - 2;
+  const r1 = core.r - 1;
+  const c0 = core.c - 2;
+  const c1 = core.c + 3;
+  // The hall needs rock above it and rock at both ends, or the setup below says nothing.
+  for (let c = c0 - 1; c <= c1 + 1; c++) check(B.isRockK(F.kind[idx(c, r0 - 1)]), `${tag}: no rock over the hall at column ${c}`);
+  check(B.isRockK(F.kind[idx(c0 - 1, r0)]) && B.isRockK(F.kind[idx(c1 + 1, r1)]), `${tag}: the hall is not walled in at its ends`);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) F.kind[idx(c, r)] = B.OPEN;
+  const beams = [];
+  for (let r = r0; r <= r1; r++) {
+    for (const c of [core.c, core.c + 1]) {
+      const i = idx(c, r);
+      F.fix[i] = B.BEAM;
+      F.fixHp[i] = B.FIX.beam.hp;
+      beams.push(i);
+    }
+  }
+  const depot = B.addRoom(F, 'depot', core.c, r1); // an ordinary room standing on the core, right in the fall zone
+  F.ver++;
+  F.structDirty = true;
+  stepFor(M, 3);
+  check(weakCount(F) === 0, `${tag}: the propped hall should hold (${weakCount(F)} weak cells)`);
+  for (const i of beams) check(B.removeFix(M, F, i), `${tag}: could not pull a beam`);
+  stepFor(M, 0.5);
+  check(weakCount(F) > 0, `${tag}: with the beams out the hall should be unheld`);
+  let destroyed = [];
+  for (let t = 0; t < 150 && !F.stats.collapses && !M.over; t += 1 / 30) {
+    B.step(M, 1 / 30);
+    for (const e of M.events) if (e.t === 'destroyed' && e.side === 0) destroyed.push(e.type + ':' + e.why);
+    M.events.length = 0;
+  }
+  check(F.stats.collapses > 0, `${tag}: the unheld hall never caved in, so the test shows nothing`);
+  check(!M.over, `${tag}: the cave-in ended the match (${destroyed.join(', ')})`);
+  check(F.byId.get(F.coreId) === core, `${tag}: the core is gone after the cave-in (${destroyed.join(', ')})`);
+  for (let y = core.r; y < core.r + 2; y++) for (let x = core.c; x < core.c + 2; x++) {
+    check(F.roomAt[idx(x, y)] === core.id && F.kind[idx(x, y)] === B.OPEN, `${tag}: the core's cell ${x},${y} was filled with rock`);
+  }
+  check(!F.byId.has(depot.id) && destroyed.includes('depot:crushed'), `${tag}: the room under the roof should have been crushed (${destroyed.join(', ')})`);
+  for (let c = core.c; c <= core.c + 1; c++) check(F.kind[idx(c, r0)] === B.RUBBLE && F.kind[idx(c, r1)] === B.RUBBLE, `${tag}: the fall should have filled the hall above the core at column ${c}`);
+  stepFor(M, 120); // and it stays up: the rubble does not roll on into the core
+  check(!M.over && F.byId.get(F.coreId) === core, `${tag}: the core fell after the dust settled`);
 }
 
 // ---- both holds play on from the new start without anything caving in at once
@@ -164,6 +217,73 @@ for (const diff of ['easy', 'hard']) {
   check(frozenChecks > 0, 'no piece was ever seen on a hook');
   console.log(`[brinkhold-sim] wreckage: ${caught} caught (${rareCaught} rare) of ~${rareSeen} rare`);
 }
+// ---- a clicked piece is reported as ordered (the game toasts those), an automatic catch is not
+{
+  const M = B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
+  let order = null;
+  let autoCatches = 0;
+  let orderedSeen = 0;
+  for (let t = 0; t < 40 * 60 && !(order && order.done && autoCatches > 0); t += 0.1) {
+    if (!order) {
+      // Click a common piece with a free arm of ours, from beyond what the arm takes on its own.
+      for (const room of M.sides[0].rooms) {
+        if (order || room.type !== 'grapple' || !room.built || room.snag || room.eff < 0.5 || !B.canSee(M.sides[0], room)) continue;
+        const tip = B.muzzle(M.sides[0], room);
+        const p = M.wreck.find((q) => !q.snag && !q.rare && Math.hypot(q.x - tip.x, q.y - tip.y) > B.AUTO_REACH + 40 && Math.hypot(q.x - tip.x, q.y - tip.y) < B.CLICK_REACH - 40);
+        if (p && B.snagWreck(M, 0, p.id) === '') {
+          check(room.snagOrdered === true, 'a clicked piece should mark its arm as sent for it');
+          order = { arm: room.id, id: p.id, done: false };
+        }
+      }
+    }
+    B.step(M, 0.1);
+    for (const e of M.events) {
+      if (e.t !== 'salvage') continue;
+      check(typeof e.ordered === 'boolean', 'a salvage event should say whether it was ordered');
+      if (e.rare) check(e.ordered, 'a rare piece is only ever caught on order');
+      else if (!e.ordered) autoCatches++;
+      if (e.ordered && order && e.id === order.arm && e.side === 0) order.done = true;
+      if (e.ordered) orderedSeen++;
+    }
+    M.events.length = 0;
+  }
+  check(order, 'no free arm ever had a common piece in click range but out of automatic reach');
+  check(order.done, 'the clicked piece was never hauled in as an ordered catch');
+  check(autoCatches > 0, 'arms should take common pieces on their own, unordered');
+  console.log(`[brinkhold-sim] salvage: ${orderedSeen} ordered, ${autoCatches} automatic`);
+}
+
+// ---- an arm left without crew or power mid-snag lets its piece go, so another arm can take it
+{
+  const M = B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
+  let arm = null;
+  for (let t = 0; t < 40 * 60 && !arm; t += 0.1) {
+    B.step(M, 0.1);
+    M.events.length = 0;
+    for (const F of M.sides) for (const room of F.rooms) if (!arm && room.type === 'grapple' && room.snag && room.snagT < 0.3) arm = { room, F };
+  }
+  check(arm, 'no grapple ever started a snag in 40 minutes');
+  const { room } = arm;
+  const piece = M.wreck.find((p) => p.id === room.snag);
+  check(piece && piece.snag === room.id, 'the hooked piece should know its arm');
+  room.enabled = false; // the player switches the arm off: its operator walks away
+  const advance = (secs) => {
+    for (let t = 0; t < secs; t += 0.1) {
+      B.step(M, 0.1);
+      M.events.length = 0;
+    }
+  };
+  advance(5);
+  check(room.eff < 0.05, `the arm should have stopped working (eff ${room.eff})`);
+  const frozenAt = room.snagT;
+  advance(B.SNAG_STALL / 2 - 5);
+  check(room.snag === piece.id && piece.snag === room.id, 'a short stall should not drop the piece');
+  check(Math.abs(room.snagT - frozenAt) < 1e-6, 'a stopped arm should not reel in');
+  advance(B.SNAG_STALL / 2 + 4);
+  check(room.snag === 0, `the arm should have let go after ${B.SNAG_STALL} s without crew`);
+  check(piece.snag !== room.id, 'the piece should be free of the idle arm');
+}
+
 {
   const M = B.createMatch({ seed: 5, diff: 'normal', ai: [] });
   const why = B.snagWreck(M, 0, M.wreck[0].id);

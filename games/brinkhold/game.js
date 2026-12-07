@@ -186,47 +186,116 @@ WorkGames.registerGame('brinkhold', {
     // Adaptive sharpness. Frame time here is nearly all canvas fill (about 3,000 rects a frame by the late game),
     // so it scales with pixel count: on a PC that can't hold 60 fps the picture is drawn at fewer pixels
     // (the CSS size stays put) and sharpens again once the PC keeps up.
+    // It judges frame cadence (the gap between animation frames), never the time a draw call takes: Chrome defers
+    // canvas rasterisation, so a call returns long before its pixels exist. And a step down has to prove it bought
+    // something. A browser capped at 30 fps (battery saver, remote desktop) is slow whatever is drawn, so a step that
+    // does not speed the frames up is undone, and the match stops stepping down.
     const QUALITY = [1, 0.8, 0.65, 0.5, 0.4];
+    const Q = {
+      SLOW: 0.024, // a median frame gap above this (under about 42 fps) is slow
+      SEVERE: 0.045, // above this (under about 22 fps) skips a level
+      FAST: 0.0185, // below this (over about 54 fps) the PC has room to spare
+      WINDOW: 1.5, // seconds one steady reading covers
+      SETTLE: 1, // seconds ignored after a change: the canvas is reallocated and the backdrop baked again
+      TRIAL: 2.5, // seconds a step down is judged over
+      GAIN: 0.85, // a step down must cut the median gap to this fraction of before, or it did not help
+      CALM: 20, // seconds of fast readings before a sharper level is tried
+      PROBE: 40, // a sharper level that turns slow within this long failed
+      HOLD: 30, // seconds to wait before the next try after a failed one; doubles each time
+      HOLD_MAX: 240,
+    };
     let qLevel = 0;
-    let qSharpest = 0; // set once a step up failed, so it doesn't flicker between two levels
-    let qAvg = 1 / 60;
-    let qSlow = 0;
-    let qFast = 0;
-    let qClock = 0;
-    let qUpAt = -99;
     let qToast = false;
-    function adaptQuality(dt) {
-      if (document.hidden || overlay.visible) return;
-      qClock += dt;
-      if (qClock < 2) return; // start-up hitches don't count
-      qAvg += (dt - qAvg) * 0.04;
-      if (qAvg > 0.024) {
-        qSlow += dt;
-        qFast = 0;
-      } else {
-        qSlow = Math.max(0, qSlow - dt);
-        qFast = qAvg < 0.0185 ? qFast + dt : 0;
+    let qLive = true; // debug: a test switches the live feed off and feeds frame gaps itself
+    const qs = { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false };
+    /** A fresh match starts sharp and adapts again from scratch: nothing learned in the last one carries over. */
+    function qReset() {
+      Object.assign(qs, { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false });
+      if (qLevel !== 0) setQuality(0);
+    }
+    /** Called every frame with the browser's own timestamp: the loop's dt is capped at 0.05 s, which would hide a 30 fps cap. */
+    function adaptQuality(now) {
+      if (!qLive) return;
+      const t = now / 1000;
+      const gap = qs.last ? t - qs.last : 0;
+      qs.last = t;
+      if (document.hidden || overlay.visible || !M) {
+        // Not playing: forget the reading, and re-judge any trial from a fresh start once play resumes.
+        qs.last = 0;
+        qs.gaps.length = 0;
+        qs.span = 0;
+        qs.settle = Q.SETTLE;
+        return;
       }
-      let to = qLevel;
-      if (qSlow > 1.5 && qLevel < QUALITY.length - 1) {
-        to = Math.min(QUALITY.length - 1, qLevel + (qAvg > 0.045 ? 2 : 1)); // under about 22 fps: skip a level
-        if (qClock - qUpAt < 40) qSharpest = to;
-      } else if (qFast > 20 && qLevel > qSharpest) {
-        to = qLevel - 1;
-        qUpAt = qClock;
+      if (gap > 0 && gap <= 0.25) qSample(gap); // a longer gap is a tab switch or a stall, not the PC's speed
+    }
+    function qSample(gap) {
+      qs.clock += gap;
+      if (qs.clock < 2) return; // start-up hitches don't count
+      if (qs.settle > 0) {
+        qs.settle -= gap;
+        return;
       }
-      if (to === qLevel) return;
-      setQuality(to);
-      if (to > 0 && !qToast) {
-        qToast = true;
-        toast('Frame rate is low, so the picture is drawn softer. It sharpens again if your PC keeps up.', 4500);
+      qs.gaps.push(gap);
+      qs.span += gap;
+      if (qs.span < (qs.trial ? Q.TRIAL : Q.WINDOW)) return;
+      const sorted = qs.gaps.slice().sort((a, b) => a - b);
+      const m = sorted[sorted.length >> 1]; // the median: one long frame (garbage collection, a toast) doesn't move it
+      const span = qs.span;
+      qs.gaps.length = 0;
+      qs.span = 0;
+      if (qs.trial) qVerdict(m);
+      else qRead(m, span);
+    }
+    function qRead(m, span) {
+      if (m > Q.SLOW) {
+        qs.calm = 0;
+        if (qs.probeAt >= 0 && qs.clock - qs.probeAt < Q.PROBE) {
+          // The sharper level didn't hold: go back, and wait longer before the next try.
+          qs.fails++;
+          qs.holdUntil = qs.clock + Math.min(Q.HOLD_MAX, Q.HOLD * 2 ** (qs.fails - 1));
+          qs.probeAt = -1;
+          qSet(Math.min(QUALITY.length - 1, qLevel + 1));
+          return;
+        }
+        if (qs.stopped || qLevel >= QUALITY.length - 1) return;
+        // Step softer (two steps if it is bad) and see whether the frames really come faster.
+        qs.trial = { from: qLevel, base: m };
+        qSet(Math.min(QUALITY.length - 1, qLevel + (m > Q.SEVERE ? 2 : 1)));
+        return;
       }
+      if (qs.probeAt >= 0 && qs.clock - qs.probeAt >= Q.PROBE) {
+        qs.probeAt = -1; // the sharper level held
+        qs.fails = 0;
+      }
+      qs.calm = m < Q.FAST ? qs.calm + span : 0;
+      if (qs.calm >= Q.CALM && qLevel > 0 && qs.clock >= qs.holdUntil) {
+        qs.probeAt = qs.clock;
+        qSet(qLevel - 1);
+      }
+    }
+    function qVerdict(m) {
+      const tr = qs.trial;
+      qs.trial = null;
+      if (m <= tr.base * Q.GAIN) {
+        if (!qToast) {
+          qToast = true;
+          toast('Frame rate is low, so the picture is drawn softer. It sharpens again if your PC keeps up.', 4500);
+        }
+        return;
+      }
+      qSet(tr.from); // drawing less changed nothing, so the cap is outside the game: put the picture back
+      qs.stopped = true;
+    }
+    function qSet(level) {
+      setQuality(level);
+      qs.calm = 0;
     }
     function setQuality(level) {
       qLevel = level;
-      qAvg = 1 / 60;
-      qSlow = 0;
-      qFast = 0;
+      qs.gaps.length = 0;
+      qs.span = 0;
+      qs.settle = Q.SETTLE;
       resize();
     }
     function resize() {
@@ -1488,6 +1557,8 @@ WorkGames.registerGame('brinkhold', {
     // What the camera sees, in world units and (per fortress, in its own mirrored frame) in cells. The draw loops skip
     // everything outside it: a late-game hold has hundreds of rooms, beams and crew, and the screen shows a slice.
     let cull = { x0: -1e9, y0: -1e9, x1: 1e9, y1: 1e9 };
+    let frameNo = 0;
+    const drawnAt = DEBUG ? new Map() : null; // debug: which rooms the last frame drew (a test reads it through __brinkhold.drawn)
     let fv = { x0: -1e9, x1: 1e9, y0: -1e9, y1: 1e9, c0: 0, c1: GW - 1, r0: 0, r1: GH - 1 };
     const seen = (x, y, w, h, m = 80) => x + w + m >= fv.x0 && x - m <= fv.x1 && y + h + m >= fv.y0 && y - m <= fv.y1;
     let bdCache = null;
@@ -1615,12 +1686,11 @@ WorkGames.registerGame('brinkhold', {
       }
       g.globalAlpha = 1;
     }
-    function drawFortress(F) {
-      g.save();
-      if (F.side === 1) g.transform(-1, 0, 0, 1, WORLD_W, 0);
+    /** What the camera sees, in the fortress's own frame (mirrored on x for the far side). */
+    function viewOf(F) {
       const lx0 = F.side === 1 ? WORLD_W - cull.x1 : cull.x0;
       const lx1 = F.side === 1 ? WORLD_W - cull.x0 : cull.x1;
-      fv = {
+      return {
         x0: lx0,
         x1: lx1,
         y0: cull.y0,
@@ -1630,6 +1700,25 @@ WorkGames.registerGame('brinkhold', {
         r0: clamp(Math.floor(cull.y0 / C) - 1, 0, GH - 1),
         r1: clamp(Math.floor(cull.y1 / C) + 1, 0, GH - 1),
       };
+    }
+    /**
+     * Is any of this room in view? A grapple arm on a hook also counts when only the hook is: the cable and hook are
+     * drawn with the arm, and the hook reaches up to CLICK_REACH away. hookOf and fv are both in the fortress's frame.
+     */
+    function roomSeen(F, room) {
+      if (seen(room.c * C, room.r * C, room.w * C, room.h * C, 200)) return true;
+      if (room.type !== 'grapple' || !room.snag) return false;
+      const hk = hookOf(F, room);
+      const x0 = Math.min(room.c * C, hk.x, hk.tipX);
+      const x1 = Math.max((room.c + room.w) * C, hk.x, hk.tipX);
+      const y0 = Math.min(room.r * C, hk.y, hk.tipY);
+      const y1 = Math.max((room.r + room.h) * C, hk.y, hk.tipY);
+      return seen(x0, y0, x1 - x0, y1 - y0 + 20, 40);
+    }
+    function drawFortress(F) {
+      g.save();
+      if (F.side === 1) g.transform(-1, 0, 0, 1, WORLD_W, 0);
+      fv = viewOf(F);
       g.fillStyle = rockPat;
       g.fillRect(-3000, GROUND_Y, 3000, BOTTOM_Y - GROUND_Y + 4000);
       g.fillRect(0, BOTTOM_Y, F.face[ROCK - 1] * C, 4000);
@@ -1708,7 +1797,11 @@ WorkGames.registerGame('brinkhold', {
         }
         g.setLineDash([]);
       }
-      for (const room of F.rooms) if (seen(room.c * C, room.r * C, room.w * C, room.h * C, 200)) drawRoom(F, room);
+      for (const room of F.rooms) {
+        if (!roomSeen(F, room)) continue;
+        drawRoom(F, room);
+        if (drawnAt) drawnAt.set(`${F.side}:${room.id}`, frameNo);
+      }
       // A beam behind a room shows only its brackets over the room's wall.
       for (const room of F.rooms) {
         if (!seen(room.c * C, room.r * C, room.w * C, room.h * C, 40)) continue;
@@ -2252,6 +2345,7 @@ WorkGames.registerGame('brinkhold', {
       }
     }
     function draw() {
+      frameNo++;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawBackdrop();
       if (!M) return;
@@ -3191,8 +3285,14 @@ WorkGames.registerGame('brinkhold', {
       { signal },
     );
 
+    const researchOpen = () => overlay.visible && !!overlay.el.querySelector('.bh-tiers');
     const keys = kit.keyboard(signal, (e) => {
-      if (!M || overlay.visible) return;
+      if (!M) return;
+      if (overlay.visible) {
+        // The research screen is only a look, so R (which opened it) or Esc puts it away. Held keys repeat: ignore those.
+        if (!e.repeat && (e.code === 'KeyR' || e.code === 'Escape') && researchOpen()) overlay.hide();
+        return;
+      }
       if (e.code === 'Tab') {
         if (e.target instanceof HTMLButtonElement) return; // let keyboard users move through the panel
         e.preventDefault();
@@ -3317,7 +3417,8 @@ WorkGames.registerGame('brinkhold', {
             break;
           case 'salvage':
             if (e.side === 0) {
-              toast(`Salvage hauled in: ${Object.entries(e.got).map(([k, v]) => `+${v} ${k}`).join(', ')}.`);
+              // Common pieces the arms take on their own are a floater only; a toast is for one you clicked or a rare one.
+              if (e.ordered || e.rare) toast(`Salvage hauled in: ${Object.entries(e.got).map(([k, v]) => `+${v} ${k}`).join(', ')}.`);
               const room = F.byId.get(e.id);
               if (room) {
                 const p = B.roomCentre(F, room);
@@ -3370,6 +3471,7 @@ WorkGames.registerGame('brinkhold', {
       save();
     }
     function afterLoad() {
+      qReset();
       fx.parts.length = 0;
       fx.floaters.length = 0;
       fx.tracers.length = 0;
@@ -3460,7 +3562,7 @@ WorkGames.registerGame('brinkhold', {
       structBtn.setAttribute('aria-pressed', String(showStruct));
       if (showStruct && !structTip) {
         structTip = true;
-        toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. Beams stand on the floor.', 4200);
+        toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. A beam only holds a ceiling when it stands on rock, a room or another beam.', 4200);
       }
     }
     /** Tier progress and what each tier unlocks. */
@@ -3584,9 +3686,9 @@ WorkGames.registerGame('brinkhold', {
     let uiT = 0;
     let miniT = 0;
     let saveT = 0;
-    const loop = kit.loop(signal, (dt) => {
+    const loop = kit.loop(signal, (dt, now) => {
       frameDt = dt;
-      adaptQuality(dt);
+      adaptQuality(now);
       if (M) for (const F of M.sides) derive(F);
       if (M && !overlay.visible) {
         const pan = (700 / cam.z) * dt;
@@ -3747,8 +3849,28 @@ WorkGames.registerGame('brinkhold', {
           return fx.floaters;
         },
         setQuality(level) {
-          qSharpest = 0;
+          qs.trial = null;
+          qs.probeAt = -1;
           setQuality(level);
+        },
+        /** Sharpness controller, for tests: stop the live feed, then feed frame gaps (seconds) as a function of the current level. */
+        qLive(on) {
+          qLive = on;
+          qs.last = 0;
+        },
+        qFeed(secs, gapOf) {
+          for (let t = 0; t < secs; ) {
+            const gap = gapOf(qLevel);
+            qSample(gap);
+            t += gap;
+          }
+        },
+        qState() {
+          return { level: qLevel, stopped: qs.stopped, hold: Math.max(0, qs.holdUntil - qs.clock), probing: qs.probeAt >= 0, trial: !!qs.trial, fails: qs.fails };
+        },
+        /** Did the last frame draw this room? */
+        drawn(side, id) {
+          return drawnAt.get(`${side}:${id}`) === frameNo;
         },
         get speed() {
           return speed;
