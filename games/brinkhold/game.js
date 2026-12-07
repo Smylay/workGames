@@ -799,12 +799,28 @@ WorkGames.registerGame('brinkhold', {
           shellInside(t, x, y, w, hh);
       }
     }
+    /** A steel ladder: two rails with rungs between, rusting as it wears. */
     function drawLadder(t, x, y, hp) {
-      t.fillStyle = hp < 0.5 ? '#8a5a3a' : '#a88a58';
+      const worn = hp < 0.5;
+      t.fillStyle = worn ? '#8a6a58' : '#a9b4c2';
       t.fillRect(x + 10, y, 3, C);
       t.fillRect(x + C - 13, y, 3, C);
-      t.fillStyle = hp < 0.5 ? '#6e4a32' : '#8c7348';
+      t.fillStyle = worn ? '#6e5244' : '#7d8999';
       for (let k = 4; k < C; k += 9) t.fillRect(x + 10, y + k, C - 20, 2.5);
+      t.fillStyle = 'rgba(255,255,255,0.35)';
+      t.fillRect(x + 10, y, 1, C);
+      t.fillRect(x + C - 13, y, 1, C);
+    }
+    /** What shows of a beam that stands behind a room: only its brackets, top and bottom, and a thin edge. */
+    function drawBracket(t, x, y, hp) {
+      t.fillStyle = hp < 0.5 ? 'rgba(154,106,90,0.85)' : 'rgba(154,166,180,0.85)';
+      t.fillRect(x + 12, y + 1, 16, 3);
+      t.fillRect(x + 12, y + C - 4, 16, 3);
+      t.fillStyle = 'rgba(20,24,30,0.55)';
+      t.fillRect(x + 12, y + 4, 1, 4);
+      t.fillRect(x + 27, y + 4, 1, 4);
+      t.fillRect(x + 12, y + C - 8, 1, 4);
+      t.fillRect(x + 27, y + C - 8, 1, 4);
     }
     function drawBeam(t, x, y, hp) {
       t.fillStyle = hp < 0.5 ? '#7a5a50' : '#6d7784';
@@ -911,12 +927,10 @@ WorkGames.registerGame('brinkhold', {
       F.idle = idle;
       F.diggers = diggers;
       F.starving = starving;
-      if (F._marksVer !== M.time) {
-        F._marksVer = M.time;
-        const marks = [];
-        for (let i = 0; i < GW * GH; i++) if (F.mark[i]) marks.push(i);
-        F.marks = marks;
-      }
+      // Rebuilt every frame (1,400 cells is nothing) so marks laid while paused show at once.
+      const marks = F.marks || (F.marks = []);
+      marks.length = 0;
+      for (let i = 0; i < GW * GH; i++) if (F.mark[i]) marks.push(i);
       for (const room of F.rooms) {
         room.staffed = room.type === 'core' || (room.staff || 0) > 0;
         room.build = room.built === 0 || room.built === false ? 1 : 0;
@@ -1551,6 +1565,15 @@ WorkGames.registerGame('brinkhold', {
         g.setLineDash([]);
       }
       for (const room of F.rooms) drawRoom(F, room);
+      // A beam behind a room shows only its brackets over the room's wall.
+      for (const room of F.rooms) {
+        for (let y = room.r; y < room.r + room.h; y++) {
+          for (let x = room.c; x < room.c + room.w; x++) {
+            const i = y * GW + x;
+            if (F.fix[i] === BEAM) drawBracket(g, x * C, y * C, F.fixHp[i] / ROOMS.beam.hp);
+          }
+        }
+      }
       for (const cr of F.crew) drawCrew(g, cr, F.side);
       // Repair drones
       for (const room of F.rooms) {
@@ -1579,7 +1602,7 @@ WorkGames.registerGame('brinkhold', {
         const y = r * C;
         const f = F.fix[i];
         if (f === LADDER) drawLadder(g, x, y, F.fixHp[i] / ROOMS.ladder.hp);
-        else if (f === BEAM) drawBeam(g, x, y, F.fixHp[i] / ROOMS.beam.hp);
+        else if (f === BEAM && !F.roomAt[i]) drawBeam(g, x, y, F.fixHp[i] / ROOMS.beam.hp);
         if (F.reinf[i] > 0 && F.kind[i] === STONE) drawPlating(g, x, y, clamp(F.reinf[i] / rmax, 0, 1));
         if (F.crack[i] > 0) {
           // About to come down: red flicker and dust off the ceiling.

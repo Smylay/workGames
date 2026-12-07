@@ -208,7 +208,8 @@
       mark: new Uint8Array(N), // dig marks
       digP: new Float32Array(N),
       roomAt: new Int32Array(N),
-      planAt: new Int32Array(N),
+      planAt: new Int32Array(N), // plan id of a room, ladder or reinforcement planned in this cell
+      beamAt: new Int32Array(N), // plan id of a beam planned here: beams sit behind rooms, so they get their own layer
       node: new Uint8Array(N), // cells crew can stand in
       rooms: [],
       byId: new Map(),
@@ -391,7 +392,7 @@
     for (let r = GH - 1; r >= 0; r--) {
       for (let c = 0; c < GW; c++) {
         const i = idx(c, r);
-        F.ground[i] = F.fix[i] === BEAM && (rockAt(F, c, r + 1) || (inGrid(c, r + 1) && F.ground[idx(c, r + 1)])) ? 1 : 0;
+        F.ground[i] = F.fix[i] === BEAM && (rockAt(F, c, r + 1) || roomOn(F, c, r + 1) > 0 || (inGrid(c, r + 1) && F.ground[idx(c, r + 1)])) ? 1 : 0;
       }
     }
     for (let r = 0; r < GH; r++) rowWeak(F, r, F.weak);
@@ -560,7 +561,7 @@
         const i = idx(x, y);
         if (F.roomAt[i]) return { ok: false, why: 'Something is already there' };
         if (F.planAt[i] && F.planAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
-        if (F.fix[i]) return { ok: false, why: `Take the ${F.fix[i] === LADDER ? 'ladder' : 'beam'} out first` };
+        if (F.fix[i] === LADDER) return { ok: false, why: 'Take the ladder out first' };
         const k = F.kind[i];
         if (isRockK(k) && !opts.dig) return { ok: false, why: 'Dig the rock out first' };
         if (s.mount === 'inside') {
@@ -609,22 +610,27 @@
     if (!s) return { ok: false, why: 'Can’t build that' };
     if (!inGrid(c, r)) return { ok: false, why: 'Off the edge of the hold' };
     const i = idx(c, r);
-    if (F.planAt[i] && F.planAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
     const k = F.kind[i];
+    // A beam sits behind a room, so a room's plan doesn't block it; ladders and rooms still need their own cell.
+    if (type === 'beam') {
+      if (F.beamAt[i] && F.beamAt[i] !== opts.plan) return { ok: false, why: 'Already planned there' };
+      const q = F.planAt[i] && F.planAt[i] !== opts.plan ? planById(F, F.planAt[i]) : null;
+      if (q && q.type === 'ladder') return { ok: false, why: 'A ladder is planned there' };
+    } else if ((F.planAt[i] && F.planAt[i] !== opts.plan) || (F.beamAt[i] && F.beamAt[i] !== opts.plan)) return { ok: false, why: 'Already planned there' };
     if (type === 'reinforce') {
       if (k !== STONE) return { ok: false, why: 'Reinforcement bolts onto solid rock' };
       if (F.reinf[i] > 0) return { ok: false, why: 'Already reinforced' };
       return { ok: true, why: '' };
     }
-    if (F.roomAt[i]) return { ok: false, why: 'A room is in the way' };
+    if (F.roomAt[i] && type !== 'beam') return { ok: false, why: 'A room is in the way' };
     if (F.fix[i]) return { ok: false, why: F.fix[i] === LADDER ? 'There is a ladder there' : 'There is a beam there' };
     if (k === VOID) return { ok: false, why: 'Nothing to fix it to over the chasm' };
     if (isRockK(k) && !opts.dig) return { ok: false, why: 'Dig the rock out first' };
     if (type === 'beam') {
       if (r < SKY) return { ok: false, why: 'Beams prop up rock ceilings: put them underground' };
       const below = idx(c, r + 1);
-      const ok = rockAt(F, c, r + 1) || (inGrid(c, r + 1) && (F.fix[below] === BEAM || (opts.beams && opts.beams.has(below))));
-      if (!ok) return { ok: false, why: 'A beam must stand on rock or on another beam' };
+      const ok = rockAt(F, c, r + 1) || roomOn(F, c, r + 1) > 0 || (inGrid(c, r + 1) && (F.fix[below] === BEAM || (opts.beams && opts.beams.has(below))));
+      if (!ok) return { ok: false, why: 'A beam must stand on rock, a room or another beam' };
     }
     return { ok: true, why: '' };
   }
@@ -668,7 +674,8 @@
     const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0 };
     if (opts.first) F.plans.unshift(plan);
     else F.plans.push(plan);
-    for (const i of footprint(type, c, r)) F.planAt[i] = plan.id;
+    const layer = type === 'beam' ? F.beamAt : F.planAt;
+    for (const i of footprint(type, c, r)) layer[i] = plan.id;
     for (const i of plan.cells) setMark(F, colOf(i), rowOf(i), true);
     F.taskT = 0;
     return { ok: true, why: '', plan };
@@ -680,7 +687,8 @@
     const k = F.plans.indexOf(plan);
     if (k < 0) return false;
     F.plans.splice(k, 1);
-    for (const i of footprint(plan.type, plan.c, plan.r)) if (F.planAt[i] === plan.id) F.planAt[i] = 0;
+    const layer = plan.type === 'beam' ? F.beamAt : F.planAt;
+    for (const i of footprint(plan.type, plan.c, plan.r)) if (layer[i] === plan.id) layer[i] = 0;
     for (const i of plan.cells) if (F.mark[i] && !F.plans.some((p) => p.cells.includes(i))) setMark(F, colOf(i), rowOf(i), false);
     F.claims.delete(`b${plan.id}`);
     return true;
@@ -875,13 +883,17 @@
     }
     return out;
   }
+  const roomPlanned = (F, i) => {
+    const p = F.planAt[i] ? planById(F, F.planAt[i]) : null;
+    return !!p && !isFix(p.type);
+  };
   /** A beam planned on top of a beam that isn't up yet, or a room on a room, waits for it. */
   function waitsOn(F, p) {
     const s = specOf(p.type);
     const below = p.r + (s.h || 1);
     for (let x = p.c; x < p.c + (s.w || 1); x++) {
       if (!inGrid(x, below)) continue;
-      const q = F.planAt[idx(x, below)];
+      const q = (p.type === 'beam' ? F.beamAt : F.planAt)[idx(x, below)];
       const o = q && q !== p.id ? planById(F, q) : null;
       if (o && (isFix(p.type) ? p.type === 'beam' && o.type === 'beam' : !isFix(o.type))) return true;
     }
@@ -1902,9 +1914,8 @@
         const room = F.byId.get(rid);
         if (room) destroyRoom(M, F, room, 'crushed');
       }
-      const pid = F.planAt[j];
-      if (pid) {
-        const p = planById(F, pid);
+      for (const pid of [F.planAt[j], F.beamAt[j]]) {
+        const p = pid ? planById(F, pid) : null;
         if (p) cancelPlan(F, p);
       }
     }
@@ -2402,7 +2413,7 @@
   function aiPlan(M, F, type, c, r, opts) {
     if (!inGrid(c, r)) return false;
     const i = idx(c, r);
-    if (F.planAt[i]) return true;
+    if ((type === 'beam' ? F.beamAt : F.planAt)[i]) return true;
     if ((type === 'beam' && F.fix[i] === BEAM) || (type === 'ladder' && F.fix[i] === LADDER)) return true;
     return placePlan(M, F, type, c, r, opts).ok;
   }
@@ -2410,7 +2421,7 @@
     if (!inGrid(c, r)) return;
     const i = idx(c, r);
     if (!isRockK(F.kind[i])) return;
-    if (!F.planAt[i]) setMark(F, c, r, true);
+    if (!F.planAt[i] && !F.beamAt[i]) setMark(F, c, r, true);
     if (out) out.push(i);
   }
   /** Dig gallery k from column a to b, with beams in the listed columns (bottom row first). */
@@ -2539,14 +2550,15 @@
     let y = r;
     const top = idx(c, r);
     if (isRockK(F.kind[top])) {
-      if (!F.mark[top] || F.planAt[top]) return false;
+      if (!F.mark[top] || F.planAt[top] || F.beamAt[top]) return false;
       rows.push(r);
       y++;
     }
     for (; y < GH; y++) {
       const i = idx(c, y);
       if (isRockK(F.kind[i]) || F.fix[i] === BEAM) break;
-      if (F.roomAt[i] || F.fix[i] || F.planAt[i] || F.kind[i] !== OPEN) return false;
+      // A beam may stand behind a room; only ladders and other plans in the column are in the way.
+      if (F.fix[i] === LADDER || F.beamAt[i] || (F.planAt[i] && !F.roomAt[i] && !roomPlanned(F, i)) || F.kind[i] !== OPEN) return false;
       rows.push(y);
       if (rows.length > 3) return false;
     }
@@ -2568,14 +2580,14 @@
       for (let x = gl[k].l; x <= gl[k].r; x++) {
         for (const y of [g, g + 1]) {
           const i = idx(x, y);
-          if (F.kind[i] === RUBBLE && !F.mark[i] && !F.planAt[i]) setMark(F, x, y, true);
+          if (F.kind[i] === RUBBLE && !F.mark[i] && !F.planAt[i] && !F.beamAt[i]) setMark(F, x, y, true);
         }
       }
       // The walkway, out as far as the face rooms' access.
       const to = Math.min(GW - 1, Math.max(gl[k].r, galEnd(F, k) + LIP));
       for (let x = Math.max(0, gl[k].l); x <= to; x++) {
         const i = idx(x, g + 1);
-        if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i] || F.node[i]) continue;
+        if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i] || F.beamAt[i] || F.node[i]) continue;
         // Only where it joins walkway on at least one side.
         if ((x > 0 && F.node[i - 1]) || (x < GW - 1 && F.node[i + 1])) aiPlan(M, F, 'ladder', x, g + 1);
       }
@@ -2611,7 +2623,6 @@
         for (let x = E + 1; x < c; x++) extra.push([x, g + 1]);
         // A beam at the gallery's end holds up the rock over the room.
         const beams = F.fix[idx(E, g + 1)] === BEAM ? [] : [[E, g + 1], [E, g]];
-        if (beams.length && (F.roomAt[idx(E, g + 1)] || F.roomAt[idx(E, g)])) continue;
         consider(c, r, extra, k * 1.5 + (weapon ? 0 : 2), beams);
       }
       return best;
@@ -2622,11 +2633,11 @@
       if (!gl[k].open) continue;
       const g = galRow(k);
       const r = s.h === 2 ? g : g + 1;
-      // Keep the end column free for the beam that props up a face room.
-      const last = Math.min(gl[k].r, galEnd(F, k) - 1);
+      // Beams stand behind rooms, so rooms may run right to the end of the gallery.
+      const last = Math.min(gl[k].r, galEnd(F, k));
       for (let c = Math.max(0, gl[k].l); c + s.w - 1 <= last; c++) {
         let open = true;
-        for (const i of footprint(type, c, r)) if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] || F.planAt[i]) open = false;
+        for (const i of footprint(type, c, r)) if (F.kind[i] !== OPEN || F.roomAt[i] || F.fix[i] === LADDER || F.planAt[i]) open = false;
         if (!open) continue;
         let reach = false;
         for (let x = c; x < c + s.w; x++) if (f.dist[idx(x, g + 1)] >= 0) reach = true;
@@ -2673,11 +2684,11 @@
     for (let k = 0; k < GALS; k++) {
       if (!gl[k].open || gl[k].shaft) continue;
       const r = galRow(k) + 1;
-      const last = Math.min(gl[k].r, galEnd(F, k) - 1);
+      const last = Math.min(gl[k].r, galEnd(F, k));
       let run = 0;
       for (let c = Math.max(0, gl[k].l); c <= last; c++) {
         const i = idx(c, r);
-        const free = F.kind[i] === OPEN && !F.roomAt[i] && !F.fix[i] && !F.planAt[i] && f.dist[i] >= 0;
+        const free = F.kind[i] === OPEN && !F.roomAt[i] && F.fix[i] !== LADDER && !F.planAt[i] && f.dist[i] >= 0;
         run = free ? run + 1 : 0;
         if (run === 2) {
           n++;
@@ -2732,7 +2743,7 @@
   }
   function aiReinforce(M, F) {
     for (const { i } of reinfSpots(F)) {
-      if (F.reinf[i] > 0 || F.planAt[i]) continue;
+      if (F.reinf[i] > 0 || F.planAt[i] || F.beamAt[i]) continue;
       if (placePlan(M, F, 'reinforce', colOf(i), rowOf(i)).ok) return true;
     }
     return false;
@@ -3158,6 +3169,7 @@
       F.crew = [];
       F.plans = [];
       F.planAt.fill(0);
+      F.beamAt.fill(0);
       F.claims.clear();
       F.vein.fill(0);
       for (const [i, v] of s.vein) F.vein[i] = v;
@@ -3199,7 +3211,7 @@
       for (const p of s.plans) {
         const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0 };
         F.plans.push(plan);
-        for (const i of footprint(p.type, p.c, p.r)) F.planAt[i] = plan.id;
+        for (const i of footprint(p.type, p.c, p.r)) (p.type === 'beam' ? F.beamAt : F.planAt)[i] = plan.id;
       }
       F.nextPlan = s.nextPlan;
       for (const c of s.crew) {

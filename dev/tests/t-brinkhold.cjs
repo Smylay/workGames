@@ -89,11 +89,12 @@ run(
     await page.keyboard.press('Escape');
     const planned = await T(() => {
       const F = window.__brinkhold.M.sides[0];
-      return { plans: F.plans.map((x) => x.type), marks: F.mark.filter(Boolean).length };
+      return { plans: F.plans.map((x) => x.type), marks: F.mark.filter(Boolean).length, shown: F.marks.length, paused: window.__brinkhold.paused };
     });
     check(planned.plans.includes('foundry'), `the foundry blueprint was not placed: ${JSON.stringify(planned)}`);
     check(planned.plans.filter((t) => t === 'ladder').length >= 2, `the ladder drag laid too few: ${JSON.stringify(planned)}`);
     check(planned.marks >= 3, `drag-dig marked only ${planned.marks} cells`);
+    check(planned.paused && planned.shown === planned.marks, `marks laid while paused should show at once: ${JSON.stringify(planned)}`);
 
     // ---- speed buttons and the menu
     await T(() => window.__brinkhold.setPaused(false));
