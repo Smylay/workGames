@@ -1010,12 +1010,18 @@
   /* Below the app's back bar, which every tap wakes on a phone. */
   .bh-top {
     top: 60px;
-    gap: 8px;
-    padding: 4px 4px 4px 8px;
+    gap: 5px;
+    padding: 4px 4px 4px 7px;
+  }
+
+  .bh-top .bh-iconbtn {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
   }
 
   .bh-core {
-    width: 56px;
+    width: 40px;
   }
 
   .bh-core__name {
@@ -1023,7 +1029,7 @@
   }
 
   .bh-war {
-    min-width: 54px;
+    min-width: 46px;
   }
 
   .bh-war__time {
@@ -1052,4 +1058,65 @@
     bottom: auto;
     max-width: calc(100% - 24px);
   }
+}
+
+.bh-tiers {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 1rem;
+  text-align: left;
+}
+
+.bh-tier {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  opacity: 0.6;
+}
+
+.bh-tier.is-done,
+.bh-tier.is-next {
+  opacity: 1;
+}
+
+.bh-tier.is-next {
+  border-color: rgba(111, 216, 255, 0.5);
+}
+
+.bh-tier__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #c4ccd6;
+}
+
+.bh-tier__head b {
+  color: #fff;
+}
+
+.bh-tier__bar {
+  height: 5px;
+  margin: 8px 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.bh-tier__bar i {
+  display: block;
+  height: 100%;
+  background: #6fd8ff;
+}
+
+.bh-tier.is-done .bh-tier__bar i {
+  background: #7ee0a0;
+}
+
+.bh-tier p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #aeb8c4;
 }

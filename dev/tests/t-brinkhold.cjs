@@ -118,6 +118,58 @@ run(
     await sleep(300);
     await shot('crew-at-work');
 
+    // ---- room panel: crew, stock and the beams standing behind it
+    const fnd = await T(() => {
+      const r = window.__brinkhold.M.sides[0].rooms.find((x) => x.type === 'foundry');
+      return r && { c: r.c, r: r.r };
+    });
+    check(fnd, 'the foundry should be standing by now');
+    const fp = await cell(0, fnd.c, fnd.r);
+    await page.mouse.click(fp.x + 8, fp.y + 8);
+    await sleep(250);
+    const panel = await page.locator('.bh-row').allInnerTexts();
+    check(panel.some((t) => /^Crew/.test(t) && /of 1 at work/.test(t)), `the room panel should list its crew: ${JSON.stringify(panel)}`);
+    check(panel.some((t) => /^(Holding|Stored)/.test(t)), `the room panel should list what it holds: ${JSON.stringify(panel)}`);
+    await shot('room-panel');
+    await page.keyboard.press('Escape');
+
+    // ---- structure view (G) and the research screen (R)
+    await page.keyboard.press('KeyG');
+    check((await page.locator('.bh-top button[aria-label="Structure view"]').getAttribute('aria-pressed')) === 'true', 'G should turn the structure view on');
+    await sleep(200);
+    await shot('structure-view');
+    await page.keyboard.press('KeyG');
+    check((await page.locator('.bh-top button[aria-label="Structure view"]').getAttribute('aria-pressed')) === 'false', 'G again should turn it off');
+    await page.locator('.bh-top button[aria-label="Research"]').click();
+    await page.waitForSelector(`${overlay} .bh-tier`);
+    check((await page.locator(`${overlay} .bh-tier`).count()) === 3, 'the research screen should list three tiers');
+    check((await page.locator(`${overlay} .bh-tier.is-next`).count()) === 1, 'exactly one tier should be the next goal');
+    await shot('research');
+    await page.locator(`${overlay} button`, { hasText: 'Back to the siege' }).click();
+
+    // ---- floaters pile up at high speed: they merge instead of overprinting
+    const merged = await T(() => {
+      const W = window.__brinkhold;
+      W.floaters.length = 0;
+      for (const n of ['Foundry', 'Depot', 'Bunkhouse']) W.floater(300, 300, `${n} ready`);
+      for (let k = 0; k < 3; k++) W.floater(900, 300, '+4 ore');
+      const t = W.floaters.map((f) => f.text);
+      W.floaters.length = 0;
+      return t;
+    });
+    check(merged.length === 2 && merged.includes('3 rooms ready') && merged.includes('+12 ore'), `floaters should merge: ${JSON.stringify(merged)}`);
+
+    // ---- slow PC: the picture drops resolution, and the hook puts it back
+    const q = await T(() => {
+      const W = window.__brinkhold;
+      const w0 = document.querySelector('canvas').width;
+      W.setQuality(3);
+      const w1 = document.querySelector('canvas').width;
+      W.setQuality(0);
+      return { w0, w1, w2: document.querySelector('canvas').width, level: W.quality };
+    });
+    check(q.w1 < q.w0 * 0.6 && q.w2 === q.w0 && q.level === 0, `the render scale should drop and restore: ${JSON.stringify(q)}`);
+
     // ---- wreckage: a rare crystal pod rides up beside our cliff; hovering names it, clicking with no grapple says what to build
     const pod = await T(() => {
       const W = window.__brinkhold;

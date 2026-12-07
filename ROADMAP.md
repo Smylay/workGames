@@ -83,38 +83,18 @@ Done:
 - [x] Blueprints that dig themselves in, auto-targeting with per-gun or all-gun targets, a ceasefire to build up, pause and 1–3× speed, autosave
 - [x] Phone layout with a folding bottom sheet
 - [x] v2 depth: a bigger hold, walking crew who haul every item, dig, build, mend, drink, eat and sleep; floors and ladders; rock ceilings that need Support Beams within two cells or crack and cave in; Reinforcement that rusts and needs mending; guns that wreck rock, beams and ladders; research tiers from Research Labs; goods passing through shared walls; stockpile limits; AI that digs galleries, props them and bridges shot-out floors
+- [x] Beams stand behind rooms (rooms stack with no beam gap; a bracket shows over the room), ladders keep their own column and are drawn as metal, marks laid while paused show at once
+- [x] Buried core: starts under rock near the top corner on the chasm side (5 cells Easy, 3 Normal, 2 Hard). Shells must blast through the cover first; the AI reinforces its cover rock; hall, shaft and crew arrival follow it
+- [x] Wreckage rising from the valley: pieces drift across the chasm, grapples catch common ones in reach on their own, rare ones (crystal pods, hull plates) are clicked to send a hook, the AI does the same after a reaction delay by difficulty
+- [x] Room panel (crew at work, stock, beams behind with a confirmed pull-out), research screen (tier progress and unlocks, `R`), structure view (`G`: held and cracking ceilings, grounded beams), placement hints limited to spots the crew can walk to, merged "ready" and "+N" labels at speed
+- [x] Adaptive sharpness: the canvas drops resolution (down to 0.4×) when the frame rate sags below about 42 fps and sharpens again when the PC keeps up. Late-game frame time is canvas fill, not script (about 1–2 ms of script per frame at minute 60)
 
 To do:
 
-- [ ] **v2 AI pacing (known weak).** AI-vs-AI runs: first guns at about 20–35 min (target 12–15), research tier 2 at about 20–27 min and tier 3 at 40–60, matches end at 50–80 min or not at all. Gun count stays low (1–6) because face slots run out (one per gallery end) and the economy is alloy-starved early. Some losing holds still starve while food or water sits out of reach.
-- [ ] **v2 UI gaps.** No room inventory or worker panel, no structure overlay toggle, no research tier screen (only an Orders line), blueprint placement hints are noisy for inside rooms, floaters pile up at high speed.
-- [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only.
-
-Next round (agreed after the first v2 playtest; all on the PR #43 branch):
-
-1. **Beams behind rooms.** A cell can hold a room and a beam behind it. With no room there, the whole beam shows; with a room on top, a small bracket marker shows. Rooms can then stack without beams either side. Ladders still need their own column. Draw ladders as metal, not wood. Sim: `fix` no longer blocks rooms for beams. `checkPlace` and `checkFix` allow a beam under or over a room. `pillarAt` counts a beam behind a room. Placing a room no longer removes the beam.
-2. **Paused dig shows.** Rebuild `F.marks` on every frame, or whenever a mark changes, not only when game time moves.
-3. **Buried core.** The core starts near the top corner on the chasm side, under rock that depends on difficulty: Easy 5 cells, Normal 3, Hard 2. The enemy has to blast through to reach it. Things to update to match:
-   - the starting hall and shaft
-   - the arrival spot
-   - `exposedRoom` and targeting
-   - the AI's core plating, which becomes reinforcement on the cover rock
-4. **Wreckage from the valley.** Real pieces rise on updrafts and drift across the chasm. Grapples catch common pieces within reach on their own. Rare pieces (crystal, big alloy) drift further out, and you click one to send a hook before it drifts away. Draw the pieces and a hook that travels to them. The AI clicks rare pieces too, with a reaction delay set by difficulty.
-5. **AI pacing.**
-   - Field guns by about 12–15 min.
-   - Give more cliff-face slots: put 1×1 face rooms in both rows of a hall's end, and fall back to a crew spot within reach.
-   - Fix losing sides starving while food is out of reach: posts and needs should check that crew can actually reach the room.
-   - Targets: tier 2 by about 20 min, tier 3 by about 35, matches ending at 45–70 min.
-6. **Missing UI.**
-   - A room panel with its stock, workers and status.
-   - A research screen with tier progress and what each tier unlocks.
-   - A structure overlay toggle that shows spans, weak cells and unsafe digs.
-   - Cleaner placement hints: only reachable spots near open floor.
-   - Floaters merged at high speed.
-7. **Performance.** Profile a 60-minute match with many rooms and crew: the per-frame structure pass over every cell, crew drawing, and the walk-field cache. Hold 60 fps on a slow PC.
-8. Rerun `run-all --changed`, look at the screenshots, and update this list.
+- [ ] **AI pacing, partly fixed.** AI-vs-AI on Normal, 6 seeds, 80 min: first guns now at 14–18 min (target 12–15), tier 2 at 10–22 min (target 20), tier 3 at 43–78 min (target 35), and only 2 of 6 matches ended (at 70 and 78 min); the rest stalemate with cores at 4,100–5,000 HP. Still missing: more cliff-face slots (1×1 face rooms need a ladder to be reachable), something that breaks a stalemate, and holds that starve when food sits in a part of the hold cut off by war damage. Easy AI builds no grapples by 30 min.
+- [ ] **Human balance pass.** Nobody has played a full v2 match by hand; balance comes from AI-vs-AI runs only. The buried core's cover depth, wreckage supply and AI reaction delays are all unplayed.
+- [ ] **Draw cost.** Per frame the late game issues about 3,500 canvas rects and 250 image blits. Baking the static rock and beams into a cached layer would cut that. The adaptive sharpness covers slow PCs for now.
 - [ ] Sound: guns, impacts, digging.
-- [ ] Performance check on a slow office PC late in a long match (many rooms, shots and particles).
 
 ## New games
 

@@ -171,4 +171,18 @@ for (const diff of ['easy', 'hard']) {
   check(B.snagWreck(M, 0, 99999) === 'Gone', 'a missing piece should be reported gone');
 }
 
+// ---- placement hints only count spots the crew can walk to
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [] });
+  const F = M.sides[0];
+  const core = F.byId.get(F.coreId);
+  // A spot right in the starting hall is reachable.
+  let near = null;
+  for (let r = core.r; r <= core.r + 1 && !near; r++) for (let c = 0; c < B.GW - 1 && !near; c++) if (B.checkPlace(F, 'depot', c, r).ok) near = { c, r };
+  check(near, 'there should be a free spot for a depot in the starting hall');
+  check(B.planStands(F, { type: 'depot', c: near.c, r: near.r }).length > 0, 'a spot in the starting hall should be reachable');
+  // Deep in the rock, with no floor within reach, it is not.
+  check(B.planStands(F, { type: 'depot', c: 1, r: B.GH - 3 }).length === 0, 'a spot buried far from any floor should not be reachable');
+}
+
 console.log('[brinkhold-sim] ok');

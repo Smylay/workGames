@@ -74,6 +74,8 @@ WorkGames.registerGame('brinkhold', {
     let M = null;
     let speed = 1;
     let paused = false;
+    let showStruct = false; // structure view: which ceilings hold and which will crack
+    let structTip = false;
     let mode = 'select'; // 'select' | 'dig' | 'build' | 'target'
     let buildType = null;
     let cat = 'life';
@@ -111,7 +113,9 @@ WorkGames.registerGame('brinkhold', {
       h('button', { type: 'button', class: 'bh-speed__btn', title: v ? `${v}× speed (${v})` : 'Pause (Space)', 'aria-label': v ? `${v}× speed` : 'Pause', 'aria-pressed': 'false', onclick: () => setSpeed(v) }, v ? `${v}×` : '❚❚'),
     );
     const menuBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => openMenu() }, '☰');
-    const topBar = h('div', { class: 'bh-top bh-box' }, h('div', { class: 'bh-war' }, warLabel, warTime), myCore.el, foeCore.el, h('div', { class: 'bh-speed' }, speedBtns), menuBtn);
+    const structBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Structure view (G): which ceilings hold and which will crack', 'aria-label': 'Structure view', 'aria-pressed': 'false', onclick: () => toggleStruct() }, '▦');
+    const researchBtn = h('button', { type: 'button', class: 'bh-iconbtn', title: 'Research (R)', 'aria-label': 'Research', onclick: () => showResearch() }, '⚗');
+    const topBar = h('div', { class: 'bh-top bh-box' }, h('div', { class: 'bh-war' }, warLabel, warTime), myCore.el, foeCore.el, h('div', { class: 'bh-speed' }, speedBtns), structBtn, researchBtn, menuBtn);
 
     const mini = h('canvas', { class: 'bh-mini', width: 480, height: 150, title: 'Click to look there' });
     const gm = mini.getContext('2d');
@@ -178,8 +182,54 @@ WorkGames.registerGame('brinkhold', {
     let cw = 1;
     let ch = 1;
     let dpr = 1;
+    // Adaptive sharpness. Frame time here is nearly all canvas fill (about 3,000 rects a frame by the late game),
+    // so it scales with pixel count: on a PC that can't hold 60 fps the picture is drawn at fewer pixels
+    // (the CSS size stays put) and sharpens again once the PC keeps up.
+    const QUALITY = [1, 0.8, 0.65, 0.5, 0.4];
+    let qLevel = 0;
+    let qSharpest = 0; // set once a step up failed, so it doesn't flicker between two levels
+    let qAvg = 1 / 60;
+    let qSlow = 0;
+    let qFast = 0;
+    let qClock = 0;
+    let qUpAt = -99;
+    let qToast = false;
+    function adaptQuality(dt) {
+      if (document.hidden || overlay.visible) return;
+      qClock += dt;
+      if (qClock < 2) return; // start-up hitches don't count
+      qAvg += (dt - qAvg) * 0.04;
+      if (qAvg > 0.024) {
+        qSlow += dt;
+        qFast = 0;
+      } else {
+        qSlow = Math.max(0, qSlow - dt);
+        qFast = qAvg < 0.0185 ? qFast + dt : 0;
+      }
+      let to = qLevel;
+      if (qSlow > 1.5 && qLevel < QUALITY.length - 1) {
+        to = Math.min(QUALITY.length - 1, qLevel + (qAvg > 0.045 ? 2 : 1)); // under about 22 fps: skip a level
+        if (qClock - qUpAt < 40) qSharpest = to;
+      } else if (qFast > 20 && qLevel > qSharpest) {
+        to = qLevel - 1;
+        qUpAt = qClock;
+      }
+      if (to === qLevel) return;
+      setQuality(to);
+      if (to > 0 && !qToast) {
+        qToast = true;
+        toast('Frame rate is low, so the picture is drawn softer. It sharpens again if your PC keeps up.', 4500);
+      }
+    }
+    function setQuality(level) {
+      qLevel = level;
+      qAvg = 1 / 60;
+      qSlow = 0;
+      qFast = 0;
+      resize();
+    }
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.max(0.4, Math.min(window.devicePixelRatio || 1, 2) * QUALITY[qLevel]);
       cw = Math.max(1, ui.clientWidth);
       ch = Math.max(1, ui.clientHeight);
       canvas.width = Math.round(cw * dpr);
@@ -1246,7 +1296,30 @@ WorkGames.registerGame('brinkhold', {
       debris(x, y, Math.round(4 * k), '#3a332e', k);
     }
     function floater(x, y, text, color = '#e8eef5') {
-      fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8 });
+      // "+8 ore" labels that pile up in the same spot (fast speed, busy hauling) merge into one total.
+      const m = /^([+−-])(\d+) (.+)$/.exec(text);
+      // Rooms finishing together (fast speed, a big queue clearing) become one "3 rooms ready" label.
+      if (/ ready$/.test(text)) {
+        for (const f of fx.floaters) {
+          if (!f.ready || f.life < 0.5 || Math.abs(f.x - x) > 520 || Math.abs(f.y - y) > 260) continue;
+          f.ready++;
+          f.text = `${f.ready} rooms ready`;
+          f.life = f.max;
+          return;
+        }
+        fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8, merge: null, ready: 1 });
+        return;
+      }
+      if (m) {
+        for (const f of fx.floaters) {
+          if (!f.merge || f.merge.unit !== m[3] || f.merge.sign !== m[1] || f.life < 0.5 || Math.abs(f.x - x) > 70 || Math.abs(f.y - y) > 50) continue;
+          f.merge.n += Number(m[2]);
+          f.text = `${m[1]}${f.merge.n} ${m[3]}`;
+          f.life = f.max;
+          return;
+        }
+      }
+      fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8, merge: m ? { sign: m[1], n: Number(m[2]), unit: m[3] } : null });
     }
     function capParts() {
       if (fx.parts.length > 900) fx.parts.splice(0, fx.parts.length - 900);
@@ -1573,6 +1646,7 @@ WorkGames.registerGame('brinkhold', {
           }
         }
       }
+      if (showStruct && F.side === 0) drawStructView(F);
       for (const cr of F.crew) drawCrew(g, cr, F.side);
       // Repair drones
       for (const room of F.rooms) {
@@ -1588,6 +1662,27 @@ WorkGames.registerGame('brinkhold', {
         glow(g, x, y, 12, '#6bff9e', 0.6);
       }
       g.restore();
+    }
+    /** Structure view, drawn over the rooms: every ceiling green where it holds, orange where it will crack, and the beams that stand on something. */
+    function drawStructView(F) {
+      const pulse = 0.5 + 0.5 * Math.sin(M.time * 6);
+      for (let r = 1; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const i = r * GW + c;
+          const f = F.fix[i];
+          if (F.kind[i] === OPEN && B.isRockK(F.kind[i - GW])) {
+            const weak = F.weak[i];
+            g.fillStyle = weak ? `rgba(255,150,40,${0.22 + 0.12 * pulse})` : 'rgba(80,220,140,0.13)';
+            g.fillRect(c * C, r * C, C, C);
+            g.fillStyle = weak ? 'rgba(255,170,60,0.95)' : 'rgba(110,240,170,0.8)';
+            g.fillRect(c * C, r * C, C, 3);
+          }
+          if (f === BEAM) {
+            g.fillStyle = F.ground[i] ? 'rgba(110,240,170,0.95)' : 'rgba(255,110,90,0.95)';
+            g.fillRect(c * C + 8, r * C + 1, C - 16, 4);
+          }
+        }
+      }
     }
     /** Ladders, beams, plating on the rock, and ceilings that are cracking. */
     function drawStructure(F) {
@@ -1728,10 +1823,14 @@ WorkGames.registerGame('brinkhold', {
           g.font = `${12 / cam.z}px system-ui, sans-serif`;
           g.fillStyle = 'rgba(8,10,14,0.8)';
           const w = g.measureText(label).width + 12 / cam.z;
-          g.fillRect(x - w / 2, y - 48 / cam.z - 8 / cam.z, w, 18 / cam.z);
+          // Keep the label clear of the side panel instead of sliding under it.
+          const pl = panel.getBoundingClientRect().left - ui.getBoundingClientRect().left;
+          const visR = pl > cw * 0.5 ? pl - 8 : cw - 8;
+          const lx = x - Math.max(0, toScreen(x + w / 2, y).x - visR) / cam.z;
+          g.fillRect(lx - w / 2, y - 48 / cam.z - 8 / cam.z, w, 18 / cam.z);
           g.fillStyle = '#e8f6ff';
           g.textAlign = 'center';
-          g.fillText(label, x, y - 48 / cam.z + 5 / cam.z);
+          g.fillText(label, lx, y - 48 / cam.z + 5 / cam.z);
           g.textAlign = 'start';
         }
       }
@@ -2354,7 +2453,11 @@ WorkGames.registerGame('brinkhold', {
       const s = ROOMS[room.type];
       const parts = [head(room.type, room.type === 'core' ? 'Your heart' : null), liveState(F, room)];
       parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))));
-      if (s.crew) parts.push(row('Crew', liveText(() => `${s.crew}${room.staffed ? '' : ' needed'}`)));
+      if (s.crew) parts.push(row('Crew', liveText(() => `${room.here || 0} of ${s.crew} at work`)));
+      parts.push(row(s.store ? 'Stored' : 'Holding', liveText(() => {
+        const held = Object.entries(room.inv || {}).filter(([, v]) => v >= 0.5).map(([k, v]) => `${Math.floor(v)} ${k}`).join(', ');
+        return (held || 'Nothing') + (s.store ? ` (${Math.floor(B.invTotal(room))}/${s.store})` : '');
+      })));
       if (s.gen) parts.push(row('Power made', liveText(() => fmt1(room.staffed || room.type === 'core' ? s.gen + (s.genDepth ? s.genDepth * Math.max(0, room.r - SKY + 0.5) : 0) : 0))));
       if (s.power) parts.push(row('Power used', h('span', {}, String(s.power))));
       if (s.house) parts.push(row('Bunks', h('span', {}, String(s.house))));
@@ -2416,6 +2519,27 @@ WorkGames.registerGame('brinkhold', {
           select(null);
         }, { danger: true });
         acts.push(demo);
+        // Beams standing behind the room: say so, and let them be pulled out.
+        const beams = [];
+        for (let y = room.r; y < room.r + room.h; y++) for (let x = room.c; x < room.c + room.w; x++) if (F.fix[y * GW + x] === BEAM) beams.push(y * GW + x);
+        if (beams.length) {
+          parts.push(row('Beams behind', h('span', {}, `${beams.length} holding up the roof`)));
+          let sure = false;
+          const pull = btn('Pull out beams', () => {
+            if (!sure) {
+              sure = true;
+              pull.textContent = 'Confirm: the roof may crack';
+              setTimeout(() => {
+                sure = false;
+                if (pull.isConnected) pull.textContent = 'Pull out beams';
+              }, 3000);
+              return;
+            }
+            for (const i of beams) B.removeFix(M, F, i);
+            renderCtx();
+          }, { danger: true });
+          acts.push(pull);
+        }
         parts.push(h('div', { class: 'bh-actions' }, acts));
       }
       return parts;
@@ -2687,10 +2811,12 @@ WorkGames.registerGame('brinkhold', {
       if (hints && hints.key === key) return hints.spots;
       const spots = [];
       const s = ROOMS[buildType];
+      // Only offer spots the crew can walk to from home: a spot on the far side of solid rock is no hint at all.
+      const reachable = (c, r) => B.planStands(F, { type: buildType, c, r }).length > 0;
       for (let r = 0; r + s.h <= GH; r++) {
         for (let c = 0; c + s.w <= GW; c++) {
           if (B.checkPlace(F, buildType, c, r).ok) {
-            spots.push([c, r, true]);
+            if (reachable(c, r)) spots.push([c, r, true]);
             continue;
           }
           let rock = 0;
@@ -2702,7 +2828,7 @@ WorkGames.registerGame('brinkhold', {
           }
           if (blocked || (s.mount !== 'inside' && rock)) continue;
           const chk = B.checkPlan(F, buildType, c, r);
-          if (chk.ok && chk.cells.length <= 3) spots.push([c, r, false]);
+          if (chk.ok && chk.cells.length <= 3 && reachable(c, r)) spots.push([c, r, false]);
         }
       }
       hints = { key, spots };
@@ -3012,6 +3138,8 @@ WorkGames.registerGame('brinkhold', {
       if (e.code === 'Space') return setSpeed(0);
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') return setSpeed(Number(e.code.slice(5)));
       if (e.code === 'KeyH') return frameView('home');
+      if (e.code === 'KeyG') return toggleStruct();
+      if (e.code === 'KeyR') return showResearch();
       if (e.code === 'KeyX') return setMode(mode === 'dig' ? 'select' : 'dig');
       if (e.code === 'KeyT') {
         const room = selectedRoom();
@@ -3259,19 +3387,62 @@ WorkGames.registerGame('brinkhold', {
         ].filter(Boolean),
       });
     }
+    function toggleStruct() {
+      showStruct = !showStruct;
+      structBtn.setAttribute('aria-pressed', String(showStruct));
+      if (showStruct && !structTip) {
+        structTip = true;
+        toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. Beams stand on the floor.', 4200);
+      }
+    }
+    /** Tier progress and what each tier unlocks. */
+    function showResearch() {
+      if (!M) return;
+      const F = F0();
+      const labs = F.rooms.filter((r) => r.type === 'lab' && r.built !== 0);
+      let rate = 0;
+      for (const r of labs) if (r.status === 'researching') rate += ROOMS.lab.research * (r.eff || 0);
+      const list = h('div', { class: 'bh-tiers' });
+      for (const t of [1, 2, 3]) {
+        const have = F.tier >= t;
+        const next = F.tier + 1 === t;
+        const need = B.TIERS[t];
+        const names = Object.keys(ROOMS)
+          .filter((k) => k !== 'core' && (ROOMS[k].tier || 1) === t && ROOMS[k].cat)
+          .map((k) => ROOMS[k].name);
+        const frac = have ? 1 : next ? clamp(F.research / need, 0, 1) : 0;
+        let note = have ? 'Unlocked' : next ? `${Math.floor(F.research)} / ${need} research` : `Needs tier ${t - 1} first`;
+        if (next) note += !labs.length ? ' · build a Research Lab' : rate > 0 ? ` · about ${Math.ceil((need - F.research) / rate / 60)} min at ${fmt1(rate)}/s` : ' · the lab is stalled (crew, power or crystal)';
+        list.append(
+          h(
+            'div',
+            { class: `bh-tier${have ? ' is-done' : next ? ' is-next' : ''}` },
+            h('div', { class: 'bh-tier__head' }, h('b', {}, `Tier ${t}`), h('span', {}, note)),
+            h('div', { class: 'bh-tier__bar' }, h('i', { style: `width:${Math.round(frac * 100)}%` })),
+            h('p', {}, names.join(', ')),
+          ),
+        );
+      }
+      overlay.show({
+        kicker: 'Research',
+        title: `Tier ${F.tier} of 3`,
+        content: list,
+        buttons: [{ label: 'Back to the siege', primary: true, onClick: () => overlay.hide() }],
+      });
+    }
     function helpList() {
       return h(
         'ul',
         { class: 'bh-help' },
-        h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. Lose yours and it is over. The ceasefire at the start is your time to build.'),
+        h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
-        h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
+        h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Beams can stand behind rooms, so a room needs no gap for them (ladders still need their own column). Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
         h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs unlock heavier rooms and guns in tiers.'),
         h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Grapple Arms catch wreckage rising from the valley: small pieces on their own, rare ones when you click them.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
-        h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
+        h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, G for structure view, R for research, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
       );
     }
     function showHelp(fromMenu) {
@@ -3347,6 +3518,7 @@ WorkGames.registerGame('brinkhold', {
     let saveT = 0;
     const loop = kit.loop(signal, (dt) => {
       frameDt = dt;
+      adaptQuality(dt);
       if (M) for (const F of M.sides) derive(F);
       if (M && !overlay.visible) {
         const pan = (700 / cam.z) * dt;
@@ -3498,6 +3670,17 @@ WorkGames.registerGame('brinkhold', {
         },
         get paused() {
           return paused;
+        },
+        get quality() {
+          return qLevel;
+        },
+        floater,
+        get floaters() {
+          return fx.floaters;
+        },
+        setQuality(level) {
+          qSharpest = 0;
+          setQuality(level);
         },
         get speed() {
           return speed;
