@@ -82,6 +82,11 @@ run(
     check((await page.locator(`${overlay} .bh-node.is-done`).count()) === 1, 'Geothermal Plants was granted, and only that one');
     check((await page.locator(`${overlay} .bh-tree__now`).innerText()).startsWith('The labs are working on Heavy Ordnance.'), 'the summary line should name the project');
     check((await page.locator(`${overlay} .kit-title`).innerText()) === `1 of ${await T(() => Object.keys(window.__brinkhold.B.TECH).length)} researched`, 'the title counts the researched nodes');
+    // Far nodes (two steps from anything open) are small: no blurb. Ones a step away keep theirs. Both still say what they unlock.
+    const far = (id) => page.locator(`${overlay} .bh-node[data-id="${id}"]`);
+    check(await far('ionics').evaluate((el) => el.classList.contains('is-far')) && !(await far('ionics').locator('.bh-node__text').isVisible()), 'Ionics is two steps from anything open, so it should be shown small');
+    check(!(await far('siege').evaluate((el) => el.classList.contains('is-far'))) && (await far('siege').locator('.bh-node__text').isVisible()), 'Siege Mortars is one step away, so it keeps its blurb');
+    check(/^Unlocks Ion Lance$/.test(await far('ionics').locator('.bh-node__unlocks').innerText()), 'a far node should still say what it unlocks');
     await howitzers.scrollIntoViewIfNeeded();
     await sleep(400); // the overlay fades in
     await shot('tech-working');

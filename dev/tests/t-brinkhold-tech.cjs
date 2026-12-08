@@ -200,12 +200,19 @@ function labHold(opts = {}) {
   const M = B.createMatch({ seed: 2, diff: 'normal', ai: [0, 1] });
   const order = [[], []];
   const types = [new Set(), new Set()];
+  const wantedLocked = [];
   while (!M.over && M.time < 40 * 60) {
     B.step(M, 0.05);
     for (const e of M.events) if (e.t === 'tech') order[e.side].push(e.id);
     M.events.length = 0;
     if (Math.round(M.time * 20) % 400 === 0) for (const F of M.sides) for (const r of F.rooms) types[F.side].add(r.type);
+    // What it WANTS, not just what got built: a placement check would refuse a locked type, hiding a picker that asks for one.
+    if (Math.round(M.time * 20) % 100 === 0) for (const F of M.sides) {
+      const w = F.ai.lastWant;
+      if (w && (B.ROOMS[w] || B.FIX[w]) && !B.unlocked(F, w)) wantedLocked.push(`${w} at ${Math.round(M.time)}s`);
+    }
   }
+  check(wantedLocked.length === 0, `the AI asked for rooms it had not researched: ${wantedLocked.slice(0, 5).join(', ')}`);
   for (const side of [0, 1]) {
     check(order[side].length >= 8, `the AI should have researched most of the tree by 40 minutes (${order[side].length})`);
     check(order[side].slice(0, 5).join() === 'bracing,geoplants,drill,smelting,armoury', `the AI should research in its order: ${order[side].slice(0, 5)}`);

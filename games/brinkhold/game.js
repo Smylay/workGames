@@ -3857,7 +3857,7 @@ WorkGames.registerGame('brinkhold', {
             if (e.side === 0) {
               const node = B.TECH[e.id];
               const next = ev.find((x) => x.t === 'techPick' && x.side === 0);
-              toast(`Research done: ${node.name}.${node.unlocks.length ? ` ${node.unlocks.map((t) => ROOMS[t].name).join(', ')} unlocked.` : ''}${next ? ` Labs move on to ${B.TECH[next.id].name}.` : ' Open the tree (R) to pick the next one.'}`, 4200);
+              toast(`Research done: ${node.name}.${node.unlocks.length ? ` ${node.unlocks.map(typeName).join(', ')} unlocked.` : ''}${next ? ` Labs move on to ${B.TECH[next.id].name}.` : ' Open the tree (R) to pick the next one.'}`, 4200);
             }
             break;
           case 'techPick':
@@ -4147,6 +4147,10 @@ WorkGames.registerGame('brinkhold', {
         toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. A beam only holds a ceiling when it stands on rock, a room or another beam.', 4200);
       }
     }
+    /** A room's or fixture's name (a node can unlock either). */
+    function typeName(t) {
+      return (ROOMS[t] || B.FIX[t]).name;
+    }
     /** The research tree: a section per branch, a card per node. Click an open node to point the labs at it. The sim is paused while this is open, so it only redraws on a click. */
     function showResearch() {
       if (!M) return;
@@ -4166,12 +4170,12 @@ WorkGames.registerGame('brinkhold', {
           const n = B.TECH[id];
           const bar = h('i');
           const state = h('span', { class: 'bh-node__state' });
-          const gives = n.unlocks.length ? `Unlocks ${n.unlocks.map((t) => ROOMS[t].name).join(', ')}. ${n.text}` : n.text;
           const card = h(
             'button',
             { type: 'button', class: 'bh-node', 'data-id': id, onclick: () => choose(id) },
             h('span', { class: 'bh-node__head' }, h('b', {}, n.name), h('span', { class: 'bh-node__cost' }, `${n.cost} RP${n.crystal ? ' + crystal' : ''}`)),
-            h('span', { class: 'bh-node__gives' }, gives),
+            n.unlocks.length ? h('span', { class: 'bh-node__unlocks' }, `Unlocks ${n.unlocks.map(typeName).join(', ')}`) : null,
+            h('span', { class: 'bh-node__text' }, n.text),
             h('span', { class: 'bh-node__bar' }, bar),
             state,
           );
@@ -4201,6 +4205,8 @@ WorkGames.registerGame('brinkhold', {
           c.card.classList.toggle('is-open', open && !active);
           c.card.classList.toggle('is-active', active);
           c.card.classList.toggle('is-locked', !have && !open);
+          // Two or more steps from anything open: shown small, so a big tree stays short to scroll.
+          c.card.classList.toggle('is-far', !have && !open && n.needs.some((m) => !F.tech[m] && !B.techAvail(F, m)));
           c.card.setAttribute('aria-disabled', String(have || !open));
           c.bar.style.width = `${Math.round((banked / n.cost) * 100)}%`;
           let txt;

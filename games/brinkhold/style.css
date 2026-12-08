@@ -1196,8 +1196,19 @@
   font-size: 11px;
 }
 
-.bh-node__gives {
+.bh-node__unlocks {
+  color: #e3f6fb;
+  font-weight: 600;
+}
+
+.bh-node__text {
   line-height: 1.35;
+}
+
+/* Two steps or more from an open node: name, cost and what it opens, without the blurb or bar. */
+.bh-node.is-far .bh-node__text,
+.bh-node.is-far .bh-node__bar {
+  display: none;
 }
 
 .bh-node__bar {
