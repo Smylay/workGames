@@ -3736,6 +3736,8 @@
     const mouths = F.crew.length; // everyone who needs a bunk, water and food, soldiers too
     const skip = F.ai.skip;
     const ok = (type) => !(skip[type] > M.time) && !(not && not.has(type)) && usable(F, type);
+    // For gunType: a gun skipped after a failed slot gives way to the next, but one only tried and refused this think does not, or a hold that is saving would spend every pass on guns it cannot afford.
+    const noSkip = (type) => !(skip[type] > M.time);
     let supply = 0;
     let demand = 0;
     let beds = 0;
@@ -3772,7 +3774,7 @@
       let armed = 0;
       for (const type of WEAPONS) armed += cnt(type);
       if (armed < 2) {
-        const g0 = gunType(M, F, cnt, armed, ok);
+        const g0 = gunType(M, F, cnt, armed, noSkip);
         if (ok(g0)) return g0;
       }
     }
@@ -3800,7 +3802,7 @@
     const gunsWant = warT < -240 ? 0 : Math.min(14, 2 + Math.max(0, Math.floor(warT / 200)));
     if (guns < gunsWant) {
       if (!cnt('shellworks') && ok('shellworks')) return 'shellworks';
-      const g = gunType(M, F, cnt, guns, ok);
+      const g = gunType(M, F, cnt, guns, noSkip);
       if (ok(g)) return g;
     }
     const threat = aiThreat(M, F, cnt);

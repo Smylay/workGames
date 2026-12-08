@@ -1,7 +1,7 @@
 // Brinkhold's five newer weapons, headless in Node. Each has one rule the older guns lack, and a check that fails with it taken out:
 //   Twin Cannon: two shells a burst (the salvo path), so it out-fires an Autocannon.
 //   Lob Mortar: indirect fire. A gun with no exposed side is "blocked"; a mortar fires anyway.
-//   Cluster Rack: bursts in the air into bomblets, so flak that gets it first stops all of them.
+//   Cluster Rack: bursts in the air into bomblets that land around the aim point.
 //   Bunker Buster: burrows into rock and goes off at depth, so a room four cells in takes the blast.
 //   Rail Gun: ignores rock reinforcement, so reinforced cover breaks under it.
 // Plus: each one is behind its research node, the AI only builds what it has researched, and the older nodes do not unlock
@@ -122,9 +122,10 @@ function buried(A, type, depth) {
   const seen = run(M, 20);
   check(cannon.status === 'blocked' && !(seen.fire.get(cannon.id) || 0), `a covered Autocannon should be blocked, not firing (${cannon.status}, ${seen.fire.get(cannon.id) || 0} shots)`);
   check((seen.fire.get(mortar.id) || 0) >= 1, `a covered Lob Mortar should still fire (${mortar.status}, ${seen.fire.get(mortar.id) || 0} shots)`);
+  check(seen.hit >= 1 && target.room.hp < B.ROOMS.depot.hp, `a covered Lob Mortar's shells should reach the target (${seen.hit} hits, depot ${Math.round(target.room.hp)} of ${B.ROOMS.depot.hp})`);
 }
 
-// ---- Cluster Rack: bursts over the target, and flak that gets it first stops all the bomblets
+// ---- Cluster Rack: bursts over the target and lands most of its bomblets
 {
   const { M, F, A } = arena();
   const gun = gunAt(M, F, 'cluster');
