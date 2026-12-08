@@ -1,6 +1,7 @@
 // Brinkhold's defences: Heavy Flak and Point Defence (flak with its own reach, volley, odds and what it can hit), and the AI's counters.
 //   Heavy Flak: a longer reach, two shots a volley, better odds on every kind of round, and it shoots blimps (so the AI's raid count sees it).
 //   Point Defence: a short, fast gun that swats missiles, pulse rounds, fire shells, cluster rounds and their bomblets, and nothing heavier.
+//   Reactive Plate: no single hit takes more than its cap, armour first, whatever the round; fire and arc chains ignore the layer.
 // Each has a check that fails with its rule taken out.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
@@ -13,7 +14,7 @@ function check(ok, msg) {
 }
 const idx = (c, r) => r * B.GW + c;
 const SKY = B.SKY;
-const NEW = { heavyflak: 'flakbatteries', pointdef: 'pointguns' };
+const NEW = { heavyflak: 'flakbatteries', pointdef: 'pointguns', reactiveplate: 'reactivearmour' };
 
 /** Step the match, counting what happened. `on(e)` sees every event. */
 function run(M, secs, on) {
@@ -218,6 +219,55 @@ function flakRun(type, secs, feed, opts) {
   }
 }
 
+// ---- Reactive Plate: a hit takes at most 30, after armour, however hard or armour-piercing
+{
+  const { M, F, A } = arena();
+  const { g, ci } = facing(A);
+  const plate = B.addRoom(A, 'reactiveplate', ci - 2, g);
+  const plain = B.addRoom(A, 'plate', ci - 2, g + 2);
+  const hit = (room, dmg, pierce, bare) => {
+    const h0 = room.hp;
+    B.damageCell(M, F, A, room.c, room.r, dmg, 1, pierce, bare);
+    return h0 - room.hp;
+  };
+  const cap = B.ROOMS.reactiveplate.cap;
+  const arm = B.ROOMS.reactiveplate.armour;
+  check(cap === 30 && arm === 4, `setup: the plate's numbers (${cap}, ${arm})`);
+  check(hit(plate, 130, true) === cap, 'a rail slug should do no more than the cap');
+  check(hit(plate, 110) === cap, 'and a direct hit from a heavy shell');
+  check(hit(plate, 60, false, true) === cap, 'and an arc, which ignores armour');
+  check(hit(plate, 20) === 20 - arm, 'a light hit is only reduced by armour');
+  check(hit(plate, 34) === cap, 'armour first: 34 less 4 is exactly the cap');
+  check(Math.abs(hit(plate, 2) - 0.3) < 1e-9, 'armour never takes more than 85% of a hit');
+  check(hit(plain, 130, true) === 130, 'a plain plate has no cap (the control)');
+  check(hit(plain, 110) === 104, 'and takes a heavy shell less its armour');
+  check(B.RAIDER_HIT - arm < cap, 'raiders are not touched by the cap');
+}
+// ...and a real rail shot, through the sim
+{
+  const { M, F, A } = arena();
+  const { g, ci } = facing(A);
+  const plate = B.addRoom(A, 'reactiveplate', ci, g);
+  const gun = gunAt(M, F, 'railgun', 0, { room: plate.id });
+  const hp = plate.hp;
+  fireOnce(M, F, gun, 0.3);
+  check(F.stats.shots >= 1, 'setup: the rail gun fired');
+  check(hp - plate.hp === B.ROOMS.reactiveplate.cap, `one rail slug should take ${B.ROOMS.reactiveplate.cap} off a reactive plate (${hp - plate.hp})`);
+}
+// ...but not off an arc's chain, which writes the damage straight to the room
+{
+  const { M, F, A } = arena();
+  const g = A.gal0;
+  const c0 = A.face[g - SKY] - 2;
+  const hitRoom = B.addRoom(A, 'howitzer', c0, g);
+  const plate = B.addRoom(A, 'reactiveplate', c0 - 2, g);
+  const gun = gunAt(M, F, 'arc', 0, { room: hitRoom.id });
+  const hp = plate.hp;
+  fireOnce(M, F, gun, 0.3);
+  const want = B.ROOMS.arc.dmg * B.ROOMS.arc.arc.mul;
+  check(hp - plate.hp > B.ROOMS.reactiveplate.cap && Math.abs(hp - plate.hp - want) < 0.5, `an arc chain should take its full ${want} off a reactive plate (${(hp - plate.hp).toFixed(1)})`);
+}
+
 // ---- the AI's raid count and its counters
 {
   const M = B.createMatch({ seed: 3, diff: 'normal', ai: [] });
@@ -291,11 +341,13 @@ function flakRun(type, secs, feed, opts) {
     const one = hold(seed, ['missile']);
     check(!one.pointdef, `facing one rocket gun it should not (seed ${seed}: ${one.pointdef || 0})`);
     check(!air.heavyflak, 'and no heavy flak against rockets');
+    check(!air.reactiveplate, 'the AI armours rock, not plates: it should never build a reactive plate (player only)');
   }
   const noTech = hold(7, ['missile', 'emp'], (S) => { delete S.tech.pointguns; });
   check(!noTech.pointdef, `without Point Guns researched the AI should not build point defence (${noTech.pointdef || 0})`);
   const big = hold(7, ['howitzer', 'mortar', 'buster']);
   check((big.heavyflak || 0) >= 1, `facing a battery of three heavy guns the AI should build heavy flak (${big.heavyflak || 0})`);
   check(!big.pointdef, 'and no point defence against shells');
+  check(!big.reactiveplate, 'and no reactive plate either');
 }
 console.log('[brinkhold-defences] ok');

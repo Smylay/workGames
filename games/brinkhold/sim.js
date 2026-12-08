@@ -133,6 +133,7 @@
     armoury: { name: 'Armoury', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 300, armour: 2, crew: 2, power: 4, in: { alloy: 0.3 }, out: { shells: 1 }, buf: 40, cost: { alloy: 170 }, work: 32, text: 'Presses shells at two and a half times a Shell Works, for two hands.' },
     institute: { name: 'Research Institute', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 300, crew: 2, power: 7, research: 4.2, cost: { alloy: 230 }, work: 36, text: 'Works out the next tier nearly three times as fast as a Research Lab. Burns crystal like one.' },
     bulkhead: { name: 'Bulkhead', cat: 'defence', w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
+    reactiveplate: { name: 'Reactive Plate', cat: 'defence', w: 1, h: 1, mount: 'clad', hp: 280, armour: 4, cap: 30, crew: 0, power: 0, cost: { alloy: 60, crystal: 1 }, work: 12, text: 'A plate with a crumple layer: no single hit takes more than 30 off it, however hard. Fire and arcs ignore the layer, and light guns find the plain Armour Plate tougher.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
   const FIX = {
@@ -142,7 +143,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -186,6 +187,7 @@
     emps: { name: 'Pulse Coils', branch: 'guided', needs: ['guidance'], cost: 220, crystal: true, legacy: 4, unlocks: ['emp'], text: 'A pod whose pulse stops every room near it, through rock, for nine seconds. Research burns a little crystal.' },
     arcs: { name: 'Arc Capacitors', branch: 'power', needs: ['reactors'], cost: 380, crystal: true, legacy: 4, unlocks: ['arc'], text: 'Lightning that ignores armour, arcs to neighbouring rooms and stops them. Grounds out in rock. Research burns a little crystal.' },
     bulkheads: { name: 'Bulkheads', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 1, unlocks: ['bulkhead'], text: 'Tall armoured walls for where shells will land.' },
+    reactivearmour: { name: 'Reactive Armour', branch: 'defence', needs: ['bulkheads', 'smelting'], cost: 200, legacy: 4, unlocks: ['reactiveplate'], text: 'Plates with a crumple layer: no one hit can take more than a sliver off them.' },
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     flakbatteries: { name: 'Flak Batteries', branch: 'defence', needs: ['flaktech', 'bracing'], cost: 220, legacy: 4, unlocks: ['heavyflak'], text: 'Twin barrels on a bolted mount: a longer reach, two shots a volley, and a real chance against blimps.' },
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
@@ -3273,7 +3275,8 @@
     if (rid) {
       const room = foe.byId.get(rid);
       const a = pierce || bare ? 0 : ROOMS[room.type].armour || 0; // a rail slug also ignores rock reinforcement; an arc only the room's plate
-      const d = Math.max(dmg * 0.15, dmg - a);
+      const cap = ROOMS[room.type].cap; // a reactive plate: no single hit takes more than this, armour-piercing or not
+      const d = Math.min(Math.max(dmg * 0.15, dmg - a), cap || Infinity);
       room.hp -= d;
       F.stats.dealt += d;
       room.hit = M.time;
@@ -3896,7 +3899,7 @@
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
-  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns'];
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'reactivearmour'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id)));
   function aiCounts(F) {
     const n = {};
@@ -4529,7 +4532,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, damageCell, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
