@@ -26,7 +26,7 @@ const ids = Object.keys(B.TECH);
   const seenType = {};
   for (const id of ids) {
     const n = B.TECH[id];
-    check(n.name && n.text && n.cost > 0 && B.BRANCHES[n.branch] && [1, 2, 3].includes(n.legacy), `${id} is missing its name, text, cost, branch or legacy tier`);
+    check(n.name && n.text && n.cost > 0 && B.BRANCHES[n.branch] && [1, 2, 3, 4].includes(n.legacy), `${id} is missing its name, text, cost, branch or legacy tier`);
     check(Array.isArray(n.needs) && n.needs.every((d) => B.TECH[d] && d !== id), `${id} needs something that is not a node`);
     // A node opens something, or does something the game tests for: nothing in the tree is there for show.
     check(n.unlocks.length > 0 || ['bracing', 'airships'].includes(n.effect), `${id} unlocks nothing and has no effect`);
@@ -189,7 +189,9 @@ function labHold(opts = {}) {
   for (const id of ids) check(!!G.tech[id] === (B.TECH[id].legacy <= 2), `an old tier 2 save should have ${id} exactly when it opened at tier 2 or below`);
   old.sides[1].tier = 3;
   const full = B.restore(old).sides[1];
-  check(ids.every((id) => full.tech[id]), 'an old tier 3 save should have every node');
+  check(ids.every((id) => !!full.tech[id] === (B.TECH[id].legacy <= 3)), 'an old tier 3 save should have every node that existed under the tiers');
+  // Nodes added after the tiers (legacy 4) never come with an old save: it has to research them.
+  check(ids.some((id) => B.TECH[id].legacy === 4) && ids.filter((id) => B.TECH[id].legacy === 4).every((id) => !full.tech[id]), 'an old tier 3 save should not get the nodes added since for free');
   old.sides[1].tier = 1;
   const none = B.restore(old).sides[1];
   check(ids.every((id) => !!none.tech[id] === (B.TECH[id].legacy <= 1)), 'an old tier 1 save should have the tier 1 nodes only');
