@@ -50,6 +50,7 @@ WorkGames.registerGame('brinkhold', {
       barracks: '#ffcf86', hydro: '#7dff9a', fogcol: '#5ec8ff', geoplant: '#ff7a2f', reactor: '#9fffe0',
       vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
       twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
+      incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -71,6 +72,7 @@ WorkGames.registerGame('brinkhold', {
       charging: 'Charging',
       'no target': 'Nothing to aim at',
       'no power': 'No power',
+      stunned: 'Stopped by a pulse',
       watching: 'Watching the sky',
     };
 
@@ -1046,6 +1048,121 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, px, py, acc, lit * (0.4 + 0.6 * ch_));
           break;
         }
+        case 'incendiary': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.56;
+          const py = y + hh * 0.6;
+          const a = clamp(o.ang, -1.5, -0.95);
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 6, y + hh - 14, w - 12, 8);
+          // the fuel drum behind the tube, with a flame stencilled on it
+          t.fillStyle = '#6e2a14';
+          rr(t, x + 7, y + 10, 15, hh - 26, 4);
+          t.fill();
+          t.strokeStyle = '#2f1810';
+          t.lineWidth = 1.5;
+          t.stroke();
+          const fl = x + 14.5;
+          const fy = y + hh * 0.4;
+          t.fillStyle = hexA(acc, 0.55 + 0.4 * lit);
+          t.beginPath();
+          t.moveTo(fl, fy - 9);
+          t.quadraticCurveTo(fl + 6, fy - 1, fl + 3, fy + 5);
+          t.quadraticCurveTo(fl, fy + 8, fl - 3, fy + 5);
+          t.quadraticCurveTo(fl - 6, fy - 1, fl, fy - 9);
+          t.fill();
+          barrel(t, px, py, a, 22, 10, o.recoil * 6, '#6f7987');
+          t.fillStyle = '#2f3641';
+          circle(t, px, py + 2, 10);
+          t.fill();
+          // a pilot flame at the muzzle
+          glow(t, px + Math.cos(a) * 16, py + Math.sin(a) * 16, 8 + 4 * pulse, '#ff8a3a', 0.55 * lit);
+          lamp(t, px - 8, py + 5, acc, lit);
+          break;
+        }
+        case 'emp': {
+          shellFace(t, x, y, w, hh);
+          const ch_ = o.charge || 0;
+          const px = x + w * 0.42;
+          const py = y + hh / 2;
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 6, y + hh - 14, w - 12, 8);
+          t.fillStyle = '#2f3641';
+          rr(t, x + 8, py - 9, 12, 18, 3);
+          t.fill();
+          t.save();
+          t.translate(px, py);
+          t.rotate(clamp(o.ang, -1.1, 0.7));
+          // the dish, open towards the target, with the emitter rod standing in it
+          t.strokeStyle = '#59636f';
+          t.lineWidth = 5;
+          t.beginPath();
+          t.arc(12, 0, 20, Math.PI - 1.05, Math.PI + 1.05);
+          t.stroke();
+          t.strokeStyle = '#8b96a5';
+          t.lineWidth = 2;
+          t.beginPath();
+          t.moveTo(8, 0);
+          t.lineTo(26, 0);
+          t.stroke();
+          for (let k = 0; k < 3; k++) {
+            t.strokeStyle = hexA(acc, (0.12 + 0.55 * ch_) * (1 - k / 3) * lit);
+            t.lineWidth = 2;
+            t.beginPath();
+            t.arc(26 + k * 7, 0, 5 + k * 4, -0.9, 0.9);
+            t.stroke();
+          }
+          glow(t, 26, 0, 8 + 16 * ch_, acc, (0.25 + 0.75 * ch_) * lit);
+          t.restore();
+          lamp(t, x + 10, y + 10, acc, lit);
+          break;
+        }
+        case 'arc': {
+          shellFace(t, x, y, w, hh);
+          const ch_ = o.charge || 0;
+          const px = x + w * 0.34;
+          const py = y + hh / 2;
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 8, y + hh - 16, w - 20, 8);
+          // the coil: a stack of rings round a core rod
+          t.fillStyle = '#2c333d';
+          rr(t, px - 8, y + 12, 16, hh - 28, 5);
+          t.fill();
+          for (let k = 0; k < 4; k++) {
+            t.strokeStyle = hexA(acc, 0.3 + 0.6 * ch_ * lit);
+            t.lineWidth = 3;
+            t.beginPath();
+            t.ellipse(px, y + 22 + k * ((hh - 48) / 3), 15, 4.5, 0, 0, Math.PI * 2);
+            t.stroke();
+          }
+          t.save();
+          t.translate(px, py);
+          t.rotate(clamp(o.ang, -1.1, 0.7));
+          // two prongs; a spark jumps between their tips once the capacitors are up
+          t.strokeStyle = '#8b96a5';
+          t.lineWidth = 3;
+          t.beginPath();
+          t.moveTo(8, -6);
+          t.lineTo(54, -11);
+          t.moveTo(8, 6);
+          t.lineTo(54, 11);
+          t.stroke();
+          if (ch_ > 0.25 && lit > 0.3) {
+            const seed = Math.floor(time * 18);
+            t.strokeStyle = hexA('#e6dcff', 0.4 + 0.5 * ch_);
+            t.lineWidth = 1.6;
+            t.beginPath();
+            t.moveTo(54, -11);
+            for (let k = 1; k < 5; k++) t.lineTo(54 + (hash(k, seed) - 0.5) * 8, -11 + k * 5.5);
+            t.lineTo(54, 11);
+            t.stroke();
+          }
+          glow(t, 54, -11, 6 + 10 * ch_, acc, (0.2 + 0.8 * ch_) * lit);
+          glow(t, 54, 11, 6 + 10 * ch_, acc, (0.2 + 0.8 * ch_) * lit);
+          t.restore();
+          lamp(t, x + 12, y + 12, acc, lit);
+          break;
+        }
         // ---- the bunker rooms: bigger halls, drawn to scale with the room
         case 'barracks': {
           shellInside(t, x, y, w, hh);
@@ -1906,6 +2023,8 @@ WorkGames.registerGame('brinkhold', {
         } else if (p.kind === 'smoke') {
           p.size += 10 * dt;
           p.vx *= 1 - 0.5 * dt;
+        } else if (p.kind === 'flame') {
+          p.size *= 1 - 0.6 * dt;
         }
         if (p.rot != null) p.rot += p.vr * dt;
         p.x += (p.vx || 0) * dt;
@@ -1934,6 +2053,16 @@ WorkGames.registerGame('brinkhold', {
       if (M && dt > 0) {
         // Missile exhaust and dust where the crews dig
         for (const p of M.shots) if (p.kind === 'missile' && Math.random() < 0.8) smoke(p.x, p.y, 1, 0.45, '120,110,110');
+        // A burning room throws flames and smoke
+        for (const F of M.sides) {
+          for (const room of F.rooms) {
+            if (!(room.burn > 0)) continue;
+            const rc = B.roomRect(F, room);
+            if (!seen(rc.x, rc.y, rc.w, rc.h)) continue;
+            if (Math.random() < dt * 9) fx.parts.push({ kind: 'flame', x: rc.x + Math.random() * rc.w, y: rc.y + rc.h * (0.4 + Math.random() * 0.6), vx: (Math.random() - 0.5) * 16, vy: -30 - Math.random() * 40, life: 0.5 + Math.random() * 0.5, max: 1, size: 4 + Math.random() * 5 });
+            if (Math.random() < dt * 3) smoke(rc.x + Math.random() * rc.w, rc.y + 4, 1, 0.8, '50,44,42');
+          }
+        }
         for (const F of M.sides) {
           let n = F.diggers;
           for (const i of F.marks) {
@@ -1988,6 +2117,7 @@ WorkGames.registerGame('brinkhold', {
       return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
+    let lastCondToast = -99; // a stun or fire toast at most every few seconds, so a busy fight does not bury the others
     function drawRoom(F, room) {
       const s = ROOMS[room.type];
       const x = room.c * C;
@@ -2043,6 +2173,50 @@ WorkGames.registerGame('brinkhold', {
       if (M.time - (room.hit != null ? room.hit : -9) < 0.12) {
         g.fillStyle = 'rgba(255,120,80,0.35)';
         g.fillRect(x, y, w, hh);
+      }
+      if (!building && room.stun > 0) {
+        // Stopped by a pulse: dull, with blue-white crackle running through it
+        g.fillStyle = 'rgba(16,56,78,0.4)';
+        g.fillRect(x, y, w, hh);
+        const seed = Math.floor(M.time * 14);
+        g.strokeStyle = hexA('#9ff6ff', 0.55 + 0.35 * hash(seed, room.id));
+        g.lineWidth = 1.5;
+        g.beginPath();
+        for (let a = 0; a < 3; a++) {
+          g.moveTo(x + hash(seed + a, room.id) * w, y + 2);
+          for (let k = 1; k <= 4; k++) g.lineTo(x + hash(seed * 7 + a * 5 + k, room.id) * w, y + (hh * k) / 4);
+        }
+        g.stroke();
+        glow(g, x + w / 2, y + hh / 2, Math.max(w, hh) * 0.6, '#6ff3ff', 0.2);
+      }
+      if (!building && room.burn > 0) {
+        // On fire: tongues of flame along the floor, and a red cast over the room
+        g.fillStyle = 'rgba(255,80,20,0.14)';
+        g.fillRect(x, y, w, hh);
+        const n = Math.max(3, Math.round(w / 14));
+        const bw = w / n;
+        const flick = Math.floor(M.time * 10);
+        for (let k = 0; k < n; k++) {
+          const up = (8 + 16 * hash(k + room.id * 3, flick)) * Math.min(1.6, 0.6 + hh / 80);
+          const cx = x + (k + 0.5) * bw;
+          const base = y + hh - 2;
+          const sway = (hash(k * 5 + room.id, flick + 3) - 0.5) * bw * 0.5;
+          g.fillStyle = 'rgba(255,110,30,0.85)';
+          g.beginPath();
+          g.moveTo(cx - bw * 0.42, base);
+          g.quadraticCurveTo(cx - bw * 0.3, base - up * 0.55, cx + sway, base - up);
+          g.quadraticCurveTo(cx + bw * 0.3, base - up * 0.55, cx + bw * 0.42, base);
+          g.closePath();
+          g.fill();
+          g.fillStyle = 'rgba(255,220,120,0.9)';
+          g.beginPath();
+          g.moveTo(cx - bw * 0.2, base);
+          g.quadraticCurveTo(cx - bw * 0.14, base - up * 0.3, cx + sway * 0.5, base - up * 0.55);
+          g.quadraticCurveTo(cx + bw * 0.14, base - up * 0.3, cx + bw * 0.2, base);
+          g.closePath();
+          g.fill();
+        }
+        glow(g, x + w / 2, y + hh * 0.7, Math.max(w, hh) * 0.7, '#ff7a2a', 0.25);
       }
     }
 
@@ -2597,6 +2771,21 @@ WorkGames.registerGame('brinkhold', {
           g.lineTo(5, 2);
           g.fill();
           g.restore();
+        } else if (p.kind === 'emp') {
+          const a = Math.atan2(p.vy, p.vx);
+          glow(g, p.x - Math.cos(a) * 12, p.y - Math.sin(a) * 12, 18, '#6ff3ff', 0.45);
+          glow(g, p.x, p.y, 22, '#6ff3ff', 0.9);
+          g.strokeStyle = 'rgba(200,250,255,0.9)';
+          g.lineWidth = 2;
+          circle(g, p.x, p.y, 5 + 1.5 * Math.sin(M.time * 30));
+          g.stroke();
+        } else if (p.kind === 'fire') {
+          const a = Math.atan2(p.vy, p.vx);
+          glow(g, p.x - Math.cos(a) * 12, p.y - Math.sin(a) * 12, 18, '#ff5a1a', 0.7);
+          glow(g, p.x, p.y, 13, '#ffb04a', 0.95);
+          g.fillStyle = '#ffe9b0';
+          circle(g, p.x, p.y, 2.4);
+          g.fill();
         } else {
           const heavy = p.kind === 'heavy' || p.kind === 'buster' || p.kind === 'cluster';
           g.strokeStyle = heavy ? 'rgba(255,170,90,0.9)' : 'rgba(255,224,140,0.85)';
@@ -2611,12 +2800,23 @@ WorkGames.registerGame('brinkhold', {
       }
       for (const b of M.beams) {
         const a = clamp(b.t / 0.5, 0, 1);
-        const col = b.rail ? '#c8ff7a' : '#7af0ff';
+        const col = b.rail ? '#c8ff7a' : b.arc ? '#b99cff' : '#7af0ff';
         g.lineCap = 'round';
         g.strokeStyle = hexA(col, 0.22 * a);
         g.lineWidth = 16;
         g.beginPath();
         g.moveTo(b.x1, b.y1);
+        if (b.arc) {
+          // lightning: the path kinks a little every frame
+          const dx = b.x2 - b.x1;
+          const dy = b.y2 - b.y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const seed = Math.floor(M.time * 24) + (b.y2 | 0);
+          for (let k = 1; k < 9; k++) {
+            const j = (hash(k * 13 + (b.x1 | 0), seed) - 0.5) * 22;
+            g.lineTo(b.x1 + (dx * k) / 9 - (dy / len) * j, b.y1 + (dy * k) / 9 + (dx / len) * j);
+          }
+        }
         g.lineTo(b.x2, b.y2);
         g.stroke();
         g.strokeStyle = hexA(col, 0.7 * a);
@@ -2654,6 +2854,13 @@ WorkGames.registerGame('brinkhold', {
           g.fillStyle = `rgba(${p.color},${0.35 * k})`;
           circle(g, p.x, p.y, p.size);
           g.fill();
+        } else if (p.kind === 'ring') {
+          g.strokeStyle = hexA(p.color, 0.8 * k);
+          g.lineWidth = 2 + 3 * k;
+          circle(g, p.x, p.y, p.size * (0.2 + 0.8 * (1 - k)));
+          g.stroke();
+        } else if (p.kind === 'flame') {
+          glow(g, p.x, p.y, p.size * 2.2, k > 0.5 ? '#ffb04a' : '#ff5a1a', k * 0.9);
         } else if (p.kind === 'debris') {
           g.globalAlpha = Math.min(1, k * 1.5);
           g.save();
@@ -2731,6 +2938,28 @@ WorkGames.registerGame('brinkhold', {
         g.fillStyle = '#ffb547';
         g.fillRect(x - 1, y - 4, 2, 5);
         g.fillRect(x - 1, y + 2.5, 2, 2);
+      },
+      stun: (x, y) => {
+        g.strokeStyle = '#6ff3ff';
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.moveTo(x + 1, y - 5);
+        g.lineTo(x - 2.5, y - 0.5);
+        g.lineTo(x + 2, y + 0.5);
+        g.lineTo(x - 1, y + 5);
+        g.stroke();
+      },
+      fire: (x, y) => {
+        g.fillStyle = '#ff8a3a';
+        g.beginPath();
+        g.moveTo(x, y - 5);
+        g.quadraticCurveTo(x + 4.5, y - 1, x + 3, y + 3);
+        g.quadraticCurveTo(x, y + 6, x - 3, y + 3);
+        g.quadraticCurveTo(x - 4.5, y - 1, x, y - 5);
+        g.fill();
+        g.fillStyle = '#ffd27a';
+        circle(g, x, y + 2.5, 1.6);
+        g.fill();
       },
     };
     function iconFor(F, room) {
@@ -3000,6 +3229,8 @@ WorkGames.registerGame('brinkhold', {
       const s = ROOMS[room.type];
       if (F.idle == null) derive(F);
       if (room.build > 0) return { text: `Building, ${Math.ceil(room.build)} s left`, lvl: 'info' };
+      if (room.burn > 0) return { text: `On fire, ${Math.ceil(room.burn)} s left: it burns through armour, and crew inside put it out twice as fast`, lvl: 'bad', icon: 'fire' };
+      if (room.stun > 0) return { text: `Stopped by a pulse, back in ${Math.ceil(room.stun)} s: no power, no work, no fire`, lvl: 'bad', icon: 'stun' };
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
       if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
@@ -3031,6 +3262,9 @@ WorkGames.registerGame('brinkhold', {
       if (s.dmg) parts.push(`${s.dmg} damage${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s`);
       if (s.ammo) for (const k in s.ammo) parts.push(`${s.ammo[k]} ${k === 'shells' ? (s.ammo[k] > 1 ? 'shells' : 'shell') : 'missile'} a shot`);
       if (s.pen > 1) parts.push(`pierces ${s.pen} cells`);
+      if (s.stun) parts.push(`stops every room within ${s.stun.r} cells for ${s.stun.t} s, through rock`);
+      if (s.burn) parts.push(`sets rooms alight for ${s.burn} s: burns through armour`);
+      if (s.arc) parts.push(`ignores armour, then arcs to the ${s.arc.chain} nearest rooms and stops them for ${s.arc.stun} s`);
       if (s.splash) parts.push('splash');
       parts.push(`${s.hp} HP`);
       return parts.join(' · ');
@@ -4038,10 +4272,37 @@ WorkGames.registerGame('brinkhold', {
             explode(e.x * C, e.y * C - 14, 0.6);
             break;
           case 'fire':
-            flash(e.x, e.y, e.kind === 'heavy' || e.kind === 'buster' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' || e.kind === 'cluster' ? '#ff8a5a' : '#ffd27a');
+            flash(e.x, e.y, e.kind === 'heavy' || e.kind === 'buster' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'emp' ? '#6ff3ff' : e.kind === 'fire' ? '#ff8a3a' : e.kind === 'missile' || e.kind === 'cluster' ? '#ff8a5a' : '#ffd27a');
             if (e.kind !== 'beam') smoke(e.x, e.y, e.kind === 'heavy' ? 3 : 1, 0.6);
             break;
+          case 'pulse': {
+            fx.parts.push({ kind: 'ring', x: e.x, y: e.y, life: 0.9, max: 0.9, size: e.r, color: '#6ff3ff' });
+            flash(e.x, e.y, e.r * 0.9, '#6ff3ff');
+            spark(e.x, e.y, 14, '#bff8ff', 0.8);
+            if (e.side === 0) {
+              shake = Math.min(1, shake + 0.15);
+              if (e.n && M.time - lastCondToast > 10) {
+                lastCondToast = M.time;
+                toast(`A pulse stopped ${e.n} of your room${e.n > 1 ? 's' : ''} for a few seconds.`, 3200);
+              }
+            }
+            break;
+          }
+          case 'ignite': {
+            flash(e.x, e.y, 54, '#ff8a3a');
+            for (let k = 0; k < 10; k++) fx.parts.push({ kind: 'flame', x: e.x + (Math.random() - 0.5) * 44, y: e.y + (Math.random() - 0.5) * 22, vx: (Math.random() - 0.5) * 30, vy: -40 - Math.random() * 70, life: 0.6 + Math.random() * 0.7, max: 1.3, size: 5 + Math.random() * 7 });
+            smoke(e.x, e.y, 3, 1, '50,44,42');
+            if (e.side === 0 && e.n && M.time - lastCondToast > 10) {
+              lastCondToast = M.time;
+              toast(`${e.n} room${e.n > 1 ? 's' : ''} on fire. Crew at a burning room put it out twice as fast.`, 3600);
+            }
+            break;
+          }
           case 'hit': {
+            if (e.kind === 'emp') {
+              flash(e.x, e.y, 30, '#6ff3ff'); // the pulse event draws the rest
+              break;
+            }
             const k = e.kind === 'heavy' || e.kind === 'buster' ? 1.6 : e.kind === 'missile' ? 1.3 : 0.7;
             explode(e.x, e.y, k);
             if (e.side === 0) shake = Math.min(1, shake + (e.kind === 'heavy' ? 0.35 : 0.12));
@@ -4167,6 +4428,7 @@ WorkGames.registerGame('brinkhold', {
     }
     function afterLoad() {
       qReset();
+      lastCondToast = -99;
       fx.parts.length = 0;
       fx.floaters.length = 0;
       fx.tracers.length = 0;
