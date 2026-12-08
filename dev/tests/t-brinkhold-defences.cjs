@@ -277,6 +277,14 @@ function flakRun(type, secs, feed, opts) {
   B.addRoom(S, 'flak', S.face[6] - 1, B.SKY + 6);
   for (const r of S.rooms) r.build = 0, r.built = true;
   check(B.blimpFlak(S) === 2, `heavy flak and flak count against a blimp raid, point defence does not (${B.blimpFlak(S)})`);
+  // The AI cannot place a clad room at all (it armours rock with reinforcement), so a Reactive Plate is player-only, like the Armour Plate.
+  {
+    const MA = B.createMatch({ seed: 3, diff: 'normal', ai: [1] });
+    const SA = MA.sides[1];
+    const field = B.homeField(SA);
+    check(B.aiSlot(MA, SA, 'depot', field), 'setup: the AI should find a slot for an ordinary room');
+    check(B.aiSlot(MA, SA, 'plate', field) === null && B.aiSlot(MA, SA, 'reactiveplate', field) === null, 'the AI should find no slot for a clad plate');
+  }
   // counterDefence: what the foe has built picks what the AI adds.
   const foe = (types) => ({ rooms: types.map((type) => ({ type, built: true })) });
   const none = () => 0;
