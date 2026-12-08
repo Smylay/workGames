@@ -135,6 +135,32 @@ function flakRun(type, secs, feed, opts) {
   check(flakRun('heavyflak', 0.5, far).seen.events >= 1, 'Heavy Flak should reach a shell 650 px out');
 }
 
+// ---- both shoot a blimp only if they are flak: Heavy Flak hits it harder than a Flak Point, Point Defence ignores it
+{
+  const firstHit = (type) => {
+    let prev = null;
+    let delta = null;
+    flakRun(type, 20, (M, m) => {
+      let b = M.blimps[0];
+      if (!b) {
+        b = { id: M.nextBlimp++, owner: 0, x: m.x - 150, y: m.y - 60, hp: 500, phase: 'fly', t: 0, col: 40, cargo: [150] };
+        M.blimps.push(b);
+        prev = b.hp;
+      }
+      b.x = m.x - 150; // held in reach: the point is the damage of one hit, not the flight
+      b.y = m.y - 60;
+      if (delta == null && b.hp < prev) delta = prev - b.hp;
+      prev = b.hp;
+    });
+    return delta;
+  };
+  const fl = firstHit('flak');
+  const hf = firstHit('heavyflak');
+  check(fl === 45, `a Flak Point should take 45 off a blimp (${fl})`);
+  check(hf === 70, `Heavy Flak should take 70 off a blimp (${hf})`);
+  check(firstHit('pointdef') === null, 'Point Defence should not touch a blimp');
+}
+
 // ---- the odds: a gun's multiplier is on top of how hard the round is to hit
 {
   const rate = (type, kind, secs) => {
@@ -209,6 +235,7 @@ function flakRun(type, secs, feed, opts) {
   check(B.counterDefence(foe(['missile', 'emp']), cnt({}), 5, yes) === 'pointdef', 'two rocket or pulse guns should draw point defence');
   check(B.counterDefence(foe(['missile']), cnt({}), 5, yes) === null, 'one is not enough');
   check(B.counterDefence(foe(['missile', 'cluster', 'incendiary']), cnt({ pointdef: 3 }), 5, yes) === null, 'but no more than three point defences, or the number of such guns');
+  check(B.counterDefence(foe(['missile', 'emp']), cnt({ pointdef: 2 }), 5, yes) === null, 'and never more point defences than they have such guns');
   check(B.counterDefence(foe(['missile', 'emp']), cnt({}), 0, yes) === null, 'point defence needs its crystal');
   check(B.counterDefence(foe(['missile', 'emp']), cnt({}), 5, (t) => t !== 'pointdef') === null, 'and only once researched and not skipped');
   check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2 }), 5, yes) === 'heavyflak', 'a battery of three heavy guns should draw heavy flak once there are two flak points');
@@ -216,5 +243,57 @@ function flakRun(type, secs, feed, opts) {
   check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2, heavyflak: 2 }), 5, yes) === null, 'and not more than two');
   check(B.counterDefence(foe(['howitzer', 'mortar']), cnt({ flak: 2 }), 5, yes) === null, 'two heavy guns are not a battery');
   void none;
+}
+// ---- Point Defence only reaches 300 px
+{
+  const at = (dx) => flakRun('pointdef', 0.5, (M, m, k) => { if (k === 0) hostile(M, 'missile', m.x - dx, m.y - 60); }).seen.events;
+  check(at(200) >= 1, 'Point Defence should reach a missile 200 px out');
+  check(at(400) === 0, 'but not one 400 px out');
+}
+
+// ---- the AI builds them against what it faces (the whole of aiThreat, not just the picker)
+//   The AI starts with three guns and two flak points. `M.warAt` is held at "now" so its target gun count stays at the floor;
+//   otherwise it spends the half hour on guns and never reaches this rule. Its stores are topped up so it is never waiting for alloy.
+{
+  const hold = (seed, foeTypes, tweak) => {
+    const M = B.createMatch({ seed, diff: 'normal', ai: [1], ceasefire: 0 });
+    const H = M.sides[0];
+    const S = M.sides[1];
+    B.grantTech(S, 'all');
+    if (tweak) tweak(S);
+    const core = S.byId.get(S.coreId);
+    const put = (side, type, slot) => {
+      const s = B.ROOMS[type];
+      const r = B.addRoom(side, type, side.landEdge - s.w - slot * 2, SKY - s.h);
+      check(r, `setup: could not place a ${type}`);
+      r.build = 0;
+      r.built = true;
+    };
+    foeTypes.forEach((type, i) => put(H, type, i));
+    for (let i = 0; i < 3; i++) put(S, 'autocannon', i);
+    put(S, 'flak', 3);
+    put(S, 'flak', 4);
+    for (let n = 0; n < 30 * 60 * 30; n++) {
+      M.warAt = M.time;
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+      if (n % 30 === 0) Object.assign(core.inv, { alloy: 2000, crystal: Math.max(core.inv.crystal || 0, 30), food: 600, water: 600, shells: 600 });
+    }
+    const c = {};
+    for (const r of S.rooms) c[r.type] = (c[r.type] || 0) + 1;
+    return c;
+  };
+  for (const seed of [7, 3]) {
+    const air = hold(seed, ['missile', 'emp']);
+    check((air.pointdef || 0) >= 1, `facing a rocket gun and a pulse gun the AI should build point defence (seed ${seed}: ${air.pointdef || 0})`);
+    const one = hold(seed, ['missile']);
+    check(!one.pointdef, `facing one rocket gun it should not (seed ${seed}: ${one.pointdef || 0})`);
+    check(!air.heavyflak, 'and no heavy flak against rockets');
+  }
+  const noTech = hold(7, ['missile', 'emp'], (S) => { delete S.tech.pointguns; });
+  check(!noTech.pointdef, `without Point Guns researched the AI should not build point defence (${noTech.pointdef || 0})`);
+  const big = hold(7, ['howitzer', 'mortar', 'buster']);
+  check((big.heavyflak || 0) >= 1, `facing a battery of three heavy guns the AI should build heavy flak (${big.heavyflak || 0})`);
+  check(!big.pointdef, 'and no point defence against shells');
 }
 console.log('[brinkhold-defences] ok');
