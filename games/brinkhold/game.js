@@ -50,7 +50,7 @@ WorkGames.registerGame('brinkhold', {
       barracks: '#ffcf86', hydro: '#7dff9a', fogcol: '#5ec8ff', geoplant: '#ff7a2f', reactor: '#9fffe0',
       vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
       twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
-      incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0',
+      incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -829,6 +829,44 @@ WorkGames.registerGame('brinkhold', {
           }
           break;
         }
+        case 'reactiveplate': {
+          t.fillStyle = '#3a4049';
+          rr(t, x + 1, y + 1, w - 2, hh - 2, 3);
+          t.fill();
+          t.fillStyle = '#4d5560';
+          t.fillRect(x + 2, y + 2, w - 4, 3);
+          t.fillStyle = '#22262d';
+          t.fillRect(x + 2, y + hh - 5, w - 4, 3);
+          // the crumple layer: ribbed, orange-edged, so it does not read as a plain plate
+          t.save();
+          rr(t, x + 5, y + 8, w - 10, hh - 17, 2);
+          t.clip();
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 5, y + 8, w - 10, hh - 17);
+          for (let k = 0; k < 5; k++) {
+            t.fillStyle = hexA(acc, 0.3 + 0.55 * lit * (0.6 + 0.4 * pulse));
+            t.beginPath();
+            t.moveTo(x + 5, y + 12 + k * 6);
+            t.lineTo(x + w / 2, y + 7 + k * 6);
+            t.lineTo(x + w - 5, y + 12 + k * 6);
+            t.lineTo(x + w - 5, y + 14 + k * 6);
+            t.lineTo(x + w / 2, y + 9 + k * 6);
+            t.lineTo(x + 5, y + 14 + k * 6);
+            t.closePath();
+            t.fill();
+          }
+          t.restore();
+          t.strokeStyle = hexA(acc, 0.8);
+          t.lineWidth = 1.5;
+          rr(t, x + 5, y + 8, w - 10, hh - 17, 2);
+          t.stroke();
+          t.fillStyle = '#6c7480';
+          for (const [px, py] of [[7, 6], [w - 7, 6], [7, hh - 6], [w - 7, hh - 6]]) {
+            circle(t, x + px, y + py, 1.5);
+            t.fill();
+          }
+          break;
+        }
         case 'flak': {
           shellFace(t, x, y, w, hh);
           const px = x + w - 15;
@@ -1336,6 +1374,39 @@ WorkGames.registerGame('brinkhold', {
           t.fillStyle = '#4a525e';
           for (let k = 0; k < 3; k++) t.fillRect(x + w * (0.25 + k * 0.25) - 2, y + 4, 4, hh * 0.18);
           for (let k = 0; k < 4; k++) lamp(t, x + 12 + k * 8, y + hh - 9, '#ffb547', lit * (k === 2 ? 0.4 : 1));
+          break;
+        }
+        case 'shieldproj': {
+          shellInside(t, x, y, w, hh);
+          const cx = x + w / 2;
+          const cy = y + hh * 0.52;
+          // an emitter on a pylon: a ring of coils round a lens that brightens with the field's charge
+          const k = clamp(o.charge || 0, 0, 1);
+          glow(t, cx, cy, Math.min(w, hh) * 0.75, acc, (0.2 + 0.4 * k) * lit);
+          t.fillStyle = '#10161d';
+          circle(t, cx, cy, Math.min(w, hh) * 0.3);
+          t.fill();
+          t.strokeStyle = hexA(acc, 0.45 + 0.5 * lit);
+          t.lineWidth = 2;
+          t.stroke();
+          for (let j = 0; j < 6; j++) {
+            const a = time * 0.8 * lit + (j * Math.PI) / 3;
+            const rx = cx + Math.cos(a) * Math.min(w, hh) * 0.4;
+            const ry = cy + Math.sin(a) * Math.min(w, hh) * 0.4;
+            t.fillStyle = '#3a4350';
+            circle(t, rx, ry, 3.5);
+            t.fill();
+            t.fillStyle = hexA(acc, 0.35 + 0.6 * k * lit);
+            circle(t, rx, ry, 1.8);
+            t.fill();
+          }
+          t.fillStyle = hexA(acc, 0.25 + 0.65 * k * lit);
+          circle(t, cx, cy, Math.min(w, hh) * 0.16 * (0.8 + 0.2 * pulse));
+          t.fill();
+          t.fillStyle = '#4a525e';
+          t.fillRect(cx - 4, y + hh - 14, 8, 10);
+          lamp(t, x + 10, y + hh - 9, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 9, acc, lit * (k > 0.05 ? 1 : 0.3));
           break;
         }
         case 'vault': {
@@ -2152,6 +2223,44 @@ WorkGames.registerGame('brinkhold', {
     }
     let frameDt = 0;
     let lastCondToast = -99; // a stun or fire toast at most every few seconds, so a busy fight does not bury the others
+    /** A projector's field on the canvas: a dome that fills with charge, flares when struck, and shows a broken ring while it is down. */
+    function drawField(F, room, sh, cx, cy, R) {
+      const k = clamp(room.shield / sh.cap, 0, 1);
+      const flare = clamp(1 - (M.time - (room.shHit != null ? room.shHit : -9)) / 0.4, 0, 1);
+      g.save();
+      if (room.shield > 0) {
+        const grad = g.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+        grad.addColorStop(0, hexA('#6fd8ff', 0.02 + 0.03 * k));
+        grad.addColorStop(0.8, hexA('#6fd8ff', 0.05 + 0.1 * k + 0.25 * flare));
+        grad.addColorStop(1, hexA('#bff4ff', 0.18 + 0.3 * k + 0.4 * flare));
+        g.fillStyle = grad;
+        circle(g, cx, cy, R);
+        g.fill();
+        g.strokeStyle = hexA('#bff4ff', 0.35 + 0.35 * k + 0.3 * flare);
+        g.lineWidth = 1.5 + 2 * flare;
+        g.setLineDash([14, 7]);
+        g.lineDashOffset = -M.time * 12;
+        circle(g, cx, cy, R);
+        g.stroke();
+      } else if (room.built && (room.shDown > 0 || room.stun > 0 || room.eff <= 0)) {
+        // spent, stopped or unpowered: a few dying arcs, not a field
+        const seed = Math.floor(M.time * 6);
+        g.strokeStyle = hexA('#6fd8ff', 0.18 + 0.2 * hash(seed, room.id));
+        g.lineWidth = 1.5;
+        g.setLineDash([6, 18]);
+        g.lineDashOffset = -hash(seed, room.id + 5) * 40;
+        circle(g, cx, cy, R);
+        g.stroke();
+      } else {
+        // charging from nothing: a thin ring that grows
+        g.strokeStyle = hexA('#6fd8ff', 0.2);
+        g.lineWidth = 1;
+        g.setLineDash([3, 9]);
+        circle(g, cx, cy, R);
+        g.stroke();
+      }
+      g.restore();
+    }
     function drawRoom(F, room) {
       const s = ROOMS[room.type];
       const x = room.c * C;
@@ -2176,7 +2285,7 @@ WorkGames.registerGame('brinkhold', {
         lit,
         ang: room._ang,
         recoil: clamp(1 - (M.time - (room.fired != null ? room.fired : -9)) / 0.3, 0, 1),
-        charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : 0,
+        charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : s.shield ? clamp(room.shield / s.shield.cap, 0, 1) : 0,
         loaded: s.shot === 'missile' && room.timer >= s.reload - 0.01,
         hook: room.type === 'grapple' ? hookOf(F, room) : null,
       };
@@ -2519,6 +2628,16 @@ WorkGames.registerGame('brinkhold', {
       drawRopes(F);
       for (const cr of F.crew) if (seen(cr.x * C, cr.y * C, 0, 0, 40)) drawCrew(g, cr, F.side);
       for (const rd of F.raid) if (seen(rd.x * C, rd.y * C, 0, 0, 40)) drawRaider(g, rd);
+      // Shield fields: a faint dome over what a projector covers, brighter when it takes a hit, a broken ring while it is down
+      for (const room of F.rooms) {
+        const sh = ROOMS[room.type].shield;
+        if (!sh || !room.built || room.build > 0) continue;
+        const cx = (room.c + room.w / 2) * C;
+        const cy = (room.r + room.h / 2) * C;
+        const R = sh.r * C;
+        if (!seen(cx - R, cy - R, R * 2, R * 2, 40)) continue;
+        drawField(F, room, sh, cx, cy, R);
+      }
       // Repair drones
       for (const room of F.rooms) {
         if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
@@ -3273,6 +3392,12 @@ WorkGames.registerGame('brinkhold', {
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
       if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.shield) {
+        if (room.shDown > 0) return { text: `Field broken, back in ${Math.ceil(room.shDown)} s: it restarts from empty`, lvl: 'bad', icon: 'power' };
+        if (room.shield >= s.shield.cap - 0.5) return { text: `Field full: ${s.shield.cap}`, lvl: 'ok' };
+        if (room.shield > 0 && room.shDelay > 0) return { text: `Field ${Math.round(room.shield)} of ${s.shield.cap}: holding, charging in ${Math.ceil(room.shDelay)} s`, lvl: 'warn' };
+        return { text: `Field ${Math.round(room.shield)} of ${s.shield.cap}: charging`, lvl: 'warn' };
+      }
       if (room.status && room.status !== 'working') {
         const st = room.status;
         const bad = /^needs|full/.test(st);
@@ -3308,6 +3433,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.burn) parts.push(`sets rooms alight for ${s.burn} s: burns through armour`);
       if (s.arc) parts.push(`ignores armour, then arcs to the ${s.arc.chain} nearest rooms and stops them for ${s.arc.stun} s`);
       if (s.splash) parts.push('splash');
+      if (s.cap) parts.push(`no single hit takes more than ${s.cap}: fire and arcs ignore it`);
+      if (s.shield) parts.push(`field over rooms within ${s.shield.r} cells: ${s.shield.cap} charge, +${s.shield.regen}/s once ${s.shield.delay} s unhit, ${s.shield.down} s down when broken, a pulse costs ${s.shield.pulse} and a fire shell ${s.shield.fire}`);
       parts.push(`${s.hp} HP`);
       return parts.join(' · ');
     }
@@ -3555,6 +3682,7 @@ WorkGames.registerGame('brinkhold', {
         return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
       })));
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
+      if (ROOMS[room.type].shield) parts.push(row('Soaked', liveText(() => `${Math.round(room.soaked)} so far`)));
       if (s.store) parts.push(h('p', { class: 'bh-small' }, `Shelves for ${s.store} of anything. Every store raises the hold's limit by that much.`));
       if (s.cat === 'weapons') {
         parts.push(row('Damage', h('span', {}, `${s.dmg}${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s${s.pen > 1 ? `, pierces ${s.pen}` : ''}${s.splash ? ', splash' : ''}`)));
@@ -4328,6 +4456,21 @@ WorkGames.registerGame('brinkhold', {
                 toast(`A pulse stopped ${e.n} of your room${e.n > 1 ? 's' : ''} for a few seconds.`, 3200);
               }
             }
+            break;
+          }
+          case 'shieldDown': {
+            const room = F.byId.get(e.id);
+            if (room) {
+              const p = B.roomCentre(F, room);
+              const R = ROOMS[room.type].shield.r * C;
+              fx.parts.push({ kind: 'ring', x: p.x, y: p.y, life: 0.8, max: 0.8, size: R, color: '#bff4ff' });
+              flash(p.x, p.y, R * 0.8, '#6fd8ff');
+              spark(p.x, p.y, 16, '#bff4ff', 0.9);
+            }
+            if (e.side === 0) {
+              shake = Math.min(1, shake + 0.25);
+              toast(`A shield broke: it is down for ${ROOMS.shieldproj.shield.down} s, then restarts from empty.`, 3400);
+            } else toast('Their shield broke. Hit them now.', 2600);
             break;
           }
           case 'ignite': {

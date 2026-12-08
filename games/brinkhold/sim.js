@@ -3057,10 +3057,10 @@
       const sh = ROOMS[room.type].shield;
       if (!sh || !room.built) continue;
       if (room.shDown > 0) room.shDown = Math.max(0, room.shDown - dt);
-      if (room.eff <= 0 || room.shDown > 0) room.shield = 0; // unpowered, stopped, unmanned or broken: nothing to hold, and a restart is from empty
+      if (room.shDown > 0) room.shield = 0; // broken: nothing to hold, and the restart is from empty
       else if (room.shDelay > 0) room.shDelay = Math.max(0, room.shDelay - dt);
-      else room.shield = Math.min(sh.cap * room.eff, room.shield + sh.regen * room.eff * dt);
-      room.shield = Math.min(room.shield, sh.cap * room.eff);
+      else room.shield += sh.regen * dt;
+      room.shield = Math.min(room.shield, sh.cap * room.eff); // what it can hold follows power and crew: a stopped, unmanned or unpowered projector (eff 0) holds nothing
       if (room.shield > 0) (up = up || []).push(room);
     }
     F.shields = up;
@@ -3486,7 +3486,7 @@
       end = { c, r };
       n++;
       if (foe.roomAt[i]) break; // a room stops it
-      hitCell(M, F, foe, c, r, p.dmg * 0.25, p.rockMul); // the bore it leaves behind
+      damageCell(M, F, foe, c, r, p.dmg * 0.25, p.rockMul); // the bore it leaves behind: rock only, so no field comes into it
     }
     return end;
   }
@@ -4628,7 +4628,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

@@ -402,10 +402,12 @@ function flakRun(type, secs, feed, opts) {
     SP.crew = 0;
   }
   {
-    SP.power = 1e6; // far more than the hold makes
-    const { M, A, P } = covered(2);
-    secs(M, 20);
-    check(P.shield < 20 * SH.regen * 0.3, `a projector short of power should charge slowly or not at all (${P.shield.toFixed(1)}, power ratio ${A.power.ratio.toFixed(3)})`);
+    // short of power: what it can hold is cut to the share of power it gets
+    SP.power = 12; // the core makes 8: the hold is short once the projector draws its share
+    const { M, A, P } = covered(40);
+    const ratio = A.power.ratio;
+    check(ratio > 0.15 && ratio < 0.95, `setup: the hold should be short of power (${ratio.toFixed(3)})`);
+    check(Math.abs(P.shield - SH.cap * ratio) < 0.02 * SH.cap, `a projector on ${Math.round(ratio * 100)}% power should hold ${Math.round(ratio * 100)}% of its charge (${P.shield.toFixed(0)} of ${SH.cap})`);
     SP.power = 0;
   }
 
@@ -645,6 +647,9 @@ function flakRun(type, secs, feed, opts) {
   B.addRoom(S, 'flak', S.face[6] - 1, B.SKY + 6);
   for (const r of S.rooms) r.build = 0, r.built = true;
   check(B.blimpFlak(S) === 2, `heavy flak and flak count against a blimp raid, point defence does not (${B.blimpFlak(S)})`);
+  // The AI's build lists never name the plate or the projector: both are player-only until the AI has a turtle doctrine.
+  const named = new Set([...B.AI_SCRIPT.map((e) => e[0]), ...B.AI_LATE]);
+  check(!named.has('reactiveplate') && !named.has('shieldproj'), 'the AI should not build a reactive plate or a projector');
   // The AI cannot place a clad room at all (it armours rock with reinforcement), so a Reactive Plate is player-only, like the Armour Plate.
   {
     const MA = B.createMatch({ seed: 3, diff: 'normal', ai: [1] });
