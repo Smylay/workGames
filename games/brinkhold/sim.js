@@ -134,6 +134,7 @@
     institute: { name: 'Research Institute', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 300, crew: 2, power: 7, research: 4.2, cost: { alloy: 230 }, work: 36, text: 'Works out the next tier nearly three times as fast as a Research Lab. Burns crystal like one.' },
     bulkhead: { name: 'Bulkhead', cat: 'defence', w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
     reactiveplate: { name: 'Reactive Plate', cat: 'defence', w: 1, h: 1, mount: 'clad', hp: 280, armour: 4, cap: 30, crew: 0, power: 0, cost: { alloy: 60, crystal: 1 }, work: 12, text: 'A plate with a crumple layer: no single hit takes more than 30 off it, however hard. Fire and arcs ignore the layer, and light guns find the plain Armour Plate tougher.' },
+    shieldproj: { name: 'Shield Projector', cat: 'defence', w: 2, h: 2, mount: 'inside', hp: 240, armour: 3, crew: 1, power: 12, shield: { r: 4, cap: 700, regen: 25, delay: 5, down: 12, pulse: 50, fire: 40 }, cost: { alloy: 260, crystal: 6 }, work: 40, text: 'Throws a field over every room within four cells: it soaks shells, rockets and beams until its charge runs out, then drops for a while and starts again from empty. Pulses and fire shells are turned away too, at a cost. It does nothing for rock, fire already burning, soldiers inside or a cave-in, and a stopped, unmanned or unpowered projector holds no field.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
   const FIX = {
@@ -143,7 +144,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -188,6 +189,7 @@
     arcs: { name: 'Arc Capacitors', branch: 'power', needs: ['reactors'], cost: 380, crystal: true, legacy: 4, unlocks: ['arc'], text: 'Lightning that ignores armour, arcs to neighbouring rooms and stops them. Grounds out in rock. Research burns a little crystal.' },
     bulkheads: { name: 'Bulkheads', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 1, unlocks: ['bulkhead'], text: 'Tall armoured walls for where shells will land.' },
     reactivearmour: { name: 'Reactive Armour', branch: 'defence', needs: ['bulkheads', 'smelting'], cost: 200, legacy: 4, unlocks: ['reactiveplate'], text: 'Plates with a crumple layer: no one hit can take more than a sliver off them.' },
+    shields: { name: 'Ion Shields', branch: 'defence', needs: ['reactors', 'bulkheads'], cost: 320, crystal: true, legacy: 4, unlocks: ['shieldproj'], text: 'A projected field over the rooms round it that soaks shells until it breaks. Hungry for power. Research burns a little crystal.' },
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     flakbatteries: { name: 'Flak Batteries', branch: 'defence', needs: ['flaktech', 'bracing'], cost: 220, legacy: 4, unlocks: ['heavyflak'], text: 'Twin barrels on a bolted mount: a longer reach, two shots a volley, and a real chance against blimps.' },
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
@@ -503,6 +505,11 @@
       stunImm: 0, // seconds left shrugging off another
       stunLen: 0, // how long the last stun was: a stun must be longer to take hold
       burn: 0, // seconds left on fire
+      shield: 0, // a shield projector's charge
+      shDelay: 0, // seconds before it starts charging again after a hit
+      shDown: 0, // seconds left broken
+      soaked: 0, // what it has soaked so far
+      shHit: -9,
       inv: {},
       built,
     };
@@ -1571,7 +1578,7 @@
     }
     return false;
   }
-  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, heavyflak: 2.4, pointdef: 2.4, autocannon: 2.5, twincannon: 2.5, mortar: 2.5, incendiary: 2.5, emp: 2.5, arc: 2.5, howitzer: 2.5, missile: 2.5, cluster: 2.5, breaker: 2.5, buster: 2.5, lance: 2.5, railgun: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
+  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, heavyflak: 2.4, pointdef: 2.4, shieldproj: 2.4, autocannon: 2.5, twincannon: 2.5, mortar: 2.5, incendiary: 2.5, emp: 2.5, arc: 2.5, howitzer: 2.5, missile: 2.5, cluster: 2.5, breaker: 2.5, buster: 2.5, lance: 2.5, railgun: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
 
   function buildTasks(M, F) {
     walkGraph(F);
@@ -2856,7 +2863,7 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
   /**
    * Cells shells can fly through: the chasm and sky, plus dug-out or blasted cells joined to them.
    * Cached until the hold changes.
@@ -3042,16 +3049,98 @@
     }
     return out;
   }
+  // ================================================================ shields
+  /** A hold's projectors charge, hold and break; `F.shields` lists the ones with a charge this step. */
+  function shieldStep(M, F, dt) {
+    let up = null;
+    for (const room of F.rooms) {
+      const sh = ROOMS[room.type].shield;
+      if (!sh || !room.built) continue;
+      if (room.shDown > 0) room.shDown = Math.max(0, room.shDown - dt);
+      if (room.eff <= 0 || room.shDown > 0) room.shield = 0; // unpowered, stopped, unmanned or broken: nothing to hold, and a restart is from empty
+      else if (room.shDelay > 0) room.shDelay = Math.max(0, room.shDelay - dt);
+      else room.shield = Math.min(sh.cap * room.eff, room.shield + sh.regen * room.eff * dt);
+      room.shield = Math.min(room.shield, sh.cap * room.eff);
+      if (room.shield > 0) (up = up || []).push(room);
+    }
+    F.shields = up;
+  }
+  /** The projector that covers `room` (its centre within the field's radius): the one with the most charge, the lowest id on a tie. */
+  function shieldFor(foe, room) {
+    const up = foe.shields;
+    if (!up) return null;
+    const cx = room.c + room.w / 2;
+    const cy = room.r + room.h / 2;
+    let best = null;
+    for (const p of up) {
+      if (p.shield <= 0) continue;
+      if (Math.hypot(p.c + p.w / 2 - cx, p.r + p.h / 2 - cy) > ROOMS[p.type].shield.r) continue;
+      if (!best || p.shield > best.shield || (p.shield === best.shield && p.id < best.id)) best = p;
+    }
+    return best;
+  }
+  /** Take `used` off a projector's charge. Empty means broken: it drops for a while. */
+  function shieldDrain(M, foe, p, used) {
+    p.shield -= used;
+    p.soaked += used;
+    p.shDelay = ROOMS[p.type].shield.delay;
+    p.shHit = M.time;
+    if (p.shield <= 0) {
+      p.shield = 0;
+      p.shDelay = 0; // the pause below is the whole penalty: it restarts the moment it is back
+      p.shDown = ROOMS[p.type].shield.down;
+      M.events.push({ t: 'shieldDown', side: foe.side, id: p.id });
+    }
+  }
+  /** A hit of `dmg` on `room`: the covering field soaks what it can, and what is left comes back. */
+  function shieldSoak(M, foe, room, dmg) {
+    const p = shieldFor(foe, room);
+    if (!p) return dmg;
+    const used = Math.min(p.shield, dmg);
+    shieldDrain(M, foe, p, used);
+    return dmg - used;
+  }
+  /** A pulse or a fire shell lands among `rooms`: the ones under a field are spared, and each field pays `cost(p)` once. Returns the spared set. */
+  function shieldBlocks(M, foe, rooms, cost) {
+    const spared = new Set();
+    if (!foe.shields) return spared;
+    const pays = new Set();
+    for (const o of rooms) {
+      const p = shieldFor(foe, o);
+      if (!p) continue;
+      spared.add(o);
+      pays.add(p);
+    }
+    for (const p of [...pays].sort((a, b) => a.id - b.id)) shieldDrain(M, foe, p, Math.min(p.shield, cost(ROOMS[p.type].shield)));
+    return spared;
+  }
+  /** A shot's damage to one cell of hold `foe`: a room under a field has the field take it first. (Raiders and a cave-in go straight to damageCell.) */
+  function hitCell(M, F, foe, c, r, dmg, rockMul, pierce, bare) {
+    if (foe.shields && inGrid(c, r)) {
+      const rid = foe.roomAt[idx(c, r)];
+      const room = rid && foe.byId.get(rid);
+      if (room) {
+        dmg = shieldSoak(M, foe, room, dmg);
+        if (dmg <= 0) return true; // all soaked: the shot struck, nothing came through
+      }
+    }
+    return damageCell(M, F, foe, c, r, dmg, rockMul, pierce, bare);
+  }
+
   /** An EMP lands: every room near it stops, through rock. */
   function pulse(M, foe, hit, p) {
     let n = 0;
-    for (const o of roomsNear(foe, hit.c, hit.r, p.stun.r)) if (stunRoom(o, p.stun.t)) n++;
+    const rooms = roomsNear(foe, hit.c, hit.r, p.stun.r);
+    const spared = shieldBlocks(M, foe, rooms, (sh) => sh.pulse);
+    for (const o of rooms) if (!spared.has(o) && stunRoom(o, p.stun.t)) n++;
     M.events.push({ t: 'pulse', side: foe.side, x: p.x, y: p.y, r: p.stun.r * C, n });
   }
   /** A fire shell lands: the room it hit and the rooms round it catch. */
   function ignite(M, foe, hit, p) {
     let n = 0;
-    for (const o of roomsNear(foe, hit.c, hit.r, p.radius || 1)) if (igniteRoom(o, p.burn)) n++;
+    const rooms = roomsNear(foe, hit.c, hit.r, p.radius || 1);
+    const spared = shieldBlocks(M, foe, rooms, (sh) => sh.fire);
+    for (const o of rooms) if (!spared.has(o) && igniteRoom(o, p.burn)) n++;
     M.events.push({ t: 'ignite', side: foe.side, x: p.x, y: p.y, n });
   }
   /** An arc strikes `room`: it and the nearest rooms to it, in the hold's own cells, take armour-ignoring damage and stop. */
@@ -3067,14 +3156,16 @@
       if (d <= A.jump) near.push({ o, d });
     }
     near.sort((a, b) => a.d - b.d || a.o.id - b.o.id);
-    stunRoom(room, A.stun);
+    if (!shieldFor(foe, room)) stunRoom(room, A.stun); // a room under a field that still holds is not stopped
     for (const { o } of near.slice(0, A.chain)) {
-      const d = s.dmg * A.mul;
-      o.hp -= d;
-      F.stats.dealt += d;
-      o.hit = M.time;
-      hurtCrewAt(M, foe, new Set(footprint(o.type, o.c, o.r)), d * 0.5);
-      stunRoom(o, A.stun);
+      const d = shieldSoak(M, foe, o, s.dmg * A.mul);
+      if (d > 0) {
+        o.hp -= d;
+        F.stats.dealt += d;
+        o.hit = M.time;
+        hurtCrewAt(M, foe, new Set(footprint(o.type, o.c, o.r)), d * 0.5);
+      }
+      if (!shieldFor(foe, o)) stunRoom(o, A.stun);
       const to = roomCentre(foe, o);
       M.beams.push({ side: F.side, x1: from.x, y1: from.y, x2: to.x, y2: to.y, t: 0.35, arc: true });
       if (o.hp <= 0) destroyRoom(M, foe, o, 'shot');
@@ -3255,7 +3346,7 @@
       if (key === last || !solidAt(foe, c, r)) continue;
       last = key;
       if (hits === 0 && s.arc && foe.roomAt[key]) struck = foe.byId.get(foe.roomAt[key]);
-      damageCell(M, F, foe, c, r, s.dmg * Math.pow(s.fall || 0.7, hits), s.rockMul || 1, s.pierce, !!s.arc);
+      hitCell(M, F, foe, c, r, s.dmg * Math.pow(s.fall || 0.7, hits), s.rockMul || 1, s.pierce, !!s.arc);
       hits++;
       if (hits >= s.pen) {
         end = { x, y };
@@ -3395,7 +3486,7 @@
       end = { c, r };
       n++;
       if (foe.roomAt[i]) break; // a room stops it
-      damageCell(M, F, foe, c, r, p.dmg * 0.25, p.rockMul); // the bore it leaves behind
+      hitCell(M, F, foe, c, r, p.dmg * 0.25, p.rockMul); // the bore it leaves behind
     }
     return end;
   }
@@ -3422,7 +3513,7 @@
     if (hit.bed) return;
     F.stats.hits++;
     if (p.depth) hit = burrow(M, F, foe, p, hit);
-    damageCell(M, F, foe, hit.c, hit.r, p.dmg, p.rockMul);
+    hitCell(M, F, foe, hit.c, hit.r, p.dmg, p.rockMul);
     if (p.stun) pulse(M, foe, hit, p);
     if (p.burn) ignite(M, foe, hit, p);
     if (p.splash) {
@@ -3439,7 +3530,7 @@
           if (rid) seen.add(rid);
           const far = Math.max(Math.abs(dc), Math.abs(dr));
           const k = far > 1 ? 0.5 : dc && dr ? 0.6 : 1;
-          damageCell(M, F, foe, x, y, p.dmg * p.splash * k, p.rockMul);
+          hitCell(M, F, foe, x, y, p.dmg * p.splash * k, p.rockMul);
         }
       }
     }
@@ -3454,7 +3545,7 @@
         const { c, r } = cellAt(foe, x, y);
         if (!inGrid(c, r) || idx(c, r) === last) continue;
         last = idx(c, r);
-        if (damageCell(M, F, foe, c, r, p.dmg * Math.pow(0.6, n), p.rockMul)) n++;
+        if (hitCell(M, F, foe, c, r, p.dmg * Math.pow(0.6, n), p.rockMul)) n++;
       }
     }
   }
@@ -3899,7 +3990,7 @@
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
-  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'reactivearmour'];
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'reactivearmour', 'shields'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id)));
   function aiCounts(F) {
     const n = {};
@@ -4335,6 +4426,7 @@
       fights(M, F, dt);
       raiders(M, F, dt);
       work(M, F, dt);
+      shieldStep(M, F, dt);
       F.corrT = (F.corrT || 0) + dt;
       if (F.corrT >= 1) {
         corrode(M, F, F.corrT);
@@ -4394,7 +4486,7 @@
           crack: list(F.crack, (v) => v > 0.05),
           marks: Array.from(F.mark, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           dig: list(F.digP, (v) => v > 0),
-          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}) })),
+          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}), ...(r.shield > 0 || r.shDelay > 0 || r.shDown > 0 || r.soaked > 0 ? { sh: r1(r.shield), sdl: r1(r.shDelay), sdn: r1(r.shDown), sk: r1(r.soaked) } : {}) })),
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
@@ -4480,6 +4572,10 @@
         room.stunImm = r.si || 0;
         room.stunLen = r.sl || 0;
         room.burn = r.bn || 0;
+        room.shield = r.sh || 0;
+        room.shDelay = r.sdl || 0;
+        room.shDown = r.sdn || 0;
+        room.soaked = r.sk || 0;
         room.inv = { ...r.inv };
         if (r.type === 'core') F.coreId = room.id;
       }
@@ -4532,7 +4628,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, damageCell, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

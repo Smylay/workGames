@@ -2,6 +2,8 @@
 //   Heavy Flak: a longer reach, two shots a volley, better odds on every kind of round, and it shoots blimps (so the AI's raid count sees it).
 //   Point Defence: a short, fast gun that swats missiles, pulse rounds, fire shells, cluster rounds and their bomblets, and nothing heavier.
 //   Reactive Plate: no single hit takes more than its cap, armour first, whatever the round; fire and arc chains ignore the layer.
+//   Shield Projector: a pool that soaks shots over the rooms near it, breaks, comes back from empty; stopped, unmanned or
+//     unpowered holds nothing; shot paths are shielded and raiders, fire already burning and cave-ins are not.
 // Each has a check that fails with its rule taken out.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
@@ -14,7 +16,7 @@ function check(ok, msg) {
 }
 const idx = (c, r) => r * B.GW + c;
 const SKY = B.SKY;
-const NEW = { heavyflak: 'flakbatteries', pointdef: 'pointguns', reactiveplate: 'reactivearmour' };
+const NEW = { heavyflak: 'flakbatteries', pointdef: 'pointguns', reactiveplate: 'reactivearmour', shieldproj: 'shields' };
 
 /** Step the match, counting what happened. `on(e)` sees every event. */
 function run(M, secs, on) {
@@ -268,6 +270,372 @@ function flakRun(type, secs, feed, opts) {
   check(hp - plate.hp > B.ROOMS.reactiveplate.cap && Math.abs(hp - plate.hp - want) < 0.5, `an arc chain should take its full ${want} off a reactive plate (${(hp - plate.hp).toFixed(1)})`);
 }
 
+// ---- Shield Projector
+{
+  const SP = B.ROOMS.shieldproj;
+  const SH = SP.shield;
+  check(SP.mount === 'inside' && SP.w === 2 && SP.h === 2 && SH.r === 4 && SH.cap === 700 && SH.regen === 25, 'setup: the projector numbers');
+  const crew = SP.crew;
+  const power = SP.power;
+  SP.crew = 0; // the rooms here are crewed by the rules of the sim, not by walking: what is under test is the field
+  SP.power = 0;
+  const secs = (M, s) => {
+    for (let k = 0; k < Math.round(s * 30); k++) {
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+    }
+  };
+  /** Fire once and let the round land: step until nothing is left in the air. */
+  const fireAndLand = (M, F, gun) => {
+    const n0 = F.stats.shots;
+    for (let k = 0; k < 30 * 120 && F.stats.shots <= n0; k++) {
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+    }
+    gun.timer = -1e4; // one round: it must not reload and fire again while this one is still in the air (the timer counts up to the reload)
+    for (let k = 0; k < 30 * 30 && M.shots.length; k++) {
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+    }
+    secs(M, 0.3);
+  };
+  /** The arena, a projector at (c0-3, g), a howitzer it covers at (c0, g) and a depot too far from it at (c0-9, g). Field charged. */
+  const covered = (charge) => {
+    const { M, F, A } = arena();
+    const g = A.gal0;
+    const c0 = A.face[g - SKY] - 2;
+    const P = B.addRoom(A, 'shieldproj', c0 - 3, g);
+    const near = B.addRoom(A, 'howitzer', c0, g);
+    const far = B.addRoom(A, 'depot', c0 - 9, g);
+    for (const r of [P, near, far]) {
+      r.build = 0;
+      r.built = true;
+    }
+    secs(M, charge == null ? 40 : charge);
+    return { M, F, A, P, near, far, g, c0 };
+  };
+  const hit = (M, F, A, room, dmg, pierce, bare) => {
+    const h0 = room.hp;
+    B.hitCell(M, F, A, room.c, room.r, dmg, 1, pierce, bare);
+    return h0 - room.hp;
+  };
+
+  // it charges at its own pace from empty, to its cap
+  {
+    const { M, A } = arena();
+    const g = A.gal0;
+    const P = B.addRoom(A, 'shieldproj', A.face[g - SKY] - 5, g);
+    P.build = 0;
+    P.built = true;
+    secs(M, 10);
+    check(Math.abs(P.shield - 10 * SH.regen) < SH.regen * 0.5, `ten seconds should charge ${10 * SH.regen} (${P.shield.toFixed(1)})`);
+    secs(M, 40);
+    check(P.shield === SH.cap, `it should stop at its cap (${P.shield})`);
+  }
+
+  // a hit on a covered room is soaked first; what a spent field cannot take comes through, armour and all; a room too far is not covered
+  {
+    const { M, F, A, P, near, far } = covered();
+    check(P.shield === SH.cap, 'setup: a full field');
+    const lost = hit(M, F, A, near, 100);
+    check(lost === 0 && Math.abs(P.shield - (SH.cap - 100)) < 1e-9, `a hit of 100 should be soaked whole (room lost ${lost}, field ${P.shield})`);
+    check(hit(M, F, A, far, 40) === 40 - (B.ROOMS.depot.armour || 0) && P.shield === SH.cap - 100, 'a room five cells away is not covered: it takes the hit, less armour, and the field is untouched');
+    const rest = P.shield;
+    const wasted = hit(M, F, A, near, rest + 60);
+    check(Math.abs(wasted - (60 - B.ROOMS.howitzer.armour)) < 1e-9, `a hit bigger than the field should pass the rest on, less armour (${wasted})`);
+    check(P.shield === 0 && P.shDown === SH.down, `the field should break and stay down for ${SH.down} s (${P.shield}, ${P.shDown})`);
+    check(hit(M, F, A, near, 50) === 50 - B.ROOMS.howitzer.armour, 'a broken field soaks nothing');
+    secs(M, SH.down - 1);
+    check(P.shield === 0, 'it should stay at nothing while it is down');
+    secs(M, 4);
+    check(P.shield > 0 && P.shield < 5 * SH.regen, `after the pause it should start again from nothing (${P.shield})`);
+  }
+
+  // rock is not soaked, and a field is not spent on it
+  {
+    const { M, F, A, P, near } = covered();
+    const i = A.face[near.r - SKY] - 1 + near.r * B.GW; // the outermost rock beside the room
+    const rock0 = A.rockHp[i];
+    B.hitCell(M, F, A, A.face[near.r - SKY] - 1, near.r + 3, 50, 1);
+    check(P.shield === SH.cap, 'a hit on rock should not draw on the field');
+    void rock0;
+    void i;
+  }
+
+  // overlap: the stronger field takes the hit, and a hit is soaked once
+  {
+    const { M, F, A, P, near, c0, g } = covered();
+    const P2 = B.addRoom(A, 'shieldproj', c0 + 2, g + 3);
+    P2.build = 0;
+    P2.built = true;
+    secs(M, 10);
+    check(P2.shield > 0 && P2.shield < P.shield, 'setup: a second, weaker field covering the same room');
+    const a0 = P.shield;
+    const b0 = P2.shield;
+    hit(M, F, A, near, 200);
+    check(Math.abs(a0 - P.shield - 200) < 1e-9 && P2.shield === b0, 'the field with more charge should take the hit alone');
+    // equal charge: the lower id
+    P.shield = P2.shield = 300;
+    P.shDelay = P2.shDelay = 0;
+    hit(M, F, A, near, 100);
+    check(Math.abs(P.shield + P2.shield - 500) < 1e-9, `one hit should be soaked once, not by each field (${P.shield}, ${P2.shield})`);
+    check(P.id < P2.id && P.shield === 200 && P2.shield === 300, `on equal charge the older projector should take it (${P.shield}, ${P2.shield})`);
+  }
+
+  // a stopped projector, an unmanned one, an unpowered one: no field
+  {
+    const { M, F, A, P, near } = covered();
+    B.stunRoom(P, 8);
+    secs(M, 0.2);
+    check(P.shield === 0, 'a stopped projector should hold no field');
+    check(hit(M, F, A, near, 50) === 50 - B.ROOMS.howitzer.armour, 'and soak nothing');
+    secs(M, 10);
+    check(P.shield > 0 && P.shield < 3 * SH.regen, `when it wakes it starts again from nothing (${P.shield})`);
+  }
+  {
+    SP.crew = 1; // a post, and nobody to fill it
+    const { M, A, P } = covered(2);
+    for (const c of A.crew) c.at = -1;
+    A.crew.length = 0;
+    secs(M, 12);
+    check(P.shield === 0, `an unmanned projector should hold no field (${P.shield})`);
+    SP.crew = 0;
+  }
+  {
+    SP.power = 1e6; // far more than the hold makes
+    const { M, A, P } = covered(2);
+    secs(M, 20);
+    check(P.shield < 20 * SH.regen * 0.3, `a projector short of power should charge slowly or not at all (${P.shield.toFixed(1)}, power ratio ${A.power.ratio.toFixed(3)})`);
+    SP.power = 0;
+  }
+
+  // a pulse, a fire shell and an arc are turned away at a cost, and spent fields let them through
+  /** Where a round of `type` really lands in the arena (on this ragged face it is not where it is aimed): a first, unshielded shot shows it. */
+  const impactOf = (type, evName) => {
+    const spread = B.ROOMS[type].spread;
+    B.ROOMS[type].spread = 0;
+    const { M, F, A } = arena();
+    const { g, ci } = facing(A);
+    gunAt(M, F, type, 0, { c: ci, r: g });
+    let imp = null;
+    for (let n = 0; n < 30 * 120 && !imp; n++) {
+      B.step(M, 1 / 30);
+      for (const e of M.events) if (e.t === evName && !imp) imp = B.cellAt(A, e.x, e.y);
+      M.events.length = 0;
+    }
+    B.ROOMS[type].spread = spread;
+    check(imp && imp.c > 0, `setup: a first ${type} should land`);
+    return { imp, g, ci };
+  };
+  /** The same arena, a projector charged beside a room at the impact, and the gun ready to fire at the same mark. */
+  const shielded = (type, nearOffset, projOffset) => {
+    const { imp, g, ci } = impactOf(type, type === 'emp' ? 'pulse' : 'ignite');
+    const spread = B.ROOMS[type].spread;
+    B.ROOMS[type].spread = 0;
+    const { M, F, A } = arena();
+    const near = B.addRoom(A, 'howitzer', imp.c + nearOffset[0], imp.r + nearOffset[1]);
+    const P = B.addRoom(A, 'shieldproj', imp.c + projOffset[0], imp.r + projOffset[1]);
+    for (const r of [near, P]) {
+      r.build = 0;
+      r.built = true;
+    }
+    secs(M, 40);
+    const gun = gunAt(M, F, type, 0, { c: ci, r: g });
+    check(Math.hypot(P.c + 1 - near.c - 1, P.r + 1 - near.r - 1) <= SH.r, 'setup: the room is under the field');
+    return { M, F, A, P, near, gun, restore: () => (B.ROOMS[type].spread = spread) };
+  };
+  {
+    const s = shielded('emp', [-3, 1], [-6, 1]);
+    const before = s.P.shield;
+    check(before === SH.cap, 'setup: a full field');
+    fireAndLand(s.M, s.F, s.gun);
+    check(s.F.stats.shots >= 1, 'setup: the EMP Pod fired');
+    check(s.near.stun === 0 && s.P.stun === 0, `a pulse should not stop a room under a field (${s.near.stun}, ${s.P.stun})`);
+    const pulses = B.ROOMS.emp.salvo || 1; // the pod fires a pair
+    check(before - s.P.shield >= SH.pulse * pulses && before - s.P.shield < (SH.pulse + 40) * pulses, `and cost the field ${SH.pulse} a pulse (${pulses} of them: ${(before - s.P.shield).toFixed(1)})`);
+    // a broken field lets the next one through
+    s.P.shield = 0;
+    s.P.shDown = 30;
+    s.gun.inv.missiles = 2;
+    s.gun.timer = 1e4; // charged: fires at once
+    fireAndLand(s.M, s.F, s.gun);
+    check(s.near.stun > 2, `a pulse should stop a room whose field is down (${s.near.stun})`);
+    s.restore();
+  }
+  {
+    const s = shielded('incendiary', [-2, 0], [-5, 1]);
+    const before = s.P.shield;
+    fireAndLand(s.M, s.F, s.gun);
+    check(s.F.stats.shots >= 1, 'setup: the Fire Mortar fired');
+    check(s.near.burn === 0 && s.P.burn === 0, `a fire shell should not light a room under a field (${s.near.burn})`);
+    check(before - s.P.shield >= SH.fire, `and cost the field at least ${SH.fire} (${(before - s.P.shield).toFixed(1)})`);
+    s.P.shield = 0;
+    s.P.shDown = 30;
+    s.gun.inv.shells = 10;
+    s.gun.timer = 1e4; // charged: fires at once
+    fireAndLand(s.M, s.F, s.gun);
+    check(s.near.burn > 5, `a fire shell should light a room whose field is down (${s.near.burn})`);
+    s.restore();
+  }
+  {
+    const { M, F, A, P, near, c0, g } = covered();
+    const n1 = B.addRoom(A, 'howitzer', c0, g + 2); // a covered neighbour of the one the arc strikes
+    n1.build = 0;
+    n1.built = true;
+    secs(M, 1);
+    const gun = gunAt(M, F, 'arc', 0, { room: near.id });
+    const before = P.shield;
+    const hp = [near.hp, n1.hp, P.hp];
+    fireAndLand(M, F, gun);
+    check(F.stats.shots >= 1, 'setup: the Arc Projector fired');
+    check(near.stun === 0 && n1.stun === 0 && P.stun === 0, `an arc should not stop rooms under a field (${near.stun}, ${n1.stun}, ${P.stun})`);
+    check(near.hp === hp[0] && n1.hp === hp[1] && P.hp === hp[2], 'or hurt them');
+    const want = B.ROOMS.arc.dmg + B.ROOMS.arc.dmg * B.ROOMS.arc.arc.mul * B.ROOMS.arc.arc.chain;
+    check(Math.abs(before - P.shield - want) < 40, `the field should take the strike and the chain (about ${want}: ${(before - P.shield).toFixed(1)})`);
+  }
+
+  // every sort of direct shot is soaked: a rocket, a bore-through shell, a rail slug, a beam (lobs are in the batteries below). None reaches the room while the field holds.
+  for (const type of ['missile', 'buster', 'railgun', 'lance']) {
+    const s = B.ROOMS[type];
+    const saved = [s.crew, s.power, s.spread];
+    s.crew = 0;
+    s.power = 0;
+    s.spread = 0;
+    const { M, F, A, P, near } = covered();
+    const hp = [near.hp, P.hp];
+    const gun = gunAt(M, F, type, 0, { room: near.id });
+    gun.timer = 1e4; // charged
+    fireAndLand(M, F, gun);
+    check(F.stats.shots >= 1, `setup: the ${type} fired`);
+    check(P.soaked > 0, `a ${type} shot should be soaked (${P.soaked})`);
+    check(near.hp === hp[0] && P.hp === hp[1], `and nothing should reach the rooms under the field (${hp[0] - near.hp}, ${hp[1] - P.hp})`);
+    [s.crew, s.power, s.spread] = saved;
+  }
+
+  // what is not shielded: raiders, a fire that is already burning
+  {
+    const { M, A, P, near } = covered();
+    near.burn = 10;
+    const hp = near.hp;
+    const before = P.shield;
+    secs(M, 3);
+    check(hp - near.hp > 5 * 2 && Math.abs(P.shield - before) < 1e-6 + SH.regen * 3, `a fire already burning should go on burning under a field (lost ${(hp - near.hp).toFixed(1)})`);
+  }
+  {
+    const M = B.createMatch({ seed: 3, diff: 'normal', ai: [] });
+    const F = M.sides[0];
+    const g = F.gal0;
+    for (let r = g; r <= g + 2; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idx(c, r)] = B.OPEN;
+    F.ver++;
+    F.walkDirty = true;
+    F.structDirty = true;
+    secs(M, 1);
+    const vault = B.addRoom(F, 'vault', 2, g);
+    const P = B.addRoom(F, 'shieldproj', 2 + B.ROOMS.vault.w, g);
+    for (const r of [vault, P]) {
+      r.build = 0;
+      r.built = true;
+    }
+    F.crew = [];
+    F.beds = 0;
+    F.byId.get(F.coreId).enabled = true;
+    secs(M, 30);
+    check(P.shield > 300, `setup: a charged projector beside the vault (${P.shield})`);
+    const hp0 = vault.hp;
+    const full = P.shield;
+    const rd = B.spawnRaider(M, F, 1, vault.stands[0]);
+    check(rd, 'setup: a raider spawned on the vault floor');
+    for (let k = 0; k < 30 * 8; k++) {
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+      F.crew = [];
+      rd.think = 99;
+      rd.target = { k: 'room', id: vault.id };
+    }
+    check(hp0 - vault.hp > (B.RAIDER_HIT - B.ROOMS.vault.armour) * 5, `a raider's blows should go straight through a field (lost ${(hp0 - vault.hp).toFixed(1)})`);
+    check(P.shield >= full - 1e-6, `and not draw on it (${P.shield} of ${full})`);
+  }
+
+  // order: the field first, then armour, then a plate's cap
+  {
+    const { M, F, A, P, c0, g } = covered();
+    const plate = B.addRoom(A, 'reactiveplate', c0 - 1, g + 2);
+    plate.build = 0;
+    plate.built = true;
+    secs(M, 0.1);
+    P.shield = 50;
+    P.shDelay = 99;
+    const lost = hit(M, F, A, plate, 130, true); // a rail slug: 50 soaked, 80 left, capped at 30
+    check(lost === B.ROOMS.reactiveplate.cap, `field, then armour, then cap: 130 less a field of 50 is 80, which the plate caps (${lost})`);
+    P.shield = 120;
+    P.shDelay = 99;
+    check(hit(M, F, A, plate, 130, true) === 10 && P.shield === 0, 'and 130 with a field of 120 leaves 10, under the cap, with no armour for a slug');
+  }
+
+  // it is saved, and only when there is something to save
+  {
+    const { M, A, P } = covered();
+    secs(M, 1);
+    P.shield = 321;
+    P.shDelay = 2.5;
+    P.soaked = 99;
+    const copy = B.restore(B.serialise(M));
+    const Q = copy.sides[1].byId.get(P.id);
+    check(Math.abs(Q.shield - 321) < 0.1 && Math.abs(Q.shDelay - 2.5) < 0.1 && Math.abs(Q.soaked - 99) < 0.1, `a projector's charge, pause and tally should survive a save (${Q.shield}, ${Q.shDelay}, ${Q.soaked})`);
+    P.shield = 0;
+    P.shDown = 6;
+    const copy2 = B.restore(B.serialise(M));
+    check(Math.abs(copy2.sides[1].byId.get(P.id).shDown - 6) < 0.1, 'and how long it has left down');
+    const plain = arena().M;
+    check(!/"sdl"|"sdn"|"sk"|"sh"/.test(JSON.stringify(B.serialise(plain))), 'a match with no projector should save no shield fields');
+  }
+
+  // real batteries, through step: a small one cannot break the field, a large one does within the minute, and it comes back
+  {
+    const barrage = (types, secsRun, coolDownAfter) => {
+      const { M, F, A, P, near } = covered();
+      for (const ty of new Set(types)) {
+        B.ROOMS[ty].crew = 0;
+        B.ROOMS[ty].power = 0;
+      }
+      const core = F.byId.get(F.coreId);
+      void core;
+      const gunRooms = types.map((type, k) => {
+        const s = B.ROOMS[type];
+        let edge = 99;
+        for (let r = SKY + 2 * k; r < SKY + 2 * k + s.h; r++) edge = Math.min(edge, F.face[r - SKY]);
+        const gr = B.addRoom(F, type, edge - s.w, SKY + 2 * k);
+        gr.target = { room: near.id };
+        gr.timer = -1e4;
+        return gr;
+      });
+      secs(M, 30);
+      for (const gr of gunRooms) gr.timer = 0;
+      P.shield = SH.cap;
+      P.shDelay = 0;
+      let broke = null;
+      let upAgain = null;
+      const t0 = M.time;
+      for (let k = 0; k < 30 * secsRun; k++) {
+        if (k % 30 === 0) for (const gr of gunRooms) { const s = B.ROOMS[gr.type]; if (s.mag) for (const kk in s.mag) gr.inv[kk] = s.mag[kk]; }
+        if (broke != null && coolDownAfter) for (const gr of gunRooms) gr.timer = -1e4; // the guns fall silent once it breaks
+        B.step(M, 1 / 30);
+        for (const e of M.events) if (e.t === 'shieldDown' && broke == null) broke = M.time - t0;
+        M.events.length = 0;
+        if (broke != null && upAgain == null && P.shield > 0) upAgain = M.time - t0;
+      }
+      return { broke, upAgain, hp: near.hp, soaked: P.soaked };
+    };
+    const small = barrage(['howitzer', 'howitzer'], 60);
+    check(small.broke === null && small.hp === B.ROOMS.howitzer.hp, `two howitzers should not break the field in a minute (broke ${small.broke}, room ${small.hp})`);
+    const big = barrage(['howitzer', 'howitzer', 'howitzer', 'howitzer', 'howitzer', 'howitzer', 'buster', 'buster'], 80, true);
+    check(big.broke !== null && big.broke > 8 && big.broke < 50, `eight heavy guns should break the field, but not at once (broke at ${big.broke})`);
+    check(big.upAgain !== null && big.upAgain - big.broke >= SH.down && big.upAgain - big.broke < SH.down + 5, `the field should be back about ${SH.down} s after it breaks, once the guns stop (broke ${big.broke}, back ${big.upAgain})`);
+  }
+  SP.crew = crew;
+  SP.power = power;
+}
+
 // ---- the AI's raid count and its counters
 {
   const M = B.createMatch({ seed: 3, diff: 'normal', ai: [] });
@@ -349,13 +717,13 @@ function flakRun(type, secs, feed, opts) {
     const one = hold(seed, ['missile']);
     check(!one.pointdef, `facing one rocket gun it should not (seed ${seed}: ${one.pointdef || 0})`);
     check(!air.heavyflak, 'and no heavy flak against rockets');
-    check(!air.reactiveplate, 'the AI armours rock, not plates: it should never build a reactive plate (player only)');
+    check(!air.reactiveplate && !air.shieldproj, 'the AI armours rock, not plates or fields: it should never build a reactive plate or a projector (player only)');
   }
   const noTech = hold(7, ['missile', 'emp'], (S) => { delete S.tech.pointguns; });
   check(!noTech.pointdef, `without Point Guns researched the AI should not build point defence (${noTech.pointdef || 0})`);
   const big = hold(7, ['howitzer', 'mortar', 'buster']);
   check((big.heavyflak || 0) >= 1, `facing a battery of three heavy guns the AI should build heavy flak (${big.heavyflak || 0})`);
   check(!big.pointdef, 'and no point defence against shells');
-  check(!big.reactiveplate, 'and no reactive plate either');
+  check(!big.reactiveplate && !big.shieldproj, 'and no reactive plate or projector either');
 }
 console.log('[brinkhold-defences] ok');
