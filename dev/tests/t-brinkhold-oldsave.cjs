@@ -67,4 +67,32 @@ run(
   await sleep(300);
   const good = await toastText();
   check(/Back on the brink/.test(good) && !/saved siege/.test(good), `a good save should resume with its own note (${good})`);
+
+  // ---- a v3 save made just before the research tree (a tier on each side, no nodes) is NOT an old save: it resumes the
+  // same way, with no note, and holds the nodes its tier used to open
+  const raw = await T((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  check(raw.v === 3 && Array.isArray(raw.sides[0].tech), 'a fresh save should carry the tree');
+  for (const side of raw.sides) {
+    delete side.tech;
+    delete side.tprog;
+    delete side.project;
+    side.tier = 2;
+    side.research = 300;
+  }
+  // Leave the running siege first: leaving saves it, which would overwrite the edited save.
+  await T(() => (location.hash = '/'));
+  await page.waitForFunction(() => !window.__brinkhold);
+  await T(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [KEY, raw]);
+  await T(() => (location.hash = '/play/brinkhold'));
+  await page.waitForFunction(() => window.__brinkhold && window.__brinkhold.M);
+  await sleep(300);
+  const tierSave = await toastText();
+  check(/Back on the brink/.test(tierSave) && !/older version|saved siege/.test(tierSave), `a tier-only v3 save should resume with no note about a lost save (${tierSave})`);
+  const held = await T(() => {
+    const W = window.__brinkhold;
+    const F = W.M.sides[0];
+    return { tech: Object.keys(F.tech), geoplant: W.B.unlocked(F, 'geoplant'), reactor: W.B.unlocked(F, 'reactor'), vault: W.B.unlocked(F, 'vault') };
+  });
+  check(held.geoplant && held.vault && !held.reactor, `a tier-2 save should hold the tier-2 nodes and not the tier-3 ones (${JSON.stringify(held)})`);
+  check(!(await page.locator('.bh-pal[data-type="geoplant"]').evaluate((el) => el.classList.contains('is-locked'))), 'the palette should show the tier-2 room unlocked after resuming');
 }, { query: '?debug' });

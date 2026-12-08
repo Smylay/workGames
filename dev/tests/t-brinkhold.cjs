@@ -179,19 +179,28 @@ run(
     await page.keyboard.press('KeyG');
     check((await page.locator('.bh-top button[aria-label="Structure view"]').getAttribute('aria-pressed')) === 'false', 'G again should turn it off');
     await page.locator('.bh-top button[aria-label="Research"]').click();
-    await page.waitForSelector(`${overlay} .bh-tier`);
-    check((await page.locator(`${overlay} .bh-tier`).count()) === 3, 'the research screen should list three tiers');
-    check((await page.locator(`${overlay} .bh-tier.is-next`).count()) === 1, 'exactly one tier should be the next goal');
+    await page.waitForSelector(`${overlay} .bh-tree`);
+    const total = await T(() => Object.keys(window.__brinkhold.B.TECH).length);
+    check((await page.locator(`${overlay} .bh-node`).count()) === total, 'the research screen should show a card for every node');
+    check((await page.locator(`${overlay} .bh-node.is-done`).count()) === 0, 'nothing is researched at the start');
+    check((await page.locator(`${overlay} .bh-node.is-open`).count()) >= 3 && (await page.locator(`${overlay} .bh-node.is-locked`).count()) >= 3, 'the tree should have open nodes and locked ones');
+    check((await page.locator(`${overlay} .bh-node[data-id="geoplants"]`).evaluate((el) => el.classList.contains('is-locked'))), 'Geothermal Plants needs Rock Bolting, so it starts locked');
+    // A locked node cannot be chosen; an open one becomes the project and the card says so.
+    await page.locator(`${overlay} .bh-node[data-id="geoplants"]`).click({ force: true }); // aria-disabled: Playwright would wait for ever
+    check((await T(() => window.__brinkhold.M.sides[0].project)) !== 'geoplants', 'clicking a locked node must not start it');
+    await page.locator(`${overlay} .bh-node[data-id="bracing"]`).click();
+    check((await T(() => window.__brinkhold.M.sides[0].project)) === 'bracing', 'clicking an open node should point the labs at it');
+    check((await page.locator(`${overlay} .bh-node.is-active`).count()) === 1 && (await page.locator(`${overlay} .bh-node[data-id="bracing"]`).evaluate((el) => el.classList.contains('is-active'))), 'exactly the chosen node should show as active');
     await shot('research');
     await page.locator(`${overlay} button`, { hasText: 'Back to the siege' }).click();
     // R opens it and R closes it; Esc closes it too, and does not go on to open the menu.
     await page.keyboard.press('KeyR');
-    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.waitForSelector(`${overlay} .bh-tree`);
     await page.keyboard.press('KeyR');
     await sleep(150);
     check((await page.locator(overlay).count()) === 0, 'R should close the research screen it opened');
     await page.keyboard.press('KeyR');
-    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.waitForSelector(`${overlay} .bh-tree`);
     await page.keyboard.press('Escape');
     await sleep(150);
     check((await page.locator(overlay).count()) === 0, 'Esc should close the research screen, and not open the menu');
@@ -201,7 +210,7 @@ run(
     await page.keyboard.press('KeyR');
     await page.keyboard.press('Escape');
     await sleep(150);
-    check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tier`).count()) === 0, 'R and Esc must not touch the menu');
+    check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tree`).count()) === 0, 'R and Esc must not touch the menu');
     await page.locator(`${overlay} button`, { hasText: 'Resume' }).click();
 
     // ---- the build menu: every room has a card in its category, with its tier marked, and a locked one says so
@@ -210,7 +219,7 @@ run(
     for (const cat of ['Structure', 'Life', 'Industry', 'Defence', 'Weapons']) {
       await page.locator('.bh-cat', { hasText: cat }).click();
       menu[cat] = await T(() =>
-        Array.from(document.querySelectorAll('.bh-pal')).map((b) => ({ type: b.dataset.type, tier: b.dataset.tier || null, locked: b.classList.contains('is-locked'), icon: !!b.querySelector('canvas') })),
+        Array.from(document.querySelectorAll('.bh-pal')).map((b) => ({ type: b.dataset.type, tech: b.dataset.tech || null, locked: b.classList.contains('is-locked'), icon: !!b.querySelector('canvas') })),
       );
     }
     const every = [].concat(...Object.values(menu));
@@ -222,9 +231,10 @@ run(
     check(['vault', 'smelter', 'armoury', 'institute'].every((t) => inCat('Industry', t)), 'Industry should hold the new industry rooms');
     check(inCat('Defence', 'bulkhead'), 'Defence should hold the bulkhead');
     const card = (t) => every.find((m) => m.type === t);
-    check(card('geoplant').tier === '2' && card('geoplant').locked, 'a tier 2 room should be marked T2 and locked at tier 1');
-    check(card('reactor').tier === '3' && card('reactor').locked, 'a tier 3 room should be marked T3 and locked at tier 1');
-    check(card('foundry').tier === null && !card('foundry').locked && !card('barracks').locked && !card('vault').locked, 'tier 1 rooms carry no mark and are not locked');
+    check(card('geoplant').tech === 'geoplants' && card('geoplant').locked, 'a room behind research should name its node and be locked at the start');
+    check(card('reactor').tech === 'reactors' && card('reactor').locked, 'a deep research room should name its node and be locked at the start');
+    check(card('barracks').tech === 'drill' && card('barracks').locked && card('vault').locked, 'the barracks and the vault now need research');
+    check(card('foundry').tech === null && !card('foundry').locked && !card('autocannon').locked, 'basic rooms carry no mark and are not locked');
     // Choosing a locked room and pointing at the hold says why it cannot go there.
     await page.locator('.bh-cat', { hasText: 'Life' }).click();
     await page.locator('.bh-pal[data-type="hydro"]').click();
@@ -237,7 +247,7 @@ run(
     await page.mouse.move(p.x, p.y);
     await sleep(150);
     const lockGhost = await T(() => window.__brinkhold.ghost);
-    check(lockGhost && !lockGhost.ok && /research tier 2/i.test(lockGhost.why || ''), `a tier 2 room at tier 1 should be refused for its tier: ${JSON.stringify(lockGhost)}`);
+    check(lockGhost && !lockGhost.ok && /Needs research: Hydroponics/.test(lockGhost.why || ''), `a room before its research should be refused for it: ${JSON.stringify(lockGhost)}`);
     await page.keyboard.press('Escape');
 
     // ---- floaters pile up at high speed: they merge instead of overprinting

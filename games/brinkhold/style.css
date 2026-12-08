@@ -302,6 +302,10 @@
   margin: 6px 0 0;
 }
 
+.bh-tip .bh-tip__lock {
+  color: #ff8a7a;
+}
+
 /* ---------------------------------------------------------------- panel over the chasm */
 .bh-panel {
   position: absolute;
@@ -594,29 +598,24 @@
   position: relative;
 }
 
-/* A room from a research tier not reached yet: dimmed, with its tier in the corner. */
+/* A room whose research is not done yet: dimmed, with a tag in the corner. */
 .bh-pal.is-locked .bh-pal__icon,
 .bh-pal.is-locked .bh-pal__name {
   opacity: 0.4;
 }
 
-.bh-pal[data-tier]::after {
+.bh-pal.is-locked::after {
   position: absolute;
   top: 3px;
   right: 4px;
   padding: 0 4px;
   border-radius: 3px;
-  background: rgba(125, 135, 150, 0.22);
-  color: #9aa5b5;
-  content: 'T' attr(data-tier);
+  background: rgba(255, 138, 122, 0.18);
+  color: #ff8a7a;
+  content: 'Locked';
   font-size: 9px;
   font-weight: 700;
   line-height: 14px;
-}
-
-.bh-pal.is-locked[data-tier]::after {
-  background: rgba(255, 138, 122, 0.18);
-  color: #ff8a7a;
 }
 
 .bh-pal.is-poor .bh-pal__cost {
@@ -1099,65 +1098,148 @@
   }
 }
 
-.bh-tiers {
+.bh-overlay .kit-panel:has(.bh-tree) {
+  width: min(820px, 100%);
+}
+
+.bh-overlay .kit-content:has(.bh-tree) {
+  max-height: 58vh;
+  padding-right: 4px;
+}
+
+.bh-tree {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   margin: 0 0 1rem;
   text-align: left;
 }
 
-.bh-tier {
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
+.bh-tree__now {
+  margin: 0;
+  color: #c4ccd6;
+  font-size: 13px;
+}
+
+.bh-tree__now.is-warn {
+  color: #ff8a7a;
+}
+
+.bh-branch {
+  --bc: #6fd8ff;
+  padding: 8px 10px 10px;
+  border-left: 3px solid var(--bc);
+  border-radius: 0 8px 8px 0;
   background: rgba(255, 255, 255, 0.03);
-  opacity: 0.6;
 }
 
-.bh-tier.is-done,
-.bh-tier.is-next {
-  opacity: 1;
+.bh-branch h3 {
+  margin: 0 0 6px;
+  color: var(--bc);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
-.bh-tier.is-next {
-  border-color: rgba(111, 216, 255, 0.5);
+.bh-tree__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
 }
 
-.bh-tier__head {
+.bh-node {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #c4ccd6;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bh-node.is-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bh-node.is-done {
+  border-color: rgba(126, 224, 160, 0.4);
+  cursor: default;
+}
+
+.bh-node.is-open:hover,
+.bh-node.is-open:focus-visible {
+  border-color: var(--bc);
+}
+
+.bh-node.is-active {
+  border-color: var(--bc);
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 0 1px var(--bc);
+}
+
+.bh-node__head {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  color: #c4ccd6;
-}
-
-.bh-tier__head b {
+  gap: 8px;
   color: #fff;
+  font-size: 13px;
 }
 
-.bh-tier__bar {
-  height: 5px;
-  margin: 8px 0;
-  border-radius: 3px;
+.bh-node__cost {
+  flex: none;
+  color: #9aa5b5;
+  font-size: 11px;
+}
+
+.bh-node__unlocks {
+  color: #e3f6fb;
+  font-weight: 600;
+}
+
+.bh-node__text {
+  line-height: 1.35;
+}
+
+/* Two steps or more from an open node: name, cost and what it opens, without the blurb or bar. */
+.bh-node.is-far {
+  align-self: start;
+}
+
+.bh-node.is-far .bh-node__text,
+.bh-node.is-far .bh-node__bar {
+  display: none;
+}
+
+.bh-node__bar {
+  height: 4px;
+  border-radius: 2px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
-.bh-tier__bar i {
+.bh-node__bar i {
   display: block;
   height: 100%;
-  background: #6fd8ff;
+  background: var(--bc);
 }
 
-.bh-tier.is-done .bh-tier__bar i {
+.bh-node.is-done .bh-node__bar i {
   background: #7ee0a0;
 }
 
-.bh-tier p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: #aeb8c4;
+.bh-node__state {
+  color: #9aa5b5;
+  font-size: 11px;
+}
+
+.bh-node.is-active .bh-node__state,
+.bh-node.is-open .bh-node__state {
+  color: #e3f6fb;
 }
 
 .bh-vignette {

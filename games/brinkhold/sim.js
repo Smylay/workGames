@@ -69,7 +69,7 @@
   const BLOW_EVERY = 1;
   const RAIDER_DIG = 10; // rock damage a raider does each second: a lone digger takes 6 s over a cell of plain rock, 8 over a vein
   /** The blimp that carries soldiers over the chasm: it lifts off a hold's clifftop, flies at `speed` px/s, hangs over a column of the other clifftop while the raiders rope down, then leaves. Flak can shoot it down. */
-  const BLIMP = { hp: 500, speed: 60, cap: 4, tier: 2, cost: { alloy: 60 }, y: 130, unload: 0.6, hang: 2, leave: 14, hit: 45, chance: 0.45, max: 2 };
+  const BLIMP = { hp: 500, speed: 60, cap: 4, tech: 'airships', cost: { alloy: 60 }, y: 130, unload: 0.6, hang: 2, leave: 14, hit: 45, chance: 0.45, max: 2 };
   const DRILL_TIME = 30; // seconds a recruit drills at the barracks
   const KIT = { alloy: 25, shells: 4 }; // what a soldier is issued
   const DRAFT_MIN = 4; // workers never fall below this, or half the crew
@@ -82,57 +82,163 @@
   const RES = ['water', 'food', 'ore', 'alloy', 'shells', 'missiles', 'crystal'];
   const START = { water: 40, food: 40, ore: 0, alloy: 500, shells: 24, missiles: 0, crystal: 0 };
   const START_CREW = 8;
-  const TIERS = [0, 0, 600, 2000]; // research points to reach tier 1, 2, 3
-
+  
   // mount: 'inside' needs dug-out rock (or air on solid ground), 'face' hangs on the cliff with open
   // air on the chasm side, 'clad' bolts onto anything solid. deep: underground only.
   const ROOMS = {
     core: { name: 'Command Core', w: 2, h: 2, mount: 'core', hp: 5000, armour: 8, crew: 0, power: 0, gen: 8, beds: 8, store: 400, cost: {}, text: 'The heart of the hold: stores, bunks and power. Lose it and the fight is over.' },
-    geo: { name: 'Geotherm Tap', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', deep: true, hp: 220, crew: 1, power: 0, gen: 6, genDepth: 0.25, cost: { alloy: 50 }, work: 18, text: 'Power from the heat of the wall. The deeper it sits, the more it makes.' },
-    condenser: { name: 'Mist Condenser', cat: 'life', tier: 1, w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.32 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
-    farm: { name: 'Fungus Vat', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 1, in: { water: 0.04 }, out: { food: 0.18 }, cost: { alloy: 40 }, work: 14, text: 'Grows food in the dark from a little water.' },
-    quarters: { name: 'Bunkhouse', cat: 'life', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 0, power: 1, beds: 4, cost: { alloy: 40 }, work: 14, text: 'Four bunks. Tired crew sleep here, and new hands arrive while bunks are spare.' },
-    depot: { name: 'Depot', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 0, power: 0, store: 300, cost: { alloy: 30 }, work: 12, text: 'Shelves for 300 of anything. Haulers stock it from the works and draw from it.' },
-    mine: { name: 'Mine Shaft', cat: 'industry', tier: 1, w: 1, h: 2, mount: 'inside', deep: true, hp: 180, crew: 1, power: 2, out: { ore: 0.4 }, vein: 0.1, cost: { alloy: 55 }, work: 16, text: 'Bores for ore. Each ore vein touching it adds more.' },
-    grapple: { name: 'Grapple Arm', cat: 'industry', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, cost: { alloy: 40 }, work: 12, text: 'Catches wreckage that rises out of the chasm: small pieces on its own, rare ones when you click them.' },
-    foundry: { name: 'Foundry', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 200, crew: 1, power: 3, in: { ore: 0.6 }, out: { alloy: 0.6 }, cost: { alloy: 70 }, work: 20, text: 'Smelts ore into alloy, which builds everything.' },
-    shellworks: { name: 'Shell Works', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 180, crew: 1, power: 2, in: { alloy: 0.12 }, out: { shells: 0.4 }, cost: { alloy: 80 }, work: 18, text: 'Turns alloy into shells for autocannons, howitzers and breakers.' },
-    lab: { name: 'Research Lab', cat: 'industry', tier: 1, w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 3, research: 1.5, cost: { alloy: 90 }, work: 22, text: 'Works out better rooms and weapons. Past the second tier it burns a little crystal.' },
-    missilefab: { name: 'Missile Fab', cat: 'industry', tier: 2, w: 2, h: 2, mount: 'inside', hp: 240, crew: 2, power: 5, in: { alloy: 0.12, crystal: 0.01 }, out: { missiles: 0.05 }, buf: 8, cost: { alloy: 140, crystal: 3 }, work: 28, text: 'Builds guided missiles from alloy and a little crystal.' },
-    plate: { name: 'Armour Plate', cat: 'defence', tier: 1, w: 1, h: 1, mount: 'clad', hp: 320, armour: 6, crew: 0, power: 0, cost: { alloy: 20 }, work: 6, text: 'A slab of armour. Bolt it beside or above what needs shelter. Guns can’t fire through it.' },
-    flak: { name: 'Flak Point', cat: 'defence', tier: 2, w: 1, h: 1, mount: 'face', hp: 110, armour: 2, crew: 1, power: 3, range: 520, cool: 0.7, cost: { alloy: 70, crystal: 1 }, work: 16, text: 'Shoots down incoming shells and missiles nearby.' },
-    autocannon: { name: 'Autocannon', cat: 'weapons', tier: 1, w: 1, h: 1, mount: 'face', hp: 100, armour: 2, crew: 1, power: 1, reload: 2, mag: { shells: 12 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.028, speed: 560, cost: { alloy: 50 }, work: 14, text: 'Quick, cheap and inaccurate. Armour shrugs most of it off.' },
-    howitzer: { name: 'Howitzer', cat: 'weapons', tier: 2, w: 2, h: 2, mount: 'face', hp: 240, armour: 4, crew: 2, power: 3, reload: 8, mag: { shells: 16 }, ammo: { shells: 4 }, shot: 'heavy', dmg: 75, splash: 0.45, rockMul: 1.5, spread: 0.022, speed: 470, cost: { alloy: 160 }, work: 30, text: 'Heavy shells that smash a room and its neighbours. 4 shells a shot.' },
-    missile: { name: 'Missile Rack', cat: 'weapons', tier: 2, w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 18, salvo: 2, mag: { missiles: 4 }, ammo: { missiles: 1 }, shot: 'missile', dmg: 60, pen: 2, spread: 0.006, speed: 430, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'Guided missiles that punch through two cells. Rarely miss.' },
-    breaker: { name: 'Rock Breaker', cat: 'weapons', tier: 3, w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 4, reload: 12, mag: { shells: 24 }, ammo: { shells: 6 }, shot: 'breaker', dmg: 45, splash: 0.8, radius: 2, rockMul: 5, spread: 0.018, speed: 430, cost: { alloy: 220, crystal: 6 }, work: 34, text: 'A siege mortar that shatters rock and beams: bring their halls down on them.' },
-    lance: { name: 'Ion Lance', cat: 'weapons', tier: 3, w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 14, reload: 11, shot: 'beam', dmg: 170, pen: 4, spread: 0.004, cost: { alloy: 260, crystal: 10 }, work: 38, text: 'A beam that burns through four cells. No ammo, but hungry for power.' },
+    geo: { name: 'Geotherm Tap', cat: 'life', w: 2, h: 1, mount: 'inside', deep: true, hp: 220, crew: 1, power: 0, gen: 6, genDepth: 0.25, cost: { alloy: 50 }, work: 18, text: 'Power from the heat of the wall. The deeper it sits, the more it makes.' },
+    condenser: { name: 'Mist Condenser', cat: 'life', w: 1, h: 1, mount: 'face', hp: 90, crew: 1, power: 1, out: { water: 0.32 }, cost: { alloy: 30 }, work: 10, text: 'Combs water out of the fog that rises from the chasm.' },
+    farm: { name: 'Fungus Vat', cat: 'life', w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 1, in: { water: 0.04 }, out: { food: 0.18 }, cost: { alloy: 40 }, work: 14, text: 'Grows food in the dark from a little water.' },
+    quarters: { name: 'Bunkhouse', cat: 'life', w: 2, h: 1, mount: 'inside', hp: 160, crew: 0, power: 1, beds: 4, cost: { alloy: 40 }, work: 14, text: 'Four bunks. Tired crew sleep here, and new hands arrive while bunks are spare.' },
+    depot: { name: 'Depot', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 200, crew: 0, power: 0, store: 300, cost: { alloy: 30 }, work: 12, text: 'Shelves for 300 of anything. Haulers stock it from the works and draw from it.' },
+    mine: { name: 'Mine Shaft', cat: 'industry', w: 1, h: 2, mount: 'inside', deep: true, hp: 180, crew: 1, power: 2, out: { ore: 0.4 }, vein: 0.1, cost: { alloy: 55 }, work: 16, text: 'Bores for ore. Each ore vein touching it adds more.' },
+    grapple: { name: 'Grapple Arm', cat: 'industry', w: 1, h: 1, mount: 'face', hp: 100, crew: 1, power: 1, cost: { alloy: 40 }, work: 12, text: 'Catches wreckage that rises out of the chasm: small pieces on its own, rare ones when you click them.' },
+    foundry: { name: 'Foundry', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 200, crew: 1, power: 3, in: { ore: 0.6 }, out: { alloy: 0.6 }, cost: { alloy: 70 }, work: 20, text: 'Smelts ore into alloy, which builds everything.' },
+    shellworks: { name: 'Shell Works', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 180, crew: 1, power: 2, in: { alloy: 0.12 }, out: { shells: 0.4 }, cost: { alloy: 80 }, work: 18, text: 'Turns alloy into shells for autocannons, howitzers and breakers.' },
+    lab: { name: 'Research Lab', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 3, research: 1.5, cost: { alloy: 90 }, work: 22, text: 'Works out better rooms and weapons. Past the second tier it burns a little crystal.' },
+    missilefab: { name: 'Missile Fab', cat: 'industry', w: 2, h: 2, mount: 'inside', hp: 240, crew: 2, power: 5, in: { alloy: 0.12, crystal: 0.01 }, out: { missiles: 0.05 }, buf: 8, cost: { alloy: 140, crystal: 3 }, work: 28, text: 'Builds guided missiles from alloy and a little crystal.' },
+    plate: { name: 'Armour Plate', cat: 'defence', w: 1, h: 1, mount: 'clad', hp: 320, armour: 6, crew: 0, power: 0, cost: { alloy: 20 }, work: 6, text: 'A slab of armour. Bolt it beside or above what needs shelter. Guns can’t fire through it.' },
+    flak: { name: 'Flak Point', cat: 'defence', w: 1, h: 1, mount: 'face', hp: 110, armour: 2, crew: 1, power: 3, range: 520, cool: 0.7, cost: { alloy: 70, crystal: 1 }, work: 16, text: 'Shoots down incoming shells and missiles nearby.' },
+    autocannon: { name: 'Autocannon', cat: 'weapons', w: 1, h: 1, mount: 'face', hp: 100, armour: 2, crew: 1, power: 1, reload: 2, mag: { shells: 12 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.028, speed: 560, cost: { alloy: 50 }, work: 14, text: 'Quick, cheap and inaccurate. Armour shrugs most of it off.' },
+    howitzer: { name: 'Howitzer', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 240, armour: 4, crew: 2, power: 3, reload: 8, mag: { shells: 16 }, ammo: { shells: 4 }, shot: 'heavy', dmg: 75, splash: 0.45, rockMul: 1.5, spread: 0.022, speed: 470, cost: { alloy: 160 }, work: 30, text: 'Heavy shells that smash a room and its neighbours. 4 shells a shot.' },
+    missile: { name: 'Missile Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 18, salvo: 2, mag: { missiles: 4 }, ammo: { missiles: 1 }, shot: 'missile', dmg: 60, pen: 2, spread: 0.006, speed: 430, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'Guided missiles that punch through two cells. Rarely miss.' },
+    breaker: { name: 'Rock Breaker', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 4, reload: 12, mag: { shells: 24 }, ammo: { shells: 6 }, shot: 'breaker', dmg: 45, splash: 0.8, radius: 2, rockMul: 5, spread: 0.018, speed: 430, cost: { alloy: 220, crystal: 6 }, work: 34, text: 'A siege mortar that shatters rock and beams: bring their halls down on them.' },
+    lance: { name: 'Ion Lance', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 14, reload: 11, shot: 'beam', dmg: 170, pen: 4, spread: 0.004, cost: { alloy: 260, crystal: 10 }, work: 38, text: 'A beam that burns through four cells. No ammo, but hungry for power.' },
   };
   // The bunker rooms: wider and taller than the first nineteen, so a hold has a few big halls and not only closets.
   // A hall dug into rock is held up by rock within SPAN cells either side, which is exactly four cells wide: a
   // 4x2 room needs no prop, anything wider needs a beam behind it. The AI builds the 4x2 and 3x2 ones; its galleries
   // are two rows high, so it leaves the tall ones (1x3, 2x3, 3x3) to you.
   Object.assign(ROOMS, {
-    barracks: { name: 'Barracks', cat: 'life', tier: 1, w: 4, h: 2, mount: 'inside', hp: 340, crew: 0, power: 2, beds: 12, drill: true, cost: { alloy: 110 }, work: 26, text: 'Twelve bunks in one long hall, and the drill ground where workers become soldiers. Four cells wide: rock or a beam must stand within two cells of each end.' },
-    hydro: { name: 'Hydroponics Hall', cat: 'life', tier: 2, w: 4, h: 2, mount: 'inside', hp: 300, crew: 2, power: 3, in: { water: 0.12 }, out: { food: 0.6 }, cost: { alloy: 150 }, work: 30, text: 'Racks of fungus under lamps: the food of over three Fungus Vats for two hands instead of three.' },
-    fogcol: { name: 'Fog Column', cat: 'life', tier: 1, w: 1, h: 3, mount: 'face', hp: 140, crew: 1, power: 2, out: { water: 0.85 }, cost: { alloy: 80 }, work: 18, text: 'A tall comb on the cliff face that drinks the fog: the water of nearly three Mist Condensers for one hand.' },
-    geoplant: { name: 'Geothermal Plant', cat: 'life', tier: 2, w: 3, h: 2, mount: 'inside', deep: true, hp: 320, crew: 2, power: 0, gen: 16, genDepth: 0.3, cost: { alloy: 140 }, work: 28, text: 'A turbine hall over a deep heat well: the power of three Geotherm Taps for two hands.' },
-    reactor: { name: 'Deep Reactor', cat: 'life', tier: 3, w: 3, h: 3, mount: 'inside', deep: true, hp: 420, armour: 3, crew: 3, power: 0, gen: 36, genDepth: 0.3, cost: { alloy: 300, crystal: 8 }, work: 44, text: 'A sealed reactor hall bored into the deepest rock, three rows tall. The most power a hold can make in one room.' },
-    vault: { name: 'Vault', cat: 'industry', tier: 1, w: 2, h: 3, mount: 'inside', hp: 560, armour: 5, crew: 0, power: 0, store: 800, cost: { alloy: 110 }, work: 30, text: 'A tall armoured strongroom for 800 of anything. It takes a lot to crack and needs no crew.' },
-    smelter: { name: 'Smelter Hall', cat: 'industry', tier: 2, w: 4, h: 2, mount: 'inside', hp: 320, crew: 2, power: 7, in: { ore: 1.8 }, out: { alloy: 1.8 }, buf: 40, cost: { alloy: 200 }, work: 36, text: 'A furnace hall that smelts as much as three Foundries with two hands and less power. It eats ore fast: put it beside the mines.' },
-    armoury: { name: 'Armoury', cat: 'industry', tier: 2, w: 3, h: 2, mount: 'inside', hp: 300, armour: 2, crew: 2, power: 4, in: { alloy: 0.3 }, out: { shells: 1 }, buf: 40, cost: { alloy: 170 }, work: 32, text: 'Presses shells at two and a half times a Shell Works, for two hands.' },
-    institute: { name: 'Research Institute', cat: 'industry', tier: 2, w: 3, h: 2, mount: 'inside', hp: 300, crew: 2, power: 7, research: 4.2, cost: { alloy: 230 }, work: 36, text: 'Works out the next tier nearly three times as fast as a Research Lab. Burns crystal like one.' },
-    bulkhead: { name: 'Bulkhead', cat: 'defence', tier: 1, w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
+    barracks: { name: 'Barracks', cat: 'life', w: 4, h: 2, mount: 'inside', hp: 340, crew: 0, power: 2, beds: 12, drill: true, cost: { alloy: 110 }, work: 26, text: 'Twelve bunks in one long hall, and the drill ground where workers become soldiers. Four cells wide: rock or a beam must stand within two cells of each end.' },
+    hydro: { name: 'Hydroponics Hall', cat: 'life', w: 4, h: 2, mount: 'inside', hp: 300, crew: 2, power: 3, in: { water: 0.12 }, out: { food: 0.6 }, cost: { alloy: 150 }, work: 30, text: 'Racks of fungus under lamps: the food of over three Fungus Vats for two hands instead of three.' },
+    fogcol: { name: 'Fog Column', cat: 'life', w: 1, h: 3, mount: 'face', hp: 140, crew: 1, power: 2, out: { water: 0.85 }, cost: { alloy: 80 }, work: 18, text: 'A tall comb on the cliff face that drinks the fog: the water of nearly three Mist Condensers for one hand.' },
+    geoplant: { name: 'Geothermal Plant', cat: 'life', w: 3, h: 2, mount: 'inside', deep: true, hp: 320, crew: 2, power: 0, gen: 16, genDepth: 0.3, cost: { alloy: 140 }, work: 28, text: 'A turbine hall over a deep heat well: the power of three Geotherm Taps for two hands.' },
+    reactor: { name: 'Deep Reactor', cat: 'life', w: 3, h: 3, mount: 'inside', deep: true, hp: 420, armour: 3, crew: 3, power: 0, gen: 36, genDepth: 0.3, cost: { alloy: 300, crystal: 8 }, work: 44, text: 'A sealed reactor hall bored into the deepest rock, three rows tall. The most power a hold can make in one room.' },
+    vault: { name: 'Vault', cat: 'industry', w: 2, h: 3, mount: 'inside', hp: 560, armour: 5, crew: 0, power: 0, store: 800, cost: { alloy: 110 }, work: 30, text: 'A tall armoured strongroom for 800 of anything. It takes a lot to crack and needs no crew.' },
+    smelter: { name: 'Smelter Hall', cat: 'industry', w: 4, h: 2, mount: 'inside', hp: 320, crew: 2, power: 7, in: { ore: 1.8 }, out: { alloy: 1.8 }, buf: 40, cost: { alloy: 200 }, work: 36, text: 'A furnace hall that smelts as much as three Foundries with two hands and less power. It eats ore fast: put it beside the mines.' },
+    armoury: { name: 'Armoury', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 300, armour: 2, crew: 2, power: 4, in: { alloy: 0.3 }, out: { shells: 1 }, buf: 40, cost: { alloy: 170 }, work: 32, text: 'Presses shells at two and a half times a Shell Works, for two hands.' },
+    institute: { name: 'Research Institute', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 300, crew: 2, power: 7, research: 4.2, cost: { alloy: 230 }, work: 36, text: 'Works out the next tier nearly three times as fast as a Research Lab. Burns crystal like one.' },
+    bulkhead: { name: 'Bulkhead', cat: 'defence', w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
   const FIX = {
-    ladder: { name: 'Ladder', cat: 'structure', tier: 1, hp: 60, cost: { alloy: 4 }, work: 3, text: 'Crew can only climb on ladders. Drag to lay a run.' },
-    beam: { name: 'Support Beam', cat: 'structure', tier: 1, hp: 180, cost: { alloy: 12 }, work: 6, text: 'A steel prop from floor to ceiling. Rock ceilings hold two cells either side of a beam or a rock wall.' },
-    reinforce: { name: 'Reinforcement', cat: 'structure', tier: 1, hp: 240, armour: 6, cost: { alloy: 16 }, work: 8, text: 'Bolts armour onto rock. Soaks fire, lets the ceiling under it reach two cells further, and rusts where the chasm air gets at it.' },
+    ladder: { name: 'Ladder', cat: 'structure', hp: 60, cost: { alloy: 4 }, work: 3, text: 'Crew can only climb on ladders. Drag to lay a run.' },
+    beam: { name: 'Support Beam', cat: 'structure', hp: 180, cost: { alloy: 12 }, work: 6, text: 'A steel prop from floor to ceiling. Rock ceilings hold two cells either side of a beam or a rock wall.' },
+    reinforce: { name: 'Reinforcement', cat: 'structure', hp: 240, armour: 6, cost: { alloy: 16 }, work: 8, text: 'Bolts armour onto rock. Soaks fire, lets the ceiling under it reach two cells further, and rusts where the chasm air gets at it.' },
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
   const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
+
+  // ================================================================ research: a tree of nodes
+  // A hold starts with the basic rooms and a few fixtures. Everything else sits behind a node, and a node opens
+  // once the nodes it needs are done, so the tree widens as you go. Labs put their points into one project at a
+  // time (progress on the others is kept). `legacy` is the old linear tier a node's rooms used to sit at: it
+  // maps saves from before the tree, and the pace tools report against it.
+  /** Branches of the tree, left to right on the research screen. */
+  const BRANCHES = {
+    engineering: { name: 'Engineering', colour: '#d6a85a' },
+    life: { name: 'Life', colour: '#6fd08c' },
+    power: { name: 'Power', colour: '#ffd34a' },
+    industry: { name: 'Industry', colour: '#e8884a' },
+    ordnance: { name: 'Ordnance', colour: '#ff6e4a' },
+    guided: { name: 'Guided', colour: '#ff5a8a' },
+    defence: { name: 'Defence', colour: '#6aa7ff' },
+    raiding: { name: 'Raiding', colour: '#b58aff' },
+  };
+  const TECH = {
+    bracing: { name: 'Rock Bolting', branch: 'engineering', needs: [], cost: 90, legacy: 2, effect: 'bracing', text: 'Bolt patterns that hold reinforcement half as hard again: 1.5× the armour and the hit points, on rock already reinforced too.' },
+    strongroom: { name: 'Strongroom', branch: 'engineering', needs: ['bracing'], cost: 80, legacy: 1, unlocks: ['vault'], text: 'Poured and bolted halls for stores that must not be cracked.' },
+    fogcomb: { name: 'Fog Combs', branch: 'life', needs: [], cost: 60, legacy: 1, unlocks: ['fogcol'], text: 'Tall combs for the cliff face: the water of nearly three condensers.' },
+    hydroponics: { name: 'Hydroponics', branch: 'life', needs: ['fogcomb'], cost: 100, legacy: 2, unlocks: ['hydro'], text: 'Lamp-lit racks for food by the hall instead of by the vat.' },
+    drill: { name: 'Drill Yard', branch: 'life', needs: [], cost: 100, legacy: 1, unlocks: ['barracks'], text: 'Long bunk halls with a drill ground: twelve bunks, and workers who train as soldiers.' },
+    geoplants: { name: 'Geothermal Plants', branch: 'power', needs: ['bracing'], cost: 150, legacy: 2, unlocks: ['geoplant'], text: 'Turbine halls over deep heat wells.' },
+    reactors: { name: 'Deep Reactors', branch: 'power', needs: ['geoplants'], cost: 300, crystal: true, legacy: 3, unlocks: ['reactor'], text: 'Sealed reactor halls in the deepest rock. Research burns a little crystal.' },
+    smelting: { name: 'Smelter Halls', branch: 'industry', needs: [], cost: 130, legacy: 2, unlocks: ['smelter'], text: 'Furnace halls that smelt ore at three Foundries’ pace.' },
+    armoury: { name: 'Armoury Presses', branch: 'industry', needs: ['smelting'], cost: 140, legacy: 2, unlocks: ['armoury'], text: 'Shell presses at two and a half times a Shell Works.' },
+    missilery: { name: 'Missile Fabrication', branch: 'industry', needs: ['smelting'], cost: 120, legacy: 2, unlocks: ['missilefab'], text: 'Guided missiles from alloy and a little crystal.' },
+    institute: { name: 'Research Institute', branch: 'industry', needs: ['smelting'], cost: 160, legacy: 2, unlocks: ['institute'], text: 'A bigger lab: nearly three times the research of a Research Lab.' },
+    howitzers: { name: 'Heavy Ordnance', branch: 'ordnance', needs: [], cost: 120, legacy: 2, unlocks: ['howitzer'], text: 'Heavy shells that smash a room and its neighbours.' },
+    siege: { name: 'Siege Mortars', branch: 'ordnance', needs: ['howitzers', 'bracing'], cost: 250, crystal: true, legacy: 3, unlocks: ['breaker'], text: 'Mortars that shatter rock and beams. Research burns a little crystal.' },
+    guidance: { name: 'Missile Guidance', branch: 'guided', needs: ['missilery'], cost: 150, legacy: 2, unlocks: ['missile'], text: 'Racks for guided missiles that punch through two cells.' },
+    ionics: { name: 'Ionics', branch: 'guided', needs: ['guidance', 'reactors'], cost: 350, crystal: true, legacy: 3, unlocks: ['lance'], text: 'The Ion Lance: a beam through four cells, hungry for the power only a reactor gives. Research burns a little crystal.' },
+    bulkheads: { name: 'Bulkheads', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 1, unlocks: ['bulkhead'], text: 'Tall armoured walls for where shells will land.' },
+    flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
+    airships: { name: 'Airships', branch: 'raiding', needs: ['drill'], cost: 120, legacy: 2, effect: 'airships', text: 'Blimps that carry soldiers over the chasm to dig into the other hold.' },
+  };
+  for (const id in TECH) {
+    TECH[id].id = id;
+    TECH[id].unlocks = TECH[id].unlocks || [];
+  }
+  const TECH_IDS = Object.keys(TECH);
+  /** Which node unlocks a room or fixture type: types missing here are there from the start. */
+  const TECH_OF = {};
+  for (const id of TECH_IDS) for (const t of TECH[id].unlocks) TECH_OF[t] = id;
+  /** How many steps from a root a node sits (the row it is drawn on). */
+  function techDepth(id) {
+    let d = 0;
+    for (const n of TECH[id].needs) d = Math.max(d, techDepth(n) + 1);
+    return d;
+  }
+  const hasTech = (F, id) => !!F.tech[id];
+  const unlocked = (F, type) => !TECH_OF[type] || !!F.tech[TECH_OF[type]];
+  const needsText = (type) => `Needs research: ${TECH[TECH_OF[type]].name}`;
+  /** Not done, and every node it needs is. */
+  const techAvail = (F, id) => !!TECH[id] && !F.tech[id] && TECH[id].needs.every((n) => F.tech[n]);
+  /** Nodes whose rooms use crystal, or that burn it to research: the hold should be catching wreckage. */
+  function needCrystal(F) {
+    if (F.project && TECH[F.project] && TECH[F.project].crystal) return true;
+    for (const id in F.tech) {
+      if (TECH[id].crystal) return true;
+      for (const t of TECH[id].unlocks) if (specOf(t).cost.crystal) return true;
+    }
+    return false;
+  }
+  const researchNeedsCrystal = (F) => !!(F.project && TECH[F.project] && TECH[F.project].crystal && !F.tech[F.project]);
+  /** What the labs should start on when nothing is chosen: the AI follows its own order; anyone else takes the cheapest open node. */
+  function nextTech(F) {
+    if (F.ai) {
+      if (F.stats.raided > 0 && techAvail(F, 'drill')) return 'drill';
+      return AI_TECH.find((id) => techAvail(F, id)) || null;
+    }
+    let best = null;
+    for (const id of TECH_IDS) if (techAvail(F, id) && (!best || TECH[id].cost < TECH[best].cost)) best = id;
+    return best;
+  }
+  /** Point the labs at the next node when they have none, and say so. */
+  function pickProject(M, F) {
+    F.project = nextTech(F);
+    if (F.project) M.events.push({ t: 'techPick', side: F.side, id: F.project });
+  }
+  /** The player (or a test) picks the node the labs work on. Progress on other nodes stays banked. */
+  function setProject(F, id) {
+    if (!techAvail(F, id)) return false;
+    F.project = id;
+    return true;
+  }
+  function techDone(M, F, id) {
+    const node = TECH[id];
+    F.tech[id] = true;
+    delete F.tprog[id];
+    if (node.effect === 'bracing') for (let i = 0; i < N; i++) if (F.reinf[i] > 0) F.reinf[i] *= 1.5;
+    if (F.project === id) F.project = null;
+    M.events.push({ t: 'tech', side: F.side, id });
+    pickProject(M, F);
+  }
+  /** Hand a hold nodes outright, with no event and no one-off effects (tests, and saves from before the tree). 'all' for every node. */
+  function grantTech(F, ids) {
+    for (const id of ids === 'all' ? TECH_IDS : [].concat(ids)) {
+      if (!TECH[id]) throw new Error(`no such research: ${id}`);
+      F.tech[id] = true;
+      delete F.tprog[id];
+      if (F.project === id) F.project = null;
+    }
+  }
+  /** The nodes a save from the linear-tier days had, given its tier. */
+  const techForTier = (tier) => TECH_IDS.filter((id) => TECH[id].legacy <= tier);
   const BUILDABLE = ['ladder', 'beam', 'reinforce', ...ORDER.filter((t) => t !== 'core')];
 
   // `cover` is the rock over YOUR core, `foeCover` the rock over theirs. They run opposite ways on purpose: on Easy you
@@ -264,8 +370,9 @@
       raid: [], // hostile units inside this hold: { id, owner, at, x, y, hp, mode, cool, target, ... }
       nextRaid: 1,
       claims: new Map(), // task key -> crew id
-      tier: 1,
-      research: 0,
+      tech: {}, // researched nodes: id -> true
+      tprog: {}, // research points banked towards each node not yet done
+      project: null, // the node the labs are working on
       power: { supply: 0, demand: 0, ratio: 1 },
       prod: {},
       use: {},
@@ -340,10 +447,10 @@
     touch(F);
   }
   function reinfMax(F) {
-    return FIX.reinforce.hp * (F.tier >= 2 ? 1.5 : 1);
+    return FIX.reinforce.hp * (hasTech(F, 'bracing') ? 1.5 : 1);
   }
   function reinfArmour(F) {
-    return FIX.reinforce.armour * (F.tier >= 2 ? 1.5 : 1);
+    return FIX.reinforce.armour * (hasTech(F, 'bracing') ? 1.5 : 1);
   }
 
   function addRoom(F, type, c, r, built = 1) {
@@ -603,7 +710,7 @@
   function checkPlace(F, type, c, r, opts = {}) {
     const s = ROOMS[type];
     if (!s || type === 'core') return { ok: false, why: 'Can’t build that' };
-    if ((s.tier || 1) > F.tier) return { ok: false, why: `Needs research tier ${s.tier}` };
+    if (!unlocked(F, type)) return { ok: false, why: needsText(type) };
     if (c < 0 || r < 0 || c + s.w > GW || r + s.h > GH) return { ok: false, why: 'Off the edge of the hold' };
     let airCells = 0;
     for (let y = r; y < r + s.h; y++) {
@@ -702,7 +809,7 @@
     const fix = isFix(type);
     const s = specOf(type);
     if (!s) return { ok: false, why: 'Can’t build that', cells: null };
-    if ((s.tier || 1) > F.tier) return { ok: false, why: `Needs research tier ${s.tier}`, cells: null };
+    if (!unlocked(F, type)) return { ok: false, why: needsText(type), cells: null };
     const cells = [];
     if (type !== 'reinforce') for (const i of footprint(type, c, r)) if (isRockK(F.kind[i])) cells.push(i);
     const chk = fix ? checkFix(F, type, c, r, { dig: true, beams: plannedBeams(F) }) : checkPlace(F, type, c, r, { dig: true });
@@ -1244,7 +1351,7 @@
   /** Why side F cannot send `n` soldiers over the chasm now, or '' if it can. */
   function whyNoRaid(M, F, n) {
     if (M.over) return 'The match is over';
-    if (F.tier < BLIMP.tier) return `Blimps need tier ${BLIMP.tier}`;
+    if (!hasTech(F, BLIMP.tech)) return `Blimps need the ${TECH[BLIMP.tech].name} research`;
     if (M.ceasefire > 0) return 'Ceasefire: no raids yet';
     if (!barracksFor(F)) return 'Needs a working Barracks';
     if (blimpsOf(M, F.side) >= BLIMP.max) return 'Both blimps are already out';
@@ -1584,7 +1691,7 @@
             if (have < buf * 0.6) requests.push({ room: room.id, item: it, need: Math.ceil(buf - have), prio: have < 1 ? 470 : 450, at });
           }
         }
-        if (s.research && F.tier === 2) {
+        if (s.research && researchNeedsCrystal(F)) {
           const want = 5 - (room.inv.crystal || 0) - (room.inc.crystal || 0);
           if (want >= 1) requests.push({ room: room.id, item: 'crystal', need: Math.ceil(want), prio: 440, at });
         }
@@ -1639,7 +1746,7 @@
       if (s.cat === 'weapons' || room.type === 'flak') {
         if (M.ceasefire > 45) continue;
       }
-      if (s.research && F.tier >= 3) continue; // nothing left to research
+      if (s.research && !F.project && !nextTech(F)) continue; // nothing left to research
       if (room.type === 'grapple' && !canSee(F, room)) continue;
       want.push(room);
     }
@@ -2348,19 +2455,20 @@
         }
         room.status = frac < room.eff * 0.98 ? (short ? `needs ${short}` : full ? 'shelves full' : 'working') : 'working';
       }
-      if (s.research && F.tier < 3) {
-        let rate = s.research * room.eff * inc;
-        if (F.tier === 2) {
-          const need = 0.01 * rate * dt;
-          if ((room.inv.crystal || 0) >= need) room.inv.crystal -= need;
-          else rate = 0;
-        }
-        room.status = rate > 0 ? 'researching' : 'needs crystal';
-        F.research += rate * dt;
-        if (F.research >= TIERS[F.tier + 1]) {
-          F.tier++;
-          if (F.tier === 2) for (let i = 0; i < N; i++) if (F.reinf[i] > 0) F.reinf[i] *= 1.5;
-          M.events.push({ t: 'tier', side: F.side, tier: F.tier });
+      if (s.research) {
+        if (!F.project || F.tech[F.project]) pickProject(M, F);
+        const node = F.project && TECH[F.project];
+        if (!node) room.status = 'nothing left';
+        else {
+          let rate = s.research * room.eff * inc;
+          if (node.crystal) {
+            const need = 0.01 * rate * dt;
+            if ((room.inv.crystal || 0) >= need) room.inv.crystal -= need;
+            else rate = 0;
+          }
+          room.status = rate > 0 ? 'researching' : 'needs crystal';
+          F.tprog[node.id] = (F.tprog[node.id] || 0) + rate * dt;
+          if (F.tprog[node.id] >= node.cost) techDone(M, F, node.id);
         }
       }
       if (room.type === 'grapple') grapple(M, F, room, dt);
@@ -3521,6 +3629,9 @@
     ['missilefab', 1], ['plateCore', 4], ['reinf', 12], ['depot', 2], ['grapple', 2], ['reinf', 20], ['plateCore', 6],
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
+  /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads'];
+  const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id)));
   function aiCounts(F) {
     const n = {};
     for (const room of F.rooms) n[room.type] = (n[room.type] || 0) + 1;
@@ -3528,20 +3639,17 @@
     return n;
   }
   function usable(F, type) {
-    const s = specOf(type === 'plateCore' ? 'plate' : type === 'reinf' ? 'reinforce' : type);
-    return (s.tier || 1) <= F.tier;
+    return unlocked(F, type === 'plateCore' ? 'plate' : type === 'reinf' ? 'reinforce' : type);
   }
   const WEAPONS = ['autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
   /** The best gun this hold can build now. */
   function gunType(M, F, cnt, k) {
     const cr = F.totals.crystal || 0;
-    if (F.tier >= 3) {
-      if (cr >= 10 && (cnt('lance') < cnt('breaker') || k % 3 === 2)) return 'lance';
-      if (cr >= 6) return 'breaker';
-    }
+    if (cr >= 10 && unlocked(F, 'lance') && (cnt('lance') < cnt('breaker') || k % 3 === 2)) return 'lance';
+    if (cr >= 6 && unlocked(F, 'breaker')) return 'breaker';
     // Heavy guns only once there is the industry to pay for them; a few cheap ones in the meantime.
-    if (F.tier >= 2 && cnt('foundry') >= 3) {
-      if (cr >= 3 && cnt('missilefab') && cnt('missile') < cnt('howitzer') / 2) return 'missile';
+    if (cnt('foundry') >= 3 && unlocked(F, 'howitzer')) {
+      if (cr >= 3 && unlocked(F, 'missile') && cnt('missilefab') && cnt('missile') < cnt('howitzer') / 2) return 'missile';
       return 'howitzer';
     }
     return 'autocannon';
@@ -3571,7 +3679,7 @@
     // Survival and the heart of the economy.
     if (!cnt('foundry') && ok('foundry')) return 'foundry';
     // From tier 2, with alloy to spare, the bigger bunker rooms: a plant for power, a barracks for beds, an armoury for shells.
-    const big = (type, alloy) => F.tier >= 2 && (t.alloy || 0) >= alloy && ok(type);
+    const big = (type, alloy) => (t.alloy || 0) >= alloy && ok(type);
     if (supply - demand < 1.5 && ok('geo')) return big('geoplant', 160) ? 'geoplant' : 'geo';
     // Crew top up from about a third full, so a unit lasts them two thirds of a belly.
     const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((mouths + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
@@ -3630,7 +3738,7 @@
     if (!cnt('lab') && ok('lab')) return 'lab';
     if ((t.ore || 0) > 120 && (net.ore || 0) > 0.1 && cnt('foundry') < 6 && !F.plans.some((p) => p.type === 'foundry') && ok('foundry')) return 'foundry';
     if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
-    if (F.tier >= 2 && !cnt('grapple') && ok('grapple')) return 'grapple'; // crystal from salvage
+    if (needCrystal(F) && !cnt('grapple') && ok('grapple')) return 'grapple'; // crystal from salvage
     let shellUse = 0;
     for (const room of F.rooms) {
       const s = ROOMS[room.type];
@@ -3639,7 +3747,7 @@
     const shellCap = cnt('shellworks') * 0.4 + cnt('armoury') * 1;
     if (shellUse > shellCap * inc && (t.shells || 0) < 60 && cnt('shellworks') + cnt('armoury') < 5 && ok('shellworks')) return big('armoury', 200) ? 'armoury' : 'shellworks';
     if (cnt('missile') && !cnt('missilefab') && ok('missilefab')) return 'missilefab';
-    if (warT > 0 && F.tier >= 2 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
+    if (warT > 0 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // Growth.
     const reinf = reinfCount(F);
     const plates = platesNearCore(F);
@@ -3691,7 +3799,7 @@
     if (!ours && !skip(gun)) return gun;
     if (plates < Math.min(CORE_COVER.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
     if (ours < Math.min(4, guns + 1) && !skip(gun)) return gun;
-    if (heavy && F.tier >= 2 && cnt('flak') < Math.min(3, heavy) && (F.totals.crystal || 0) >= 1 && !skip('flak')) return 'flak';
+    if (heavy && usable(F, 'flak') && cnt('flak') < Math.min(3, heavy) && (F.totals.crystal || 0) >= 1 && !skip('flak')) return 'flak';
     return null;
   }
 
@@ -3707,7 +3815,7 @@
   /** Send soldiers over in a blimp when the odds look good: tier 2, soldiers to spare, little flak and few soldiers on their side. */
   function aiRaid(M, F) {
     const ai = F.ai;
-    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || F.tier < BLIMP.tier || blimpsOf(M, F.side)) return;
+    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
     const n = Math.min(BLIMP.cap, boarders(F).length - 2); // the rest stay to hold the hold
     if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + 120) return;
     const foe = M.sides[1 - F.side];
@@ -3739,6 +3847,7 @@
     // Once raided, keep a kit's shells in the stores for every soldier still to be drilled, Barracks or not yet: the guns
     // used them all while the Barracks was going up, and a hold with no shells could not issue a kit to anyone.
     F.shellFloor = F.stats.raided > 0 ? KIT.shells * Math.max(0, Math.min(wantG, garrisonMax(F)) - soldierCount(F)) : 0; // recruits still drilling are not counted: their kit is issued when they finish
+    if (F.stats.raided > 0 && techAvail(F, 'drill') && F.project !== 'drill') F.project = 'drill'; // soldiers first once a blimp has been over
     aiRaid(M, F);
     // Give up on blueprints that have sat for minutes without anyone starting them.
     for (const p of [...F.plans]) {
@@ -3764,7 +3873,7 @@
     let dug = !!ai.exp;
     // Keep ahead: dig a fresh stretch while there is little room left for inside rooms.
     if (!dug && ai.exps.filter((e) => !e.face).length < 1 && alloy >= 60 && freeSlots(F, f) < 3) {
-      const cells = aiExpand(M, F, false, F.tier >= 2 && (F.totals.crystal || 0) < 12);
+      const cells = aiExpand(M, F, false, needCrystal(F) && (F.totals.crystal || 0) < 12);
       if (cells) ai.exps.push({ at: M.time, cells });
     }
     // While saving up for something dear, only rooms that grow the income may jump the queue.
@@ -3811,7 +3920,7 @@
       // A face room waits on its own dig, not behind the halls being stretched inland.
       const face = s.mount === 'face';
       if ((face ? ai.exps.some((e) => e.face) : dug) || alloy < 30) continue;
-      const wantCrystal = (F.tier >= 2 && (F.totals.crystal || 0) < 12) || !!s.cost.crystal;
+      const wantCrystal = (needCrystal(F) && (F.totals.crystal || 0) < 12) || !!s.cost.crystal;
       const cells = aiExpand(M, F, face, wantCrystal);
       if (cells) {
         ai.exps.push({ at: M.time, cells, face });
@@ -3986,8 +4095,9 @@
           rope: Array.from(F.rope, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           nextRaid: F.nextRaid,
           nextCrew: F.nextCrew,
-          tier: F.tier,
-          research: r1(F.research),
+          tech: Object.keys(F.tech),
+          tprog: Object.fromEntries(Object.entries(F.tprog).map(([k, v]) => [k, r1(v)])),
+          project: F.project,
           arriveT: r1(F.arriveT),
           stats: F.stats,
           ai: F.ai ? { skip: F.ai.skip, late: F.ai.late, gal: F.ai.gal } : null,
@@ -4040,8 +4150,11 @@
       for (const i of s.marks) F.mark[i] = 1;
       F.digP.fill(0);
       for (const [i, v] of s.dig) F.digP[i] = v;
-      F.tier = s.tier;
-      F.research = s.research;
+      if (s.tech) {
+        for (const id of s.tech) if (TECH[id]) F.tech[id] = true;
+        for (const id in s.tprog || {}) if (TECH[id] && !F.tech[id]) F.tprog[id] = s.tprog[id];
+        F.project = s.project && TECH[s.project] && !F.tech[s.project] ? s.project : null;
+      } else grantTech(F, techForTier(s.tier || 1)); // a save from before the tree: the tier it had unlocked these
       for (const r of s.rooms) {
         F.nextId = r.id;
         const room = addRoom(F, r.type, r.c, r.r, r.b == null ? 1 : r.b);
@@ -4104,7 +4217,7 @@
   WG.brinkhold = {
     C, GW, SKY, ROCK, GH, N, GAP, WORLD_W, GROUND_Y, BOTTOM_Y, GRAV,
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
-    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TIERS, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
+    ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,

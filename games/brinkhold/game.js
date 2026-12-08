@@ -2951,17 +2951,17 @@ WorkGames.registerGame('brinkhold', {
         const eta = Math.ceil(B.blimpEta(M, b));
         if (b.owner === 1) {
           const flak = F.rooms.filter((r) => r.type === 'flak' && r.built && r.eff > 0).length;
-          out.push({ lvl: 'bad', text: `Enemy blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is leaving'}, ${b.cargo.length} aboard. ${flak ? `${flak} flak gun${flak > 1 ? 's' : ''} ready.` : F.tier >= 2 ? 'No flak: build Flak Points on the cliff face.' : 'Keep soldiers at the Barracks.'}` });
+          out.push({ lvl: 'bad', text: `Enemy blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is leaving'}, ${b.cargo.length} aboard. ${flak ? `${flak} flak gun${flak > 1 ? 's' : ''} ready.` : B.unlocked(F, 'flak') ? 'No flak: build Flak Points on the cliff face.' : 'Keep soldiers at the Barracks.'}` });
         } else out.push({ lvl: 'info', text: `Your blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is heading home'}.` });
       }
       const digging = M.sides[1].raid.filter((rd) => rd.owner === 0).length;
       if (digging) out.push({ lvl: 'info', text: `${digging} of your raider${digging > 1 ? 's are' : ' is'} in their hold. No orders: they dig down and go for crew and the most valuable rooms.` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
       if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
-      const T = B.TIERS;
-      if (F.tier < T.length - 1) {
-        if (!n('lab')) out.push({ lvl: 'info', text: `Research tier ${F.tier}. Build a Research Lab to unlock tier ${F.tier + 1} rooms and guns.` });
-        else out.push({ lvl: 'info', text: `Research tier ${F.tier}: ${Math.floor(F.research)} of ${T[F.tier + 1]} towards tier ${F.tier + 1}${F.tier >= 2 ? ' (labs burn crystal now)' : ''}.` });
+      if (Object.keys(B.TECH).some((id) => !F.tech[id])) {
+        const node = F.project && B.TECH[F.project];
+        if (!n('lab') && !n('institute')) out.push({ lvl: 'info', text: 'Build a Research Lab (Industry) to unlock new rooms and guns. R shows the research tree.' });
+        else if (node) out.push({ lvl: 'info', text: `Researching ${node.name}: ${Math.floor(((F.tprog[node.id] || 0) / node.cost) * 100)}%${node.crystal ? ' (burns crystal)' : ''}. R opens the tree to pick something else.` });
       }
       if (F.crack && F.crack.some((v) => v > 0)) out.push({ lvl: 'bad', text: 'A ceiling is cracking! Prop it with a Support Beam (Structure) before it caves in.' });
       if (F.marks.some((i) => F.unsafe && F.unsafe[i])) out.push({ lvl: 'warn', text: 'Some marked rock is too wide to dig safely. Add Support Beams: rock ceilings only hold two cells from a beam or wall.' });
@@ -3143,7 +3143,7 @@ WorkGames.registerGame('brinkhold', {
             ),
           ),
         );
-        parts.push(h('p', { class: 'bh-small' }, `A blimp carries up to ${B.BLIMP.cap} soldiers from the Barracks to the other clifftop (about a minute), where they rope down and dig for the hold. It costs ${costText(B.BLIMP.cost)} and needs tier ${B.BLIMP.tier} and the ceasefire over. Their flak can shoot it down with everyone aboard. Raiders get no orders: they dig in and fight. Soldiers who leave on the blimp are replaced from your workers up to the garrison you set, and each replacement costs a kit.`));
+        parts.push(h('p', { class: 'bh-small' }, `A blimp carries up to ${B.BLIMP.cap} soldiers from the Barracks to the other clifftop (about a minute), where they rope down and dig for the hold. It costs ${costText(B.BLIMP.cost)} and needs the ${B.TECH[B.BLIMP.tech].name} research and the ceasefire over. Their flak can shoot it down with everyone aboard. Raiders get no orders: they dig in and fight. Soldiers who leave on the blimp are replaced from your workers up to the garrison you set, and each replacement costs a kit.`));
       }
       if (s.out) {
         for (const k in s.out) {
@@ -3318,7 +3318,7 @@ WorkGames.registerGame('brinkhold', {
         const b = palBtns[type];
         if (!b) continue;
         b.classList.toggle('is-poor', !canAfford(F, type));
-        b.classList.toggle('is-locked', (ROOMS[type].tier || 1) > F.tier);
+        b.classList.toggle('is-locked', !B.unlocked(F, type));
       }
     }
     function renderHud() {
@@ -3411,6 +3411,7 @@ WorkGames.registerGame('brinkhold', {
         h('p', {}, s.text),
         h('p', { class: 'bh-facts' }, effectLine(type)),
         h('p', { class: 'bh-facts' }, `${specLine(type)} · ${mountLine(type)}`),
+        ...(M && !B.unlocked(F0(), type) ? [h('p', { class: 'bh-tip__lock' }, `${B.needsText(type)}. R opens the research tree.`)] : []),
       );
       tip.hidden = false;
       const r = el.getBoundingClientRect();
@@ -3810,7 +3811,7 @@ WorkGames.registerGame('brinkhold', {
       { signal },
     );
 
-    const researchOpen = () => overlay.visible && !!overlay.el.querySelector('.bh-tiers');
+    const researchOpen = () => overlay.visible && !!overlay.el.querySelector('.bh-tree');
     const keys = kit.keyboard(signal, (e) => {
       if (!M) return;
       if (overlay.visible) {
@@ -3852,8 +3853,16 @@ WorkGames.registerGame('brinkhold', {
       for (const e of ev) {
         const F = e.side != null ? M.sides[e.side] : null;
         switch (e.t) {
-          case 'tier':
-            if (e.side === 0) toast(`Research tier ${e.tier} reached: new rooms and guns unlocked.`, 3600);
+          case 'tech':
+            if (e.side === 0) {
+              const node = B.TECH[e.id];
+              const next = ev.find((x) => x.t === 'techPick' && x.side === 0);
+              toast(`Research done: ${node.name}.${node.unlocks.length ? ` ${node.unlocks.map(typeName).join(', ')} unlocked.` : ''}${next ? ` Labs move on to ${B.TECH[next.id].name}.` : ' Open the tree (R) to pick the next one.'}`, 4200);
+            }
+            break;
+          case 'techPick':
+            // A node finishing says this itself; this is the labs picking their first job, or the next one after a gap.
+            if (e.side === 0 && !ev.some((x) => x.t === 'tech' && x.side === 0)) toast(`Labs started on ${B.TECH[e.id].name}. R opens the research tree.`, 3000);
             break;
           case 'cracking':
             if (e.side === 0) toast('A ceiling is cracking: prop it with a beam!', 3000);
@@ -4138,40 +4147,91 @@ WorkGames.registerGame('brinkhold', {
         toast('Structure view: green ceilings hold, orange ones will crack in a minute, red × marks a dig that is too wide. A beam only holds a ceiling when it stands on rock, a room or another beam.', 4200);
       }
     }
-    /** Tier progress and what each tier unlocks. */
+    /** A room's or fixture's name (a node can unlock either). */
+    function typeName(t) {
+      return (ROOMS[t] || B.FIX[t]).name;
+    }
+    /** The research tree: a section per branch, a card per node. Click an open node to point the labs at it. The sim is paused while this is open, so it only redraws on a click. */
     function showResearch() {
       if (!M) return;
+      for (const el of ui.querySelectorAll(':scope > .kit-toast')) el.remove(); // a toast left over would sit on the title
       const F = F0();
-      const labs = F.rooms.filter((r) => ROOMS[r.type].research && r.built !== 0); // labs and institutes
-      let rate = 0;
-      for (const r of labs) if (r.status === 'researching') rate += ROOMS[r.type].research * (r.eff || 0);
-      const list = h('div', { class: 'bh-tiers' });
-      for (const t of [1, 2, 3]) {
-        const have = F.tier >= t;
-        const next = F.tier + 1 === t;
-        const need = B.TIERS[t];
-        const names = Object.keys(ROOMS)
-          .filter((k) => k !== 'core' && (ROOMS[k].tier || 1) === t && ROOMS[k].cat)
-          .map((k) => ROOMS[k].name);
-        const frac = have ? 1 : next ? clamp(F.research / need, 0, 1) : 0;
-        let note = have ? 'Unlocked' : next ? `${Math.floor(F.research)} / ${need} research` : `Needs tier ${t - 1} first`;
-        if (next) note += !labs.length ? ' · build a Research Lab' : rate > 0 ? ` · about ${Math.ceil((need - F.research) / rate / 60)} min at ${fmt1(rate)}/s` : ' · the lab is stalled (crew, power or crystal)';
-        list.append(
-          h(
-            'div',
-            { class: `bh-tier${have ? ' is-done' : next ? ' is-next' : ''}` },
-            h('div', { class: 'bh-tier__head' }, h('b', {}, `Tier ${t}`), h('span', {}, note)),
-            h('div', { class: 'bh-tier__bar' }, h('i', { style: `width:${Math.round(frac * 100)}%` })),
-            h('p', {}, names.join(', ')),
-          ),
-        );
+      const ids = Object.keys(B.TECH);
+      const nameOf = (id) => B.TECH[id].name;
+      const now = h('p', { class: 'bh-tree__now' });
+      let refused = ''; // what a click on a locked node said, shown until the next click
+      const cards = {};
+      const tree = h('div', { class: 'bh-tree' }, now);
+      for (const bid in B.BRANCHES) {
+        const mine = ids.filter((id) => B.TECH[id].branch === bid).sort((a, b) => B.techDepth(a) - B.techDepth(b));
+        if (!mine.length) continue;
+        const row = h('div', { class: 'bh-tree__row' });
+        for (const id of mine) {
+          const n = B.TECH[id];
+          const bar = h('i');
+          const state = h('span', { class: 'bh-node__state' });
+          const card = h(
+            'button',
+            { type: 'button', class: 'bh-node', 'data-id': id, onclick: () => choose(id) },
+            h('span', { class: 'bh-node__head' }, h('b', {}, n.name), h('span', { class: 'bh-node__cost' }, `${n.cost} RP${n.crystal ? ' + crystal' : ''}`)),
+            n.unlocks.length ? h('span', { class: 'bh-node__unlocks' }, `Unlocks ${n.unlocks.map(typeName).join(', ')}`) : null,
+            h('span', { class: 'bh-node__text' }, n.text),
+            h('span', { class: 'bh-node__bar' }, bar),
+            state,
+          );
+          cards[id] = { card, bar, state };
+          row.append(card);
+        }
+        tree.append(h('section', { class: 'bh-branch', style: `--bc:${B.BRANCHES[bid].colour}` }, h('h3', {}, B.BRANCHES[bid].name), row));
       }
+      function choose(id) {
+        refused = '';
+        if (!B.setProject(F, id) && !F.tech[id]) refused = `${nameOf(id)} needs ${B.TECH[id].needs.filter((n) => !F.tech[n]).map(nameOf).join(' and ')} first.`;
+        update();
+      }
+      function update() {
+        const labs = F.rooms.filter((r) => ROOMS[r.type].research && r.built !== 0); // labs and institutes
+        let rate = 0;
+        for (const r of labs) if (r.status === 'researching') rate += ROOMS[r.type].research * (r.eff || 0) * F.income;
+        const stall = !labs.length ? '' : rate > 0 ? '' : labs.some((r) => r.status === 'needs crystal') ? 'the labs need crystal' : 'the labs are stalled (crew or power)';
+        for (const id of ids) {
+          const n = B.TECH[id];
+          const c = cards[id];
+          const have = !!F.tech[id];
+          const open = B.techAvail(F, id);
+          const active = F.project === id && !have;
+          const banked = have ? n.cost : Math.min(F.tprog[id] || 0, n.cost);
+          c.card.classList.toggle('is-done', have);
+          c.card.classList.toggle('is-open', open && !active);
+          c.card.classList.toggle('is-active', active);
+          c.card.classList.toggle('is-locked', !have && !open);
+          // Two or more steps from anything open: shown small, so a big tree stays short to scroll.
+          c.card.classList.toggle('is-far', !have && !open && n.needs.some((m) => !F.tech[m] && !B.techAvail(F, m)));
+          c.card.setAttribute('aria-disabled', String(have || !open));
+          c.bar.style.width = `${Math.round((banked / n.cost) * 100)}%`;
+          let txt;
+          if (have) txt = 'Done';
+          else if (!open) txt = `Needs ${n.needs.filter((m) => !F.tech[m]).map(nameOf).join(' and ')}`;
+          else if (active) txt = `${labs.length ? 'Researching' : 'Chosen'} · ${Math.floor(banked)} of ${n.cost}${rate > 0 ? ` · about ${Math.max(1, Math.ceil((n.cost - banked) / rate / 60))} min at ${fmt1(rate)}/s` : stall ? ` · ${stall}` : ''}`;
+          else txt = banked > 0 ? `Click to resume · ${Math.floor(banked)} of ${n.cost} banked` : 'Click to research';
+          if (c.state.textContent !== txt) c.state.textContent = txt;
+        }
+        const cur = F.project && B.TECH[F.project];
+        let msg;
+        if (!labs.length) msg = `Build a Research Lab (Industry) to start. ${cur ? `${cur.name} is chosen and waits for it.` : 'Pick a node below.'}`;
+        else if (cur) msg = `The labs are working on ${cur.name}.${stall ? ` Stalled: ${stall}.` : ''} Click an open node to switch; progress on the others is kept.`;
+        else msg = done === ids.length ? 'Everything is researched.' : 'Nothing is being researched: click an open node.';
+        now.textContent = refused || msg;
+        now.classList.toggle('is-warn', !!refused);
+      }
+      const done = ids.filter((id) => F.tech[id]).length; // nothing finishes while this is open: the sim is paused
       overlay.show({
         kicker: 'Research',
-        title: `Tier ${F.tier} of 3`,
-        content: list,
+        title: `${done} of ${ids.length} researched`,
+        content: tree,
         buttons: [{ label: 'Back to the siege', primary: true, onClick: () => overlay.hide() }],
       });
+      update();
     }
     function helpList() {
       return h(
@@ -4182,7 +4242,7 @@ WorkGames.registerGame('brinkhold', {
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
         h('li', {}, h('b', {}, 'Structure: '), 'a rock ceiling holds two cells either side of a wall or a Support Beam. Dig wider and it cracks, then caves in after a minute. Beams can stand behind rooms, so a room needs no gap for them (ladders still need their own column). Reinforcement plates rock: it soaks fire and stretches the span, but rusts near the chasm and needs mending. Their guns can bring your halls down too.'),
-        h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs unlock heavier rooms and guns in tiers.'),
+        h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs work through a tree of branches (R): click a node to point the labs at it. Nodes unlock rooms, guns and blimps, and some need two others first.'),
         h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Grapple Arms catch wreckage rising from the valley: small pieces on their own, rare ones when you click them.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
         h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, G for structure view, R for research, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
@@ -4353,7 +4413,7 @@ WorkGames.registerGame('brinkhold', {
       t.setTransform(k, 0, 0, k, (104 - (s.w * C + extra) * k) / 2 + 2, (72 - s.h * C * k) / 2 + (type === 'grapple' ? 4 : 0));
       art(t, type, 0, 0, s.w * C, s.h * C, { t: 0.4, lit: 1, ang: -0.35, recoil: 0, charge: 0.7, loaded: true, hook: null });
       const b = h('button', { type: 'button', class: 'bh-pal', 'aria-pressed': 'false', 'data-type': type, onclick: () => chooseBuild(type) }, icon, h('span', { class: 'bh-pal__name' }, s.name), h('span', { class: 'bh-pal__cost' }, costNodes(s.cost)));
-      if ((s.tier || 1) > 1) b.dataset.tier = String(s.tier);
+      if (B.TECH_OF[type]) b.dataset.tech = B.TECH_OF[type];
       b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && showTip(b, type), { signal });
       b.addEventListener('pointerleave', hideTip, { signal });
       palBtns[type] = b;
