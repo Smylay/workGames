@@ -1651,8 +1651,10 @@
       }
       if (!planStands(F, p).length) {
         p.status = 'unreachable';
+        if (p.unreach == null) p.unreach = M.time; // since when: the AI gives up on a prop nobody can reach
         continue;
       }
+      p.unreach = null;
       const urgent = p.type === 'beam' && beamUrgent(F, p);
       const base = urgent ? 900 : p.type === 'beam' ? 700 : p.type === 'ladder' ? 660 : p.rebuild ? 640 : 600 - Math.min(60, k * 2);
       const need = planNeeds(p);
@@ -3428,6 +3430,9 @@
       if (rows.length > 3) return false;
     }
     if (!rows.length) return false;
+    // A prop in a pocket the crew cannot get to would never be built, and a dig waiting on it would stay unsafe. Ask the way
+    // the task builder does: the foot of the column needs somewhere to stand (open upper rows are not floor, so no walk distance).
+    if (!planStands(F, { type: 'beam', c, r: rows[rows.length - 1] }).length) return false;
     let ok = false;
     for (let k = rows.length - 1; k >= 0; k--) {
       if (!placePlan(M, F, 'beam', c, rows[k], { first: true }).ok) break;
@@ -3486,6 +3491,15 @@
         const r = s.h === 2 ? g : g + 1;
         const extra = [];
         for (let x = E + 1; x < c; x++) extra.push([x, g + 1]);
+        // A face room still on the drawing board is reached along the walkway out to it. A second room
+        // may not be planned across that walkway, or the first (a condenser, say) is cut off behind it.
+        const path = new Set();
+        for (const p of F.plans) {
+          if (isFix(p.type) || ROOMS[p.type].mount !== 'face' || (p.r !== g && p.r !== g + 1)) continue;
+          for (let x = E + 1; x < p.c; x++) path.add(idx(x, g + 1));
+        }
+        // The same goes the other way round: a room whose walkway runs under a blueprint that is not built yet waits for it.
+        if ([...footprint(type, c, r), ...extra.map(([x, y]) => idx(x, y))].some((i) => path.has(i) || (F.planAt[i] && !isFix(planById(F, F.planAt[i]).type)))) continue;
         // A beam at the gallery's end holds up the rock over the room.
         const beams = F.fix[idx(E, g + 1)] === BEAM ? [] : [[E, g + 1], [E, g]];
         consider(c, r, extra, k * 1.5 + (weapon ? 0 : 2), beams);
@@ -3855,6 +3869,11 @@
       cancelPlan(F, p);
       ai.skip[p.type] = M.time + 60;
     }
+    // A prop the crew cannot reach never gets built, and the dig it was meant to secure never ends.
+    // Drop it so aiShore plans another where they can stand.
+    for (const p of [...F.plans]) {
+      if (p.type === 'beam' && p.prog === 0 && p.unreach != null && M.time - p.unreach > 60) cancelPlan(F, p);
+    }
     ai.exps = (ai.exps || []).filter((e) => M.time - e.at < 240 && e.cells.some((i) => isRockK(F.kind[i])));
     ai.exp = ai.exps.length >= 3 ? ai.exps[0] : null;
     let roomPlans = 0;
@@ -4219,7 +4238,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
