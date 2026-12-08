@@ -1206,6 +1206,10 @@
 }
 
 /* Two steps or more from an open node: name, cost and what it opens, without the blurb or bar. */
+.bh-node.is-far {
+  align-self: start;
+}
+
 .bh-node.is-far .bh-node__text,
 .bh-node.is-far .bh-node__bar {
   display: none;
