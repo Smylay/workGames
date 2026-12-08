@@ -104,7 +104,7 @@
     howitzer: { name: 'Howitzer', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 240, armour: 4, crew: 2, power: 3, reload: 8, mag: { shells: 16 }, ammo: { shells: 4 }, shot: 'heavy', dmg: 75, splash: 0.45, rockMul: 1.5, spread: 0.022, speed: 470, cost: { alloy: 160 }, work: 30, text: 'Heavy shells that smash a room and its neighbours. 4 shells a shot.' },
     missile: { name: 'Missile Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 18, salvo: 2, mag: { missiles: 4 }, ammo: { missiles: 1 }, shot: 'missile', dmg: 60, pen: 2, spread: 0.006, speed: 430, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'Guided missiles that punch through two cells. Rarely miss.' },
     breaker: { name: 'Rock Breaker', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 4, reload: 12, mag: { shells: 24 }, ammo: { shells: 6 }, shot: 'breaker', dmg: 45, splash: 0.8, radius: 2, rockMul: 5, spread: 0.018, speed: 430, cost: { alloy: 220, crystal: 6 }, work: 34, text: 'A siege mortar that shatters rock and beams: bring their halls down on them.' },
-    twincannon: { name: 'Twin Autocannon', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 150, armour: 2, crew: 1, power: 2, reload: 2.2, salvo: 2, mag: { shells: 20 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.03, speed: 560, cost: { alloy: 100 }, work: 20, text: 'Two barrels on one mount: a pair of shells a burst, nearly twice an Autocannon’s fire for twice the price. It burns through shells.' },
+    twincannon: { name: 'Twin Cannon', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 150, armour: 2, crew: 1, power: 2, reload: 2.2, salvo: 2, mag: { shells: 20 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.03, speed: 560, cost: { alloy: 100 }, work: 20, text: 'Two barrels on one mount: a pair of shells a burst, nearly twice an Autocannon’s fire for twice the price. It burns through shells.' },
     mortar: { name: 'Lob Mortar', cat: 'weapons', w: 1, h: 1, mount: 'face', hp: 120, armour: 2, crew: 1, power: 1, reload: 5, mag: { shells: 10 }, ammo: { shells: 2 }, shot: 'heavy', dmg: 38, splash: 0.5, rockMul: 1.2, spread: 0.032, speed: 300, indirect: true, cost: { alloy: 90 }, work: 18, text: 'Lobs light shells in a high arc. It fires indirectly: armour plate or rock over its muzzle does not silence it, as it does a gun.' },
     cluster: { name: 'Cluster Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 14, mag: { missiles: 3 }, ammo: { missiles: 1 }, shot: 'cluster', dmg: 24, splash: 0.35, bomblets: 7, scatter: 80, spread: 0.012, speed: 380, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'A missile that bursts over the target into seven bomblets. Flak that catches it before the burst stops all seven.' },
     buster: { name: 'Bunker Buster', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 280, armour: 5, crew: 2, power: 5, reload: 16, mag: { shells: 20 }, ammo: { shells: 8 }, shot: 'buster', dmg: 110, splash: 0.5, rockMul: 2.5, depth: 5, spread: 0.016, speed: 420, cost: { alloy: 280, crystal: 8 }, work: 36, text: 'A shell that burrows up to five cells into the rock, then goes off: deep halls and cores that other guns only dent. It stops early on a room or an open hall.' },
@@ -3709,21 +3709,23 @@
     return unlocked(F, type === 'plateCore' ? 'plate' : type === 'reinf' ? 'reinforce' : type);
   }
   const WEAPONS = ['autocannon', 'twincannon', 'mortar', 'howitzer', 'missile', 'cluster', 'breaker', 'buster', 'lance', 'railgun'];
-  /** The best gun this hold can build now. */
-  function gunType(M, F, cnt, k) {
+  /** The best gun this hold can build now; `ok(type)` says whether the AI may try it (not skipped, not already refused this pass). */
+  function gunType(M, F, cnt, k, ok) {
     const cr = F.totals.crystal || 0;
-    if (cr >= 14 && unlocked(F, 'railgun') && cnt('railgun') <= cnt('lance')) return 'railgun';
-    if (cr >= 10 && unlocked(F, 'lance') && (cnt('lance') < cnt('breaker') || k % 3 === 2)) return 'lance';
-    if (cr >= 8 && unlocked(F, 'buster') && cnt('buster') < cnt('breaker')) return 'buster';
-    if (cr >= 6 && unlocked(F, 'breaker')) return 'breaker';
+    const can = (type) => unlocked(F, type) && (!ok || ok(type));
+    // The dear guns are not the first two: a hold saving 320 alloy for a rail gun builds nothing else meanwhile.
+    if (cr >= 14 && k >= 2 && can('railgun') && cnt('railgun') <= cnt('lance')) return 'railgun';
+    if (cr >= 10 && can('lance') && (cnt('lance') < cnt('breaker') || k % 3 === 2)) return 'lance';
+    if (cr >= 8 && can('buster') && cnt('buster') < cnt('breaker')) return 'buster';
+    if (cr >= 6 && can('breaker')) return 'breaker';
     // Heavy guns only once there is the industry to pay for them; a few cheap ones in the meantime.
     if (cnt('foundry') >= 3 && unlocked(F, 'howitzer')) {
-      if (cr >= 3 && unlocked(F, 'cluster') && cnt('missilefab') && cnt('cluster') < cnt('missile')) return 'cluster';
-      if (cr >= 3 && unlocked(F, 'missile') && cnt('missilefab') && cnt('missile') < cnt('howitzer') / 2) return 'missile';
-      if (unlocked(F, 'mortar') && cnt('mortar') < cnt('howitzer') / 2) return 'mortar';
-      return 'howitzer';
+      if (cr >= 3 && can('cluster') && cnt('missilefab') && cnt('cluster') < cnt('missile')) return 'cluster';
+      if (cr >= 3 && can('missile') && cnt('missilefab') && cnt('missile') < cnt('howitzer') / 2) return 'missile';
+      if (can('mortar') && cnt('mortar') < cnt('howitzer') / 2) return 'mortar';
+      if (can('howitzer')) return 'howitzer';
     }
-    return unlocked(F, 'twincannon') && cnt('twincannon') < cnt('autocannon') ? 'twincannon' : 'autocannon';
+    return can('twincannon') && cnt('twincannon') < cnt('autocannon') ? 'twincannon' : 'autocannon';
   }
   function aiWant(M, F, not) {
     const n = aiCounts(F);
@@ -3770,7 +3772,7 @@
       let armed = 0;
       for (const type of WEAPONS) armed += cnt(type);
       if (armed < 2) {
-        const g0 = gunType(M, F, cnt, armed);
+        const g0 = gunType(M, F, cnt, armed, ok);
         if (ok(g0)) return g0;
       }
     }
@@ -3798,7 +3800,7 @@
     const gunsWant = warT < -240 ? 0 : Math.min(14, 2 + Math.max(0, Math.floor(warT / 200)));
     if (guns < gunsWant) {
       if (!cnt('shellworks') && ok('shellworks')) return 'shellworks';
-      const g = gunType(M, F, cnt, guns);
+      const g = gunType(M, F, cnt, guns, ok);
       if (ok(g)) return g;
     }
     const threat = aiThreat(M, F, cnt);
@@ -3866,7 +3868,7 @@
     const plates = platesNearCore(F);
     if (plates < 2 && !skip('plateCore')) return 'plateCore';
     if (!cnt('shellworks') && !skip('shellworks')) return 'shellworks';
-    const gun = gunType(M, F, cnt, ours);
+    const gun = gunType(M, F, cnt, ours, (t) => !skip(t));
     if (!ours && !skip(gun)) return gun;
     if (plates < Math.min(CORE_COVER.length, 2 + guns + heavy) && !skip('plateCore')) return 'plateCore';
     if (ours < Math.min(4, guns + 1) && !skip(gun)) return gun;
@@ -4295,7 +4297,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, gunType, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

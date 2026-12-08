@@ -1,5 +1,5 @@
 // Brinkhold's five newer weapons, headless in Node. Each has one rule the older guns lack, and a check that fails with it taken out:
-//   Twin Autocannon: two shells a burst (the salvo path), so it out-fires an Autocannon.
+//   Twin Cannon: two shells a burst (the salvo path), so it out-fires an Autocannon.
 //   Lob Mortar: indirect fire. A gun with no exposed side is "blocked"; a mortar fires anyway.
 //   Cluster Rack: bursts in the air into bomblets, so flak that gets it first stops all of them.
 //   Bunker Buster: burrows into rock and goes off at depth, so a room four cells in takes the blast.
@@ -89,7 +89,7 @@ function buried(A, type, depth) {
   check(B.TECH.mortars.needs.includes('howitzers') && B.TECH.bunkerbusters.needs.includes('siege') && B.TECH.clusters.needs.includes('guidance') && B.TECH.railguns.needs.includes('ionics'), 'the new nodes should hang off the guns they extend');
 }
 
-// ---- Twin Autocannon: a pair of shells a burst, so it out-fires an Autocannon
+// ---- Twin Cannon: a pair of shells a burst, so it out-fires an Autocannon
 {
   const rate = (type) => {
     const { M, F, A } = arena();
@@ -103,7 +103,7 @@ function buried(A, type, depth) {
   const one = rate('autocannon');
   const two = rate('twincannon');
   check(one >= 4, `the Autocannon should be firing (${one} shots)`);
-  check(two >= one * 1.5, `a Twin Autocannon should fire about twice as many shells as an Autocannon (${two} against ${one})`);
+  check(two >= one * 1.5, `a Twin Cannon should fire about twice as many shells as an Autocannon (${two} against ${one})`);
 }
 
 // ---- Lob Mortar: indirect fire
@@ -192,6 +192,39 @@ function buried(A, type, depth) {
   const types = new Set();
   for (const F of M.sides) for (const r of F.rooms) types.add(r.type);
   console.log(`[brinkhold-weapons] the AI had these guns standing at 40 minutes: ${[...types].filter((t) => B.ROOMS[t].cat === 'weapons').join(', ')}`);
+}
+
+// ---- the AI's gun choice: the dear guns are not its first two, and a gun it may not try gives way to the next
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [0], ceasefire: 0 });
+  const F = M.sides[0];
+  B.grantTech(F, 'all');
+  F.totals.crystal = 30;
+  const none = () => 0;
+  check(B.gunType(M, F, none, 0) === 'breaker', `the first gun should be a Breaker, not a dearer one (${B.gunType(M, F, none, 0)})`);
+  check(B.gunType(M, F, none, 1) === 'breaker', `the second gun should be a Breaker too (${B.gunType(M, F, none, 1)})`);
+  check(B.gunType(M, F, none, 3) === 'railgun', `with crystal to spare the AI should reach a Rail Gun later (${B.gunType(M, F, none, 3)})`);
+  const refuse = new Set(['breaker', 'railgun', 'lance', 'buster']);
+  const g = B.gunType(M, F, none, 3, (type) => !refuse.has(type));
+  check(!refuse.has(g) && B.ROOMS[g].cat === 'weapons', `with the dear guns refused it should still pick a gun (${g})`);
+  check(B.gunType(M, F, none, 0, (type) => type !== 'breaker') !== 'breaker', 'a Breaker the AI may not try should give way to another gun');
+}
+// ...and through the whole AI: a hold that cannot afford a Rail Gun still builds a gun, rather than saving for one for ever.
+{
+  const M = B.createMatch({ seed: 7, diff: 'normal', ai: [0], ceasefire: 0 });
+  const F = M.sides[0];
+  const core = F.byId.get(F.coreId);
+  core.inv = { water: 400, food: 400, ore: 0, alloy: 200, shells: 60, missiles: 0, crystal: 30 };
+  B.grantTech(F, 'all');
+  let guns = 0;
+  for (let s = 0; s < 660 && !guns; s++) {
+    core.inv.alloy = 200; // enough for a Breaker, not for a Rail Gun
+    run(M, 1);
+    guns = F.rooms.concat(F.plans).filter((x) => B.ROOMS[x.type] && B.ROOMS[x.type].cat === 'weapons').length;
+  }
+  check(guns > 0, 'a hold with 200 alloy should plan a gun inside eleven minutes, not save for a Rail Gun for ever');
+  const first = F.rooms.concat(F.plans).find((x) => B.ROOMS[x.type] && B.ROOMS[x.type].cat === 'weapons');
+  check(first.type !== 'railgun' && first.type !== 'buster', `the first gun should not be one of the dear ones (${first.type})`);
 }
 
 console.log('[brinkhold-weapons] ok');
