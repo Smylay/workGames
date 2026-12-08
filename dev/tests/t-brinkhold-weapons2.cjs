@@ -362,6 +362,11 @@ function fireOnce(M, F, gun, after) {
   check(B.exposedRoom(A2, gen2) && B.exposedRoom(A2, depot), 'setup: both rooms should be exposed');
   const emp = gunAt(m2.M, m2.F, 'emp');
   emp.target = null;
+  // The pick itself, not where the shell ends up (the cliff's rock turns a shell aimed low into one that lands on the generator
+  // anyway). Every other gun ranks a Lab above a generator, so choosing the generator can only come from the EMP's own rule.
+  const mark = B.resolveTarget(m2.M, m2.F, emp);
+  const genC = B.roomCentre(A2, gen2);
+  check(mark && mark.x === genC.x && mark.y === genC.y, 'an EMP Pod with no mark set should choose the generator over the lab as its mark');
   let hit = null;
   let wrong = null;
   for (let n = 0; n < 30 * 70; n++) {
