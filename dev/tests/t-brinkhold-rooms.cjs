@@ -33,15 +33,13 @@ const NEW = ['barracks', 'hydro', 'fogcol', 'geoplant', 'reactor', 'vault', 'sme
   }
   const M = B.createMatch({ seed: 7, diff: 'normal', ai: [] });
   const F = M.sides[0];
-  const first = NEW.filter((t) => B.ROOMS[t].tier === 1);
-  check(['barracks', 'fogcol', 'vault', 'bulkhead'].every((t) => first.includes(t)), `a barracks, vault, fog column and bulkhead should be there from the start: ${first.join(', ')}`);
-  // Tier gating is the only thing hiding a room, and it says why.
+  // Research is the only thing hiding a room, and it says which node opens it. Every bunker room sits behind a node.
   for (const t of NEW) {
-    if (B.ROOMS[t].tier === 1) continue;
+    check(B.TECH_OF[t], `${t} should be opened by a research node`);
     const why = scan(F, t);
-    check(why.refused && /Needs research tier/.test(why.refused), `${t} at tier 1 should say it needs research, not: ${JSON.stringify(why)}`);
+    check(why.refused && /Needs research: /.test(why.refused), `${t} before its research should say so, not: ${JSON.stringify(why)}`);
   }
-  F.tier = 3;
+  B.grantTech(F, 'all');
   for (const t of NEW) {
     const why = scan(F, t);
     check(why.ok, `${t} should be placeable somewhere once research is done: ${JSON.stringify(why)}`);
@@ -87,7 +85,7 @@ function hold(rows, opts = {}) {
   const core = F.byId.get(F.coreId);
   // Stores are shared and the core holds 400 in all: start under that, or haulers have nowhere to put what the works make.
   core.inv = { water: 60, food: 60, ore: 0, alloy: 100, shells: 0, missiles: 0, crystal: 10, ...(opts.inv || {}) };
-  F.tier = opts.tier || 3;
+  B.grantTech(F, opts.tech || 'all');
   while (F.crew.length < (opts.crew || 8)) B.addCrew(F, core.c, core.r + 1); // more hands than the start gives, so a 3-crew reactor and its neighbours all get staffed
   const top = F.gal0 + 2 - rows; // the hall's floor row stays gal0 + 1, so it joins the first hall
   const c1 = F.shaft - 1;
@@ -194,18 +192,21 @@ const held = (F, k) => F.rooms.reduce((a, r) => a + (r.inv[k] || 0), 0);
 // research: an institute out-researches a lab by a wide margin, and burns crystal like one
 {
   const rate = (type) => {
-    const h = hold(2, { tier: 2, inv: { crystal: 40, water: 30, food: 30, alloy: 0 } });
+    const h = hold(2, { tech: Object.keys(B.TECH).filter((id) => B.TECH[id].legacy <= 2), inv: { crystal: 40, water: 30, food: 30, alloy: 0 } });
+    B.setProject(h.F, 'siege'); // a node that burns crystal
     put(h, type, 4);
     stepFor(h.M, 20);
-    const r0 = h.F.research;
+    // Points researched so far: the nodes done plus what is banked towards the one in hand (the project moves on when one completes).
+    const total = () => Object.keys(h.F.tech).reduce((n, id) => n + B.TECH[id].cost, 0) + Object.values(h.F.tprog).reduce((n, v) => n + v, 0);
+    const r0 = total();
     const c0 = held(h.F, 'crystal');
     stepFor(h.M, 120);
-    return { gain: (h.F.research - r0) / 120, crystal: c0 - held(h.F, 'crystal') };
+    return { gain: (total() - r0) / 120, crystal: c0 - held(h.F, 'crystal') };
   };
   const lab = rate('lab');
   const inst = rate('institute');
   check(lab.gain > 1 && inst.gain > 2.3 * lab.gain, `an institute should research at least 2.3 times a lab: ${inst.gain.toFixed(2)} vs ${lab.gain.toFixed(2)} a second`);
-  check(inst.crystal > 0, 'an institute at tier 2 should burn crystal');
+  check(inst.crystal > 0, 'an institute researching a crystal node should burn crystal');
 }
 
 // storage: a vault is a store the haulers know about; armour: a bulkhead is a wall, not a floor
@@ -226,7 +227,7 @@ const held = (F, k) => F.rooms.reduce((a, r) => a + (r.inv[k] || 0), 0);
 {
   const M = B.createMatch({ seed: 7, diff: 'easy', ai: [], ceasefire: 99999 });
   const F = M.sides[0];
-  F.tier = 3;
+  B.grantTech(F, 'all');
   const R = F.gal0 + 4;
   for (let r = R; r < R + 3; r++) F.kind[idx(3, r)] = B.OPEN; // a pocket deep in the rock
   const pocket = B.checkPlace(F, 'fogcol', 3, R);
@@ -252,7 +253,7 @@ for (const type of NEW) {
   const M = B.createMatch({ seed: 7, diff: 'easy', ai: [], ceasefire: 99999 });
   const F = M.sides[0];
   const core = F.byId.get(F.coreId);
-  F.tier = 3;
+  B.grantTech(F, 'all');
   core.inv.alloy = 380; // a saved-up player; the reactor costs 300
   core.inv.crystal = 10;
   const s = B.ROOMS[type];

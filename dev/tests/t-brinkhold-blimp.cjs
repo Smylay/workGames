@@ -26,7 +26,7 @@ function garrisoned(M, side, n) {
   const F = M.sides[side];
   const core = F.byId.get(F.coreId);
   core.inv = { water: 400, food: 400, ore: 0, alloy: 400, shells: 60, missiles: 0, crystal: 30 };
-  F.tier = 2;
+  B.grantTech(F, 'all');
   while (F.crew.length < 20) B.addCrew(F, core.c, core.r + 1);
   const g = F.gal0;
   for (let r = g; r <= g + 1; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idx(c, r)] = B.OPEN;
@@ -103,9 +103,9 @@ function armed(M, F, n) {
   const { M, A, D } = duel();
   check(B.whyNoRaid(M, A, 3) === '', `a garrisoned hold should be able to raid: ${B.whyNoRaid(M, A, 3)}`);
   check(B.boarders(A).length === 5, `five soldiers at the barracks should be able to board (${B.boarders(A).length})`);
-  A.tier = 1;
-  check(/tier/i.test(B.whyNoRaid(M, A, 3)), 'tier 1 holds should be told why they cannot');
-  A.tier = 2;
+  delete A.tech.airships;
+  check(/Airships/.test(B.whyNoRaid(M, A, 3)), 'a hold without the Airships research should be told why it cannot');
+  B.grantTech(A, 'airships');
   M.ceasefire = 30;
   check(/ceasefire/i.test(B.whyNoRaid(M, A, 3)), 'during the ceasefire there should be no raids');
   M.ceasefire = 0;

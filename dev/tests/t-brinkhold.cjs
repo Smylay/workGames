@@ -210,7 +210,7 @@ run(
     for (const cat of ['Structure', 'Life', 'Industry', 'Defence', 'Weapons']) {
       await page.locator('.bh-cat', { hasText: cat }).click();
       menu[cat] = await T(() =>
-        Array.from(document.querySelectorAll('.bh-pal')).map((b) => ({ type: b.dataset.type, tier: b.dataset.tier || null, locked: b.classList.contains('is-locked'), icon: !!b.querySelector('canvas') })),
+        Array.from(document.querySelectorAll('.bh-pal')).map((b) => ({ type: b.dataset.type, tech: b.dataset.tech || null, locked: b.classList.contains('is-locked'), icon: !!b.querySelector('canvas') })),
       );
     }
     const every = [].concat(...Object.values(menu));
@@ -222,9 +222,10 @@ run(
     check(['vault', 'smelter', 'armoury', 'institute'].every((t) => inCat('Industry', t)), 'Industry should hold the new industry rooms');
     check(inCat('Defence', 'bulkhead'), 'Defence should hold the bulkhead');
     const card = (t) => every.find((m) => m.type === t);
-    check(card('geoplant').tier === '2' && card('geoplant').locked, 'a tier 2 room should be marked T2 and locked at tier 1');
-    check(card('reactor').tier === '3' && card('reactor').locked, 'a tier 3 room should be marked T3 and locked at tier 1');
-    check(card('foundry').tier === null && !card('foundry').locked && !card('barracks').locked && !card('vault').locked, 'tier 1 rooms carry no mark and are not locked');
+    check(card('geoplant').tech === 'geoplants' && card('geoplant').locked, 'a room behind research should name its node and be locked at the start');
+    check(card('reactor').tech === 'reactors' && card('reactor').locked, 'a deep research room should name its node and be locked at the start');
+    check(card('barracks').tech === 'drill' && card('barracks').locked && card('vault').locked, 'the barracks and the vault now need research');
+    check(card('foundry').tech === null && !card('foundry').locked && !card('autocannon').locked, 'basic rooms carry no mark and are not locked');
     // Choosing a locked room and pointing at the hold says why it cannot go there.
     await page.locator('.bh-cat', { hasText: 'Life' }).click();
     await page.locator('.bh-pal[data-type="hydro"]').click();
@@ -237,7 +238,7 @@ run(
     await page.mouse.move(p.x, p.y);
     await sleep(150);
     const lockGhost = await T(() => window.__brinkhold.ghost);
-    check(lockGhost && !lockGhost.ok && /research tier 2/i.test(lockGhost.why || ''), `a tier 2 room at tier 1 should be refused for its tier: ${JSON.stringify(lockGhost)}`);
+    check(lockGhost && !lockGhost.ok && /Needs research: Hydroponics/.test(lockGhost.why || ''), `a room before its research should be refused for it: ${JSON.stringify(lockGhost)}`);
     await page.keyboard.press('Escape');
 
     // ---- floaters pile up at high speed: they merge instead of overprinting

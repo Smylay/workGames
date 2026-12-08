@@ -25,7 +25,7 @@ async function setup(page, T, tap) {
     M.ceasefire = 0;
     const F = M.sides[0];
     const idx = (c, r) => r * B.GW + c;
-    F.tier = 3;
+    B.grantTech(F, 'all');
     const core = F.byId.get(F.coreId);
     core.inv = { water: 300, food: 300, ore: 0, alloy: 400, shells: 60, missiles: 0, crystal: 0 };
     while (F.crew.length < 16) B.addCrew(F, core.c, core.r + 1);

@@ -23,7 +23,7 @@ function hold(opts = {}) {
   const F = M.sides[0];
   const core = F.byId.get(F.coreId);
   core.inv = { water: 150, food: 150, ore: 0, alloy: 200, shells: 24, missiles: 0, crystal: 0, ...(opts.inv || {}) };
-  F.tier = 3;
+  B.grantTech(F, 'all');
   while (F.crew.length < (opts.crew || 14)) B.addCrew(F, core.c, core.r + 1);
   const g = F.gal0;
   for (let r = g; r <= g + 1; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idx(c, r)] = B.OPEN;
@@ -113,7 +113,7 @@ const soldiers = (F) => F.crew.filter((c) => c.sol);
   const F = M.sides[0];
   const core = F.byId.get(F.coreId);
   core.inv = { water: 150, food: 150, ore: 60, alloy: 200, shells: 24, missiles: 0, crystal: 0 };
-  F.tier = 3;
+  B.grantTech(F, 'all');
   while (F.crew.length < 14) B.addCrew(F, core.c, core.r + 1);
   const g = F.gal0;
   for (let r = g; r <= g + 1; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idx(c, r)] = B.OPEN;
