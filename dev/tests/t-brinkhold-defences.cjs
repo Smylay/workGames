@@ -688,6 +688,75 @@ function flakRun(type, secs, feed, opts) {
   check(at(400) === 0, 'but not one 400 px out');
 }
 
+// ---- crew posts and aim: the two priority tables each defence is listed in (no rule test reaches them)
+//   POST_PRI: with too few hands, a defence is crewed before the works. TARGET_WEIGHT: a gun that picks its own mark prefers it
+//   to a lesser room. Both default to "last" and "3" when an entry is missing, which is why each room is pinned by what it changes.
+{
+  /** Our hold with three workers, two free posts, and `type` beside two foundries that also want hands. */
+  const posted = (type, foundries) => {
+    const M = B.createMatch({ seed: 9, diff: 'normal', ai: [], ceasefire: 0 });
+    const F = M.sides[0];
+    B.grantTech(F, 'all');
+    Object.assign(F.byId.get(F.coreId).inv, { water: 600, food: 600, alloy: 900, shells: 600, crystal: 80 });
+    const cc = F.shaft + 1;
+    for (let r = SKY; r <= F.gal0; r++) {
+      F.kind[idx(cc, r)] = B.OPEN;
+      F.rockHp[idx(cc, r)] = 0;
+      F.fix[idx(cc, r)] = B.LADDER;
+      F.fixHp[idx(cc, r)] = B.FIX.ladder.hp;
+    }
+    F.ver++;
+    F.structDirty = true;
+    F.walkDirty = true;
+    run(M, 1);
+    const s = B.ROOMS[type];
+    const room = type === 'shieldproj' ? B.addRoom(F, type, 10, F.gal0) : B.addRoom(F, type, F.landEdge - s.w, SKY - s.h);
+    const works = foundries ? [B.addRoom(F, 'foundry', 13, F.gal0), B.addRoom(F, 'foundry', 13, F.gal0 + 1)] : [];
+    for (const r of [room, ...works]) {
+      check(r, `setup: could not place the ${type} or a foundry`);
+      r.build = 0;
+      r.built = true;
+    }
+    while (F.crew.length > 2) F.crew.pop();
+    run(M, 25);
+    const at = (r) => F.crew.filter((c) => c.post === r.id).length;
+    return { own: at(room), works: works.reduce((n, r) => n + at(r), 0) };
+  };
+  for (const type of ['shieldproj', 'heavyflak', 'pointdef']) {
+    const alone = posted(type, false);
+    check(alone.own === B.ROOMS[type].crew, `setup: a ${type} on its own should be fully crewed (${alone.own} of ${B.ROOMS[type].crew})`);
+    const crowded = posted(type, true);
+    check(crowded.own === B.ROOMS[type].crew, `with two foundries wanting the same hands a ${type} should be crewed first (${crowded.own} of ${B.ROOMS[type].crew})`);
+    check(crowded.works < 2, `and the works should be the ones short (${crowded.works} of 2 posts filled)`);
+  }
+
+  /** A Fire Mortar of ours picks its own mark among the foe's exposed rooms; the foe has only these, plus its buried core. */
+  const aimed = (foeRooms) => {
+    const M = B.createMatch({ seed: 7, diff: 'normal', ai: [], ceasefire: 0 });
+    const F = M.sides[0];
+    const A = M.sides[1];
+    B.grantTech(F, 'all');
+    foeRooms.forEach(([type, where], i) => {
+      const s = B.ROOMS[type];
+      const r = where === 'top' ? B.addRoom(A, type, A.landEdge - s.w - i * 2, SKY - s.h) : B.addRoom(A, type, A.face[A.gal0 - SKY] - s.w, A.gal0);
+      check(r, `setup: could not place a ${type} on the foe`);
+      r.build = 0;
+      r.built = true;
+    });
+    const mortar = B.addRoom(F, 'incendiary', F.landEdge - 1, SKY - 1);
+    mortar.build = 0;
+    mortar.built = true;
+    B.resolveTarget(M, F, mortar);
+    const o = A.rooms.find((r) => r.id === mortar.seekTgt);
+    return o ? o.type : null;
+  };
+  check(aimed([['flak', 'top']]) === 'flak', 'setup: the mortar should pick the only exposed room');
+  check(aimed([['shieldproj', 'face']]) === 'shieldproj', 'setup: a projector at the cliff face is an exposed room');
+  check(aimed([['grapple', 'top'], ['pointdef', 'top']]) === 'pointdef', 'an unmarked gun should prefer a Point Defence to a Grapple Arm');
+  check(aimed([['flak', 'top'], ['heavyflak', 'top']]) === 'heavyflak', 'and a Heavy Flak to a Flak Point');
+  check(aimed([['flak', 'top'], ['shieldproj', 'face']]) === 'shieldproj', 'and a Shield Projector to a Flak Point');
+}
+
 // ---- the AI builds them against what it faces (the whole of aiThreat, not just the picker)
 //   The AI starts with three guns and two flak points. `M.warAt` is held at "now" so its target gun count stays at the floor;
 //   otherwise it spends the half hour on guns and never reaches this rule. Its stores are topped up so it is never waiting for alloy.
