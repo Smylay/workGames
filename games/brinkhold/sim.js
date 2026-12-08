@@ -3990,8 +3990,10 @@
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
-  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'reactivearmour', 'shields'];
-  const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id)));
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns'];
+  /** Nodes whose rooms the AI never builds (the plate and the projector are player-only until the turtle doctrine), so it never pays research for them. */
+  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields'];
+  const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   function aiCounts(F) {
     const n = {};
     for (const room of F.rooms) n[room.type] = (n[room.type] || 0) + 1;

@@ -650,6 +650,10 @@ function flakRun(type, secs, feed, opts) {
   // The AI's build lists never name the plate or the projector: both are player-only until the AI has a turtle doctrine.
   const named = new Set([...B.AI_SCRIPT.map((e) => e[0]), ...B.AI_LATE]);
   check(!named.has('reactiveplate') && !named.has('shieldproj'), 'the AI should not build a reactive plate or a projector');
+  // And it never pays research for them: the two nodes are out of its list, while the two flak nodes it does use are in.
+  check(!B.AI_TECH.includes('reactivearmour') && !B.AI_TECH.includes('shields'), 'the AI should not research the nodes of rooms it never builds (Reactive Armour, Ion Shields)');
+  check(B.AI_TECH.includes('pointguns') && B.AI_TECH.includes('flakbatteries'), 'but it should still research Point Guns and Flak Batteries');
+  check(!Object.values(B.TECH).some((t) => (t.needs || []).some((n) => n === 'reactivearmour' || n === 'shields')), 'and nothing hangs off those two nodes, so the AI loses no descendant by skipping them');
   // The AI cannot place a clad room at all (it armours rock with reinforcement), so a Reactive Plate is player-only, like the Armour Plate.
   {
     const MA = B.createMatch({ seed: 3, diff: 'normal', ai: [1] });
