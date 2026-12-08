@@ -104,6 +104,11 @@
     howitzer: { name: 'Howitzer', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 240, armour: 4, crew: 2, power: 3, reload: 8, mag: { shells: 16 }, ammo: { shells: 4 }, shot: 'heavy', dmg: 75, splash: 0.45, rockMul: 1.5, spread: 0.022, speed: 470, cost: { alloy: 160 }, work: 30, text: 'Heavy shells that smash a room and its neighbours. 4 shells a shot.' },
     missile: { name: 'Missile Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 18, salvo: 2, mag: { missiles: 4 }, ammo: { missiles: 1 }, shot: 'missile', dmg: 60, pen: 2, spread: 0.006, speed: 430, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'Guided missiles that punch through two cells. Rarely miss.' },
     breaker: { name: 'Rock Breaker', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 4, reload: 12, mag: { shells: 24 }, ammo: { shells: 6 }, shot: 'breaker', dmg: 45, splash: 0.8, radius: 2, rockMul: 5, spread: 0.018, speed: 430, cost: { alloy: 220, crystal: 6 }, work: 34, text: 'A siege mortar that shatters rock and beams: bring their halls down on them.' },
+    twincannon: { name: 'Twin Autocannon', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 150, armour: 2, crew: 1, power: 2, reload: 2.2, salvo: 2, mag: { shells: 20 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.03, speed: 560, cost: { alloy: 100 }, work: 20, text: 'Two barrels on one mount: a pair of shells a burst, nearly twice an Autocannon’s fire for twice the price. It burns through shells.' },
+    mortar: { name: 'Lob Mortar', cat: 'weapons', w: 1, h: 1, mount: 'face', hp: 120, armour: 2, crew: 1, power: 1, reload: 5, mag: { shells: 10 }, ammo: { shells: 2 }, shot: 'heavy', dmg: 38, splash: 0.5, rockMul: 1.2, spread: 0.032, speed: 300, indirect: true, cost: { alloy: 90 }, work: 18, text: 'Lobs light shells in a high arc. It fires indirectly: armour plate or rock over its muzzle does not silence it, as it does a gun.' },
+    cluster: { name: 'Cluster Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 14, mag: { missiles: 3 }, ammo: { missiles: 1 }, shot: 'cluster', dmg: 24, splash: 0.35, bomblets: 7, scatter: 80, spread: 0.012, speed: 380, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'A missile that bursts over the target into seven bomblets. Flak that catches it before the burst stops all seven.' },
+    buster: { name: 'Bunker Buster', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 280, armour: 5, crew: 2, power: 5, reload: 16, mag: { shells: 20 }, ammo: { shells: 8 }, shot: 'buster', dmg: 110, splash: 0.5, rockMul: 2.5, depth: 5, spread: 0.016, speed: 420, cost: { alloy: 280, crystal: 8 }, work: 36, text: 'A shell that burrows up to five cells into the rock, then goes off: deep halls and cores that other guns only dent. It stops early on a room or an open hall.' },
+    railgun: { name: 'Rail Gun', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 280, armour: 5, crew: 2, power: 12, reload: 13, shot: 'beam', dmg: 130, pen: 6, fall: 0.85, pierce: true, spread: 0.003, cost: { alloy: 320, crystal: 12 }, work: 40, text: 'A slug that ignores room armour and rock reinforcement, and loses little as it goes: six cells deep, no ammo, a lot of power. Reinforced cover will not stop it.' },
     lance: { name: 'Ion Lance', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 260, armour: 4, crew: 2, power: 14, reload: 11, shot: 'beam', dmg: 170, pen: 4, spread: 0.004, cost: { alloy: 260, crystal: 10 }, work: 38, text: 'A beam that burns through four cells. No ammo, but hungry for power.' },
   };
   // The bunker rooms: wider and taller than the first nineteen, so a hold has a few big halls and not only closets.
@@ -130,7 +135,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'autocannon', 'twincannon', 'mortar', 'howitzer', 'missile', 'cluster', 'breaker', 'buster', 'lance', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -165,6 +170,11 @@
     siege: { name: 'Siege Mortars', branch: 'ordnance', needs: ['howitzers', 'bracing'], cost: 250, crystal: true, legacy: 3, unlocks: ['breaker'], text: 'Mortars that shatter rock and beams. Research burns a little crystal.' },
     guidance: { name: 'Missile Guidance', branch: 'guided', needs: ['missilery'], cost: 150, legacy: 2, unlocks: ['missile'], text: 'Racks for guided missiles that punch through two cells.' },
     ionics: { name: 'Ionics', branch: 'guided', needs: ['guidance', 'reactors'], cost: 350, crystal: true, legacy: 3, unlocks: ['lance'], text: 'The Ion Lance: a beam through four cells, hungry for the power only a reactor gives. Research burns a little crystal.' },
+    twinguns: { name: 'Twin Mounts', branch: 'ordnance', needs: [], cost: 110, legacy: 4, unlocks: ['twincannon'], text: 'Paired barrels on one mount: a pair of shells a burst.' },
+    mortars: { name: 'Lob Mortars', branch: 'ordnance', needs: ['howitzers'], cost: 140, legacy: 4, unlocks: ['mortar'], text: 'Light mortars that fire in a high arc, so armour over the muzzle does not silence them.' },
+    bunkerbusters: { name: 'Bunker Busters', branch: 'ordnance', needs: ['siege'], cost: 300, crystal: true, legacy: 4, unlocks: ['buster'], text: 'Shells that burrow up to five cells into rock before they go off. Research burns a little crystal.' },
+    clusters: { name: 'Cluster Warheads', branch: 'guided', needs: ['guidance'], cost: 200, crystal: true, legacy: 4, unlocks: ['cluster'], text: 'Missiles that burst over the target into bomblets. Research burns a little crystal.' },
+    railguns: { name: 'Rail Guns', branch: 'guided', needs: ['ionics'], cost: 420, crystal: true, legacy: 4, unlocks: ['railgun'], text: 'A slug that ignores armour and reinforced rock, six cells deep. Research burns a little crystal.' },
     bulkheads: { name: 'Bulkheads', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 1, unlocks: ['bulkhead'], text: 'Tall armoured walls for where shells will land.' },
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     airships: { name: 'Airships', branch: 'raiding', needs: ['drill'], cost: 120, legacy: 2, effect: 'airships', text: 'Blimps that carry soldiers over the chasm to dig into the other hold.' },
@@ -1543,7 +1553,7 @@
     }
     return false;
   }
-  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, autocannon: 2.5, howitzer: 2.5, missile: 2.5, breaker: 2.5, lance: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
+  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, autocannon: 2.5, twincannon: 2.5, mortar: 2.5, howitzer: 2.5, missile: 2.5, cluster: 2.5, breaker: 2.5, buster: 2.5, lance: 2.5, railgun: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
 
   function buildTasks(M, F) {
     walkGraph(F);
@@ -2416,7 +2426,7 @@
     for (const room of F.rooms) {
       const s = ROOMS[room.type];
       room.eff = room.staff * (s.power ? F.power.ratio : 1);
-      if (s.mount === 'face' && !canSee(F, room)) room.eff = 0;
+      if (s.mount === 'face' && !s.indirect && !canSee(F, room)) room.eff = 0;
       if (room.snag) stallSnag(M, F, room, dt); // before the skip below: an idle arm never reaches grapple()
       if (room.eff <= 0 || !room.built) continue;
       if (s.out) {
@@ -2824,7 +2834,7 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { lance: 14, breaker: 13, howitzer: 12, missile: 11, autocannon: 8, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
   /**
    * Cells shells can fly through: the chasm and sky, plus dug-out or blasted cells joined to them.
    * Cached until the hold changes.
@@ -2944,7 +2954,7 @@
         room.status = M.ceasefire > 45 ? 'ceasefire' : 'no crew';
         continue;
       }
-      if (!canSee(F, room)) {
+      if (!s.indirect && !canSee(F, room)) {
         room.status = 'blocked';
         continue;
       }
@@ -3017,8 +3027,14 @@
       beam(M, F, foe, m, { x: tx, y: ty }, s);
       return;
     }
-    const p = { id: M.nextShot++, side: F.side, kind: s.shot, x: m.x, y: m.y, tx, ty, dmg: s.dmg, splash: s.splash || 0, radius: s.radius || 1, rockMul: s.rockMul || 1, pen: s.pen || 1, t: 0 };
-    if (s.shot === 'missile') {
+    const p = { id: M.nextShot++, side: F.side, kind: s.shot, x: m.x, y: m.y, tx, ty, dmg: s.dmg, splash: s.splash || 0, radius: s.radius || 1, rockMul: s.rockMul || 1, pen: s.pen || 1, depth: s.depth || 0, t: 0 };
+    if (s.shot === 'cluster') {
+      const T = dist / s.speed;
+      p.vx = (tx - m.x) / T;
+      p.vy = (ty - m.y) / T - 0.5 * GRAV * T;
+      p.life = T * 2 + 4;
+      p.split = { at: T * 0.8, T, n: s.bomblets, scatter: s.scatter };
+    } else if (s.shot === 'missile') {
       const dir = F.side === 0 ? 1 : -1;
       p.vx = dir * 160;
       p.vy = -300;
@@ -3055,25 +3071,25 @@
       const key = idx(c, r);
       if (key === last || !solidAt(foe, c, r)) continue;
       last = key;
-      damageCell(M, F, foe, c, r, s.dmg * Math.pow(0.7, hits), 1);
+      damageCell(M, F, foe, c, r, s.dmg * Math.pow(s.fall || 0.7, hits), 1, s.pierce);
       hits++;
       if (hits >= s.pen) {
         end = { x, y };
         break;
       }
     }
-    M.beams.push({ side: F.side, x1: from.x, y1: from.y, x2: end.x, y2: end.y, t: 0.5 });
+    M.beams.push({ side: F.side, x1: from.x, y1: from.y, x2: end.x, y2: end.y, t: 0.5, rail: !!s.pierce });
     if (hits) F.stats.hits++;
   }
 
   /** Damage one cell of hold `foe`: a room, rock (through its reinforcement) or, for open cells, its fixture and crew. */
-  function damageCell(M, F, foe, c, r, dmg, rockMul) {
+  function damageCell(M, F, foe, c, r, dmg, rockMul, pierce) {
     if (!inGrid(c, r)) return false;
     const i = idx(c, r);
     const rid = foe.roomAt[i];
     if (rid) {
       const room = foe.byId.get(rid);
-      const a = ROOMS[room.type].armour || 0;
+      const a = pierce ? 0 : ROOMS[room.type].armour || 0;
       const d = Math.max(dmg * 0.15, dmg - a);
       room.hp -= d;
       F.stats.dealt += d;
@@ -3085,7 +3101,7 @@
     const k = foe.kind[i];
     if (isRockK(k)) {
       let d = dmg * rockMul;
-      if (foe.reinf[i] > 0) {
+      if (foe.reinf[i] > 0 && !pierce) {
         const a = reinfArmour(foe);
         const soak = Math.max(d * 0.15, d - a);
         foe.reinf[i] -= soak;
@@ -3144,6 +3160,11 @@
       let gone = false;
       for (let k = 0; k < 2 && !gone; k++) {
         const h = dt / 2;
+        if (p.split && p.t >= p.split.at) {
+          burst(M, p);
+          gone = true;
+          break;
+        }
         if (p.kind === 'missile') steer(p, h);
         else p.vy += GRAV * h;
         p.x += p.vx * h;
@@ -3160,6 +3181,37 @@
       }
       if (gone) M.shots.splice(i, 1);
     }
+  }
+  /** A cluster round bursts: its bomblets fall on a scatter around where it was aimed. */
+  function burst(M, p) {
+    const T2 = Math.max(0.3, p.split.T - p.t);
+    for (let k = 0; k < p.split.n; k++) {
+      const bx = p.tx + (rand(M) - 0.5) * 2 * p.split.scatter;
+      const by = p.ty + (rand(M) - 0.5) * 1.4 * p.split.scatter;
+      M.shots.push({ id: M.nextShot++, side: p.side, kind: 'shell', x: p.x, y: p.y, tx: bx, ty: by, dmg: p.dmg, splash: p.splash, radius: 1, rockMul: 1, pen: 1, depth: 0, t: 0, vx: (bx - p.x) / T2, vy: (by - p.y) / T2 - 0.5 * GRAV * T2, life: T2 * 2 + 3 });
+    }
+    M.events.push({ t: 'split', side: p.side, x: p.x, y: p.y, n: p.split.n });
+  }
+  /** A bunker buster burrows along its line of flight: through up to `depth` cells of rock, stopping at a room or an open hall. */
+  function burrow(M, F, foe, p, hit) {
+    const sp = Math.hypot(p.vx, p.vy) || 1;
+    let last = idx(hit.c, hit.r);
+    let end = { c: hit.c, r: hit.r };
+    let n = 1;
+    if (foe.roomAt[last]) return end;
+    for (let d = 8; d < C * (p.depth + 3) && n < p.depth; d += 8) {
+      const { c, r } = cellAt(foe, p.x + (p.vx / sp) * d, p.y + (p.vy / sp) * d);
+      if (!inGrid(c, r)) break;
+      const i = idx(c, r);
+      if (i === last) continue;
+      last = i;
+      if (!solidAt(foe, c, r)) break; // an open hall: it goes off there
+      end = { c, r };
+      n++;
+      if (foe.roomAt[i]) break; // a room stops it
+      damageCell(M, F, foe, c, r, p.dmg * 0.25, p.rockMul); // the bore it leaves behind
+    }
+    return end;
   }
   function steer(p, h) {
     if (p.t < 0.7) {
@@ -3183,6 +3235,7 @@
     M.events.push({ t: 'hit', side: foe.side, x: p.x, y: p.y, kind: p.kind, bed: !!hit.bed });
     if (hit.bed) return;
     F.stats.hits++;
+    if (p.depth) hit = burrow(M, F, foe, p, hit);
     damageCell(M, F, foe, hit.c, hit.r, p.dmg, p.rockMul);
     if (p.splash) {
       const seen = new Set([foe.roomAt[idx(hit.c, hit.r)]]);
@@ -3246,7 +3299,7 @@
       if (!best) continue;
       room.timer = ROOMS.flak.cool;
       room.fired = M.time;
-      const chance = best.blimp ? BLIMP.chance : best.p.kind === 'missile' ? 0.32 : best.p.kind === 'heavy' || best.p.kind === 'breaker' ? 0.38 : 0.45;
+      const chance = best.blimp ? BLIMP.chance : best.p.kind === 'missile' ? 0.32 : best.p.kind === 'heavy' || best.p.kind === 'breaker' || best.p.kind === 'buster' || best.p.kind === 'cluster' ? 0.38 : 0.45;
       const hit = rand(M) < chance;
       M.events.push({ t: 'flak', side: F.side, id: room.id, x1: m.x, y1: m.y, x2: best.p.x, y2: best.p.y, hit });
       if (hit) {
@@ -3644,7 +3697,7 @@
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
-  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads'];
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id)));
   function aiCounts(F) {
     const n = {};
@@ -3655,18 +3708,22 @@
   function usable(F, type) {
     return unlocked(F, type === 'plateCore' ? 'plate' : type === 'reinf' ? 'reinforce' : type);
   }
-  const WEAPONS = ['autocannon', 'howitzer', 'missile', 'breaker', 'lance'];
+  const WEAPONS = ['autocannon', 'twincannon', 'mortar', 'howitzer', 'missile', 'cluster', 'breaker', 'buster', 'lance', 'railgun'];
   /** The best gun this hold can build now. */
   function gunType(M, F, cnt, k) {
     const cr = F.totals.crystal || 0;
+    if (cr >= 14 && unlocked(F, 'railgun') && cnt('railgun') <= cnt('lance')) return 'railgun';
     if (cr >= 10 && unlocked(F, 'lance') && (cnt('lance') < cnt('breaker') || k % 3 === 2)) return 'lance';
+    if (cr >= 8 && unlocked(F, 'buster') && cnt('buster') < cnt('breaker')) return 'buster';
     if (cr >= 6 && unlocked(F, 'breaker')) return 'breaker';
     // Heavy guns only once there is the industry to pay for them; a few cheap ones in the meantime.
     if (cnt('foundry') >= 3 && unlocked(F, 'howitzer')) {
+      if (cr >= 3 && unlocked(F, 'cluster') && cnt('missilefab') && cnt('cluster') < cnt('missile')) return 'cluster';
       if (cr >= 3 && unlocked(F, 'missile') && cnt('missilefab') && cnt('missile') < cnt('howitzer') / 2) return 'missile';
+      if (unlocked(F, 'mortar') && cnt('mortar') < cnt('howitzer') / 2) return 'mortar';
       return 'howitzer';
     }
-    return 'autocannon';
+    return unlocked(F, 'twincannon') && cnt('twincannon') < cnt('autocannon') ? 'twincannon' : 'autocannon';
   }
   function aiWant(M, F, not) {
     const n = aiCounts(F);
@@ -3800,7 +3857,7 @@
     for (const r of foe.rooms) {
       if (ROOMS[r.type].cat !== 'weapons') continue;
       guns++;
-      if (r.type !== 'autocannon') heavy++;
+      if (r.type !== 'autocannon' && r.type !== 'twincannon') heavy++;
     }
     if (!guns) return null;
     const skip = (k) => F.ai.skip[k] > M.time;
@@ -3950,7 +4007,7 @@
 
   const GROWTH = new Set(['geo', 'geoplant', 'condenser', 'farm', 'quarters', 'barracks', 'mine', 'foundry', 'depot']);
   const NEEDS = new Set(['geo', 'geoplant', 'condenser', 'farm']); // power, water and food
-  const WAR_WISH = new Set(['shellworks', 'armoury', 'autocannon', 'howitzer', 'missile', 'breaker', 'lance', 'flak']);
+  const WAR_WISH = new Set(['shellworks', 'armoury', 'autocannon', 'twincannon', 'mortar', 'howitzer', 'missile', 'cluster', 'breaker', 'buster', 'lance', 'railgun', 'flak']);
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
     const F = M.sides[side];

@@ -49,6 +49,7 @@ WorkGames.registerGame('brinkhold', {
       lab: '#b48cff', breaker: '#ffb36b', ladder: '#c9a86a', beam: '#9aa6b4', reinforce: '#7f8c9c',
       barracks: '#ffcf86', hydro: '#7dff9a', fogcol: '#5ec8ff', geoplant: '#ff7a2f', reactor: '#9fffe0',
       vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
+      twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -895,6 +896,119 @@ WorkGames.registerGame('brinkhold', {
             t.restore();
           }
           lamp(t, x + 8, y + 10, acc, lit);
+          break;
+        }
+        case 'twincannon': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w - 15;
+          const py = y + hh / 2;
+          for (const dy of [-12, 12]) {
+            barrel(t, px, py + dy, o.ang, 26, 5, o.recoil * 6, '#7d8794');
+            dome(t, px, py + dy + 3, 10);
+          }
+          t.fillStyle = '#2f3641';
+          t.fillRect(px - 6, py - 14, 8, 28);
+          lamp(t, px - 12, py, acc, lit);
+          break;
+        }
+        case 'mortar': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.5;
+          const py = y + hh * 0.62;
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 6, y + hh - 14, w - 12, 8);
+          barrel(t, px, py, clamp(o.ang, -1.5, -0.95), 24, 9, o.recoil * 7, '#6f7987');
+          t.fillStyle = '#2f3641';
+          circle(t, px, py + 2, 11);
+          t.fill();
+          lamp(t, px - 8, py + 4, acc, lit);
+          break;
+        }
+        case 'cluster': {
+          shellFace(t, x, y, w, hh);
+          const ang = clamp(o.ang, -1.25, -0.35);
+          for (const fy of [0.2, 0.4, 0.6, 0.8]) {
+            const px = x + w * 0.4;
+            const py = y + hh * fy;
+            t.save();
+            t.translate(px, py);
+            t.rotate(ang);
+            t.fillStyle = '#39404b';
+            t.fillRect(-5, -5, 22, 10);
+            t.strokeStyle = '#59636f';
+            t.lineWidth = 1.2;
+            t.strokeRect(-5, -5, 22, 10);
+            if (o.loaded) {
+              t.fillStyle = acc;
+              for (const k of [0, 1, 2]) circle(t, 3 + k * 5, 0, 2);
+              t.fill();
+            }
+            t.restore();
+          }
+          lamp(t, x + 8, y + 10, acc, lit);
+          break;
+        }
+        case 'buster': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.5;
+          const py = y + hh * 0.5;
+          t.fillStyle = '#1d2128';
+          t.fillRect(x + 6, y + hh - 22, w - 14, 12);
+          barrel(t, px, py, o.ang, 50, 13, o.recoil * 9, '#5d6673');
+          // the burrowing nose: a cone on the muzzle
+          t.save();
+          t.translate(px, py);
+          t.rotate(o.ang);
+          t.fillStyle = acc;
+          t.beginPath();
+          t.moveTo(50 - o.recoil * 9, -8);
+          t.lineTo(66 - o.recoil * 9, 0);
+          t.lineTo(50 - o.recoil * 9, 8);
+          t.closePath();
+          t.fill();
+          t.restore();
+          t.fillStyle = '#2f3641';
+          circle(t, px, py, 20);
+          t.fill();
+          t.strokeStyle = '#4b5563';
+          t.lineWidth = 2;
+          t.stroke();
+          for (let k = 0; k < 4; k++) {
+            t.fillStyle = k % 2 ? '#1a1b1e' : '#c8a032';
+            t.fillRect(x + 8 + k * 9, y + hh - 18, 6, 4);
+          }
+          lamp(t, px - 12, py - 10, acc, lit);
+          break;
+        }
+        case 'railgun': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w * 0.3;
+          const py = y + hh / 2;
+          const ch_ = o.charge || 0;
+          t.save();
+          t.translate(px, py);
+          t.rotate(o.ang);
+          for (const dy of [-7, 7]) {
+            t.fillStyle = '#39404b';
+            rr(t, -8, dy - 3, 70, 6, 2);
+            t.fill();
+            t.strokeStyle = hexA(acc, 0.3 + 0.7 * ch_ * lit);
+            t.lineWidth = 1.5;
+            t.stroke();
+          }
+          for (let k = 0; k < 3; k++) {
+            t.strokeStyle = hexA(acc, 0.25 + 0.7 * ch_ * lit);
+            t.lineWidth = 2.5;
+            t.beginPath();
+            t.ellipse(6 + k * 18, 0, 3, 13, 0, 0, Math.PI * 2);
+            t.stroke();
+          }
+          glow(t, 62, 0, 8 + 22 * ch_, acc, (0.2 + 0.8 * ch_) * lit);
+          t.restore();
+          t.fillStyle = '#2f3641';
+          circle(t, px, py, 13);
+          t.fill();
+          lamp(t, px, py, acc, lit * (0.4 + 0.6 * ch_));
           break;
         }
         case 'lance': {
@@ -2484,7 +2598,7 @@ WorkGames.registerGame('brinkhold', {
           g.fill();
           g.restore();
         } else {
-          const heavy = p.kind === 'heavy';
+          const heavy = p.kind === 'heavy' || p.kind === 'buster' || p.kind === 'cluster';
           g.strokeStyle = heavy ? 'rgba(255,170,90,0.9)' : 'rgba(255,224,140,0.85)';
           g.lineWidth = heavy ? 4 : 2.5;
           g.lineCap = 'round';
@@ -2497,20 +2611,21 @@ WorkGames.registerGame('brinkhold', {
       }
       for (const b of M.beams) {
         const a = clamp(b.t / 0.5, 0, 1);
+        const col = b.rail ? '#c8ff7a' : '#7af0ff';
         g.lineCap = 'round';
-        g.strokeStyle = hexA('#7af0ff', 0.22 * a);
+        g.strokeStyle = hexA(col, 0.22 * a);
         g.lineWidth = 16;
         g.beginPath();
         g.moveTo(b.x1, b.y1);
         g.lineTo(b.x2, b.y2);
         g.stroke();
-        g.strokeStyle = hexA('#7af0ff', 0.7 * a);
+        g.strokeStyle = hexA(col, 0.7 * a);
         g.lineWidth = 6;
         g.stroke();
         g.strokeStyle = `rgba(255,255,255,${a})`;
         g.lineWidth = 2;
         g.stroke();
-        glow(g, b.x2, b.y2, 40, '#7af0ff', a);
+        glow(g, b.x2, b.y2, 40, col, a);
       }
       for (const t of fx.tracers) {
         g.strokeStyle = `rgba(255,236,150,${t.life / 0.15})`;
@@ -3923,15 +4038,19 @@ WorkGames.registerGame('brinkhold', {
             explode(e.x * C, e.y * C - 14, 0.6);
             break;
           case 'fire':
-            flash(e.x, e.y, e.kind === 'heavy' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' ? '#ff8a5a' : '#ffd27a');
+            flash(e.x, e.y, e.kind === 'heavy' || e.kind === 'buster' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'missile' || e.kind === 'cluster' ? '#ff8a5a' : '#ffd27a');
             if (e.kind !== 'beam') smoke(e.x, e.y, e.kind === 'heavy' ? 3 : 1, 0.6);
             break;
           case 'hit': {
-            const k = e.kind === 'heavy' ? 1.6 : e.kind === 'missile' ? 1.3 : 0.7;
+            const k = e.kind === 'heavy' || e.kind === 'buster' ? 1.6 : e.kind === 'missile' ? 1.3 : 0.7;
             explode(e.x, e.y, k);
             if (e.side === 0) shake = Math.min(1, shake + (e.kind === 'heavy' ? 0.35 : 0.12));
             break;
           }
+          case 'split':
+            explode(e.x, e.y, 0.5);
+            flash(e.x, e.y, 30, '#ff8a5a');
+            break;
           case 'rock': {
             const x = B.cellX(F, e.c) + C / 2;
             debris(x, e.r * C + C / 2, 6, '#4a3c33');
