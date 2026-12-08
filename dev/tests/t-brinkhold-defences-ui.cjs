@@ -33,6 +33,7 @@ async function setup(page, T, tap, grant) {
     core.inv = { water: 300, food: 300, ore: 0, alloy: 1500, shells: 100, missiles: 20, crystal: 60 };
     while (F.crew.length < 12) B.addCrew(F, core.c, core.r + 1);
     if (!all) return null;
+    B.ROOMS.shieldproj.power = 0; // the starting core makes 8: the panel would say "short of power" before it says anything about the field
     // Face rooms hang just inside the rock's edge: the outermost column of the rows they cover, less their width.
     const at = (type, row) => {
       const s = B.ROOMS[type];
@@ -227,7 +228,7 @@ await run(
     ]) {
       const node = page.locator(`${overlay} .bh-node[data-id="${id}"]`);
       check((await node.count()) === 1, `the tree should have ${name}`);
-      check((await node.locator('.bh-node__name').innerText()) === name, `${id} should be named ${name}`);
+      check((await node.locator('.bh-node__head b').innerText()) === name, `${id} should be named ${name}`);
       check((await node.locator('.bh-node__unlocks').innerText()) === `Unlocks ${unlocks}`, `${name} should say it unlocks ${unlocks}`);
     }
     await page.locator(`${overlay} .bh-node[data-id="shields"]`).click({ force: true });
