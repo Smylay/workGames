@@ -179,19 +179,28 @@ run(
     await page.keyboard.press('KeyG');
     check((await page.locator('.bh-top button[aria-label="Structure view"]').getAttribute('aria-pressed')) === 'false', 'G again should turn it off');
     await page.locator('.bh-top button[aria-label="Research"]').click();
-    await page.waitForSelector(`${overlay} .bh-tier`);
-    check((await page.locator(`${overlay} .bh-tier`).count()) === 3, 'the research screen should list three tiers');
-    check((await page.locator(`${overlay} .bh-tier.is-next`).count()) === 1, 'exactly one tier should be the next goal');
+    await page.waitForSelector(`${overlay} .bh-tree`);
+    const total = await T(() => Object.keys(window.__brinkhold.B.TECH).length);
+    check((await page.locator(`${overlay} .bh-node`).count()) === total, 'the research screen should show a card for every node');
+    check((await page.locator(`${overlay} .bh-node.is-done`).count()) === 0, 'nothing is researched at the start');
+    check((await page.locator(`${overlay} .bh-node.is-open`).count()) >= 3 && (await page.locator(`${overlay} .bh-node.is-locked`).count()) >= 3, 'the tree should have open nodes and locked ones');
+    check((await page.locator(`${overlay} .bh-node[data-id="geoplants"]`).evaluate((el) => el.classList.contains('is-locked'))), 'Geothermal Plants needs Rock Bolting, so it starts locked');
+    // A locked node cannot be chosen; an open one becomes the project and the card says so.
+    await page.locator(`${overlay} .bh-node[data-id="geoplants"]`).click({ force: true }); // aria-disabled: Playwright would wait for ever
+    check((await T(() => window.__brinkhold.M.sides[0].project)) !== 'geoplants', 'clicking a locked node must not start it');
+    await page.locator(`${overlay} .bh-node[data-id="bracing"]`).click();
+    check((await T(() => window.__brinkhold.M.sides[0].project)) === 'bracing', 'clicking an open node should point the labs at it');
+    check((await page.locator(`${overlay} .bh-node.is-active`).count()) === 1 && (await page.locator(`${overlay} .bh-node[data-id="bracing"]`).evaluate((el) => el.classList.contains('is-active'))), 'exactly the chosen node should show as active');
     await shot('research');
     await page.locator(`${overlay} button`, { hasText: 'Back to the siege' }).click();
     // R opens it and R closes it; Esc closes it too, and does not go on to open the menu.
     await page.keyboard.press('KeyR');
-    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.waitForSelector(`${overlay} .bh-tree`);
     await page.keyboard.press('KeyR');
     await sleep(150);
     check((await page.locator(overlay).count()) === 0, 'R should close the research screen it opened');
     await page.keyboard.press('KeyR');
-    await page.waitForSelector(`${overlay} .bh-tier`);
+    await page.waitForSelector(`${overlay} .bh-tree`);
     await page.keyboard.press('Escape');
     await sleep(150);
     check((await page.locator(overlay).count()) === 0, 'Esc should close the research screen, and not open the menu');
@@ -201,7 +210,7 @@ run(
     await page.keyboard.press('KeyR');
     await page.keyboard.press('Escape');
     await sleep(150);
-    check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tier`).count()) === 0, 'R and Esc must not touch the menu');
+    check((await page.locator(`${overlay} button:has-text("Resume")`).count()) === 1 && (await page.locator(`${overlay} .bh-tree`).count()) === 0, 'R and Esc must not touch the menu');
     await page.locator(`${overlay} button`, { hasText: 'Resume' }).click();
 
     // ---- the build menu: every room has a card in its category, with its tier marked, and a locked one says so

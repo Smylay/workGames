@@ -77,6 +77,25 @@ run(
     const open = await T(() => document.querySelector('.bh-panel__min').getAttribute('aria-expanded'));
     check(open === 'true', 'the panel should unfold');
 
+    // The research tree on a phone: no sideways scroll, cards inside the screen, the content scrolls and the way back stays on show.
+    await page.locator('.bh-top button[aria-label="Research"]').tap();
+    await page.waitForSelector(`${overlay} .bh-tree`);
+    await sleep(400);
+    const tree = await T(() => {
+      const nodes = [...document.querySelectorAll('.kit-overlay:not([hidden]) .bh-node')];
+      const box = document.querySelector('.kit-overlay:not([hidden]) .kit-content');
+      const btn = [...document.querySelectorAll('.kit-overlay:not([hidden]) button')].find((b) => /Back to the siege/.test(b.textContent)).getBoundingClientRect();
+      const right = Math.max(...nodes.map((n) => n.getBoundingClientRect().right));
+      return { count: nodes.length, right, vw: innerWidth, vh: innerHeight, scrolls: box.scrollHeight > box.clientHeight, btnBottom: btn.bottom, scroll: document.documentElement.scrollWidth };
+    });
+    check(tree.count >= 18 && tree.right <= tree.vw + 0.5 && tree.scroll <= tree.vw, `the tree spills sideways on a phone: ${JSON.stringify(tree)}`);
+    check(tree.scrolls && tree.btnBottom <= tree.vh, `the tree should scroll inside the panel and keep the Back button on screen: ${JSON.stringify(tree)}`);
+    await shot('research');
+    await page.locator('.kit-overlay:not([hidden]) .bh-node[data-id="bracing"]').tap();
+    check((await T(() => window.__brinkhold.M.sides[0].project)) === 'bracing', 'a tap on an open node should choose it');
+    await page.locator(`${overlay} button`, { hasText: 'Back to the siege' }).tap();
+    await sleep(200);
+
     // Play a little at 3x so the canvas, the minimap and the stocks all update without errors.
     await T(() => window.__brinkhold.setPaused(false));
     await page.locator('.bh-speed__btn', { hasText: '3×' }).tap();
