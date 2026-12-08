@@ -3015,7 +3015,9 @@
     return true;
   }
   function igniteRoom(room, T) {
-    if (!room.built) return false;
+    // The core is shielded from a stun and from fire alike: fire ignores armour and a shell that lands on the rock over a buried core
+    // would otherwise burn it through its cover.
+    if (!room.built || room.type === 'core') return false;
     room.burn = Math.max(room.burn, T);
     return true;
   }
@@ -4486,7 +4488,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, gunType, stunRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, gunType, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

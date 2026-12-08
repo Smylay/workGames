@@ -164,6 +164,49 @@ function fireOnce(M, F, gun, after) {
   check(B.stunRoom(core, 9) === false, 'the core is shielded from a stun');
 }
 
+// ---- a stopped flak lets the shell through, and a stopped lab does no research: every room runs on its efficiency, and a stun zeroes it
+{
+  const flakEvents = (stun) => {
+    const { M, A } = arena();
+    const crew = B.ROOMS.flak.crew;
+    B.ROOMS.flak.crew = 0; // nobody can walk to the foe's clifftop in this arena
+    const flak = gunAt(M, A, 'flak');
+    if (stun) B.stunRoom(flak, 30);
+    const m = B.muzzle(A, flak);
+    M.shots.push({ id: M.nextShot++, side: 0, kind: 'shell', x: m.x - 150, y: m.y - 60, tx: m.x - 150, ty: m.y + 500, dmg: 1, splash: 0, radius: 1, rockMul: 1, pen: 1, depth: 0, t: 0, vx: 0, vy: 0, life: 30 });
+    let n = 0;
+    run(M, 1.5, (e) => {
+      if (e.t === 'flak') n++;
+    });
+    B.ROOMS.flak.crew = crew;
+    return { n, status: flak.status };
+  };
+  const live = flakEvents(false);
+  check(live.n >= 1, `setup: a working Flak Battery should fire at a shell in range (${live.n} shots, ${live.status})`);
+  const stopped = flakEvents(true);
+  check(stopped.n === 0 && stopped.status === 'stunned', `a stopped Flak Battery should let the shell through (${stopped.n} shots, ${stopped.status})`);
+  const researched = (stun) => {
+    const { M, A } = arena();
+    A.tech = {};
+    A.tprog = {};
+    A.project = null;
+    const crew = B.ROOMS.lab.crew;
+    B.ROOMS.lab.crew = 0;
+    B.addRoom(A, 'geo', 7, A.gal0);
+    const lab = B.addRoom(A, 'lab', 3, A.gal0);
+    if (stun) B.stunRoom(lab, 60);
+    run(M, 12);
+    B.ROOMS.lab.crew = crew;
+    return Object.values(A.tprog).reduce((a, v) => a + v, 0) + Object.keys(A.tech).length * 1000;
+  };
+  check(researched(false) > 0, 'setup: a working Lab should make research progress');
+  check(researched(true) === 0, 'a stopped Lab should make none');
+  const core = B.createMatch({ seed: 3, diff: 'normal', ai: [] }).sides[1];
+  const hall = B.addRoom(core, 'depot', 3, core.gal0);
+  check(B.igniteRoom(hall, 14) === true && hall.burn === 14, 'a fire should take hold on a built room');
+  check(B.igniteRoom(core.byId.get(core.coreId), 14) === false && core.byId.get(core.coreId).burn === 0, 'the core is shielded from fire as it is from a stun');
+}
+
 // ---- a stopped gun does not fire, and fires again when it recovers
 {
   const { M, F, A } = arena();
