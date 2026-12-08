@@ -240,6 +240,8 @@ function flakRun(type, secs, feed, opts) {
   check(B.counterDefence(foe(['missile', 'emp']), cnt({}), 5, (t) => t !== 'pointdef') === null, 'and only once researched and not skipped');
   check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2 }), 5, yes) === 'heavyflak', 'a battery of three heavy guns should draw heavy flak once there are two flak points');
   check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 1 }), 5, yes) === null, 'but not before the two flak points');
+  check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2 }), 0, yes) === null, 'heavy flak needs its crystal');
+  check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2 }), 5, (t) => t !== 'heavyflak') === null, 'and only once researched and not skipped');
   check(B.counterDefence(foe(['howitzer', 'mortar', 'buster']), cnt({ flak: 2, heavyflak: 2 }), 5, yes) === null, 'and not more than two');
   check(B.counterDefence(foe(['howitzer', 'mortar']), cnt({ flak: 2 }), 5, yes) === null, 'two heavy guns are not a battery');
   void none;

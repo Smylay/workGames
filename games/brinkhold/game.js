@@ -50,7 +50,7 @@ WorkGames.registerGame('brinkhold', {
       barracks: '#ffcf86', hydro: '#7dff9a', fogcol: '#5ec8ff', geoplant: '#ff7a2f', reactor: '#9fffe0',
       vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
       twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
-      incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff',
+      incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -840,6 +840,40 @@ WorkGames.registerGame('brinkhold', {
           barrel(t, px - ox, py - oy, ang, 20, 3, o.recoil * 4, '#8d97a4');
           dome(t, px, py + 2, 10);
           lamp(t, px - 4, py - 3, acc, lit * (0.6 + 0.4 * pulse));
+          break;
+        }
+        case 'heavyflak': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w - 24;
+          const py = y + hh * 0.44;
+          const ang = o.ang;
+          const ox = -Math.sin(ang) * 7;
+          const oy = Math.cos(ang) * 7;
+          barrel(t, px + ox, py + oy, ang, 40, 5, o.recoil * 8, '#8d97a4');
+          barrel(t, px - ox, py - oy, ang, 40, 5, o.recoil * 8, '#8d97a4');
+          // an ammunition drum on the back of the mount
+          t.fillStyle = '#262c35';
+          rr(t, x + 8, y + hh - 30, 26, 18, 4);
+          t.fill();
+          t.strokeStyle = '#4b5563';
+          t.lineWidth = 1.5;
+          t.stroke();
+          t.fillStyle = '#3b4350';
+          for (let k = 0; k < 3; k++) t.fillRect(x + 12 + k * 7, y + hh - 27, 4, 12);
+          dome(t, px, py + 6, 16);
+          lamp(t, px - 7, py - 4, acc, lit * (0.6 + 0.4 * pulse));
+          lamp(t, x + 12, y + 12, '#ffb547', lit * pulse);
+          break;
+        }
+        case 'pointdef': {
+          shellFace(t, x, y, w, hh);
+          const px = x + w - 15;
+          const py = y + hh / 2 + 3;
+          const ang = o.ang;
+          // three short barrels in a fan: it works through a burst, not a shot
+          for (const d of [-0.12, 0, 0.12]) barrel(t, px, py, ang + d, 15, 2, o.recoil * 3, '#9aa5b3');
+          dome(t, px, py + 2, 8);
+          lamp(t, px - 3, py - 2, acc, lit * (0.5 + 0.5 * pulse));
           break;
         }
         case 'autocannon': {
@@ -2828,8 +2862,8 @@ WorkGames.registerGame('brinkhold', {
         glow(g, b.x2, b.y2, 40, col, a);
       }
       for (const t of fx.tracers) {
-        g.strokeStyle = `rgba(255,236,150,${t.life / 0.15})`;
-        g.lineWidth = 1.5;
+        g.strokeStyle = `rgba(${t.rgb},${t.life / t.max})`;
+        g.lineWidth = t.wid;
         g.beginPath();
         g.moveTo(t.x1, t.y1);
         g.lineTo(t.x2, t.y2);
@@ -3246,6 +3280,7 @@ WorkGames.registerGame('brinkhold', {
       }
       return { text: 'Working', lvl: 'ok' };
     }
+    const INTERCEPT_NAME = { missile: 'missiles', cluster: 'cluster rounds', emp: 'pulse rounds', fire: 'fire shells', bomblet: 'bomblets' };
     function effectLine(type) {
       const s = ROOMS[type];
       const parts = [];
@@ -3259,6 +3294,13 @@ WorkGames.registerGame('brinkhold', {
       if (type === 'grapple') parts.push('catches wreckage: scrap, crystal, alloy');
       if (s.repair) parts.push(`mends ${s.repair} HP/s using alloy`);
       if (s.range) parts.push(`range ${s.range}`);
+      if (s.intercept) {
+        const ic = s.intercept;
+        parts.push(ic.kinds ? `shoots down ${ic.kinds.map((k) => INTERCEPT_NAME[k] || k).join(', ')} only` : `shoots down any shell or missile${ic.blimps ? ' and blimps' : ''}`);
+        parts.push(`${ic.volley > 1 ? `${ic.volley} shots` : 'one shot'} every ${s.cool} s`);
+        if (ic.mul > 1) parts.push(`×${ic.mul} the usual odds`);
+        if (ic.hit) parts.push(`${ic.hit} damage to a blimp a hit`);
+      }
       if (s.dmg) parts.push(`${s.dmg} damage${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s`);
       if (s.ammo) for (const k in s.ammo) parts.push(`${s.ammo[k]} ${k === 'shells' ? (s.ammo[k] > 1 ? 'shells' : 'shell') : 'missile'} a shot`);
       if (s.pen > 1) parts.push(`pierces ${s.pen} cells`);
@@ -4330,8 +4372,11 @@ WorkGames.registerGame('brinkhold', {
             break;
           }
           case 'flak': {
-            fx.tracers.push({ x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, life: 0.15 });
             const room = F.byId.get(e.id);
+            const kind = room && room.type;
+            const fast = kind === 'pointdef';
+            const life = fast ? 0.09 : 0.15;
+            fx.tracers.push({ x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, life, max: life, rgb: fast ? '154,255,176' : kind === 'heavyflak' ? '255,210,58' : '255,236,150', wid: kind === 'heavyflak' ? 2.5 : fast ? 1 : 1.5 });
             if (room) {
               room._fx = e.x2;
               room._fy = e.y2;
@@ -4339,8 +4384,9 @@ WorkGames.registerGame('brinkhold', {
             }
             smoke(e.x2, e.y2, 1, 0.5, '80,80,80');
             if (e.hit) {
-              flash(e.x2, e.y2, 26, '#ffe066');
-              spark(e.x2, e.y2, 6, '#ffe066', 0.6);
+              const col = kind === 'pointdef' ? '#9affb0' : kind === 'heavyflak' ? '#ffd23a' : '#ffe066';
+              flash(e.x2, e.y2, kind === 'heavyflak' ? 36 : kind === 'pointdef' ? 16 : 26, col);
+              spark(e.x2, e.y2, kind === 'heavyflak' ? 9 : 6, col, 0.6);
             }
             break;
           }
