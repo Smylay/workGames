@@ -2128,7 +2128,7 @@ WorkGames.registerGame('brinkhold', {
       const lit = building ? 0 : room.eff > 0 ? 0.35 + 0.65 * room.eff : 0.1;
       let want = -0.3;
       if (s.cat === 'weapons') want = aimAngle(F, room);
-      else if (room.type === 'flak') {
+      else if (s.intercept) {
         if (room._ft != null && M.time - room._ft < 3) {
           const m = B.muzzle(F, room);
           const dx = room._fx - m.x;
@@ -3238,7 +3238,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
-      if (s.cat === 'weapons' || room.type === 'flak') return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
       if (room.status && room.status !== 'working') {
         const st = room.status;
         const bad = /^needs|full/.test(st);
@@ -3299,7 +3299,7 @@ WorkGames.registerGame('brinkhold', {
       for (const b of M.blimps) {
         const eta = Math.ceil(B.blimpEta(M, b));
         if (b.owner === 1) {
-          const flak = F.rooms.filter((r) => r.type === 'flak' && r.built && r.eff > 0).length;
+          const flak = F.rooms.filter((r) => ROOMS[r.type].intercept && ROOMS[r.type].intercept.blimps && r.built && r.eff > 0).length;
           out.push({ lvl: 'bad', text: `Enemy blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is leaving'}, ${b.cargo.length} aboard. ${flak ? `${flak} flak gun${flak > 1 ? 's' : ''} ready.` : B.unlocked(F, 'flak') ? 'No flak: build Flak Points on the cliff face.' : 'Keep soldiers at the Barracks.'}` });
         } else out.push({ lvl: 'info', text: `Your blimp ${b.phase === 'fly' ? `lands in ${eta} s` : b.phase === 'hang' ? 'is unloading' : 'is heading home'}.` });
       }
@@ -3512,7 +3512,7 @@ WorkGames.registerGame('brinkhold', {
         const o = room.mending && F.byId.get(room.mending);
         return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
       })));
-      if (room.type === 'flak') parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
+      if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
       if (s.store) parts.push(h('p', { class: 'bh-small' }, `Shelves for ${s.store} of anything. Every store raises the hold's limit by that much.`));
       if (s.cat === 'weapons') {
         parts.push(row('Damage', h('span', {}, `${s.dmg}${s.salvo ? ` ×${s.salvo}` : ''} every ${s.reload} s${s.pen > 1 ? `, pierces ${s.pen}` : ''}${s.splash ? ', splash' : ''}`)));

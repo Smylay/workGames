@@ -101,7 +101,7 @@
     lab: { name: 'Research Lab', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 160, crew: 1, power: 3, research: 1.5, cost: { alloy: 90 }, work: 22, text: 'Works out better rooms and weapons. Past the second tier it burns a little crystal.' },
     missilefab: { name: 'Missile Fab', cat: 'industry', w: 2, h: 2, mount: 'inside', hp: 240, crew: 2, power: 5, in: { alloy: 0.12, crystal: 0.01 }, out: { missiles: 0.05 }, buf: 8, cost: { alloy: 140, crystal: 3 }, work: 28, text: 'Builds guided missiles from alloy and a little crystal.' },
     plate: { name: 'Armour Plate', cat: 'defence', w: 1, h: 1, mount: 'clad', hp: 320, armour: 6, crew: 0, power: 0, cost: { alloy: 20 }, work: 6, text: 'A slab of armour. Bolt it beside or above what needs shelter. Guns can’t fire through it.' },
-    flak: { name: 'Flak Point', cat: 'defence', w: 1, h: 1, mount: 'face', hp: 110, armour: 2, crew: 1, power: 3, range: 520, cool: 0.7, cost: { alloy: 70, crystal: 1 }, work: 16, text: 'Shoots down incoming shells and missiles nearby.' },
+    flak: { name: 'Flak Point', cat: 'defence', w: 1, h: 1, mount: 'face', hp: 110, armour: 2, crew: 1, power: 3, range: 520, cool: 0.7, intercept: { blimps: true }, cost: { alloy: 70, crystal: 1 }, work: 16, text: 'Shoots down incoming shells and missiles nearby.' },
     autocannon: { name: 'Autocannon', cat: 'weapons', w: 1, h: 1, mount: 'face', hp: 100, armour: 2, crew: 1, power: 1, reload: 2, mag: { shells: 12 }, ammo: { shells: 1 }, shot: 'shell', dmg: 14, spread: 0.028, speed: 560, cost: { alloy: 50 }, work: 14, text: 'Quick, cheap and inaccurate. Armour shrugs most of it off.' },
     howitzer: { name: 'Howitzer', cat: 'weapons', w: 2, h: 2, mount: 'face', hp: 240, armour: 4, crew: 2, power: 3, reload: 8, mag: { shells: 16 }, ammo: { shells: 4 }, shot: 'heavy', dmg: 75, splash: 0.45, rockMul: 1.5, spread: 0.022, speed: 470, cost: { alloy: 160 }, work: 30, text: 'Heavy shells that smash a room and its neighbours. 4 shells a shot.' },
     missile: { name: 'Missile Rack', cat: 'weapons', w: 1, h: 2, mount: 'face', hp: 160, armour: 3, crew: 1, power: 2, reload: 18, salvo: 2, mag: { missiles: 4 }, ammo: { missiles: 1 }, shot: 'missile', dmg: 60, pen: 2, spread: 0.006, speed: 430, cost: { alloy: 150, crystal: 3 }, work: 24, text: 'Guided missiles that punch through two cells. Rarely miss.' },
@@ -1767,7 +1767,7 @@
     for (const room of F.rooms) {
       const s = ROOMS[room.type];
       if (!room.built || !room.enabled || !s.crew) continue;
-      if (s.cat === 'weapons' || room.type === 'flak') {
+      if (s.cat === 'weapons' || s.intercept) {
         if (M.ceasefire > 45) continue;
       }
       if (s.research && !F.project && !nextTech(F)) continue; // nothing left to research
@@ -3454,7 +3454,9 @@
 
   function flak(M, F, dt) {
     for (const room of F.rooms) {
-      if (room.type !== 'flak') continue;
+      const s = ROOMS[room.type];
+      const ic = s.intercept;
+      if (!ic) continue;
       if (room.eff <= 0 || !canSee(F, room)) {
         room.status = !room.built ? 'building' : room.staff > 0 ? 'blocked' : M.ceasefire > 45 ? 'ceasefire' : 'no crew';
         continue;
@@ -3467,18 +3469,18 @@
       for (const p of M.shots) {
         if (p.side === F.side) continue;
         const d = Math.hypot(p.x - m.x, p.y - m.y);
-        if (d < ROOMS.flak.range && (!best || d < best.d)) best = { p, d };
+        if (d < s.range && (!best || d < best.d)) best = { p, d };
       }
       // Shells and missiles first: a blimp hanging in range is not a reason to let them through.
       if (!best) {
         for (const b of M.blimps) {
           if (b.owner === F.side) continue;
           const d = Math.hypot(b.x - m.x, b.y - m.y);
-          if (d < ROOMS.flak.range && (!best || d < best.d)) best = { p: b, d, blimp: true };
+          if (d < s.range && (!best || d < best.d)) best = { p: b, d, blimp: true };
         }
       }
       if (!best) continue;
-      room.timer = ROOMS.flak.cool;
+      room.timer = s.cool;
       room.fired = M.time;
       const chance = best.blimp ? BLIMP.chance : best.p.kind === 'missile' ? 0.32 : best.p.kind === 'heavy' || best.p.kind === 'breaker' || best.p.kind === 'buster' || best.p.kind === 'cluster' || best.p.kind === 'emp' || best.p.kind === 'fire' ? 0.38 : 0.45;
       const hit = rand(M) < chance;
@@ -3712,7 +3714,7 @@
     };
     if (s.mount === 'face') {
       const land = F.landEdge;
-      const weapon = s.cat === 'weapons' || type === 'flak';
+      const weapon = s.cat === 'weapons' || !!s.intercept;
       // On the clifftop, beside the core.
       if (f.dist[idx(land - 1, SKY - 1)] >= 0) consider(land - s.w, SKY - s.h, [], weapon ? 1 : 4);
       for (let k = 0; k < F.gals; k++) {
@@ -4079,7 +4081,7 @@
     if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + 120) return;
     const foe = M.sides[1 - F.side];
     let flak = 0;
-    for (const room of foe.rooms) if (room.built && room.type === 'flak') flak++;
+    for (const room of foe.rooms) if (room.built && ROOMS[room.type].intercept && ROOMS[room.type].intercept.blimps) flak++;
     if (flak >= 2 || soldierCount(foe) >= n + 2 || whyNoRaid(M, F, n)) {
       ai.raidAt = M.time + 60; // look again in a minute
       return;
