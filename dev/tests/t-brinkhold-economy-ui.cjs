@@ -105,10 +105,18 @@ await run(
         const pic = await card.locator('canvas').evaluate((c) => {
           const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
           let lit = 0;
-          for (let i = 3; i < d.length; i += 4) if (d[i] > 40) lit++;
-          return { lit, url: c.toDataURL() };
+          let bright = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] > 40) lit++;
+            if (d[i + 3] > 40 && (d[i] + d[i + 1] + d[i + 2]) / 3 > 110) bright++;
+          }
+          return { lit, bright, url: c.toDataURL() };
         });
         check(pic.lit > 300, `the ${type} card should have a picture (${pic.lit} lit pixels)`);
+        if (NAMES[type]) {
+          // a room with no art of its own falls back to a bare steel shell, which has no bright pixel at all (real art has 140 to 570)
+          check(pic.bright > 80, `the ${type} card should show art of its own, not a bare shell (${pic.bright} bright pixels)`);
+        }
         urls.add(pic.url);
       }
       check(urls.size === types.length, `the ${cat} cards should not share a picture (${urls.size} different of ${types.length})`);
@@ -130,6 +138,23 @@ await run(
       await sleep(200);
       const facts = await page.locator('.bh-facts').first().innerText();
       check(want.test(facts), `the ${type} panel should say what it does: ${JSON.stringify(facts)}`);
+      await page.keyboard.press('Escape');
+      await sleep(100);
+    }
+
+    // the card's facts are read from the room's numbers, not written in: a better hall or line changes them
+    for (const [type, cat, field, key, want] of [
+      ['mess', 'Life', 'mess', 'arrive', /new hands arrive 100% faster/],
+      ['assembly', 'Industry', 'assembly', 'build', /every build goes up 100% faster/],
+    ]) {
+      await T(([t, f, k]) => (window.__brinkhold.B.ROOMS[t][f][k] = 1), [type, field, key]);
+      await page.locator('.bh-cat', { hasText: cat }).click();
+      await sleep(100);
+      await page.locator(`.bh-pal[data-type="${type}"]`).click();
+      await sleep(200);
+      const facts = await page.locator('.bh-facts').first().innerText();
+      check(want.test(facts), `the ${type} card should follow the room's own number: ${JSON.stringify(facts)}`);
+      await T(([t, f, k]) => (window.__brinkhold.B.ROOMS[t][f][k] = 0.5), [type, field, key]);
       await page.keyboard.press('Escape');
       await sleep(100);
     }
@@ -235,8 +260,8 @@ await run(
     const fill = await apart(emptyA, full);
     const mid = await apart(half, full);
     check(still < 2, `setup: the bank's picture should be steady between two looks (${still.toFixed(2)})`);
-    check(fill > 6, `a full bank should look different from an empty one (${fill.toFixed(2)})`);
-    check(mid > 3, `and a half-full one different from a full one (${mid.toFixed(2)})`);
+    check(fill > 30, `a full bank should look different from an empty one (${fill.toFixed(2)})`);
+    check(mid > 15, `and a half-full one different from a full one (${mid.toFixed(2)})`);
     await shot('battery-full');
     await power(0, 300, true); // two sentries want 6 and nothing is made
     await sleep(200);
@@ -266,7 +291,7 @@ await run(
       return (await page.locator('.bh-advice').first().innerText()).replace(/\s+/g, ' ');
     };
     let adv = await advice();
-    check(/Running on batteries: \d+ left, about \d+ s at this draw\. Build more power\./.test(adv), `the advice should say the hold is on batteries: ${JSON.stringify(adv)}`);
+    check(/Running on batteries: \d+ left, about 50 s at this draw\. Build more power\./.test(adv), `the advice should say the hold is on batteries: ${JSON.stringify(adv)}`);
     check(!/Power short/.test(adv), 'and not call it a shortage');
     await power(0, 0, true); // the bank runs dry
     await sleep(250);
