@@ -36,9 +36,9 @@ The path and file name in ASSETS.md is the contract: `brinkhold/sfx/gun-howitzer
 
 Only use a sound you are allowed to ship inside the app. In order of preference:
 
-1. **CC0 or public domain.** No credit needed. Kenney (kenney.nl) publishes CC0 sound packs; Freesound (freesound.org) and OpenGameArt (opengameart.org) let you filter by licence, so filter to CC0.
-2. **CC BY.** Free to use if credited. Put the credit in CREDITS.md. Never take CC BY-NC or CC BY-ND: those forbid use in a distributed app or forbid changing the file (and you will trim it).
-3. **A royalty-free licence that allows use inside a product.** Sonniss's free GDC bundles, FreePD (public-domain music) and Pixabay's audio are examples. Read the licence page each time: terms change, and the terms of these sites were not checked when this was written. Check it also allows bundling the file in a product, not only streaming it.
+1. **CC0 or public domain.** No credit needed. Kenney (kenney.nl) publishes CC0 sound packs; FreePD (freepd.com) is public-domain music; Freesound (freesound.org) and OpenGameArt (opengameart.org) let you filter by licence, so filter to CC0.
+2. **CC BY.** Free to use if credited. Put the credit in CREDITS.md. Never take CC BY-NC (no commercial use, which can catch a company PC) or CC BY-ND (no changed versions, and trimming a file changes it).
+3. **A royalty-free licence that allows use inside a product.** Sonniss's free GDC bundles and Pixabay's audio are examples. Read the licence page each time: terms change, and the terms of these sites were not checked when this was written. Check it also allows bundling the file in a product, not only streaming it.
 
 Do not take sound from another game, a film, YouTube or a site that states no licence. Sound from an AI generator is fine only if the tool's terms allow commercial use; record the tool and terms in CREDITS.md.
 
@@ -52,7 +52,7 @@ From the repository root:
 node dev/audio-check.cjs
 ```
 
-It reads ASSETS.md and reports what is missing, any file that breaks a rule above (a loop that is an `.mp3`, a file over its size budget), any file with no row in ASSETS.md, and any file with no row in CREDITS.md. It only reads files and changes nothing. Add `--missing` to list only the missing ones.
+It reads ASSETS.md and reports what is missing, any file that breaks a rule above (a loop that is an `.mp3`, a file over its size budget), any file with no row in ASSETS.md, and any file with no row in CREDITS.md. It only reads files and changes nothing. Add `--missing` to list only the missing ones. It needs Node, which the machine you collect on may not have: if so, upload the files and ask Claude to run it, or just work down ASSETS.md.
 
 ## How these will be played
 
