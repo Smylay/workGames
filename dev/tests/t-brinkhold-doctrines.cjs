@@ -176,6 +176,9 @@ const built = (r) => {
     const M = B.createMatch({ seed: 7, diff: 'normal', ai: [1], ceasefire: 0 });
     const F = M.sides[1];
     B.grantTech(F, 'all');
+    F.byId.get(F.coreId).inv.crystal = 10;
+    F.totals.crystal = 10; // the AI reads the totals, which a step would recount
+    M.time = M.warAt + 100; // the war has begun: the flak rule, the last before the growth script, wants a point
     F.ai.doc = doc;
     const not = new Set();
     const out = [];
@@ -206,6 +209,7 @@ const built = (r) => {
   check(at > 0 && at < std.length, `the doctrine's wish should come before the standard AI has run out of wishes (${at} of ${std.length})`);
   check(same(withHook.slice(0, at), std.slice(0, at)), `everything before the wish should be what the standard AI wants first (${withHook.slice(0, at)} against ${std.slice(0, at)})`);
   check(B.AI_SCRIPT.some(([type]) => type === std[at]), `and the standard AI's next want should be the growth script's (${std[at]})`);
+  check(std.includes('flak') && std.indexOf('flak') < at, `after the flak rule, which comes last before the growth script (${std})`);
   check(wants({ rules: () => null }).join() === std.join(), 'a hook with no wish should change nothing');
   check(wants({}).join() === std.join(), 'and a doctrine with no hook should change nothing');
 }
