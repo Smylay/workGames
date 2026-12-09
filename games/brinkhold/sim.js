@@ -135,6 +135,9 @@
     bulkhead: { name: 'Bulkhead', cat: 'defence', w: 1, h: 3, mount: 'clad', hp: 1000, armour: 7, crew: 0, power: 0, cost: { alloy: 55 }, work: 14, text: 'A tall armoured wall three cells high. Bolt it where shells will land.' },
     reactiveplate: { name: 'Reactive Plate', cat: 'defence', w: 1, h: 1, mount: 'clad', hp: 280, armour: 4, cap: 30, crew: 0, power: 0, cost: { alloy: 60, crystal: 1 }, work: 12, text: 'A plate with a crumple layer: no single hit takes more than 30 off it, however hard. Fire and arcs ignore the layer, and light guns find the plain Armour Plate tougher.' },
     shieldproj: { name: 'Shield Projector', cat: 'defence', w: 2, h: 2, mount: 'inside', hp: 240, armour: 3, crew: 1, power: 12, shield: { r: 4, cap: 700, regen: 25, delay: 5, down: 12, pulse: 50, fire: 40 }, cost: { alloy: 260, crystal: 6 }, work: 40, text: 'Throws a field over every room within four cells: it soaks shells, rockets and beams until its charge runs out, then drops for a while and starts again from empty. Pulses and fire shells are turned away too, at a cost. It does nothing for rock, fire already burning, soldiers inside or a cave-in, and a stopped, unmanned or unpowered projector holds no field.' },
+    beacon: { name: 'Decoy Beacon', cat: 'defence', w: 1, h: 1, mount: 'face', hp: 60, armour: 0, crew: 0, power: 0, decoy: 16, cost: { alloy: 30 }, work: 6, text: 'A cheap blinking mast that draws the enemy’s own-pick fire away from your guns. They stop falling for it once a few have been shot down. A shot someone aimed by hand still goes where it was told.' },
+    sentry: { name: 'Sentry Gun', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 160, armour: 2, crew: 0, power: 3, sentry: { range: 6, hit: 8, cool: 0.5 }, cost: { alloy: 120 }, work: 24, text: 'A bolted-down gun that needs no crew: it shoots any raider it can walk to within six cells of itself, about as hard as a soldier. It does nothing for a raider still digging in, and a stopped or unpowered one holds its fire.' },
+    mesh: { name: 'Anti-Dig Mesh', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 120, armour: 1, crew: 0, power: 0, mesh: { r: 3, slow: 0.3 }, cost: { alloy: 70 }, work: 14, text: 'Wire and bolted plate laid in the roof: a raider digging within three cells of it does under a third of the damage to the rock. Your own crew, shells and shafts are not slowed. Meshes do not stack.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
   const FIX = {
@@ -144,7 +147,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -193,6 +196,9 @@
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     flakbatteries: { name: 'Flak Batteries', branch: 'defence', needs: ['flaktech', 'bracing'], cost: 220, legacy: 4, unlocks: ['heavyflak'], text: 'Twin barrels on a bolted mount: a longer reach, two shots a volley, and a real chance against blimps.' },
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
+    decoys: { name: 'Decoy Beacons', branch: 'defence', needs: ['flaktech'], cost: 90, legacy: 4, unlocks: ['beacon'], text: 'Cheap blinking masts that draw the enemy’s own-pick fire.' },
+    sentries: { name: 'Sentry Guns', branch: 'defence', needs: ['drill', 'bulkheads'], cost: 170, legacy: 4, unlocks: ['sentry'], text: 'Bolted-down guns that shoot raiders in the hold with no crew to man them.' },
+    antidig: { name: 'Anti-Dig Mesh', branch: 'defence', needs: ['bulkheads'], cost: 130, legacy: 4, unlocks: ['mesh'], text: 'Wire in the roof that slows a raider digging down toward your hold to a third of the pace.' },
     airships: { name: 'Airships', branch: 'raiding', needs: ['drill'], cost: 120, legacy: 2, effect: 'airships', text: 'Blimps that carry soldiers over the chasm to dig into the other hold.' },
   };
   for (const id in TECH) {
@@ -1143,10 +1149,10 @@
     if (best && best.sc <= 14) return { k: best.k, id: best.id };
     let pick = null;
     for (const room of F.rooms) {
-      if (!room.built || !room.stands || !room.stands.length) continue;
+      if (!room.built || !room.stands || !room.stands.length || ROOMS[room.type].decoy) continue; // a raider inside the hold does not climb to a bait mast
       const st = nearest(f, room.stands);
       if (!st) continue;
-      const sc = st.d * 0.5 - (TARGET_WEIGHT[room.type] || 4);
+      const sc = st.d * 0.5 - targetWeight(F, room, 4);
       if (!pick || sc < pick.sc || (sc === pick.sc && room.id < pick.id)) pick = { sc, id: room.id };
     }
     return pick ? { k: 'room', id: pick.id } : null;
@@ -1286,6 +1292,20 @@
       j += GW;
     }
   }
+  /** How fast a raider digs at cell `i` of hold F: 1, or a mesh's slow when a built, switched-on mesh lies within its radius (the best one counts; they do not stack). Raiders' own digging only: shells, crew and shafts are not slowed. */
+  function digMul(F, i) {
+    let mul = 1;
+    const c = colOf(i);
+    const r = rowOf(i);
+    for (const room of F.rooms) {
+      const m = ROOMS[room.type].mesh;
+      if (!m || !room.built || !room.enabled || m.slow >= mul) continue;
+      const dx = Math.max(room.c - c, 0, c - (room.c + room.w - 1));
+      const dy = Math.max(room.r - r, 0, r - (room.r + room.h - 1));
+      if (Math.max(dx, dy) <= m.r) mul = m.slow;
+    }
+    return mul;
+  }
   /**
    * A raider landed on the clifftop digs straight down, one strike a second, only ever at rock: ropes follow the
    * hole, and once the hole is joined to the hold (open air below, or a room's roof) they carry on as ordinary raiders.
@@ -1306,7 +1326,7 @@
       if (rd.cool > 0) return;
       rd.cool = BLOW_EVERY;
       rd.blow = M.time;
-      damageCell(M, M.sides[rd.owner], F, colOf(below), rowOf(below), RAIDER_DIG, 1);
+      damageCell(M, M.sides[rd.owner], F, colOf(below), rowOf(below), RAIDER_DIG * digMul(F, below), 1);
       if (!isRockK(F.kind[below])) addRope(F, below);
       return;
     }
@@ -1345,7 +1365,8 @@
       for (; r < GH; r++) {
         const i = idx(c, r);
         if (!isRockK(F.kind[i])) break;
-        cost += (F.kind[i] === RUBBLE ? RUBBLE_HP : F.vein[i] ? VEIN_HP : ROCK_HP) / RAIDER_DIG + (F.reinf[i] || 0) / Math.max(RAIDER_DIG * 0.15, RAIDER_DIG - reinfArmour(F));
+        const dig = RAIDER_DIG * digMul(F, i);
+        cost += (F.kind[i] === RUBBLE ? RUBBLE_HP : F.vein[i] ? VEIN_HP : ROCK_HP) / dig + (F.reinf[i] || 0) / Math.max(dig * 0.15, dig - reinfArmour(F));
       }
       if (r >= GH || F.kind[idx(c, r)] === VOID) continue;
       if (F.roomAt[idx(c, r)]) cost += 4; // they would drop onto a room's floor and take the fall: an open hall is kinder
@@ -2863,7 +2884,15 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const DECOY_FADE = 4; // a decoy's pull falls by this for every one its owner has lost...
+  const DECOY_FLOOR = 3; // ...to an ordinary room's
+  /** How much a gun that picks its own mark (and a raider choosing a room) wants this room: its table weight, or a decoy's pull less what its owner has lost. */
+  function targetWeight(owner, room, dflt) {
+    const decoy = ROOMS[room.type].decoy;
+    if (decoy) return Math.max(DECOY_FLOOR, decoy - DECOY_FADE * (owner.stats.beaconsLost || 0));
+    return TARGET_WEIGHT[room.type] || dflt;
+  }
   /**
    * Cells shells can fly through: the chasm and sky, plus dug-out or blasted cells joined to them.
    * Cached until the hold changes.
@@ -2928,7 +2957,7 @@
     const jitter = F.ai ? F.ai.jitter : 0;
     let best = null;
     for (const room of foe.rooms) {
-      let w = TARGET_WEIGHT[room.type] || 3;
+      let w = targetWeight(foe, room, 3);
       if (room.type === 'core' && room.hp < ROOMS.core.hp * 0.4) w = 13;
       if (!exposedRoom(foe, room)) {
         if (room.type === 'core') {
@@ -3051,6 +3080,38 @@
   }
   // ================================================================ shields
   /** A hold's projectors charge, hold and break; `F.shields` lists the ones with a charge this step. */
+  /** Built, switched-on sentry guns in hold F. */
+  function sentryCount(F) {
+    let n = 0;
+    for (const room of F.rooms) if (room.built && room.enabled && ROOMS[room.type].sentry) n++;
+    return n;
+  }
+  /**
+   * Sentry guns: each shoots the nearest raider it can walk to within its range, once every `cool` seconds, with no crew.
+   * They run on `eff` like every room: stopped, switched off or short of power, they slow down or go quiet. A raider still digging in is not reachable.
+   */
+  function sentryStep(M, F, dt) {
+    if (!F.raid.length) return;
+    for (const room of F.rooms) {
+      const sp = ROOMS[room.type].sentry;
+      if (!sp || !room.built) continue;
+      room.timer = Math.max(0, room.timer - dt * room.eff);
+      if (room.eff <= 0 || room.timer > 0 || !room.stands || !room.stands.length) continue;
+      const f = field(F, room.stands[0]);
+      let best = null;
+      for (const rd of F.raid) {
+        if (rd.mode !== 'walk' || !F.node[rd.at]) continue;
+        const d = f.dist[rd.at];
+        if (d < 0 || d > sp.range) continue;
+        if (!best || d < best.d || (d === best.d && (rd.hp < best.rd.hp || (rd.hp === best.rd.hp && rd.id < best.rd.id)))) best = { rd, d };
+      }
+      if (!best) continue;
+      room.timer = sp.cool;
+      best.rd.hp -= sp.hit;
+      M.events.push({ t: 'sentry', side: F.side, id: room.id, x1: room.c + room.w / 2, y1: room.r + room.h / 2, x2: best.rd.x, y2: best.rd.y - 0.5 });
+      if (best.rd.hp <= 0) killRaider(M, F, best.rd);
+    }
+  }
   function shieldStep(M, F, dt) {
     let up = null;
     for (const room of F.rooms) {
@@ -3203,7 +3264,7 @@
         if (i < 0 || foe.roomAt[i] !== o.id) continue;
       }
       const sp = ROOMS[o.type];
-      let w = TARGET_WEIGHT[o.type] || 3;
+      let w = targetWeight(foe, o, 3);
       if (mode === 'stun') w = (sp.gen ? 12 : 0) + (sp.cat === 'weapons' ? 9 : 0) + w * 0.3;
       w += (1 - o.hp / sp.hp) * 2;
       if (!best || w > best.w || (w === best.w && o.id < best.o.id)) best = { o, w };
@@ -3413,6 +3474,7 @@
     hurtCrewAt(M, F, cells, 999);
     removeRoom(F, room);
     F.stats.lost++;
+    if (ROOMS[room.type].decoy) F.stats.beaconsLost = (F.stats.beaconsLost || 0) + 1;
     M.events.push({ t: 'destroyed', side: F.side, type: room.type, id: room.id, rect: roomRect(F, room), why });
     if (room.type === 'core' && !M.over) {
       M.over = true;
@@ -3990,9 +4052,9 @@
   ];
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
-  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns'];
-  /** Nodes whose rooms the AI never builds (the plate and the projector are player-only until the turtle doctrine), so it never pays research for them. */
-  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields'];
+  const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'sentries'];
+  /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
+  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   function aiCounts(F) {
     const n = {};
@@ -4078,6 +4140,8 @@
     }
     // A blimp has been over: soldiers to meet the next, so a Barracks comes before the rest of the growth.
     if (F.stats.raided > 0 && !cnt('barracks') && !F.plans.some((p) => p.type === 'barracks') && ok('barracks')) return 'barracks';
+    // ...and sentry guns on the floor to back them: one after the first blimp, two after the second.
+    if (F.stats.raided > 0 && cnt('barracks') && cnt('sentry') < Math.min(2, F.stats.raided) && ok('sentry')) return 'sentry';
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
@@ -4217,7 +4281,7 @@
     if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + 120) return;
     const foe = M.sides[1 - F.side];
     const flak = blimpFlak(foe);
-    if (flak >= 2 || soldierCount(foe) >= n + 2 || whyNoRaid(M, F, n)) {
+    if (flak >= 2 || soldierCount(foe) + sentryCount(foe) >= n + 2 || whyNoRaid(M, F, n)) {
       ai.raidAt = M.time + 60; // look again in a minute
       return;
     }
@@ -4429,6 +4493,7 @@
       raiders(M, F, dt);
       work(M, F, dt);
       shieldStep(M, F, dt);
+      sentryStep(M, F, dt);
       F.corrT = (F.corrT || 0) + dt;
       if (F.corrT >= 1) {
         corrode(M, F, F.corrT);
@@ -4630,7 +4695,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

@@ -51,6 +51,7 @@ WorkGames.registerGame('brinkhold', {
       vault: '#a9b3c4', smelter: '#ff5a1f', armoury: '#ffcf4a', institute: '#b48cff', bulkhead: '#8a929f',
       twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
       incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
+      beacon: '#ff6a8a', sentry: '#ffa05a', mesh: '#8fb8dc',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -1409,6 +1410,75 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, x + w - 10, y + hh - 9, acc, lit * (k > 0.05 ? 1 : 0.3));
           break;
         }
+        case 'beacon': {
+          shellFace(t, x, y, w, hh);
+          // a bait mast: a thin pylon with crossbars, a dish and a lamp that blinks like a radio fix
+          const mx = x + w - 15;
+          const on = Math.sin(time * 5 + 1) > 0.15 ? 1 : 0.2;
+          t.fillStyle = '#505967';
+          t.fillRect(mx - 1.5, y + 11, 3, hh - 19);
+          t.fillRect(mx - 8, y + 19, 16, 2);
+          t.fillRect(mx - 5, y + 29, 10, 2);
+          t.strokeStyle = '#6a7482';
+          t.lineWidth = 1;
+          t.beginPath();
+          t.moveTo(mx - 8, y + 20);
+          t.lineTo(mx, y + 38);
+          t.lineTo(mx + 8, y + 20);
+          t.stroke();
+          glow(t, mx, y + 9, 20, acc, 0.55 * on * (0.3 + 0.7 * lit));
+          lamp(t, mx, y + 9, acc, on * (0.3 + 0.7 * lit));
+          lamp(t, mx - 8, y + 20, '#ffb547', 0.5 + 0.5 * pulse);
+          lamp(t, mx + 8, y + 20, '#ffb547', 0.5 + 0.5 * pulse);
+          break;
+        }
+        case 'sentry': {
+          shellInside(t, x, y, w, hh);
+          // a low turret on a plate: a swivel, a short heavy barrel and a lens, with no seat for a gunner
+          const px = x + w / 2;
+          const py = y + hh * 0.62;
+          t.fillStyle = '#2d343d';
+          rr(t, x + 6, y + hh - 16, w - 12, 9, 3);
+          t.fill();
+          barrel(t, px, py, o.ang, 24, 5, o.recoil * 4, '#8a95a4');
+          dome(t, px, py + 2, 10);
+          glow(t, px, py - 2, 14, acc, 0.35 * lit);
+          lamp(t, px - 3, py - 3, acc, lit * (0.5 + 0.5 * pulse));
+          lamp(t, x + 9, y + hh - 11, '#ffb547', lit);
+          lamp(t, x + w - 9, y + hh - 11, acc, lit);
+          break;
+        }
+        case 'mesh': {
+          shellInside(t, x, y, w, hh);
+          // a lattice of wire in a frame: bolted diamonds that read as a net, not as plate
+          t.save();
+          rr(t, x + 4, y + 6, w - 8, hh - 14, 3);
+          t.clip();
+          t.fillStyle = '#161b21';
+          t.fillRect(x + 4, y + 6, w - 8, hh - 14);
+          t.strokeStyle = hexA(acc, 0.35 + 0.5 * lit);
+          t.lineWidth = 1.3;
+          const step = 9;
+          for (let k = -hh; k < w + hh; k += step) {
+            t.beginPath();
+            t.moveTo(x + k, y + 6);
+            t.lineTo(x + k + hh, y + hh - 8);
+            t.moveTo(x + k + hh, y + 6);
+            t.lineTo(x + k, y + hh - 8);
+            t.stroke();
+          }
+          t.restore();
+          t.strokeStyle = '#5a6574';
+          t.lineWidth = 2;
+          rr(t, x + 4, y + 6, w - 8, hh - 14, 3);
+          t.stroke();
+          t.fillStyle = '#8a95a4';
+          for (const [bx, by] of [[x + 7, y + 9], [x + w - 7, y + 9], [x + 7, y + hh - 11], [x + w - 7, y + hh - 11]]) {
+            circle(t, bx, by, 1.8);
+            t.fill();
+          }
+          break;
+        }
         case 'vault': {
           t.fillStyle = '#2b3037';
           rr(t, x + 1, y + 1, w - 2, hh - 2, 4);
@@ -2278,6 +2348,11 @@ WorkGames.registerGame('brinkhold', {
           want = clamp(Math.atan2(room._fy - m.y, F.side === 0 ? dx : -dx), -1.45, 0.9);
         } else want = -0.9;
       }
+      else if (s.sentry) {
+        // it swings across the hold while idle, and holds its barrel on the last raider it hit for a moment
+        if (room._ft != null && M.time - room._ft < 0.7) want = Math.atan2(room._fy - (room.r + room.h / 2) * C, room._fx - (room.c + room.w / 2) * C);
+        else want = -0.3 + Math.sin(M.time * 0.7 + room.id) * 0.5;
+      }
       if (room._ang == null) room._ang = want;
       room._ang += (want - room._ang) * Math.min(1, frameDt * 5);
       const o = {
@@ -2637,6 +2712,26 @@ WorkGames.registerGame('brinkhold', {
         const R = sh.r * C;
         if (!seen(cx - R, cy - R, R * 2, R * 2, 40)) continue;
         drawField(F, room, sh, cx, cy, R);
+      }
+      // A selected mesh shows how far it reaches: the cells where a raider digs slowly
+      if (selected && selected.side === F.side) {
+        const room = F.byId.get(selected.id);
+        const me = room && room.built && ROOMS[room.type].mesh;
+        if (me) {
+          const x0 = Math.max(0, room.c - me.r) * C;
+          const y0 = Math.max(0, room.r - me.r) * C;
+          const x1 = Math.min(GW, room.c + room.w + me.r) * C;
+          const y1 = Math.min(GH, room.r + room.h + me.r) * C;
+          g.save();
+          g.fillStyle = hexA('#8fb8dc', 0.08);
+          g.fillRect(x0, y0, x1 - x0, y1 - y0);
+          g.strokeStyle = hexA('#8fb8dc', 0.6);
+          g.lineWidth = 1.5;
+          g.setLineDash([10, 6]);
+          g.lineDashOffset = -M.time * 10;
+          g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+          g.restore();
+        }
       }
       // Repair drones
       for (const room of F.rooms) {
@@ -3392,6 +3487,13 @@ WorkGames.registerGame('brinkhold', {
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
       if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.decoy) {
+        const w = B.targetWeight(F, room, 3);
+        const seen = F.stats.beaconsLost || 0;
+        return { text: w <= B.DECOY_FLOOR ? `The enemy has seen through ${seen} of them: no pull left (${w})` : seen ? `Drawing own-pick fire: pull ${w} (they have seen through ${seen})` : `Drawing own-pick fire: pull ${w}`, lvl: w <= B.DECOY_FLOOR ? 'warn' : 'ok' };
+      }
+      if (s.sentry) return { text: room._ft != null && M.time - room._ft < 1.5 ? 'Firing on a raider' : 'On watch: shoots any raider it can walk to', lvl: 'ok' };
+      if (s.mesh) return { text: `Laid: raiders dig at ${Math.round(s.mesh.slow * 100)}% speed within ${s.mesh.r} cells`, lvl: 'ok' };
       if (s.shield) {
         if (room.shDown > 0) return { text: `Field broken, back in ${Math.ceil(room.shDown)} s: it restarts from empty`, lvl: 'bad', icon: 'power' };
         if (room.shield >= s.shield.cap - 0.5) return { text: `Field full: ${s.shield.cap}`, lvl: 'ok' };
@@ -3435,6 +3537,9 @@ WorkGames.registerGame('brinkhold', {
       if (s.splash) parts.push('splash');
       if (s.cap) parts.push(`no single hit takes more than ${s.cap}: fire and arcs ignore it`);
       if (s.shield) parts.push(`field over rooms within ${s.shield.r} cells: ${s.shield.cap} charge, +${s.shield.regen}/s once ${s.shield.delay} s unhit, ${s.shield.down} s down when broken, a pulse costs ${s.shield.pulse} and a fire shell ${s.shield.fire}`);
+      if (s.decoy) parts.push('draws guns that pick their own mark; aimed shots ignore it; fades as the enemy shoots some down');
+      if (s.sentry) parts.push(`shoots a raider it can walk to within ${s.sentry.range} cells: ${s.sentry.hit} every ${s.sentry.cool} s, no crew or ammo`);
+      if (s.mesh) parts.push(`raiders digging within ${s.mesh.r} cells work at ${Math.round(s.mesh.slow * 100)}% speed; meshes do not stack`);
       parts.push(`${s.hp} HP`);
       return parts.join(' · ');
     }
@@ -3682,6 +3787,7 @@ WorkGames.registerGame('brinkhold', {
         return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
       })));
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
+      if (s.decoy) parts.push(row('Enemy pull', liveText(() => `${B.targetWeight(F, room, 3)} (a gun is 8 to 15; ${F.stats.beaconsLost || 0} shot down)`)));
       if (ROOMS[room.type].shield) parts.push(row('Soaked', liveText(() => `${Math.round(room.soaked)} so far`)));
       if (s.store) parts.push(h('p', { class: 'bh-small' }, `Shelves for ${s.store} of anything. Every store raises the hold's limit by that much.`));
       if (s.cat === 'weapons') {
@@ -4531,6 +4637,20 @@ WorkGames.registerGame('brinkhold', {
               flash(e.x2, e.y2, kind === 'heavyflak' ? 36 : kind === 'pointdef' ? 16 : 26, col);
               spark(e.x2, e.y2, kind === 'heavyflak' ? 9 : 6, col, 0.6);
             }
+            break;
+          }
+          case 'sentry': {
+            const room = F.byId.get(e.id);
+            if (room) {
+              room._fx = e.x2 * C;
+              room._fy = e.y2 * C;
+              room._ft = M.time;
+              room.fired = M.time;
+            }
+            const wx = (v) => (e.side === 0 ? v * C : WORLD_W - v * C);
+            fx.tracers.push({ x1: wx(e.x1), y1: e.y1 * C, x2: wx(e.x2), y2: e.y2 * C, life: 0.1, max: 0.1, rgb: '255,160,90', wid: 2 });
+            flash(wx(e.x2), e.y2 * C, 12, '#ffa05a');
+            spark(wx(e.x2), e.y2 * C, 3, '#ffa05a', 0.4);
             break;
           }
           case 'dug':
