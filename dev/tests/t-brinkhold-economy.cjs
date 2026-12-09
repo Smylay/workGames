@@ -404,7 +404,8 @@ function consumers(F, n) {
     check(solo.own >= 1, `setup: a ${type} on its own should get a hand (${solo.own} at it)`);
     // with hands to spare it takes a full crew: a refinery or assembly line two, a mess hall or reclaimer one
     const full = posted(type, 600, true, 6);
-    check(full.own === B.ROOMS[type].crew, `a ${type} should be crewed by ${B.ROOMS[type].crew} (${full.own} at it)`);
+    const want = { refinery: 2, assembly: 2, mess: 1, reclaimer: 1 }[type]; // literal: the room's own crew number is what is under test
+    check(full.own === want, `a ${type} should be crewed by ${want} (${full.own} at it)`);
   }
   /** One free hand and two rooms that want it: which room got it. */
   const contest = (a, b) => {
