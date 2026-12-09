@@ -150,6 +150,7 @@
     sickbay: { name: 'Sickbay', cat: 'life', w: 3, h: 2, mount: 'inside', hp: 200, armour: 1, crew: 0, power: 3, ward: { beds: 2, rate: 2.5 }, cost: { alloy: 100 }, work: 22, text: 'Two cots and a medic\u2019s kit that run on power alone, with no crew to post: while it is working, a hand or soldier hurt below three quarters of their health walks in and mends 3 HP a second (six times the usual half) until fully well. It does nothing during a raid, and a stopped, switched-off or unpowered one sends its patients back out.' },
     yard: { name: 'Training Yard', cat: 'life', w: 3, h: 2, mount: 'inside', hp: 240, armour: 1, crew: 0, power: 3, yard: { rate: 2 }, cost: { alloy: 120 }, work: 24, text: 'A drill ground on a power feed, with no one to run it: while it is working, recruits drill twice as fast, and those who finish there are veterans with 40 more health. The Barracks still has to stand.' },
     magazine: { name: 'Magazine', cat: 'industry', w: 2, h: 1, mount: 'inside', hp: 320, armour: 4, crew: 0, power: 3, feed: { range: 6, rate: 3, cap: { shells: 80, missiles: 16 } }, cost: { alloy: 90 }, work: 20, text: 'An armoured ammunition store with a feed belt, needing no crew: while it is working it loads every gun within six cells, three rounds a second, with no one carrying a shell. Haulers stock it, and the guns it can feed stop asking for hauling while it has their ammunition.' },
+    seismic: { name: 'Seismic Sensor', cat: 'defence', w: 1, h: 1, mount: 'inside', hp: 100, armour: 1, crew: 0, power: 1, sensor: { warn: 35 }, cost: { alloy: 50 }, work: 10, text: 'Geophones pinned into the rock: while it is powered a tremor is announced 35 seconds before it strikes, instead of 5, time enough to beam open ceilings and clear a dig. It changes nothing else. Several sensors give no more warning than one.' },
     drone: { name: 'Drone Bay', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 160, armour: 1, crew: 0, power: 4, drone: { range: 6, rate: 5 }, cost: { alloy: 140 }, work: 28, text: 'Repair drones that need no crew: while powered they mend the most damaged room within six cells, 5 HP a second (one crew member does 14), paying alloy from the stores. They leave a room a crew member is already mending, and do nothing for rock, beams or ladders.' },
     mesh: { name: 'Anti-Dig Mesh', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 120, armour: 1, crew: 0, power: 0, mesh: { r: 3, slow: 0.3 }, cost: { alloy: 70 }, work: 14, text: 'Wire and bolted plate laid in the roof: a raider digging within three cells of it does under a third of the damage to the rock. Your own crew, shells and shafts are not slowed. Meshes do not stack.' },
   });
@@ -161,7 +162,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'battery', 'condenser', 'fogcol', 'reclaimer', 'farm', 'hydro', 'quarters', 'mess', 'sickbay', 'barracks', 'yard', 'depot', 'vault', 'magazine', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'drone', 'foundry', 'smelter', 'refinery', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'assembly', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'battery', 'condenser', 'fogcol', 'reclaimer', 'farm', 'hydro', 'quarters', 'mess', 'sickbay', 'barracks', 'yard', 'depot', 'vault', 'magazine', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'drone', 'seismic', 'foundry', 'smelter', 'refinery', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'assembly', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -221,6 +222,7 @@
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
     decoys: { name: 'Decoy Beacons', branch: 'defence', needs: ['flaktech'], cost: 90, legacy: 4, unlocks: ['beacon'], text: 'Cheap blinking masts that draw the enemy’s own-pick fire.' },
     sentries: { name: 'Sentry Guns', branch: 'defence', needs: ['drill', 'bulkheads'], cost: 170, legacy: 4, unlocks: ['sentry'], text: 'Bolted-down guns that shoot raiders in the hold with no crew to man them.' },
+    seismics: { name: 'Seismology', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 4, unlocks: ['seismic'], text: 'Listening posts in the bedrock that hear a tremor coming half a minute before the ground moves.' },
     antidig: { name: 'Anti-Dig Mesh', branch: 'defence', needs: ['bulkheads'], cost: 130, legacy: 4, unlocks: ['mesh'], text: 'Wire in the roof that slows a raider digging down toward your hold to a third of the pace.' },
     airships: { name: 'Airships', branch: 'raiding', needs: ['drill'], cost: 120, legacy: 2, effect: 'airships', text: 'Blimps that carry soldiers over the chasm to dig into the other hold.' },
   };
@@ -2806,7 +2808,7 @@
       if (F.weak[i]) {
         if (F.kind[i] !== OPEN) continue;
         const was = F.crack[i];
-        F.crack[i] += dt;
+        F.crack[i] += dt * quakeMul(M);
         if (was < 1 && F.crack[i] >= 1) M.events.push({ t: 'cracking', side: F.side, c: colOf(i), r: rowOf(i) });
         if (F.crack[i] >= CRACK_TIME) caveIn(M, F, i);
       } else if (F.crack[i] > 0) F.crack[i] = Math.max(0, F.crack[i] - dt * 3);
@@ -2879,19 +2881,23 @@
   const COMMON_EVERY = [24, 38]; // seconds between pieces rising near each cliff
   const RARE_EVERY = [70, 110];
   const MAX_FACE_X = (GW - 2) * C; // the most the cliff can stick out: pieces spawn clear of it
-  function wreckLoot(M, kind) {
-    if (kind === 'crystal') return { crystal: 5 + Math.floor(rand(M) * 4), alloy: 10 + Math.round(rand(M) * 10) };
-    if (kind === 'hulk') return { alloy: 45 + Math.round(rand(M) * 25) };
-    const loot = { ore: 7 + Math.round(rand(M) * 8) };
-    if (rand(M) < 0.3) loot.alloy = 4 + Math.round(rand(M) * 5);
-    if (rand(M) < 0.15) loot.crystal = 1;
+  function wreckLoot(M, kind, rnd) {
+    if (kind === 'crate') return { alloy: 45 + Math.round(rnd(M) * 20), shells: 20 + Math.round(rnd(M) * 10), ore: 8 + Math.round(rnd(M) * 4) };
+    if (kind === 'crystal') return { crystal: 5 + Math.floor(rnd(M) * 4), alloy: 10 + Math.round(rnd(M) * 10) };
+    if (kind === 'hulk') return { alloy: 45 + Math.round(rnd(M) * 25) };
+    const loot = { ore: 7 + Math.round(rnd(M) * 8) };
+    if (rnd(M) < 0.3) loot.alloy = 4 + Math.round(rnd(M) * 5);
+    if (rnd(M) < 0.15) loot.crystal = 1;
     return loot;
   }
-  /** A piece rises near `side`'s cliff. `anywhere` scatters it up the chasm, for the first minute. */
-  function spawnWreck(M, side, rare, anywhere) {
-    const kind = rare ? (rand(M) < 0.65 ? 'crystal' : 'hulk') : 'scrap';
-    const off = rare ? 500 + rand(M) * 260 : 40 + rand(M) * 260;
-    const y = anywhere ? 150 + rand(M) * (BOTTOM_Y - 250) : BOTTOM_Y + 40 + rand(M) * 160;
+  /**
+   * A piece rises near `side`'s cliff. `anywhere` scatters it up the chasm, for the first minute. `rnd` is the random source
+   * (the match's own, or the events' when an event sends it) and `crate` makes it a supply crate.
+   */
+  function spawnWreck(M, side, rare, anywhere, rnd = rand, crate = false) {
+    const kind = crate ? 'crate' : rare ? (rnd(M) < 0.65 ? 'crystal' : 'hulk') : 'scrap';
+    const off = rare ? 500 + rnd(M) * 260 : 40 + rnd(M) * 260;
+    const y = anywhere ? 150 + rnd(M) * (BOTTOM_Y - 250) : BOTTOM_Y + 40 + rnd(M) * 160;
     const x = side === 0 ? MAX_FACE_X + off : WORLD_W - MAX_FACE_X - off;
     const p = {
       id: M.nextWreck++,
@@ -2900,10 +2906,10 @@
       rare,
       x,
       y,
-      vy: -(18 + rand(M) * 12),
-      drift: (side === 0 ? 1 : -1) * (2 + rand(M) * 7), // slowly out towards the middle
-      phase: rand(M) * 6.28,
-      loot: wreckLoot(M, kind),
+      vy: -(18 + rnd(M) * 12),
+      drift: (side === 0 ? 1 : -1) * (2 + rnd(M) * 7), // slowly out towards the middle
+      phase: rnd(M) * 6.28,
+      loot: wreckLoot(M, kind, rnd),
       snag: 0,
       by: -1,
       age: 0,
@@ -2995,6 +3001,119 @@
     }
   }
 
+  // ================================================================ random events
+  // Off unless the match is made with `events: true` (the game does; most tests do not). The first event comes between EV_FIRST[0]
+  // and EV_FIRST[1] seconds after the war begins, then one every EV_EVERY seconds after the last one ends, never the same kind twice
+  // running. Their moments and what they spawn come from a stream of their own (M.ev.rs), so a seed always has its events at the same times.
+  //   tremor: announced first, then the ground shakes for QUAKE_TIME seconds and every unheld ceiling cracks QUAKE_MUL times as fast, in
+  //           both holds. The announcement comes BASE_WARN seconds ahead, or the sensor's own warn time to a hold with a working Seismic Sensor
+  //           (judged at the moment the tremor is chosen: a sensor that comes up later hears nothing early).
+  //   supply: a crate rises near each cliff at once, a rare piece with alloy, shells and ore, to be caught like any other.
+  //   storm:  for STORM_TIME seconds a piece of scrap rises near each cliff every STORM_EVERY seconds, and a rare piece to start it.
+  const EV_FIRST = [120, 180];
+  const EV_EVERY = [150, 260];
+  const EV_KINDS = { tremor: 3, supply: 3, storm: 2 };
+  const BASE_WARN = 5;
+  const QUAKE_TIME = 10;
+  const QUAKE_MUL = 4;
+  const STORM_TIME = 20;
+  const STORM_EVERY = 2;
+  /** The events' own random numbers, with their state in M.ev.rs. */
+  function randEv(M) {
+    const e = M.ev;
+    e.rs = (e.rs + 0x6d2b79f5) >>> 0;
+    let t = e.rs;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function newEv(M) {
+    const e = { rs: (Math.imul(M.seed, 0x9e3779b1) ^ 0x5bd1e995) >>> 0, at: 0, phase: '', kind: '', last: '', n: 0, strike: 0, end: 0, told: [0, 0], sensed: [0, 0], pace: 0 };
+    M.ev = e;
+    e.at = M.warAt + EV_FIRST[0] + randEv(M) * (EV_FIRST[1] - EV_FIRST[0]);
+    return e;
+  }
+  /** The first working Seismic Sensor (built and powered), or null. */
+  function sensorFor(F) {
+    for (const room of F.rooms) if (room.built && room.eff > 0 && ROOMS[room.type].sensor) return room;
+    return null;
+  }
+  const quakeMul = (M) => (M.ev && M.ev.phase === 'quake' ? QUAKE_MUL : 1);
+  function evNext(M) {
+    M.ev.phase = '';
+    M.ev.kind = '';
+    M.ev.at = M.time + EV_EVERY[0] + randEv(M) * (EV_EVERY[1] - EV_EVERY[0]);
+  }
+  function eventStep(M, dt) {
+    const e = M.ev;
+    if (e.phase === '') {
+      if (M.time < e.at) return;
+      const kinds = Object.keys(EV_KINDS).filter((k) => k !== e.last);
+      let roll = randEv(M) * kinds.reduce((n, k) => n + EV_KINDS[k], 0);
+      let kind = kinds[kinds.length - 1];
+      for (const k of kinds) {
+        roll -= EV_KINDS[k];
+        if (roll < 0) {
+          kind = k;
+          break;
+        }
+      }
+      e.last = kind;
+      e.kind = kind;
+      e.n++;
+      if (kind === 'tremor') {
+        const warn = ROOMS.seismic.sensor.warn;
+        e.phase = 'warn';
+        e.strike = M.time + warn;
+        for (let s = 0; s < 2; s++) {
+          e.sensed[s] = sensorFor(M.sides[s]) ? 1 : 0;
+          e.told[s] = e.sensed[s];
+          if (e.sensed[s]) M.events.push({ t: 'tremor', phase: 'warn', side: s, in: warn });
+        }
+      } else if (kind === 'supply') {
+        for (let s = 0; s < 2; s++) {
+          spawnWreck(M, s, true, false, randEv, true);
+          M.events.push({ t: 'supply', side: s });
+        }
+        evNext(M);
+      } else {
+        e.phase = 'storm';
+        e.end = M.time + STORM_TIME;
+        e.pace = 0;
+        for (let s = 0; s < 2; s++) {
+          spawnWreck(M, s, true, false, randEv);
+          M.events.push({ t: 'storm', side: s });
+        }
+      }
+      return;
+    }
+    if (e.phase === 'warn') {
+      for (let s = 0; s < 2; s++) {
+        if (!e.told[s] && M.time >= e.strike - BASE_WARN) {
+          e.told[s] = 1;
+          M.events.push({ t: 'tremor', phase: 'warn', side: s, in: Math.max(0, Math.round(e.strike - M.time)) });
+        }
+      }
+      if (M.time >= e.strike) {
+        e.phase = 'quake';
+        e.end = M.time + QUAKE_TIME;
+        for (let s = 0; s < 2; s++) M.events.push({ t: 'tremor', phase: 'quake', side: s });
+      }
+    } else if (e.phase === 'quake') {
+      if (M.time >= e.end) {
+        for (let s = 0; s < 2; s++) M.events.push({ t: 'tremor', phase: 'over', side: s });
+        evNext(M);
+      }
+    } else if (e.phase === 'storm') {
+      e.pace += dt;
+      while (e.pace >= STORM_EVERY) {
+        e.pace -= STORM_EVERY;
+        for (let s = 0; s < 2; s++) spawnWreck(M, s, false, false, randEv);
+      }
+      if (M.time >= e.end) evNext(M);
+    }
+  }
+
   // ================================================================ geometry
   /** World x of the left edge of a cell. */
   function cellX(F, c) {
@@ -3023,7 +3142,7 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, drone: 5, sickbay: 2, yard: 2, magazine: 6, battery: 4, reclaimer: 4, refinery: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, drone: 5, sickbay: 2, yard: 2, magazine: 6, seismic: 2, battery: 4, reclaimer: 4, refinery: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
   const DECOY_FADE = 4; // a decoy's pull falls by this for every one its owner has lost...
   const DECOY_FLOOR = 3; // ...to an ordinary room's
   /** How much a gun that picks its own mark (and a raider choosing a room) wants this room: its table weight, or a decoy's pull less what its owner has lost. */
@@ -4283,7 +4402,7 @@
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
   const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'sentries'];
   /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
-  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly', 'medicine', 'drones', 'veterans', 'magazines'];
+  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly', 'medicine', 'drones', 'veterans', 'magazines', 'seismics'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   function aiCounts(F) {
     const n = {};
@@ -4681,6 +4800,7 @@
       winner: -1,
     };
     M.warAt = M.ceasefire;
+    M.ev = null;
     M.sides.push(makeFortress(0, T0, { income: 1, aim: 1 }));
     M.sides.push(makeFortress(1, T1, { income: D.income, aim: D.aim }));
     for (const s of opts.ai || [1]) {
@@ -4697,6 +4817,7 @@
     }
     // A little wreckage is already drifting up when the siege starts.
     for (const side of [0, 1]) for (let k = 0; k < 3; k++) spawnWreck(M, side, false, true);
+    if (opts.events) newEv(M);
     M.events.length = 0;
     return M;
   }
@@ -4741,6 +4862,7 @@
       if (M.beams[i].t <= 0) M.beams.splice(i, 1);
     }
     wreckage(M, dt);
+    if (M.ev) eventStep(M, dt);
     for (const F of M.sides) if (F.ai && !M.over) aiStep(M, F, dt);
   }
 
@@ -4762,6 +4884,7 @@
       ceasefire: M.ceasefire,
       warAt: M.warAt,
       rs: M.rs,
+      ...(M.ev ? { ev: { ...M.ev, told: [...M.ev.told], sensed: [...M.ev.sensed] } } : {}),
       wreckT: M.wreckT,
       rareT: M.rareT,
       nextWreck: M.nextWreck,
@@ -4813,6 +4936,7 @@
     M.ceasefire = save.ceasefire;
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;
     M.rs = save.rs >>> 0;
+    M.ev = save.ev ? { ...save.ev, told: [...save.ev.told], sensed: [...save.ev.sensed] } : null; // a save with no `ev` is a siege without events
     M.wreckT = save.wreckT;
     M.rareT = save.rareT;
     M.nextWreck = save.nextWreck;
@@ -4929,6 +5053,6 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
