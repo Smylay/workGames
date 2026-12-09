@@ -3100,8 +3100,8 @@
       const f = field(F, room.stands[0]);
       let best = null;
       for (const rd of F.raid) {
-        if (rd.mode !== 'walk' || !F.node[rd.at]) continue;
-        const d = f.dist[rd.at];
+        if (rd.mode !== 'walk') continue;
+        const d = f.dist[rd.at]; // -1 off the walkways, so a raider that is falling or unreachable drops out below
         if (d < 0 || d > sp.range) continue;
         if (!best || d < best.d || (d === best.d && (rd.hp < best.rd.hp || (rd.hp === best.rd.hp && rd.id < best.rd.id)))) best = { rd, d };
       }
@@ -4141,7 +4141,7 @@
     // A blimp has been over: soldiers to meet the next, so a Barracks comes before the rest of the growth.
     if (F.stats.raided > 0 && !cnt('barracks') && !F.plans.some((p) => p.type === 'barracks') && ok('barracks')) return 'barracks';
     // ...and sentry guns on the floor to back them, Barracks or not: one after the first blimp, two after the second.
-    if (F.stats.raided > 0 && cnt('sentry') < Math.min(2, F.stats.raided) && ok('sentry')) return 'sentry';
+    if (cnt('sentry') < Math.min(2, F.stats.raided) && ok('sentry')) return 'sentry';
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
@@ -4695,7 +4695,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };

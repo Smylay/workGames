@@ -133,7 +133,7 @@ const pin = (rd, room) => {
   const bc = { type: 'beacon' };
   const w = (n) => ((A.stats.beaconsLost = n), B.targetWeight(A, bc, 3));
   check(w(0) === 16 && w(1) === 12 && w(2) === 8 && w(3) === 4, `a beacon pulls 16, less 4 for each one lost (${[0, 1, 2, 3].map(w).join(', ')})`);
-  check(w(4) === B.DECOY_FLOOR && w(9) === B.DECOY_FLOOR, `and no less than an ordinary room's (${w(4)}, ${w(9)})`);
+  check(w(4) === 3 && w(5) === 3 && w(9) === 3, `and no less than an ordinary room's 3 (${w(4)}, ${w(5)}, ${w(9)})`);
   check(B.targetWeight(A, { type: 'railgun' }, 3) === 15 && B.targetWeight(A, { type: 'depot' }, 4) === 4, 'other rooms keep their table weight or the default');
 
   // a beacon lost to fire counts against its owner; one pulled down by its owner does not
@@ -164,6 +164,17 @@ const pin = (rd, room) => {
     const t = B.raiderTarget(F, rd);
     check(t && t.k === 'room' && t.id === depot.id, `a raider should go for the depot in the hall, not the beacon (${JSON.stringify(t)})`);
   }
+  {
+    // the same with the beacon right beside the raider, where its 16 would beat a depot a few steps further on
+    const { M, F, g } = hold(5);
+    const near = built(B.addRoom(F, 'beacon', 3, g + 1));
+    const depot = built(B.addRoom(F, 'depot', 6, g + 1));
+    run(M, 1, () => (F.crew = []));
+    check(near.stands && near.stands.length, 'setup: a beacon in the hall should have somewhere to stand');
+    const rd = B.spawnRaider(M, F, 1, idx(2, g + 1));
+    const t = B.raiderTarget(F, rd);
+    check(t && t.k === 'room' && t.id === depot.id, `a raider should pass a beacon at its elbow for a depot (${JSON.stringify(t)})`);
+  }
 }
 
 // ---- Sentry Gun
@@ -181,23 +192,28 @@ const pin = (rd, room) => {
     if (opts.mode) rd.mode = opts.mode;
     let shots = 0;
     let killedAt = null;
+    let zombie = false; // a raider at 0 hp still on the books after a step
     const t0 = M.time;
     run(M, opts.secs || 8, (m) => {
       F.crew = [];
       for (const e of m.events) if (e.t === 'sentry') shots++;
       if (!F.raid.includes(rd) && killedAt == null) killedAt = m.time - t0;
+      if (F.raid.includes(rd) && rd.hp <= 0) zombie = true;
       if (F.raid.includes(rd)) {
         if (opts.mode === 'dig') rd.cool = 1e6;
         else pin(rd, depot);
       }
     });
-    return { M, F, s, rd, shots, alive: F.raid.includes(rd), hp: rd.hp, killedAt };
+    return { M, F, s, rd, shots, alive: F.raid.includes(rd), hp: rd.hp, killedAt, zombie };
   };
   const near = fight({ name: 'near', secs: 8 });
   check(near.shots >= 12 && !near.alive, `a sentry should kill a raider in reach within the eight seconds (${near.shots} shots, alive ${near.alive})`);
   const brief = fight({ name: 'brief', secs: 3 });
   check(brief.alive && brief.hp > 100 - 8 * (brief.shots + 1) - 1 && brief.hp <= 100 - 8 * brief.shots + 1 && brief.shots >= 5 && brief.shots <= 7, `each shot should do 8, two a second (${brief.shots} shots, ${brief.hp} hp left)`);
-  check(near.s.timer >= 0, 'setup: the sentry has a timer');
+  check(!near.zombie, 'the shot that kills a raider should remove it in the same step, not leave it fighting a tick');
+  check(near.M.sides[1].stats.raidersLost === 1, `and count it once (${near.M.sides[1].stats.raidersLost})`);
+  const unbuilt = fight({ name: 'unbuilt', secs: 4, tweak: (s) => ((s.built = false), (s.build = 8)) });
+  check(unbuilt.shots === 0, `a sentry still being built should not fire (${unbuilt.shots})`);
 
   // reach is by walking, not through the rock
   const far = fight({ name: 'far', depotAt: 1, secs: 6 });
@@ -234,6 +250,42 @@ const pin = (rd, room) => {
   check(full.killedAt != null && weak.killedAt != null, `setup: both should kill the raider inside sixteen seconds (${full.killedAt}, ${weak.killedAt})`);
   check(weak.killedAt > full.killedAt * 1.5, `a sentry at about half power should take about twice as long (${full.killedAt && full.killedAt.toFixed(1)} s against ${weak.killedAt && weak.killedAt.toFixed(1)} s)`);
 
+  // which raider, what a shot looks like
+  {
+    const setup = () => {
+      const h = hold(3);
+      const s = built(B.addRoom(h.F, 'sentry', 9, h.g + 1));
+      run(h.M, 1, () => (h.F.crew = []));
+      return { ...h, s };
+    };
+    const hits = (...rds) => rds.map((r) => 100 - r.hp).join(', ');
+    {
+      const { M, F, g } = setup();
+      const near = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      const far = B.spawnRaider(M, F, 1, idx(15, g + 1));
+      B.step(M, 1 / 30);
+      check(near.hp === 92 && far.hp === 100, `it should shoot the nearer of two raiders (damage ${hits(near, far)})`);
+      const ev = M.events.filter((e) => e.t === 'sentry');
+      check(ev.length === 1 && ev[0].side === 0 && ev[0].x1 === 10 && ev[0].y1 === 10.5, `the shot should leave the middle of the gun (${JSON.stringify(ev)})`);
+      check(Math.abs(ev[0].x2 - near.x) < 1e-9 && Math.abs(ev[0].y2 - (near.y - 0.5)) < 1e-9, 'and land on the raider, at body height');
+    }
+    {
+      const { M, F, g } = setup();
+      const a = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      const b = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      b.hp = 60;
+      B.step(M, 1 / 30);
+      check(a.hp === 100 && b.hp === 52, `at equal reach it should finish the weaker raider (${a.hp}, ${b.hp})`);
+    }
+    {
+      const { M, F, g } = setup();
+      const a = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      const b = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      B.step(M, 1 / 30);
+      check(a.id < b.id && a.hp === 92 && b.hp === 100, `and with nothing between them the older one (${a.hp}, ${b.hp})`);
+    }
+  }
+
   // it counts as a defender for the AI
   const M = B.createMatch({ seed: 3, diff: 'normal', ai: [] });
   const F = M.sides[0];
@@ -264,6 +316,7 @@ const pin = (rd, room) => {
     check(B.digMul(F, cell(10, 6)) === 1, 'four cells above it, full speed');
     check(B.digMul(F, cell(14, 8)) === 0.3 && B.digMul(F, cell(15, 8)) === 1, 'three cells past its east edge is in, four is out (the room is columns 10 and 11)');
     check(B.digMul(F, cell(7, 9)) === 0.3 && B.digMul(F, cell(6, 9)) === 1, 'and the same past its west edge');
+    check(B.digMul(F, cell(10, g + 4)) === 0.3 && B.digMul(F, cell(10, g + 5)) === 1, 'and below it: three rows is in, four is out');
     const m2 = meshAt(F, 12, g + 1);
     check(B.digMul(F, cell(11, 8)) === 0.3, `two meshes should not stack (${B.digMul(F, cell(11, 8))})`);
     m.enabled = false;
@@ -364,6 +417,28 @@ const pin = (rd, room) => {
     check(built5(seed, 5, 5) === 2, `and never more than two (seed ${seed})`);
   }
   check(built5(7, 1, 5, (F) => delete F.tech.sentries) === 0, 'it should not build one before it has researched Sentry Guns');
+  // ...and its rule must step aside rather than ask for what it cannot build: walk the whole want list
+  {
+    const wants = (tech, raided) => {
+      const M = B.createMatch({ seed: 7, diff: 'normal', ai: [1], ceasefire: 0 });
+      const F = M.sides[1];
+      B.grantTech(F, 'all');
+      if (!tech) delete F.tech.sentries;
+      F.stats.raided = raided;
+      const not = new Set();
+      const out = [];
+      for (let k = 0; k < 40; k++) {
+        const w = B.aiWant(M, F, not);
+        if (!w) break;
+        out.push(w);
+        not.add(w);
+      }
+      return out;
+    };
+    check(wants(true, 2).includes('sentry'), `setup: an AI with the tech and two raids behind it should want a sentry (${wants(true, 2).join()})`);
+    check(!wants(false, 2).includes('sentry'), `an AI without the tech should never want one (${wants(false, 2).join()})`);
+    check(!wants(true, 0).includes('sentry'), 'and one that has not been raided should not either');
+  }
 
   // raids: a hold with as many sentries as it has soldiers' worth is not worth a blimp
   const idxs = (c, r) => r * B.GW + c;
