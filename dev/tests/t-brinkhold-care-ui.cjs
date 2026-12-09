@@ -184,27 +184,52 @@ await run(
     await sleep(200);
     let st = await state();
     check(/^Ready: 2 free cots for crew hurt below 75%$/.test(st), `an empty sickbay should say it is ready: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.sickbay.ward.beds = 3;
+      W.fast(0.2);
+    });
+    await sleep(250);
+    st = await state();
+    check(/^Ready: 3 free cots for crew hurt below 75%$/.test(st), `an empty three-cot sickbay should say so: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.sickbay.ward.beds = 2;
+      W.fast(0.2);
+    });
+    await sleep(250);
     let panel = await page.locator('.bh-panel').first().innerText();
-    check(/Patients/.test(panel) && /0 of 2 cots/.test(panel), `the panel should count the patients: ${JSON.stringify(panel)}`);
+    check(/Patients\s+0 of 2 cots/.test(panel), `the panel should count the patients: ${JSON.stringify(panel)}`);
     await T((id) => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
       const room = F.byId.get(id);
-      const cr = F.crew[0];
-      cr.hp = 40;
-      cr.at = W.B.idx(room.c, room.r + room.h - 1); // in the cot's room: the walk is a step
-      cr.x = room.c + 0.5;
-      cr.y = room.r + room.h;
-      cr.path = null;
-      cr.job = null;
-      cr.post = 0;
+      for (const cr of F.crew.slice(0, 2)) {
+        cr.hp = 40;
+        cr.at = W.B.idx(room.c, room.r + room.h - 1); // in the cot's room: the walk is a step
+        cr.x = room.c + 0.5;
+        cr.y = room.r + room.h;
+        cr.path = null;
+        cr.job = null;
+        cr.post = 0;
+      }
       W.fast(2.5);
     }, ids.sickbay);
     await sleep(250);
     st = await state();
-    check(/^Healing 1 of 2 cots: 3 HP a second each$/.test(st), `a sickbay with a patient should say so: ${JSON.stringify(st)}`);
+    check(/^Healing 2 of 2 cots: 3 HP a second each$/.test(st), `a sickbay with two patients should say so: ${JSON.stringify(st)}`);
     panel = await page.locator('.bh-panel').first().innerText();
-    check(/1 of 2 cots/.test(panel), `and the panel should count one: ${JSON.stringify(panel)}`);
+    check(/Patients\s+2 of 2 cots/.test(panel), `and the panel should count two: ${JSON.stringify(panel)}`);
+    // the cots follow the room's own number
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.sickbay.ward.beds = 3;
+      W.fast(0.2);
+    });
+    await sleep(250);
+    st = await state();
+    check(/^Healing 2 of 3 cots: /.test(st), `a three-cot sickbay should say so: ${JSON.stringify(st)}`);
+    await T(() => (window.__brinkhold.B.ROOMS.sickbay.ward.beds = 2));
     await shot('sickbay-healing');
     // a little short of power (95%: the generic "short" line shows below 90%): the figure follows it, 2.5 * 0.95 + 0.5
     await T((id) => {
@@ -215,7 +240,7 @@ await run(
     }, ids.sickbay);
     await sleep(250);
     st = await state();
-    check(/^Healing 1 of 2 cots: 2\.9 HP a second each$/.test(st), `a sickbay at 95% power should say 2.9 a second: ${JSON.stringify(st)}`);
+    check(/^Healing 2 of 2 cots: 2\.9 HP a second each$/.test(st), `a sickbay at 95% power should say 2.9 a second: ${JSON.stringify(st)}`);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.core.gen = 8;
@@ -250,6 +275,20 @@ await run(
     await sleep(200);
     st = await state();
     check(/^Nothing to mend within 6 cells$/.test(st), `an idle drone bay should say so: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.drone.drone.range = 4;
+      W.fast(0.2);
+    });
+    await sleep(250);
+    st = await state();
+    check(/^Nothing to mend within 4 cells$/.test(st), `the idle line should follow the room's own range: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.drone.drone.range = 6;
+      W.fast(0.2);
+    });
+    await sleep(250);
     panel = await page.locator('.bh-panel').first().innerText();
     check(/Mending/.test(panel) && /Nothing in reach/.test(panel), `the panel should say nothing is in reach: ${JSON.stringify(panel)}`);
     const picture = async () => {
@@ -347,7 +386,7 @@ await run(
             g.drawImage(im, 0, 0);
             const d = g.getImageData(0, 0, im.width, im.height).data;
             let sum = 0;
-            for (let k = 0; k < d.length; k += 4) sum += d[k + 2] - d[k]; // blue over red: the dark ground is red-brown, the dashes violet
+            for (let k = 0; k < d.length; k += 4) sum += d[k + 2] - d[k + 1]; // blue over green: the dark ground has none, a violet dash a lot, the mesh's pale blue little
             return sum / (d.length / 4);
           }, buf.toString('base64')),
         );
@@ -365,7 +404,7 @@ await run(
     const outside = await violet(box.left - 30, vy, 5, vh);
     const inside = await violet(box.left + 20, vy, 5, vh);
     check(onEdge - outside > 8, `a selected drone bay should draw its reach: the box's edge should be violet (edge ${onEdge.toFixed(1)}, outside ${outside.toFixed(1)})`);
-    check(inside - outside > 1, `and tint what is inside it (inside ${inside.toFixed(1)}, outside ${outside.toFixed(1)})`);
+    check(inside - outside > 6, `and tint what is inside it (inside ${inside.toFixed(1)}, outside ${outside.toFixed(1)})`);
     await shot('drone-reach');
     // an alloy-short bay says so (the state is set by hand: the sim tests cover when it happens)
     await T((id) => {
