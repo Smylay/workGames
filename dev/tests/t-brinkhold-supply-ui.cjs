@@ -230,6 +230,8 @@ await run(
     await sleep(250);
     st = await state();
     check(/^Working: recruits drill in 10 s, not 30, and finish as veterans of 210$/.test(st), `the yard line should follow the room's own rate and the health numbers: ${JSON.stringify(st)}`);
+    panel = await panelText();
+    check(/Drill\s+10 s a recruit \(barracks 30 s\)/.test(panel), `and so should the panel's drill time: ${JSON.stringify(panel)}`);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.yard.yard.rate = 2;
@@ -346,6 +348,24 @@ await run(
     panel = await panelText();
     check(/Shelf\s+16 of 80 shells, 0 of 16 missiles/.test(panel), `the panel should show the shelf (two guns of 12 have taken 24 of 40): ${JSON.stringify(panel)}`);
     check(/In reach\s+2 guns/.test(panel), `and the guns in reach: ${JSON.stringify(panel)}`);
+    // a gun still on the plans is not in reach
+    const plan = await T((id) => {
+      const W = window.__brinkhold;
+      const F = W.M.sides[0];
+      const m = F.byId.get(id);
+      const p = W.B.addRoom(F, 'autocannon', m.c + m.w + 1, m.r, 0);
+      W.fast(0.05);
+      return p && p.id;
+    }, ids.magazine);
+    check(plan, 'setup: a gun on the plans should have found a place beside the magazine');
+    await sleep(250);
+    panel = await panelText();
+    check(/In reach\s+2 guns/.test(panel), `a gun on the plans should not count as in reach: ${JSON.stringify(panel)}`);
+    await T((id) => {
+      const W = window.__brinkhold;
+      const F = W.M.sides[0];
+      W.B.demolish(W.M, F, F.byId.get(id));
+    }, plan);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.magazine.feed.cap.shells = 100;
