@@ -403,7 +403,7 @@ await run(
     const onEdge = await violet(box.left - 2, vy, 5, vh);
     const outside = await violet(box.left - 30, vy, 5, vh);
     const inside = await violet(box.left + 20, vy, 5, vh);
-    check(onEdge - outside > 8, `a selected drone bay should draw its reach: the box's edge should be violet (edge ${onEdge.toFixed(1)}, outside ${outside.toFixed(1)})`);
+    check(onEdge - outside > 11, `a selected drone bay should draw its reach: the box's edge should be violet (edge ${onEdge.toFixed(1)}, outside ${outside.toFixed(1)})`);
     check(inside - outside > 6, `and tint what is inside it (inside ${inside.toFixed(1)}, outside ${outside.toFixed(1)})`);
     await shot('drone-reach');
     // an alloy-short bay says so (the state is set by hand: the sim tests cover when it happens)

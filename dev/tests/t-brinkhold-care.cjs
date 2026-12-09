@@ -185,6 +185,60 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
   check(off === 0, `a hurt hand should stay at their post while no cot is free (${off} steps away from it)`);
 }
 {
+  // a cot nobody can walk to does not pull a hand off their post
+  const { M, F, g } = hall();
+  for (let r = g + 4; r <= g + 5; r++) for (let c = 0; c <= 2; c++) F.kind[idx(c, r)] = B.OPEN; // an island in the rock below the hall
+  F.ver++;
+  F.structDirty = true;
+  F.walkDirty = true;
+  built(B.addRoom(F, 'sickbay', 0, g + 4));
+  const fd = built(B.addRoom(F, 'foundry', 9, g + 1));
+  run(M, 1);
+  for (let k = 0; k < 6; k++) B.addCrew(F, 5 + (k % 3), g + 1);
+  run(M, 3);
+  const mate = F.crew.find((c) => c.post === fd.id);
+  check(mate && F.tasks.wards.length === 1, `setup: a hand posted, and a working sickbay on the island (${F.tasks.wards.length})`);
+  mate.hp = 40;
+  let off = 0;
+  run(M, 4, () => {
+    if (!(mate.job && mate.job.k === 'op')) off++;
+  });
+  check(off === 0, `a hurt hand should stay at their post when the only free cot is out of reach (${off} steps away from it)`);
+}
+{
+  // a patient is not drafted to drill, and cannot be taken aboard a blimp
+  const scene = (hp, sol) => {
+    const { M, F, g } = hall();
+    const sb = built(B.addRoom(F, 'sickbay', 0, g));
+    built(B.addRoom(F, 'barracks', 4, g));
+    run(M, 1);
+    const cr = B.addCrew(F, 1, g + 1); // beside the sickbay and nearer the barracks than the rest
+    for (let k = 0; k < 5; k++) B.addCrew(F, 10, g + 1);
+    cr.hp = hp;
+    if (sol) cr.sol = 1;
+    run(M, 3);
+    return { M, F, cr, sb };
+  };
+  const inCot = (sc) => !!(sc.cr.job && sc.cr.job.k === 'rest' && sc.cr.job.room === sc.sb.id);
+  const hurtSoldier = scene(100, true);
+  check(inCot(hurtSoldier), 'setup: the hurt soldier should be in a cot');
+  check(B.boarders(hurtSoldier.F).indexOf(hurtSoldier.cr) < 0, 'a soldier in a sickbay cot should not be offered to a blimp');
+  const fitSoldier = scene(150, true);
+  check(B.boarders(fitSoldier.F).indexOf(fitSoldier.cr) >= 0, 'setup: a fit soldier beside the barracks is offered');
+  const drafting = (hp) => {
+    const sc = scene(hp, false);
+    check(inCot(sc) === (hp < 75), `setup: the hand should be in a cot only when hurt (hp ${hp})`);
+    B.setGarrison(sc.F, 1);
+    run(sc.M, 6);
+    return sc;
+  };
+  const fit = drafting(100);
+  check(fit.cr.job && fit.cr.job.k === 'drill', `setup: with the garrison short the nearest fit hand should be drafted (${fit.cr.job && fit.cr.job.k})`);
+  const hurt = drafting(40);
+  check(inCot(hurt) && !hurt.cr.sol, `a hand in a cot should not be drafted (${hurt.cr.job && hurt.cr.job.k})`);
+  check(hurt.F.crew.some((c) => c.job && c.job.k === 'drill'), 'setup: somebody else should have been drafted in the patient\'s place');
+}
+{
   // the nearest working sickbay
   const { M, F, g } = hall();
   const west = built(B.addRoom(F, 'sickbay', 0, g));

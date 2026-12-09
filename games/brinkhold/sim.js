@@ -1102,7 +1102,7 @@
     const fl = field(F, st);
     let best = null;
     for (const cr of F.crew) {
-      if (cr.sol || cr.carry) continue;
+      if (cr.sol || cr.carry || inWard(F, cr)) continue; // a patient is not drafted
       if (cr.job && cr.job.k !== 'op' && cr.job.k !== 'rest') continue; // not mid-build, mid-dig or mid-haul
       const d = fl.dist[cr.at];
       if (d < 0) continue;
@@ -1423,7 +1423,7 @@
     const room = barracksFor(F);
     if (!room) return [];
     const f = field(F, room.stands[0]);
-    return F.crew.filter((cr) => cr.sol && f.dist[cr.at] >= 0 && f.dist[cr.at] <= 8 && (!cr.job || cr.job.k === 'muster' || cr.job.k === 'rest'));
+    return F.crew.filter((cr) => cr.sol && f.dist[cr.at] >= 0 && f.dist[cr.at] <= 8 && (!cr.job || cr.job.k === 'muster' || (cr.job.k === 'rest' && !inWard(F, cr))));
   }
   /** Why side F cannot send `n` soldiers over the chasm now, or '' if it can. */
   function whyNoRaid(M, F, n) {
@@ -2029,14 +2029,18 @@
     const room = F.byId.get(j.room);
     return !!room && !!ROOMS[room.type].ward;
   }
-  /** Walk to the nearest working sickbay with a free cot. `sleepers` doubles as the patient count: a sickbay has no bunks, so sleep() never sees it. */
-  function seekWard(F, cr, f) {
+  /** The nearest working sickbay with a free cot that a hand standing where `f` starts can walk to, as { room, cell, d }, or null. `sleepers` doubles as the patient count: a sickbay has no bunks, so sleep() never sees it. */
+  function freeCot(F, f) {
     let best = null;
     for (const room of F.tasks.wards) {
       if (room.sleepers >= ROOMS[room.type].ward.beds) continue;
       const st = nearest(f, room.stands);
       if (st && (!best || st.d < best.d)) best = { room, cell: st.cell, d: st.d };
     }
+    return best;
+  }
+  function seekWard(F, cr, f) {
+    const best = freeCot(F, f);
     if (!best) return false;
     best.room.sleepers++;
     return startJob(F, cr, { k: 'rest', room: best.room.id }, best.cell);
@@ -2281,7 +2285,7 @@
         // a condenser hand who walks off in a drought only makes it worse.
         if ((cr.water < 0.28 && canGet(F, 'water', cr.at)) || (cr.food < 0.28 && canGet(F, 'food', cr.at)) || cr.rest < 0.2) endJob(F, cr);
         // Hurt, and a cot is free: they leave the post, which another hand then takes
-        else if (wantsWard(F, cr) && F.tasks.wards.some((w) => w.sleepers < ROOMS[w.type].ward.beds)) endJob(F, cr);
+        else if (wantsWard(F, cr) && freeCot(F, field(F, cr.at))) endJob(F, cr);
         return;
       }
       case 'dig': {
