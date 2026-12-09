@@ -65,7 +65,7 @@ function firstEvent(kind, opts = {}) {
   const n = B.TECH.seismics;
   check(n && n.name === 'Seismology' && n.branch === 'defence' && n.needs.join() === 'bracing' && n.cost === 90 && n.legacy === 4 && n.unlocks.join() === 'seismic', 'Seismology should be a legacy-4 Defence node, 90 RP, needing Rock Bolting and unlocking just the Seismic Sensor');
   const r = B.ROOMS.seismic;
-  check(r.name === 'Seismic Sensor' && r.cat === 'defence' && r.w === 1 && r.h === 1 && r.mount === 'inside' && r.crew === 0 && r.power === 1 && r.hp === 100 && r.armour === 1, 'the sensor should be a 1x1 inside, crewless, 1-power, 100 HP, armour 1 Defence room');
+  check(r.name === 'Seismic Sensor' && r.cat === 'defence' && r.w === 1 && r.h === 1 && r.mount === 'inside' && r.crew === 0 && r.power === 1 && r.hp === 100 && r.armour === 1 && r.work === 10, 'the sensor should be a 1x1 inside, crewless, 1-power, 100 HP, armour 1 Defence room');
   check(Object.keys(r.cost).join() === 'alloy' && r.cost.alloy === 50 && r.sensor.warn === 35, 'it should cost 50 alloy and warn 35 seconds ahead');
   // it listens to the bedrock, so like the other rooms that use the ground itself it must go underground: never on the cliff top
   check(r.deep === true, 'the sensor should be a deep room');
@@ -129,6 +129,8 @@ function firstEvent(kind, opts = {}) {
   const kb = kindsOf(b);
   check(ka.length === 8, `eight events should happen in an hour or so (${ka.length})`);
   check(JSON.stringify(ka) === JSON.stringify(kb), 'the events should be the same whatever the match random numbers do');
+  // one seed's whole run of events, pinned: any change to the random stream, the seed mix, the kind weights or the gaps shows here
+  check(JSON.stringify(ka.map((e) => [e.kind, e.at])) === '[["storm",142],["supply",366],["tremor",526.5],["supply",733.5],["tremor",885],["supply",1156.5],["storm",1384],["supply",1655]]', `seed 7 should always give the same eight events (${JSON.stringify(ka.map((e) => [e.kind, e.at]))})`);
   for (let k = 1; k < ka.length; k++) check(ka[k].kind !== ka[k - 1].kind, `no kind should come twice running (${ka.map((e) => e.kind).join(', ')})`);
   check(ka.every((e) => ['tremor', 'supply', 'storm'].includes(e.kind)) && new Set(ka.map((e) => e.kind)).size === 3, 'all three kinds should turn up');
   for (let k = 1; k < ka.length; k++) check(ka[k].at - ka[k - 1].at >= 150, `events should be at least 150 s apart (${ka[k].at - ka[k - 1].at})`);
@@ -152,6 +154,15 @@ function firstEvent(kind, opts = {}) {
   run(M, 12, log, (m) => m.ev.phase === '');
   check(e.phase === '' && log.filter((x) => x.phase === 'over').length === 2, 'and that it is over');
   check(near(M.time, e.strike + 10, 0.1) && e.at - M.time >= 150 && e.at - M.time <= 260, `the next event should be 150 to 260 s after it ends (${e.at - M.time})`);
+}
+
+// ---- a hold told late (the strike is nearer than the base warning) hears the time that is really left
+{
+  const M = mk(7);
+  Object.assign(M.ev, { phase: 'warn', kind: 'tremor', told: [0, 0], sensed: [0, 0], strike: M.time + 3.2, at: 1e9 });
+  B.step(M, DT);
+  const w = M.events.filter((x) => x.t === 'tremor' && x.phase === 'warn');
+  check(w.length === 2 && w.every((x) => x.in === 3) && M.ev.told.join() === '1,1', `a tremor 3.2 s away should be announced as 3 s, not the usual 5 (${JSON.stringify(w)})`);
 }
 
 // ---- a sensor: thirty-five seconds' notice, for the hold that has one, if it is working when the tremor is chosen
@@ -294,7 +305,21 @@ function shaken(cracks, quake) {
   }
   check(crates[0].x < crates[1].x && crates[0].x > 0, 'the crates sit near their own cliffs');
   check(log.filter((x) => x.t === 'supply').map((x) => x.side).sort().join() === '0,1', 'both holds should be told');
-  check(M.ev.phase === '' && M.ev.at - M.time >= 150, 'a supply drop is over at once, and the next is 150 s or more away');
+  check(M.ev.phase === '' && M.ev.kind === '' && M.ev.at - M.time >= 150, 'a supply drop is over at once, and the next is 150 s or more away');
+  // across many seeds: the loot stays in its ranges and uses them (a shifted or narrowed range shows in the lowest and highest seen), and a crate starts below the cliff
+  const seen = { alloy: [], shells: [], ore: [], y: [] };
+  for (let seed = 1; seed <= 80; seed++) {
+    const g = mk(seed, { calm: true });
+    run(g, 400, null, (m) => m.ev.last !== '');
+    if (g.ev.last !== 'supply') continue;
+    for (const p of g.wreck.filter((q) => q.kind === 'crate')) for (const k of Object.keys(seen)) seen[k].push(k === 'y' ? p.y : p.loot[k]);
+  }
+  check(seen.alloy.length >= 40, `setup: enough crates to judge by (${seen.alloy.length})`);
+  const span = (k) => [Math.min(...seen[k]), Math.max(...seen[k])];
+  check(span('alloy')[0] >= 45 && span('alloy')[0] <= 47 && span('alloy')[1] <= 65 && span('alloy')[1] >= 63, `crate alloy should run 45 to 65 (${span('alloy')})`);
+  check(span('shells')[0] >= 20 && span('shells')[0] <= 22 && span('shells')[1] <= 30 && span('shells')[1] >= 28, `crate shells should run 20 to 30 (${span('shells')})`);
+  check(span('ore')[0] >= 8 && span('ore')[0] <= 9 && span('ore')[1] <= 12 && span('ore')[1] >= 11, `crate ore should run 8 to 12 (${span('ore')})`);
+  check(span('y')[0] >= B.BOTTOM_Y + 40 && span('y')[1] <= B.BOTTOM_Y + 200, `crates should start below the cliff, in the valley (${span('y')})`);
   // the loot does not depend on what the match's own random numbers are doing
   const g = mk(f.seed, { calm: true });
   g.rs = 99;
@@ -316,9 +341,35 @@ function shaken(cracks, quake) {
   run(M, 21, log, (m) => m.ev.phase === '');
   const scrap = M.wreck.length - before;
   check(scrap === 20, `then a piece of scrap each 2 s at each cliff: ten each (${scrap})`);
-  check(M.ev.phase === '' && log.filter((x) => x.t === 'storm').length === 2, 'and it should end, having told both holds');
+  check(M.ev.phase === '' && M.ev.kind === '' && log.filter((x) => x.t === 'storm').length === 2, 'and it should end, having told both holds');
   const sc = M.wreck.slice(before);
   check(sc.every((p) => p.kind === 'scrap' && !p.rare) && sc.filter((p) => p.side === 0).length === 10, 'all common scrap, ten at each cliff');
+}
+{
+  // a storm starts its clock at nought: with 1.9 s of an earlier storm's clock left over, nothing falls in its first 1.5 s
+  const f = firstEvent('storm', { calm: true, before: (M) => (M.ev.pace = 1.9) });
+  check(f, 'setup: a storm with a leftover clock');
+  const before = f.M.wreck.length;
+  run(f.M, 1.5);
+  check(f.M.wreck.length === before, `a storm's first scrap should come 2 s in, whatever the last storm left on the clock (${f.M.wreck.length - before} pieces in 1.5 s)`);
+}
+{
+  // one long step sends every piece that fell due in it: 4.5 s is two pieces a cliff, with half a second left over
+  const f = firstEvent('storm', { calm: true });
+  const before = f.M.wreck.length;
+  B.step(f.M, 4.5);
+  check(f.M.wreck.length - before === 4 && near(f.M.ev.pace, 0.5, 1e-9), `a 4.5 s step should send two pieces to each cliff (${f.M.wreck.length - before}, clock ${f.M.ev.pace})`);
+}
+{
+  // the scrap comes from the events' own random numbers: the match's own make no difference to what falls
+  const stormOver = (m) => m.ev.last === 'storm' && m.ev.phase === '';
+  const f = firstEvent('storm', { calm: true });
+  const g = mk(f.seed, { calm: true });
+  g.rs = 99;
+  const h = mk(f.seed, { calm: true });
+  run(g, 500, null, stormOver);
+  run(h, 500, null, stormOver);
+  check(g.wreck.length > 20 && JSON.stringify(g.wreck) === JSON.stringify(h.wreck), 'a storm should drop the same pieces whatever the match random numbers did');
 }
 
 // ---- saves: every phase resumes
@@ -330,6 +381,13 @@ for (const [what, kind, stopAt] of [['a tremor being announced', 'tremor', (m) =
   const saved = JSON.parse(JSON.stringify(B.serialise(M)));
   check(saved.ev && saved.ev.phase === M.ev.phase, `the save should carry the event state (${what})`);
   const had = saved.wreck.length; // (restore keeps the save's own list, so read it before running)
+  {
+    // a save is a snapshot, not a view of the live state, and a restore does not hang on to the save's lists
+    const raw = B.serialise(M);
+    check(raw.ev !== M.ev && raw.ev.told !== M.ev.told && raw.ev.sensed !== M.ev.sensed, `${what}: the save should hold copies of the event state`);
+    const back = B.restore(raw);
+    check(back.ev !== raw.ev && back.ev.told !== raw.ev.told && back.ev.sensed !== raw.ev.sensed && JSON.stringify(back.ev) === JSON.stringify(raw.ev), `${what}: a restored match should hold copies of the save's event state`);
+  }
   const M2 = B.restore(saved);
   const la = [];
   const lb = [];

@@ -9,6 +9,17 @@ function check(ok, msg) {
   if (!ok) throw new Error(msg);
 }
 
+/** Read until `ok` holds (the page redraws on its own clock, which a loaded machine stretches), or fail with what it last saw. */
+async function until(read, ok, what, ms = 6000) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await read();
+    if (ok(v)) return v;
+    if (Date.now() - t0 > ms) throw new Error(`${what}: ${JSON.stringify(v)}`);
+    await sleep(100);
+  }
+}
+
 /** Start a match (no ceasefire), everything researched and stocked, with one Seismic Sensor placed. */
 async function setup(page, T, tap, grant) {
   const overlay = '.kit-overlay:not([hidden])';
@@ -157,8 +168,8 @@ await run(
     const state = async () => (await page.locator('.bh-state').first().innerText()).trim();
     const panelText = async () => await page.locator('.bh-panel').first().innerText();
 
-    // red pixels over the sensor: the rings and the lamp go red while a tremor it has told you about is coming
-    const red = async () => {
+    // red over the sensor, in two zones: the rings (alarm red has green under 0.47 of its red; the idle orange has 0.54 or more) and the lamp in the top-left corner
+    const redIn = async (zone) => {
       const box = await T((id) => {
         const W = window.__brinkhold;
         const room = W.M.sides[0].byId.get(id);
@@ -167,7 +178,7 @@ await run(
         return { x: a.x, y: a.y, step: n.x - a.x };
       }, ids.sensor);
       const buf = await page.screenshot({ clip: { x: box.x - box.step / 2, y: box.y - box.step / 2, width: box.step, height: box.step } });
-      return T(async (b64) => {
+      return T(async ([b64, zone]) => {
         const im = await new Promise((res) => {
           const i = new Image();
           i.onload = () => res(i);
@@ -180,10 +191,17 @@ await run(
         g.drawImage(im, 0, 0);
         const d = g.getImageData(0, 0, im.width, im.height).data;
         let n = 0;
-        for (let k = 0; k < d.length; k += 4) if (d[k] > 235 && d[k + 1] < 110 && d[k + 2] < 100) n++;
+        for (let k = 0; k < d.length; k += 4) {
+          const px = (k / 4) % im.width;
+          const py = Math.floor(k / 4 / im.width);
+          const corner = px < im.width * 0.36 && py < im.height * 0.36;
+          if (zone === 'lamp' ? !corner : corner) continue;
+          if (d[k] > 115 && d[k + 1] < 0.47 * d[k] && d[k + 2] < 0.5 * d[k]) n++;
+        }
         return n;
-      }, buf.toString('base64'));
+      }, [buf.toString('base64'), zone]);
     };
+    const red = async () => ({ ring: await redIn('ring'), lamp: await redIn('lamp') });
     // freeze the schedule so the sim cannot change the phase under the check
     const set = (o) =>
       T((o) => {
@@ -201,70 +219,75 @@ await run(
       W.M.ev.at = 1e9;
     });
 
-    let st = await state();
-    check(/^Listening: a tremor is announced 35 s ahead$/.test(st), `an idle sensor should say it is listening: ${JSON.stringify(st)}`);
+    // the page redraws its panel on its own clock, so every read waits for the line it expects
+    const line = (re, what) => until(state, (v) => re.test(v), what);
+    const panelHas = (re, what) => until(panelText, (v) => re.test(v), what);
+    const quiet = (what) => until(red, (v) => v.ring <= idle.ring + 3 && v.lamp <= idle.lamp, what);
+    await line(/^Listening: a tremor is announced 35 s ahead$/, 'an idle sensor should say it is listening');
     const idle = await red();
-    let panel = await panelText();
-    check(/Warning\s+35 s ahead of a tremor \(5 s without one\)/.test(panel), `the panel should give the warning time: ${JSON.stringify(panel)}`);
+    check(idle.lamp === 0, `an idle sensor's lamp should not be red (${idle.lamp} red pixels)`);
+    await panelHas(/Warning\s+35 s ahead of a tremor \(5 s without one\)/, 'the panel should give the warning time');
     await T(() => {
       window.__brinkhold.B.ROOMS.seismic.sensor.warn = 50;
       window.__brinkhold.B.BASE_WARN = 8;
     });
-    await sleep(250);
-    panel = await panelText();
-    check(/Warning\s+50 s ahead of a tremor \(8 s without one\)/.test(panel), `and follow the room's own number and the base warning: ${JSON.stringify(panel)}`);
-    st = await state();
-    check(/^Listening: a tremor is announced 50 s ahead$/.test(st), `and so should the state line: ${JSON.stringify(st)}`);
+    await panelHas(/Warning\s+50 s ahead of a tremor \(8 s without one\)/, "and follow the room's own number and the base warning");
+    await line(/^Listening: a tremor is announced 50 s ahead$/, 'and so should the state line');
     await T(() => {
       window.__brinkhold.B.ROOMS.seismic.sensor.warn = 35;
       window.__brinkhold.B.BASE_WARN = 5;
     });
 
     await set({ ev: null });
-    await sleep(250);
-    st = await state();
-    check(/^Listening: this siege has no tremors$/.test(st), `with events off the sensor should say there are none: ${JSON.stringify(st)}`);
+    await line(/^Listening: this siege has no tremors$/, 'with events off the sensor should say there are none');
     await T(() => {
       const W = window.__brinkhold;
       W.M.ev = W.__ev;
     });
 
-    // a tremor announced to this side: the time left, and the rings go red
+    // a tremor announced to this side: the time left, and the rings and lamp go red
     await T(() => {
       const W = window.__brinkhold;
       Object.assign(W.M.ev, { phase: 'warn', told: [1, 0], strike: W.M.time + 12.3 });
     });
-    await sleep(250);
-    st = await state();
-    check(/^Tremor in 13 s$/.test(st), `a coming tremor should say how long: ${JSON.stringify(st)}`);
-    const warnRed = await red();
-    check(warnRed > idle + 5, `the sensor should go red while a tremor is coming (${idle} red pixels idle, ${warnRed} warned)`);
+    await line(/^Tremor in 13 s$/, 'a coming tremor should say how long');
+    const warnRed = await until(red, (v) => v.ring > idle.ring + 8 && v.lamp > 0, `the sensor's rings and lamp should go red while a tremor is coming (idle ${JSON.stringify(idle)})`);
     await shot('sensor-warn');
     // a tremor this side was not told about: still listening, still not red
     await T(() => {
       window.__brinkhold.M.ev.told = [0, 0];
     });
-    await sleep(250);
-    st = await state();
-    check(/^Listening: a tremor is announced 35 s ahead$/.test(st), `a tremor this side has not been told about should not change the line: ${JSON.stringify(st)}`);
-    check((await red()) <= idle + 5, 'and the sensor should not go red for it');
+    await line(/^Listening: a tremor is announced 35 s ahead$/, 'a tremor this side has not been told about should not change the line');
+    await quiet('and the sensor should not go red for it');
+    // told again, but the sensor is switched off: it says nothing and shows nothing
+    await T((id) => {
+      const W = window.__brinkhold;
+      W.M.ev.told = [1, 0];
+      W.M.sides[0].byId.get(id).enabled = false;
+      W.fast(0.1);
+    }, ids.sensor);
+    await until(state, (v) => !/^Tremor in/.test(v), 'a sensor that is switched off should not announce a tremor');
+    await quiet('and should not go red');
+    await T((id) => {
+      const W = window.__brinkhold;
+      W.M.sides[0].byId.get(id).enabled = true;
+      W.fast(0.1);
+    }, ids.sensor);
+    await line(/^Tremor in \d+ s$/, 'switched back on it should announce the tremor again');
     // the ground shaking
     await T(() => {
       const W = window.__brinkhold;
       Object.assign(W.M.ev, { phase: 'quake', told: [1, 0], end: W.M.time + 10 });
     });
-    await sleep(250);
-    st = await state();
-    check(/^Tremor: the ground is shaking$/.test(st), `a tremor in progress should say so: ${JSON.stringify(st)}`);
-    check((await red()) > idle + 5, 'and the sensor should be red');
+    await line(/^Tremor: the ground is shaking$/, 'a tremor in progress should say so');
+    await until(red, (v) => v.ring > idle.ring + 8 && v.lamp > 0, 'and the sensor should be red');
     await T(() => {
       const W = window.__brinkhold;
-      Object.assign(W.M.ev, { phase: 'idle', told: [0, 0] });
+      Object.assign(W.M.ev, { phase: '', told: [0, 0] });
     });
-    await sleep(250);
-    st = await state();
-    check(/^Listening: a tremor is announced 35 s ahead$/.test(st), `after the tremor the sensor should listen again: ${JSON.stringify(st)}`);
-    check((await red()) <= idle + 5, 'and stop being red');
+    await line(/^Listening: a tremor is announced 35 s ahead$/, 'after the tremor the sensor should listen again');
+    await quiet('and stop being red');
+    check(warnRed.ring > idle.ring, 'setup: the warned ring count should have been measured');
 
     // ---- the announcements: a banner and a toast for a tremor, a toast for a crate and a storm; nothing for the other side
     const clear = () =>
@@ -349,8 +372,8 @@ await run(
       }, buf.toString('base64'));
     };
     const without = await crate(false);
-    const withIt = await crate(true);
-    check(withIt > without + 150, `a crate should be drawn with a cream canopy (${without} cream pixels without one, ${withIt} with)`);
+    check(without < 40, `setup: the view should hold no cream before the crate is put in it (${without} pixels)`);
+    await until(() => crate(true), (n) => n > 150, 'a crate should be drawn with a cream canopy');
     await shot('crate');
   },
   { query: '?debug', viewport: { width: 1280, height: 760 } },
@@ -405,8 +428,17 @@ await run(
     await T(() => window.__brinkhold.setPaused(true));
     await page.locator('.bh-cat', { hasText: 'Defence' }).tap();
     await sleep(250);
-    const box = await page.locator('.bh-pal[data-type="seismic"]').boundingBox();
-    check(box && box.width > 40 && box.height > 40, `the Seismic Sensor card should be on the phone screen (${JSON.stringify(box)})`);
+    // the card is in the third row, below the fold of the panel: bring it into view before judging it
+    const card = page.locator('.bh-pal[data-type="seismic"]');
+    await card.scrollIntoViewIfNeeded();
+    await sleep(300);
+    const seen = await card.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const name = el.querySelector('.bh-pal__name');
+      return { x: r.left, y: r.top, w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight, cut: name.scrollWidth > name.clientWidth + 1, text: name.textContent };
+    });
+    check(seen.w > 40 && seen.h > 40 && seen.x >= 0 && seen.y >= 0 && seen.x + seen.w <= seen.vw && seen.y + seen.h <= seen.vh, `the Seismic Sensor card should be wholly on the phone screen once scrolled to (${JSON.stringify(seen)})`);
+    check(seen.text === 'Seismic Sensor' && !seen.cut, `and its name should not be cut off (${JSON.stringify(seen)})`);
     await shot('palette-defence');
   },
   { query: '?debug', device: 'iPhone 13' },
