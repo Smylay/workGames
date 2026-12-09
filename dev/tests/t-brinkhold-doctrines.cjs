@@ -33,6 +33,7 @@ const built = (r) => {
 {
   check(same(Object.keys(B.DOCTRINES), ['rusher', 'raider']), `the doctrines should be the rusher and the raider (${Object.keys(B.DOCTRINES)})`);
   check(same(B.DOCTRINE_MIX, ['standard', 'rusher', 'raider']), `a mix should draw from the standard AI and the two doctrines (${B.DOCTRINE_MIX})`);
+  check(B.DOCTRINES.rusher.name === 'Rusher' && B.DOCTRINES.raider.name === 'Raider', 'the doctrines should be called Rusher and Raider (the results card shows the name)');
   for (const [id, d] of Object.entries(B.DOCTRINES)) {
     check(d.name && d.text && Array.isArray(d.order), `${id} should have a name, a text and a research order`);
     check(new Set(d.order).size === d.order.length, `${id}'s research order should name no node twice`);
@@ -164,6 +165,7 @@ const built = (r) => {
   check(rules(ctx(30, 1, true, false)) === null, 'a second needs the airships research');
   check(rules(ctx(17, 1, true, true)) === null, 'and 18 hands');
   check(rules(ctx(18, 1, true, true)) === 'barracks', 'with both it should want a second');
+  check(rules(ctx(18, 1, false, true)) === null, 'but not while it cannot have one');
   check(rules(ctx(60, 2, true, true)) === null, 'and never a third');
   check(B.DOCTRINES.rusher.rules === undefined, 'the Rusher has no wishes of its own besides its guns');
 }
@@ -284,8 +286,8 @@ const built = (r) => {
   check(raids(null, 0, 2).jumps[0] === 60 && raids('raider', 0, 3).jumps[0] === 40, `a held-off raid should be looked at again in 60 s (standard) or 40 s (Raider): ${raids(null, 0, 2).jumps}, ${raids('raider', 0, 3).jumps}`);
   check(raids(null, 0).jumps[0] === 420 && raids('raider', 0).jumps[0] === 240, `and the next blimp after a launch should be 420 s off, or 240 s for the Raider: ${raids(null, 0).jumps}, ${raids('raider', 0).jumps}`);
   // alloy: a blimp costs 60, and the standard AI wants 120 more in the stores, the Raider 80
-  check(up(null, 0, 0, 8, 170) === 0 && up(null, 0, 0, 8, 190) >= 1, `the standard AI should want 60 + 120 alloy for a blimp (${up(null, 0, 0, 8, 170)}, ${up(null, 0, 0, 8, 190)})`);
-  check(up('raider', 0, 0, 8, 130) === 0 && up('raider', 0, 0, 8, 150) >= 1, `and the Raider 60 + 80 (${up('raider', 0, 0, 8, 130)}, ${up('raider', 0, 0, 8, 150)})`);
+  check(up(null, 0, 0, 8, 179) === 0 && up(null, 0, 0, 8, 180) >= 1, `the standard AI should want 60 + 120 alloy for a blimp (${up(null, 0, 0, 8, 179)}, ${up(null, 0, 0, 8, 180)})`);
+  check(up('raider', 0, 0, 8, 139) === 0 && up('raider', 0, 0, 8, 140) >= 1, `and the Raider 60 + 80 (${up('raider', 0, 0, 8, 139)}, ${up('raider', 0, 0, 8, 140)})`);
   // and it goes again sooner: 240 s between blimps against 420 (the window is 320 s)
   check(up(null, 0) === 1 && up('raider', 0) === 2, `the Raider should send a second blimp in the time the standard AI sends one (${up(null, 0)}, ${up('raider', 0)})`);
 }
@@ -315,6 +317,9 @@ const built = (r) => {
     [null, 60, 0, 5, 0], ['raider', 60, 0, 8, 32],
     [null, 100, 0, 8, 0], ['raider', 100, 0, 10, 40],
     [null, 24, 3, 4, 16], ['raider', 24, 3, 5, 20],
+    [null, 120, 0, 8, 0], // the standard AI's cap is 8 soldiers however many workers
+    [null, 6, 0, 0, 0], // and it wants none from a hold this small
+    ['raider', 10, 0, 3, 12], // while the Raider wants at least three
   ];
   for (const [doc, workers, raided, garrison, floor] of table) {
     const h = hold(doc, workers, raided);
@@ -373,6 +378,7 @@ const built = (r) => {
   run(M, 30);
   const save = JSON.parse(JSON.stringify(B.serialise(M)));
   check(same(save.doctrine, ['raider', 'rusher']), `a save should hold the doctrines (${JSON.stringify(save.doctrine)})`);
+  check(save.doctrine !== M.doctrine && B.serialise(M).doctrine !== M.doctrine, 'a save should hold a copy of the doctrines, not the match\'s own list');
   const R = B.restore(save);
   check(same(R.doctrine, ['raider', 'rusher']), 'a restored match should have them');
   check(R.sides[0].ai.doc === B.DOCTRINES.raider && R.sides[1].ai.doc === B.DOCTRINES.rusher, 'and its AIs should play them');
