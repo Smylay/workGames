@@ -190,6 +190,31 @@ await run(
       W.look(p.x, p.y, 0.9);
       W.setPaused(true);
     }, ids.mesh);
+    // How far apart two screenshots are: the mean absolute difference per colour channel, so a drifting speck of backdrop does not count and a tint does
+    const apart = (a, b) =>
+      T(async ([x, y]) => {
+        const load = (b64) =>
+          new Promise((res) => {
+            const im = new Image();
+            im.onload = () => res(im);
+            im.src = `data:image/png;base64,${b64}`;
+          });
+        const [i, j] = await Promise.all([load(x), load(y)]);
+        const px = (im) => {
+          const c = document.createElement('canvas');
+          c.width = im.width;
+          c.height = im.height;
+          const g = c.getContext('2d');
+          g.drawImage(im, 0, 0);
+          return g.getImageData(0, 0, im.width, im.height).data;
+        };
+        const p = px(i);
+        const q = px(j);
+        if (p.length !== q.length) return 255;
+        let sum = 0;
+        for (let k = 0; k < p.length; k += 4) sum += Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]);
+        return sum / (p.length / 4) / 3;
+      }, [a.toString('base64'), b.toString('base64')]);
     // `n` cells of the row the mesh is on, starting `from` cells west of it (the zone reaches 3 cells out); each is clear of the room and of the selection box round it
     const strip = async (from, n) => {
       const q = await T(([id, from]) => {
@@ -208,21 +233,25 @@ await run(
     const off = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
     await sleep(300);
     const still = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
-    check(off.every((p, k) => p.equals(still[k])), 'setup: the strips beside the mesh should be still when nothing changes');
+    const noise = [];
+    for (let k = 0; k < off.length; k++) noise.push(await apart(off[k], still[k]));
     await select('mesh');
     await view();
     await sleep(300);
     st = await page.locator('.bh-state').first().innerText();
     check(/^Laid: raiders dig at 30% speed within 3 cells$/.test(st), `a laid mesh should say what it does: ${JSON.stringify(st)}`);
     const on = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
-    check(!off[0].equals(on[0]), "a selected mesh should tint the cells it reaches, out to the third");
-    check(!off[1].equals(on[1]), 'including the ones beside it');
-    check(off[2].equals(on[2]), 'but not the one past that');
+    const gap = [];
+    for (let k = 0; k < on.length; k++) gap.push(await apart(off[k], on[k]));
+    check(noise.every((x) => x < 2), `setup: the strips beside the mesh should be still when nothing changes (${noise.map((x) => x.toFixed(2)).join(', ')})`);
+    check(gap[0] > 5, `a selected mesh should tint the cells it reaches, out to the third (${gap[0].toFixed(2)})`);
+    check(gap[1] > 5, `including the ones beside it (${gap[1].toFixed(2)})`);
+    check(gap[2] < 2, `but not the one past that (${gap[2].toFixed(2)})`);
     await shot('mesh-zone');
     await page.keyboard.press('Escape');
     await sleep(300);
     const gone = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
-    check(off.every((p, k) => p.equals(gone[k])), 'and put them back when the mesh is deselected');
+    for (let k = 0; k < gone.length; k++) check((await apart(off[k], gone[k])) < 2, 'and put them back when the mesh is deselected');
   },
   { query: '?debug', viewport: { width: 1280, height: 760 } },
 );
