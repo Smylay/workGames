@@ -211,16 +211,23 @@ for (const [what, stop] of [['switched off', (y) => (y.enabled = false)], ['stun
   check(B.restore(JSON.parse(JSON.stringify(B.serialise(plain.M)))).sides[0].crew.every((c) => !c.vet), 'and restore with none');
 }
 {
-  // a veteran hurt below three quarters of 190 walks to a cot and mends to 190; unaided it mends to 190 too, no more
+  // a veteran hurt below three quarters of 190 (142) walks to a cot and mends to 190, where a plain soldier at 130 is well enough to stay
+  // out (112 is the line); unaided a veteran mends to 190 too, no more
   const { M, F, g } = hall(5);
-  built(B.addRoom(F, 'sickbay', 0, g));
+  const sb = built(B.addRoom(F, 'sickbay', 0, g));
   run(M, 1);
   const a = B.addCrew(F, 1, g + 1);
   a.sol = 1;
   a.vet = 1;
-  a.hp = 100;
+  a.hp = 130;
+  const plain = B.addCrew(F, 2, g + 1);
+  plain.sol = 1;
+  plain.hp = 130;
+  run(M, 4);
+  check(a.job && a.job.k === 'rest' && a.job.room === sb.id, 'a veteran at 130 is under three quarters of 190 and should be in a cot');
+  check(!(plain.job && plain.job.k === 'rest' && plain.job.room === sb.id), 'a plain soldier at 130 is over three quarters of 150 and should stay out');
   run(M, 50);
-  check(a.hp === 190, `a veteran at 100 should mend in a cot to 190 (${a.hp})`);
+  check(a.hp === 190, `a veteran in a cot should mend to 190 (${a.hp})`);
   const b = hall(5);
   const w = B.addCrew(b.F, 5, b.g + 1);
   w.sol = 1;

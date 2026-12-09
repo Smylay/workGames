@@ -232,6 +232,10 @@ function haulsTo(opts) {
   check(off.n > 0, 'a switched-off magazine should not stop the haulers');
   const far = haulsTo({ shells: 80, at: 12 });
   check(far.n > 0, 'a magazine seven cells off should not stop the haulers');
+  const stunned = haulsTo({ shells: 80, setup: (m) => (m.stun = 99) });
+  check(stunned.n > 0, 'a stunned magazine should not stop the haulers');
+  const plans = haulsTo({ shells: 80, setup: (m) => (m.built = false) });
+  check(plans.n > 0, 'a magazine that is not built should not stop the haulers');
   const dry = haulsTo({ shells: 3, secs: 60 });
   check(dry.how.inv.shells === 16, 'a gun the belt can only half fill should be topped up by the haulers once it runs dry');
   check(dry.n > 0, 'and they should be sent for it');
@@ -243,6 +247,18 @@ function haulsTo(opts) {
 }
 
 // ---- stocking it: haulers fill it to its shelf limits, a gun's own request comes first, and never past 80 or 16
+{
+  // the magazine asks at 400, a gun at 700 once the war is near (under 90 seconds of ceasefire left) and at 430 while it is far off
+  const { M, F, g, mag } = scene({ shells: 0 });
+  const how = gun(F, 'howitzer', 6, g);
+  run(M, 1); // no hands, so nobody takes the jobs and the requests stand as they were made
+  const ask = (room) => F.tasks.requests.find((r) => r.room === room.id && r.item === 'shells');
+  check(ask(mag) && ask(mag).prio === 400 && ask(mag).need === 80, `the magazine should ask for its 80 shells at 400 (${JSON.stringify(ask(mag))})`);
+  check(ask(how) && ask(how).prio === 700, `a gun should ask at 700 with no ceasefire left, above the magazine (${JSON.stringify(ask(how))})`);
+  M.ceasefire = 200;
+  run(M, 1);
+  check(ask(how) && ask(how).prio === 430 && ask(mag).prio === 400, `and at 430 with a long ceasefire ahead, still above the magazine (${JSON.stringify(ask(how))})`);
+}
 {
   const { M, F, g, mag } = scene({ shells: 0 });
   F.byId.get(F.coreId).inv.shells = 600;
