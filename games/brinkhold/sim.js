@@ -2467,7 +2467,6 @@
             return;
           }
           cr.hp = Math.min(maxHp(cr), cr.hp + ward.rate * room.eff * dt);
-          cr.rest = Math.min(1, cr.rest + REST_RATE * dt);
           if (cr.hp >= maxHp(cr)) endJob(F, cr);
           return;
         }

@@ -142,16 +142,18 @@ await run(
     await T(() => {
       const B = window.__brinkhold.B;
       B.ROOMS.sickbay.ward.rate = 4.5;
+      B.ROOMS.sickbay.ward.beds = 3;
       B.ROOMS.drone.drone.rate = 8;
       B.ROOMS.drone.drone.range = 4;
     });
     f = await facts('sickbay', 'Life');
-    check(/mend 5 HP a second/.test(f), `the sickbay card should follow the room's own rate: ${JSON.stringify(f)}`);
+    check(/^.*3 cots, no crew: crew hurt below 75% mend 5 HP a second/m.test(f), `the sickbay card should follow the room's own rate and cots: ${JSON.stringify(f)}`);
     f = await facts('drone', 'Defence');
     check(/within 4 cells, 8 HP a second \(a crew member does 14\)/.test(f), `and so should the drone bay card: ${JSON.stringify(f)}`);
     await T(() => {
       const B = window.__brinkhold.B;
       B.ROOMS.sickbay.ward.rate = 2.5;
+      B.ROOMS.sickbay.ward.beds = 2;
       B.ROOMS.drone.drone.rate = 5;
       B.ROOMS.drone.drone.range = 6;
     });
@@ -204,6 +206,22 @@ await run(
     panel = await page.locator('.bh-panel').first().innerText();
     check(/1 of 2 cots/.test(panel), `and the panel should count one: ${JSON.stringify(panel)}`);
     await shot('sickbay-healing');
+    // a little short of power (95%: the generic "short" line shows below 90%): the figure follows it, 2.5 * 0.95 + 0.5
+    await T((id) => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 7.6;
+      W.B.ROOMS.sickbay.power = 8;
+      W.fast(0.3);
+    }, ids.sickbay);
+    await sleep(250);
+    st = await state();
+    check(/^Healing 1 of 2 cots: 2\.9 HP a second each$/.test(st), `a sickbay at 95% power should say 2.9 a second: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 8;
+      W.B.ROOMS.sickbay.power = 0;
+      W.fast(0.3);
+    });
     // the patient is drawn lying down in the cots
     const lying = await T((id) => {
       const W = window.__brinkhold;
@@ -284,18 +302,27 @@ await run(
     panel = await page.locator('.bh-panel').first().innerText();
     check(/Mending/.test(panel) && /Command Core \(9[67]%\)/.test(panel), `and the panel should name it and its health: ${JSON.stringify(panel)}`);
     await shot('drone-mending');
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 7.6;
+      W.B.ROOMS.drone.power = 8;
+      W.fast(0.3);
+    });
+    await sleep(250);
+    st = await state();
+    check(/^Mending Command Core: 4\.8 HP a second$/.test(st), `a drone bay at 95% power should say 4.8 a second: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 8;
+      W.B.ROOMS.drone.power = 0;
+      W.fast(0.3);
+    });
     const working = await picture();
     const still = await apart(idleA, idleB);
     const work = await apart(idleA, working);
     check(still < 2, `setup: an idle drone bay's picture should be steady between two looks (${still.toFixed(2)})`);
     check(work > 3, `a drone bay's picture should change while its drones work (${work.toFixed(2)})`);
-    // it shows its reach: a dashed box of six cells all round, and a faint tint inside it
-    const reach = await T((id) => {
-      const W = window.__brinkhold;
-      const room = W.M.sides[0].byId.get(id);
-      return { corner: W.cellScreen(0, Math.max(0, room.c - 6), Math.max(0, room.r - 6)), inside: W.cellScreen(0, room.c + room.w + 4, room.r + room.h + 4), outside: W.cellScreen(0, room.c + room.w + 9, room.r + room.h + 9), step: W.cellScreen(0, room.c + 1, room.r).x - W.cellScreen(0, room.c, room.r).x };
-    }, ids.drone);
-    check(reach.step > 0, 'setup: the view should have a cell size');
+    // it shows its reach: a dashed violet box six cells all round the bay, nothing of the kind outside it
     await T((id) => {
       const W = window.__brinkhold;
       const room = W.M.sides[0].byId.get(id);
@@ -303,6 +330,42 @@ await run(
       W.look(p.x, p.y, 0.55);
     }, ids.drone);
     await sleep(300);
+    const violet = (x, y, w, h) =>
+      page
+        .screenshot({ clip: { x, y, width: w, height: h } })
+        .then((buf) =>
+          T(async (b64) => {
+            const im = await new Promise((res) => {
+              const i = new Image();
+              i.onload = () => res(i);
+              i.src = `data:image/png;base64,${b64}`;
+            });
+            const c = document.createElement('canvas');
+            c.width = im.width;
+            c.height = im.height;
+            const g = c.getContext('2d');
+            g.drawImage(im, 0, 0);
+            const d = g.getImageData(0, 0, im.width, im.height).data;
+            let sum = 0;
+            for (let k = 0; k < d.length; k += 4) sum += d[k + 2] - d[k]; // blue over red: the dark ground is red-brown, the dashes violet
+            return sum / (d.length / 4);
+          }, buf.toString('base64')),
+        );
+    const box = await T((id) => {
+      const W = window.__brinkhold;
+      const room = W.M.sides[0].byId.get(id);
+      const a = W.cellScreen(0, Math.max(0, room.c - 6), Math.max(0, room.r - 6));
+      const z = W.cellScreen(0, room.c + room.w + 5, room.r + room.h + 5);
+      const step = W.cellScreen(0, room.c + 1, room.r).x - W.cellScreen(0, room.c, room.r).x;
+      return { left: a.x - step / 2, top: a.y - step / 2, right: z.x + step / 2, bottom: z.y + step / 2, step };
+    }, ids.drone);
+    const vy = box.top + 20;
+    const vh = box.bottom - box.top - 40;
+    const onEdge = await violet(box.left - 2, vy, 5, vh);
+    const outside = await violet(box.left - 30, vy, 5, vh);
+    const inside = await violet(box.left + 20, vy, 5, vh);
+    check(onEdge - outside > 8, `a selected drone bay should draw its reach: the box's edge should be violet (edge ${onEdge.toFixed(1)}, outside ${outside.toFixed(1)})`);
+    check(inside - outside > 1, `and tint what is inside it (inside ${inside.toFixed(1)}, outside ${outside.toFixed(1)})`);
     await shot('drone-reach');
     // an alloy-short bay says so (the state is set by hand: the sim tests cover when it happens)
     await T((id) => {
@@ -331,15 +394,33 @@ await run(
     };
     let adv = await advice();
     check(!/badly hurt/.test(adv), `with a sickbay and nobody hurt the advice should not mention one: ${JSON.stringify(adv)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      const F = W.M.sides[0];
+      for (const cr of F.crew) cr.hp = 100; // the patient from before is mended again
+      F.crew[1].hp = 40;
+      F.crew[2].hp = 50;
+      F.crew[3].hp = 90; // scratched, not hurt: three quarters is the line
+      W.fast(0.05);
+    });
+    await sleep(250);
+    adv = await advice();
+    check(!/badly hurt/.test(adv), `with a sickbay already built the advice should not tell the player to build one: ${JSON.stringify(adv)}`);
     await T((id) => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
       W.B.demolish(W.M, F, F.byId.get(id));
-      for (const cr of F.crew) cr.hp = 100; // the patient from before is mended again
-      F.crew[1].hp = 40;
-      F.crew[2].hp = 50;
-      W.fast(0.3);
+      delete F.tech.medicine; // not researched yet: nothing to build
+      W.fast(0.05);
     }, ids.sickbay);
+    await sleep(250);
+    adv = await advice();
+    check(!/badly hurt/.test(adv), `without the research there is nothing to build, so no advice: ${JSON.stringify(adv)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.M.sides[0].tech.medicine = true;
+      W.fast(0.3);
+    });
     await sleep(250);
     adv = await advice();
     check(/2 crew are badly hurt and mending half a point a second\. A Sickbay \(Life\) mends them 6 times as fast\./.test(adv), `with two hurt and no sickbay the advice should say to build one: ${JSON.stringify(adv)}`);
