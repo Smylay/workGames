@@ -3091,12 +3091,11 @@
    * They run on `eff` like every room: stopped, switched off or short of power, they slow down or go quiet. A raider still digging in is not reachable.
    */
   function sentryStep(M, F, dt) {
-    if (!F.raid.length) return;
     for (const room of F.rooms) {
       const sp = ROOMS[room.type].sentry;
       if (!sp || !room.built) continue;
-      room.timer = Math.max(0, room.timer - dt * room.eff);
-      if (room.eff <= 0 || room.timer > 0 || !room.stands || !room.stands.length) continue;
+      room.timer = Math.max(0, room.timer - dt * room.eff); // the cooldown runs whether or not a raider is about
+      if (!F.raid.length || room.eff <= 0 || room.timer > 0 || !room.stands || !room.stands.length) continue;
       const f = field(F, room.stands[0]);
       let best = null;
       for (const rd of F.raid) {

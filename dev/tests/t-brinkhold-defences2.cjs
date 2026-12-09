@@ -214,6 +214,7 @@ const pin = (rd, room) => {
   check(near.M.sides[1].stats.raidersLost === 1, `and count it once (${near.M.sides[1].stats.raidersLost})`);
   const unbuilt = fight({ name: 'unbuilt', secs: 4, tweak: (s) => ((s.built = false), (s.build = 8)) });
   check(unbuilt.shots === 0, `a sentry still being built should not fire (${unbuilt.shots})`);
+  check(Number.isFinite(unbuilt.s.timer), `and its cooldown should stay a number while it waits (${unbuilt.s.timer})`);
 
   // reach is by walking, not through the rock
   const far = fight({ name: 'far', depotAt: 1, secs: 6 });
@@ -268,6 +269,18 @@ const pin = (rd, room) => {
       const ev = M.events.filter((e) => e.t === 'sentry');
       check(ev.length === 1 && ev[0].side === 0 && ev[0].x1 === 10 && ev[0].y1 === 10.5, `the shot should leave the middle of the gun (${JSON.stringify(ev)})`);
       check(Math.abs(ev[0].x2 - near.x) < 1e-9 && Math.abs(ev[0].y2 - (near.y - 0.5)) < 1e-9, 'and land on the raider, at body height');
+    }
+    {
+      // the cooldown runs with nobody about: a shot, the raider gone, a quiet second, and the next raider is shot on arrival
+      const { M, F, g } = setup();
+      const first = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      B.step(M, 1 / 30);
+      check(first.hp === 92, 'setup: the first raider should be shot');
+      F.raid.length = 0;
+      run(M, 1, () => (F.crew = []));
+      const next = B.spawnRaider(M, F, 1, idx(13, g + 1));
+      B.step(M, 1 / 30);
+      check(next.hp === 92, `a sentry whose cooldown ran out while nobody was there should fire at once (${next.hp})`);
     }
     {
       const { M, F, g } = setup();
