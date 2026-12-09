@@ -4427,9 +4427,9 @@
       name: 'Raider',
       text: 'Drills soldiers early and sends blimps over the chasm often, with fewer guns at home.',
       order: orderFrom(['drill', 'airships', 'bracing', 'geoplants', 'smelting']),
-      guns: { base: 2, every: 260, max: 10 },
+      guns: { every: 260, max: 10 },
       raid: { gap: 240, retry: 40, flak: 3, margin: 3, reserve: 1, cash: 80 },
-      garrison: { per: 7, max: 10, bonus: 2, start: 3, shells: true },
+      garrison: { per: 7, max: 10, start: 3, shells: true },
       rules: (c) => {
         // A Barracks as soon as the drill is learnt, and a second once the hold has the hands for it.
         if (c.crew >= 8 && !c.cnt('barracks') && c.ok('barracks')) return 'barracks';
