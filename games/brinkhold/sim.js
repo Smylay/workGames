@@ -1053,9 +1053,9 @@
     for (const room of F.rooms) if (room.built && room.enabled && ROOMS[room.type].drill && room.stands && room.stands.length) return room;
     return null;
   }
-  /** The first working Training Yard (built, switched on and powered), or null. Recruits drill there, and finish as veterans. */
+  /** The first working Training Yard (built and powered: a crewless room switched off has no staff, so no power), or null. Recruits drill there, and finish as veterans. */
   function yardFor(F) {
-    for (const room of F.rooms) if (room.built && room.enabled && room.eff > 0 && ROOMS[room.type].yard && room.stands && room.stands.length) return room;
+    for (const room of F.rooms) if (room.built && room.eff > 0 && ROOMS[room.type].yard && room.stands && room.stands.length) return room;
     return null;
   }
   const freeIn = (room, k) => Math.max(0, (room.inv[k] || 0) - ((room.res && room.res[k]) || 0));
@@ -1548,7 +1548,7 @@
     const s = ROOMS[room.type];
     const inc = arriving || !room.inc ? 0 : room.inc[k] || 0;
     if (s.store) return s.store - invTotal(room) - (arriving || !room.inc ? 0 : sumOf(room.inc));
-    if (s.feed && s.feed.cap[k] != null) return s.feed.cap[k] - (room.inv[k] || 0) - inc;
+    if (s.feed && s.feed.cap[k] != null) return s.feed.cap[k] - (room.inv[k] || 0); // only ever asked on arrival: a magazine is no store, and its own request nets off what is on the way
     if (s.mag && s.mag[k] != null) return s.mag[k] - (room.inv[k] || 0) - inc;
     if (s.in && s.in[k] != null) return inBuf(s, k) * 1.3 - (room.inv[k] || 0) - inc;
     if (s.research && k === 'crystal') return 8 - (room.inv[k] || 0) - inc;
@@ -1769,7 +1769,7 @@
     const food = [];
     const beds = [];
     const wards = [];
-    const mags = F.rooms.filter((r) => r.built && r.enabled && r.eff > 0 && ROOMS[r.type].feed); // magazines that are working
+    const mags = F.rooms.filter((r) => r.built && r.eff > 0 && ROOMS[r.type].feed); // magazines that are working
     for (const room of F.rooms) {
       if (!room.built) continue;
       const s = ROOMS[room.type];

@@ -134,6 +134,7 @@ const gunsFull = (g) => Object.keys(B.ROOMS[g.type].mag).every((k) => (g.inv[k] 
   const b = gun(F, 'howitzer', 10, g);
   run(M, 0.4);
   check(a.inv.shells === 1 && !b.inv.shells, `with two empty guns the lowest id should be loaded first (${a.inv.shells}, ${b.inv.shells})`);
+  check(mag.feed > 0.3 && mag.feed <= 0.6, `the belt should read as moving for 0.6 s after a round (${mag.feed})`);
   run(M, 0.3);
   check(a.inv.shells === 1 && b.inv.shells === 1, `and then the other (${a.inv.shells}, ${b.inv.shells})`);
 }
@@ -158,6 +159,18 @@ const gunsFull = (g) => Object.keys(B.ROOMS[g.type].mag).every((k) => (g.inv[k] 
   check(rack.inv.missiles === 4 && mag.inv.missiles === 4 && mag.feedWhy === 'full', `with missiles on the shelf it should fill the rack to 4 (${rack.inv.missiles}, ${mag.inv.missiles}, ${mag.feedWhy})`);
 }
 
+{
+  // by share of the shelf: a howitzer holds 16 and an autocannon 12, so 6 of 16 is emptier than 5 of 12 though it is the larger count
+  const { M, F, g, mag } = scene();
+  const a = gun(F, 'howitzer', 6, g);
+  const b = gun(F, 'autocannon', 10, g);
+  check(B.ROOMS.howitzer.mag.shells === 16 && B.ROOMS.autocannon.mag.shells === 12, 'setup: the howitzer should hold 16 and the autocannon 12');
+  a.inv.shells = 6;
+  b.inv.shells = 5;
+  run(M, 0.4);
+  check(a.inv.shells === 7 && b.inv.shells === 5, `the gun with the smaller share (6 of 16) should be loaded before the one with the smaller count (${a.inv.shells}, ${b.inv.shells})`);
+}
+
 // ---- reach: six cells, the longer gap, both ways
 {
   const { M, F, g, mag } = scene();
@@ -173,7 +186,23 @@ const gunsFull = (g) => Object.keys(B.ROOMS[g.type].mag).every((k) => (g.inv[k] 
   check(mag.inv.shells === 80 - 24, 'and the shelf should have paid for exactly the rounds fed');
 }
 {
-  // and west of it
+  // and west of it, and above it: six cells in, seven out
+  const { M, F, g } = hall(5);
+  const mag = built(B.addRoom(F, 'magazine', 11, g + 1)); // cols 11-12
+  const inW = gun(F, 'autocannon', 5, g + 1); // gap 11 - 5 = 6
+  const outW = gun(F, 'autocannon', 4, g + 1); // gap 7
+  const low = built(B.addRoom(F, 'magazine', 4, g + 9));
+  const inN = gun(F, 'autocannon', 4, g + 3); // 6 rows above
+  const outN = gun(F, 'autocannon', 0, g + 2); // 7 rows above (column 0, so the other magazine is 11 away)
+  check(B.roomDist(mag, inW) === 6 && B.roomDist(mag, outW) === 7 && B.roomDist(low, inN) === 6 && B.roomDist(low, outN) === 7, 'setup: the four guns should sit 6, 7, 6 and 7 cells west and above');
+  mag.inv.shells = 40;
+  low.inv.shells = 40;
+  run(M, 10);
+  check(inW.inv.shells === 12 && inN.inv.shells === 12, `guns six cells away to the west or above should be fed (${inW.inv.shells}, ${inN.inv.shells})`);
+  check(!outW.inv.shells && !outN.inv.shells, `guns seven cells away should not (${outW.inv.shells}, ${outN.inv.shells})`);
+}
+{
+  // a gun beside it on the west side
   const { M, F, g, mag } = scene();
   const w = gun(F, 'autocannon', 0, g + 1);
   run(M, 6);
@@ -214,6 +243,10 @@ function haulsTo(opts) {
   if (opts.sentries) consumers(F, opts.sentries);
   const how = gun(F, 'howitzer', opts.at == null ? 6 : opts.at, g);
   if (opts.setup) opts.setup(mag, how, F);
+  if (opts.later) {
+    run(M, 0.2); // a step as a working room, so it has staff and power when the change comes
+    opts.later(mag, how, F);
+  }
   F.byId.get(F.coreId).inv.shells = opts.core == null ? 600 : opts.core;
   for (let k = 0; k < 10; k++) B.addCrew(F, 12 + (k % 3), g + 1);
   let n = 0;
@@ -236,6 +269,8 @@ function haulsTo(opts) {
   check(stunned.n > 0, 'a stunned magazine should not stop the haulers');
   const plans = haulsTo({ shells: 80, setup: (m) => (m.built = false) });
   check(plans.n > 0, 'a magazine that is not built should not stop the haulers');
+  const undone = haulsTo({ shells: 80, later: (m) => (m.built = false) });
+  check(undone.n > 0, 'nor one that was working a moment ago and is on the plans again, though it still has staff and power');
   const dry = haulsTo({ shells: 3, secs: 60 });
   check(dry.how.inv.shells === 16, 'a gun the belt can only half fill should be topped up by the haulers once it runs dry');
   check(dry.n > 0, 'and they should be sent for it');
@@ -290,6 +325,16 @@ function haulsTo(opts) {
   check(topped.inv.shells === 61 && topped.inv.missiles === 13, `a magazine 19 shells and 3 missiles short should not be topped up (${topped.inv.shells}, ${topped.inv.missiles})`);
   const low = run1(60, 12);
   check(low.inv.shells === 80 && low.inv.missiles === 16, `one 20 shells and 4 missiles short should be filled (${low.inv.shells}, ${low.inv.missiles})`);
+  // a load is the most that is ever carried, so on a bigger shelf (200, a quarter of it 50) 25 short is still worth a trip
+  B.ROOMS.magazine.feed.cap.shells = 200;
+  try {
+    const big = run1(175, 13);
+    check(big.inv.shells === 200, `a shelf of 200 that is 25 short should be topped up: nothing waits for a quarter of the shelf past one load (${big.inv.shells})`);
+    const near = run1(185, 13);
+    check(near.inv.shells === 185, `and one 15 short should not (${near.inv.shells})`);
+  } finally {
+    B.ROOMS.magazine.feed.cap.shells = 80;
+  }
 }
 {
   // works touching it pass shells straight in

@@ -145,6 +145,22 @@ const drilling = (F) => F.crew.filter((c) => c.job && c.job.k === 'drill');
   check(got.cr && got.cr.vet === 1 && got.cr.hp === 190 && B.maxHp(got.cr) === 190, `a yard recruit should be a veteran of 190 (${got.cr && got.cr.vet}, ${got.cr && got.cr.hp})`);
 }
 {
+  // the speed is the room's own: a yard of rate 3 drills a recruit in 10 seconds, and on 57% power in 30 / (1 + 2 * 8/14) = 14 s
+  const was = B.ROOMS.yard.yard.rate;
+  B.ROOMS.yard.yard.rate = 3;
+  try {
+    const sc = scene({ yards: [0] });
+    const got = drillTime(sc, 30);
+    check(near(got.took, 10, 0.15), `a yard of rate 3 should drill a recruit in 10 seconds (${got.took})`);
+    const sc2 = scene({ yards: [0], sentries: 3 });
+    run(sc2.M, 1);
+    const got2 = drillTime(sc2, 40);
+    check(near(got2.took, 30 / (1 + (2 * 8) / 14), 0.2), `and on 8 of 14 power in 14 seconds (${got2.took})`);
+  } finally {
+    B.ROOMS.yard.yard.rate = was;
+  }
+}
+{
   // two yards drill no faster than one
   const sc = scene({ yards: [0, 9] });
   const got = drillTime(sc, 40);
@@ -191,15 +207,15 @@ for (const [what, stop] of [['switched off', (y) => (y.enabled = false)], ['stun
   check(got.cr && !got.cr.vet && got.cr.hp === 150, `a recruit finished at the barracks after a ${what} yard should be an ordinary soldier`);
 }
 {
-  // the recruit is the hand nearest the yard, not the hand nearest the barracks: two hands the same distance from the barracks (4 cells),
-  // one of them a lower id and 9 cells further from the yard
+  // the recruit is the hand nearest the yard, not the hand nearest the barracks: the lower id stands 2 cells from the barracks's first
+  // stand (column 9) and 9 from the yard's (column 2), the other 4 from the barracks and 3 from the yard
   const { M, F, g } = hall(5);
   const bar = built(B.addRoom(F, 'barracks', 9, g)); // cols 9-12
   const yd = built(B.addRoom(F, 'yard', 0, g)); // cols 0-2
   run(M, 1);
-  const far = B.addCrew(F, 14, g + 1);
+  const far = B.addCrew(F, 11, g + 1);
   const near = B.addCrew(F, 5, g + 1);
-  check(far.id < near.id, 'setup: the far hand should have the lower id');
+  check(far.id < near.id, 'setup: the hand by the barracks should have the lower id');
   for (let k = 0; k < 3; k++) B.addCrew(F, 14, g + 1); // five hands, so a garrison of one is allowed
   B.setGarrison(F, 1);
   run(M, 6);
