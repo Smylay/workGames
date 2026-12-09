@@ -287,6 +287,12 @@ await run(
     check(b.short, 'the bar should be short when the bank cannot keep up');
     adv = await advice();
     check(/Power short \(0 made, 40 wanted\)/.test(adv) && !/Running on batteries/.test(adv), `and the advice should call it a shortage, not batteries: ${JSON.stringify(adv)}`);
+    // a hold a hair short with nothing in the bank is a shortage too: the ratio is above 0.999 but no bank is giving
+    await T(() => (window.__brinkhold.B.ROOMS.sentry.power = 10)); // two of them: 20 wanted
+    await power(19.98, 0, true);
+    await sleep(250);
+    adv = await advice();
+    check(/Power short \(20 made, 20 wanted\)/.test(adv) && !/Running on batteries/.test(adv), `a hold 0.02 short with an empty bank should be called short, not on batteries: ${JSON.stringify(adv)}`);
     await T((was) => (window.__brinkhold.B.ROOMS.sentry.power = was), sentryPower);
     await power(8, 0, false);
 
