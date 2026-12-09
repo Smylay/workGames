@@ -57,6 +57,7 @@ To do:
 
 - [ ] **Human balance pass.** Waves and maps were tuned with a debug autopilot. It wins every map; Spiral and Three Mouths are probably easier than their place in the order suggests.
 - [ ] Sound: gunfire, flamers and the swarm.
+  - Files to source: the Swarmbreak and shared packs in `assets/audio/ASSETS.md`. Not written yet: a kit audio helper that plays by name, and a dev script that scans `assets/audio/` into a manifest (a `file://` page cannot list a folder or `fetch` a file). Both games should stay silent, not break, for a name with no file.
 - [ ] A fast-forward speed above 3× for late Endless waves.
 
 ## Throughput
@@ -153,6 +154,7 @@ To do:
   - [ ] **E2b, the turtle doctrine.** Adds back, with research and build rules, the rooms the standard AI skips today: Reactive Armour and Ion Shields (C1), Decoy Beacons and Anti-Dig Mesh (C2), the D1 economy rooms (Deep Wells, Battery Banks, Mess Halls, Assembly Lines, and the Crystal Refinery once the mine rule counts it), the D2 rooms (Sickbay, Drone Bay, Training Yard and Magazine) and the Seismic Sensor (E1). Events are on in the game and the AI never reacts to a tremor warning, so the turtle should also beam open ceilings when one is announced (a working sensor makes that possible: 5 s is less than a beam). It plugs into the E2a framework (a `turtle` entry in `DOCTRINES` and in `DOCTRINE_MIX`, which changes the pinned mix literals) and the "player-only" tests become "the standard AI never builds it; the turtle does".
   Each new item needs a node, art, a behaviour test that fails with the mechanic taken out, and an AI rule or a note that it is player-only.
 - [ ] Sound: guns, impacts, digging.
+  - Files to source: the Brinkhold and shared packs in `assets/audio/ASSETS.md`. Needs the same kit helper as Swarmbreak's sound.
 
 ## New games
 
