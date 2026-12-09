@@ -53,7 +53,7 @@ WorkGames.registerGame('brinkhold', {
       incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
       beacon: '#ff6a8a', sentry: '#ffa05a', mesh: '#8fb8dc',
       battery: '#f2ee6a', reclaimer: '#38d6b8', refinery: '#ff8ae6', mess: '#ff9a6a', assembly: '#c7e05a',
-      sickbay: '#f4f8ff', drone: '#9d7aff', yard: '#b8ff6a', magazine: '#ffb84a',
+      sickbay: '#f4f8ff', drone: '#9d7aff', yard: '#b8ff6a', magazine: '#ffb84a', seismic: '#ff8a5c',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -1450,6 +1450,38 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, x + w - 9, y + hh - 11, acc, lit);
           break;
         }
+        case 'seismic': {
+          shellInside(t, x, y, w, hh);
+          // a geophone: a spike pinned into the floor with a coil on it, and rings that spread from its tip while it is powered (faster and red while a tremor is coming)
+          const cx = x + w / 2;
+          const by = y + hh - 12;
+          t.fillStyle = '#3a414c';
+          t.fillRect(cx - 12, by, 24, 4);
+          t.fillStyle = '#5a6574';
+          t.beginPath();
+          t.moveTo(cx - 3, by);
+          t.lineTo(cx + 3, by);
+          t.lineTo(cx, by + 9);
+          t.closePath();
+          t.fill();
+          t.fillStyle = '#2b3037';
+          rr(t, cx - 6, by - 17, 12, 17, 3);
+          t.fill();
+          t.strokeStyle = hexA(acc, 0.35 + 0.6 * lit);
+          t.lineWidth = 1.6;
+          for (let k = 0; k < 3; k++) t.strokeRect(cx - 5, by - 15 + k * 5, 10, 2);
+          const speed = o.ping ? 2.6 : 0.7;
+          for (let k = 0; k < 3; k++) {
+            const ph = (time * speed * lit + k / 3) % 1;
+            t.strokeStyle = o.ping ? `rgba(255,90,70,${0.7 * (1 - ph) * lit})` : hexA(acc, 0.5 * (1 - ph) * lit);
+            t.lineWidth = 1.3;
+            t.beginPath();
+            t.arc(cx, by + 2, 5 + ph * (w / 2 - 6), Math.PI * 1.1, Math.PI * 1.9);
+            t.stroke();
+          }
+          lamp(t, x + 7, y + 7, o.ping ? '#ff5a46' : acc, lit);
+          break;
+        }
         case 'mesh': {
           shellInside(t, x, y, w, hh);
           // a lattice of wire in a frame: bolted diamonds that read as a net, not as plate
@@ -2528,6 +2560,7 @@ WorkGames.registerGame('brinkhold', {
       }
       capParts();
       if (shake > 0) shake = Math.max(0, shake - rdt * 2.5);
+      if (M && M.ev && M.ev.phase === 'quake') shake = Math.max(shake, 0.5);
     }
 
     // ================================================================ moving parts
@@ -2637,6 +2670,7 @@ WorkGames.registerGame('brinkhold', {
         hook: room.type === 'grapple' ? hookOf(F, room) : null,
         mend: room.mend > 0 ? 1 : 0,
         feed: room.feed > 0 ? 1 : 0,
+        ping: ROOMS[room.type].sensor && room.eff > 0 && M.ev && ((M.ev.phase === 'warn' && M.ev.told[F.side]) || M.ev.phase === 'quake') ? 1 : 0,
       };
       if (building) g.globalAlpha = 0.4;
       art(g, room.type, x, y, w, hh, o);
@@ -3089,7 +3123,7 @@ WorkGames.registerGame('brinkhold', {
         }
       }
     }
-    const WRECK_NAME = { scrap: 'Drifting scrap', crystal: 'Crystal pod', hulk: 'Hull plate' };
+    const WRECK_NAME = { scrap: 'Drifting scrap', crystal: 'Crystal pod', hulk: 'Hull plate', crate: 'Supply crate' };
     const lootText = (loot) => Object.entries(loot).map(([k, v]) => `${v} ${k}`).join(', ');
     /** Wreckage riding the updraft out of the valley: scrap, crystal pods and whole hull plates. */
     function drawWreck() {
@@ -3129,6 +3163,35 @@ WorkGames.registerGame('brinkhold', {
           g.stroke();
           g.fillStyle = 'rgba(255,255,255,0.7)';
           g.fillRect(-2, -9, 3, 7);
+        } else if (p.kind === 'crate') {
+          // a crate under a small canopy: it drifts up the way it came down
+          g.rotate(-(Math.sin(now * 0.6 + p.id) * 0.5 + p.id));
+          glow(g, 0, -6, 56, '#7affc8', 0.35 * tw);
+          g.fillStyle = '#e8e1c8';
+          g.beginPath();
+          g.arc(0, -16, 17, Math.PI, 0);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = '#8c7f5c';
+          g.lineWidth = 1.5;
+          g.stroke();
+          g.beginPath();
+          g.moveTo(-16, -16);
+          g.lineTo(-7, 5);
+          g.moveTo(16, -16);
+          g.lineTo(7, 5);
+          g.moveTo(0, -16);
+          g.lineTo(0, 5);
+          g.stroke();
+          g.fillStyle = '#9b7a45';
+          g.fillRect(-9, 5, 18, 13);
+          g.strokeStyle = '#4a3a20';
+          g.lineWidth = 1.5;
+          g.strokeRect(-9, 5, 18, 13);
+          g.fillStyle = '#4a3a20';
+          g.fillRect(-9, 10, 18, 2);
+          g.fillStyle = '#7affc8';
+          g.fillRect(-2, 7, 4, 3);
         } else if (p.kind === 'hulk') {
           glow(g, 0, 0, 52, '#ffb547', 0.4 * tw);
           g.fillStyle = '#76808f';
@@ -3798,6 +3861,13 @@ WorkGames.registerGame('brinkhold', {
         return { text: w <= B.DECOY_FLOOR ? `The enemy has seen through ${seen} of them: no pull left (${w})` : seen ? `Drawing own-pick fire: pull ${w} (they have seen through ${seen})` : `Drawing own-pick fire: pull ${w}`, lvl: w <= B.DECOY_FLOOR ? 'warn' : 'ok' };
       }
       if (s.sentry) return { text: room._ft != null && M.time - room._ft < 1.5 ? 'Firing on a raider' : 'On watch: shoots any raider it can walk to', lvl: 'ok' };
+      if (s.sensor) {
+        const ev = M.ev;
+        if (!ev) return { text: 'Listening: this siege has no tremors', lvl: 'ok' };
+        if (ev.phase === 'quake') return { text: 'Tremor: the ground is shaking', lvl: 'warn' };
+        if (ev.phase === 'warn' && ev.told[F.side]) return { text: `Tremor in ${Math.max(0, Math.ceil(ev.strike - M.time))} s`, lvl: 'warn' };
+        return { text: `Listening: a tremor is announced ${s.sensor.warn} s ahead`, lvl: 'ok' };
+      }
       if (s.mesh) return { text: `Laid: raiders dig at ${Math.round(s.mesh.slow * 100)}% speed within ${s.mesh.r} cells`, lvl: 'ok' };
       if (s.shield) {
         if (room.shDown > 0) return { text: `Field broken, back in ${Math.ceil(room.shDown)} s: it restarts from empty`, lvl: 'bad', icon: 'power' };
@@ -3844,6 +3914,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.shield) parts.push(`field over rooms within ${s.shield.r} cells: ${s.shield.cap} charge, +${s.shield.regen}/s once ${s.shield.delay} s unhit, ${s.shield.down} s down when broken, a pulse costs ${s.shield.pulse} and a fire shell ${s.shield.fire}`);
       if (s.decoy) parts.push('draws guns that pick their own mark; aimed shots ignore it; fades as the enemy shoots some down');
       if (s.sentry) parts.push(`shoots a raider it can walk to within ${s.sentry.range} cells: ${s.sentry.hit} every ${s.sentry.cool} s, no crew or ammo`);
+      if (s.sensor) parts.push(`no crew: a tremor is announced ${s.sensor.warn} s before it strikes instead of ${B.BASE_WARN}; sensors do not stack`);
       if (s.mesh) parts.push(`raiders digging within ${s.mesh.r} cells work at ${Math.round(s.mesh.slow * 100)}% speed; meshes do not stack`);
       if (s.battery) parts.push(`stores ${s.battery.cap} power, ${s.battery.rate} a second in or out; banks share one pool`);
       if (s.ward) parts.push(`${s.ward.beds} cots, no crew: crew hurt below ${Math.round(B.WARD_BELOW * 100)}% mend ${fmt1(s.ward.rate + 0.5)} HP a second, not 0.5, until well; not in a raid`);
@@ -4113,6 +4184,7 @@ WorkGames.registerGame('brinkhold', {
         })));
       }
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
+      if (s.sensor) parts.push(row('Warning', liveText(() => `${s.sensor.warn} s ahead of a tremor (${B.BASE_WARN} s without one)`)));
       if (s.decoy) parts.push(row('Enemy pull', liveText(() => `${B.targetWeight(F, room, 3)} (a gun is 8 to 15; ${F.stats.beaconsLost || 0} shot down)`)));
       if (s.battery) parts.push(row('Pool', liveText(() => `${Math.round(F.power.stored)} of ${F.power.cap} stored${Math.abs(F.power.flow) > 0.05 ? `, ${F.power.flow > 0 ? '+' : '−'}${fmt1(Math.abs(F.power.flow))}/s` : ''}`)));
       if (s.mess) parts.push(row('New hands', liveText(() => `every ${Math.round(B.ARRIVE / (1 + B.bonusOf(F, 'mess', 'arrive')))} s (${B.ARRIVE} s with no hall)`)));
@@ -4824,6 +4896,22 @@ WorkGames.registerGame('brinkhold', {
           case 'cracking':
             if (e.side === 0) toast('A ceiling is cracking: prop it with a beam!', 3000);
             break;
+          case 'tremor':
+            if (e.side !== 0) break;
+            if (e.phase === 'warn') {
+              toast(e.in > 10 ? `Seismic Sensor: a tremor will strike in ${e.in} s. Beam open ceilings and keep crew out of fresh digs.` : `Tremor in ${e.in} s! Beam any open ceiling now.`, 4600);
+              showBanner(`Tremor in ${e.in} s`, 'warn');
+            } else if (e.phase === 'quake') {
+              showBanner('Tremor', 'war');
+              shake = 1;
+            } else toast('The ground is still.', 2200);
+            break;
+          case 'supply':
+            if (e.side === 0) toast(F.rooms.some((r) => r.type === 'grapple') ? 'A supply crate is rising out of the valley. Click it to send a grapple.' : 'A supply crate is rising out of the valley. A Grapple Arm on the cliff face could catch it.', 4600);
+            break;
+          case 'storm':
+            if (e.side === 0) toast('Wreck storm: scrap is rising on both cliffs. Grapple arms take what comes close.', 4600);
+            break;
           case 'collapse': {
             const F2 = M.sides[e.side];
             const y = (e.r + 0.5) * C;
@@ -5063,7 +5151,7 @@ WorkGames.registerGame('brinkhold', {
 
     // ================================================================ match flow
     function startMatch(opts) {
-      M = B.createMatch({ seed: opts.seed, diff: opts.diff });
+      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true });
       afterLoad();
       save();
     }
