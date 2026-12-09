@@ -22,14 +22,17 @@ run(
     await page.waitForSelector(`${overlay} .bh-help`);
     await shot('help');
     await page.locator(`${overlay} button`, { hasText: 'Dig in' }).click();
+    // The dialog gives the enemy one of the AI styles (seed 7: the Rusher). This test plays the whole war against the standard AI it was
+    // written for, so it starts the same siege again through the hook, which names no style (t-brinkhold-doctrines-ui covers the dialog).
+    await T(() => window.__brinkhold.start({ seed: 7, diff: 'normal' }));
     await T(() => window.__brinkhold.setPaused(true));
     const info = await T(() => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
       const core = F.byId.get(F.coreId);
-      return { seed: W.M.seed, diff: W.M.diff, core: [core.c, core.r], face: Array.from(F.face), sky: W.B.SKY };
+      return { seed: W.M.seed, diff: W.M.diff, doctrine: W.M.doctrine, core: [core.c, core.r], face: Array.from(F.face), sky: W.B.SKY };
     });
-    check(info.seed === 7 && info.diff === 'normal', `match started with ${info.seed}/${info.diff}`);
+    check(info.seed === 7 && info.diff === 'normal' && info.doctrine === null, `match started with ${info.seed}/${info.diff}, doctrine ${JSON.stringify(info.doctrine)}`);
 
     // ---- build by clicking: a foundry blueprint at the end of the starting hall
     await page.locator('.bh-cat', { hasText: 'Industry' }).click();
