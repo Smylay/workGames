@@ -71,8 +71,9 @@ async function setup(page, T, tap, grant) {
     const ids = {};
     for (const t of ['barracks', 'yard', 'magazine']) ids[t] = (spot(t) || {}).id;
     const mag = F.byId.get(ids.magazine);
-    // a one-cell gun touching the magazine's east end (a gap of 1 cell)
+    // two one-cell guns on the magazine's row: one touching its east end (a gap of 1 cell) and one 4 cells off
     ids.gun = carve('autocannon', mag.c + mag.w, mag.r).id;
+    ids.gun2 = carve('autocannon', mag.c + mag.w + 3, mag.r).id;
     W.fast(3);
     return ids;
   }, grant);
@@ -84,7 +85,7 @@ await run(
   async (page, { shot }) => {
     const T = (fn, arg) => page.evaluate(fn, arg);
     const ids = await setup(page, T, false, true);
-    check(ids && ids.barracks && ids.yard && ids.magazine && ids.gun, `setup: every room should have found a place (${JSON.stringify(ids)})`);
+    check(ids && ids.barracks && ids.yard && ids.magazine && ids.gun && ids.gun2, `setup: every room should have found a place (${JSON.stringify(ids)})`);
     await T(() => window.__brinkhold.setPaused(true));
 
     // ---- the palette: each card has a picture of its own, named, in its tab
@@ -137,18 +138,20 @@ await run(
     await T(() => {
       const B = window.__brinkhold.B;
       B.ROOMS.yard.yard.rate = 3;
+      B.VET_HP = 50;
       B.ROOMS.magazine.feed.cap.shells = 100;
       B.ROOMS.magazine.feed.cap.missiles = 20;
       B.ROOMS.magazine.feed.range = 4;
       B.ROOMS.magazine.feed.rate = 5;
     });
     f = await facts('yard', 'Life');
-    check(/recruits drill 3x as fast/.test(f), `the yard card should follow the room's own rate: ${JSON.stringify(f)}`);
+    check(/recruits drill 3x as fast while it is powered and finish as veterans with 50 more health/.test(f), `the yard card should follow the room's own rate and the veterans' bonus: ${JSON.stringify(f)}`);
     f = await facts('magazine', 'Industry');
     check(/holds 100 shells and 20 missiles; loads guns within 4 cells 5 rounds a second/.test(f), `and so should the magazine card: ${JSON.stringify(f)}`);
     await T(() => {
       const B = window.__brinkhold.B;
       B.ROOMS.yard.yard.rate = 2;
+      B.VET_HP = 40;
       B.ROOMS.magazine.feed.cap.shells = 80;
       B.ROOMS.magazine.feed.cap.missiles = 16;
       B.ROOMS.magazine.feed.range = 6;
@@ -187,14 +190,16 @@ await run(
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.yard.yard.rate = 3;
+      W.B.VET_HP = 50;
       W.fast(0.2);
     });
     await sleep(250);
     st = await state();
-    check(/^Working: recruits drill in 10 s, not 30, and finish as veterans of 190$/.test(st), `the yard line should follow the room's own rate: ${JSON.stringify(st)}`);
+    check(/^Working: recruits drill in 10 s, not 30, and finish as veterans of 200$/.test(st), `the yard line should follow the room's own rate and the veterans' bonus: ${JSON.stringify(st)}`);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.yard.yard.rate = 2;
+      W.B.VET_HP = 40;
       W.fast(0.2);
     });
     // a little short of power (92%: the generic "short" line shows below 90%): the drill time follows it, 30 / (1 + 0.92)
@@ -252,25 +257,30 @@ await run(
       core.inv.missiles = 0;
     });
     await select('magazine');
-    await T(([id, gunId]) => {
+    await T(([id, gunId, gun2Id]) => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
       F.byId.get(id).inv = { shells: 40 };
       F.byId.get(gunId).inv = {};
+      F.byId.get(gun2Id).inv = {};
       W.fast(0.5);
-    }, [ids.magazine, ids.gun]);
+    }, [ids.magazine, ids.gun, ids.gun2]);
     await sleep(250);
     st = await state();
     check(/^Feeding: 3 rounds a second to guns within 6 cells$/.test(st), `a magazine loading a gun should say so: ${JSON.stringify(st)}`);
     await T(() => {
       const B = window.__brinkhold.B;
       B.ROOMS.magazine.feed.rate = 5;
+      B.ROOMS.magazine.feed.range = 4;
       window.__brinkhold.fast(0.2);
     });
     await sleep(250);
     st = await state();
-    check(/^Feeding: 5 rounds a second to guns within 6 cells$/.test(st), `the feeding line should follow the room's own rate: ${JSON.stringify(st)}`);
-    await T(() => (window.__brinkhold.B.ROOMS.magazine.feed.rate = 3));
+    check(/^Feeding: 5 rounds a second to guns within 4 cells$/.test(st), `the feeding line should follow the room's own rate and range: ${JSON.stringify(st)}`);
+    await T(() => {
+      window.__brinkhold.B.ROOMS.magazine.feed.rate = 3;
+      window.__brinkhold.B.ROOMS.magazine.feed.range = 6;
+    });
     // a little short of power (92%): the rounds a second follow it, 3 * 0.92
     await T(() => {
       const W = window.__brinkhold;
@@ -288,13 +298,27 @@ await run(
       W.fast(0.2);
     });
     await shot('magazine-feeding');
-    await T(() => window.__brinkhold.fast(6));
+    await T(() => window.__brinkhold.fast(9));
     await sleep(250);
     st = await state();
     check(/^Ready: every gun within 6 cells is full$/.test(st), `a magazine with every gun full should say so: ${JSON.stringify(st)}`);
     panel = await panelText();
-    check(/Shelf\s+28 of 80 shells, 0 of 16 missiles/.test(panel), `the panel should show the shelf (a gun of 12 has taken 12 of 40): ${JSON.stringify(panel)}`);
-    check(/In reach\s+1 gun\b/.test(panel), `and the guns in reach: ${JSON.stringify(panel)}`);
+    check(/Shelf\s+16 of 80 shells, 0 of 16 missiles/.test(panel), `the panel should show the shelf (two guns of 12 have taken 24 of 40): ${JSON.stringify(panel)}`);
+    check(/In reach\s+2 guns/.test(panel), `and the guns in reach: ${JSON.stringify(panel)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.magazine.feed.cap.shells = 100;
+      W.B.ROOMS.magazine.feed.cap.missiles = 20;
+      W.fast(0.1);
+    });
+    await sleep(250);
+    panel = await panelText();
+    check(/Shelf\s+16 of 100 shells, 0 of 20 missiles/.test(panel), `the shelf line should follow the room's own caps: ${JSON.stringify(panel)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.magazine.feed.cap.shells = 80;
+      W.B.ROOMS.magazine.feed.cap.missiles = 16;
+    });
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.magazine.feed.range = 2;
@@ -303,15 +327,18 @@ await run(
     await sleep(250);
     st = await state();
     check(/^Ready: every gun within 2 cells is full$/.test(st), `the ready line should follow the room's own range: ${JSON.stringify(st)}`);
+    panel = await panelText();
+    check(/In reach\s+1 gun\b/.test(panel), `and so should the count of guns in reach (the far gun is 4 cells off): ${JSON.stringify(panel)}`);
     await T(() => (window.__brinkhold.B.ROOMS.magazine.feed.range = 6));
     // empty: the shelf is bare and the gun is short
-    await T(([id, gunId]) => {
+    await T(([id, gunId, gun2Id]) => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
       F.byId.get(id).inv = {};
       F.byId.get(gunId).inv = {};
+      F.byId.get(gun2Id).inv = {};
       W.fast(0.3);
-    }, [ids.magazine, ids.gun]);
+    }, [ids.magazine, ids.gun, ids.gun2]);
     await sleep(250);
     st = await state();
     check(/^Empty: haulers will stock it, and the guns wait on them$/.test(st), `a bare shelf with a gun to feed should say so: ${JSON.stringify(st)}`);
@@ -351,14 +378,15 @@ await run(
     const feeding = await accent();
     check(feeding > idle + 20, `a magazine's belt should glow while it feeds (${feeding} amber pixels, idle ${idle})`);
     await T((id) => (window.__brinkhold.M.sides[0].byId.get(id).feed = 0), ids.magazine);
-    // nothing in reach: the gun is gone
-    await T((id) => {
+    // nothing in reach: both guns are gone
+    await T(([a, b]) => {
       const W = window.__brinkhold;
       const F = W.M.sides[0];
-      W.B.demolish(W.M, F, F.byId.get(id));
+      W.B.demolish(W.M, F, F.byId.get(a));
+      W.B.demolish(W.M, F, F.byId.get(b));
       W.B.ROOMS.magazine.feed.range = 2;
       W.fast(0.3);
-    }, ids.gun);
+    }, [ids.gun, ids.gun2]);
     await sleep(250);
     st = await state();
     check(/^No gun within 2 cells to feed$/.test(st), `a magazine with no gun in reach should say so: ${JSON.stringify(st)}`);
