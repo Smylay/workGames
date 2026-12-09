@@ -1887,7 +1887,7 @@
       while (f < k) {
         let best = null;
         for (const cr of F.crew) {
-          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill')) continue;
+          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill') || inWard(F, cr)) continue;
           const busy = cr.job && cr.job.k !== 'rest' && cr.job.k !== 'eat' && cr.job.k !== 'drink';
           const d = fl.dist[cr.at];
           if (d < 0) continue;
@@ -2020,6 +2020,15 @@
     best.room.res[item] = (best.room.res[item] || 0) + 1;
     return startJob(F, cr, { k: item === 'water' ? 'drink' : 'eat', room: best.room.id, item }, best.cell);
   }
+  /** Hurt enough for a cot, with a working sickbay about and no raider in the hold. Whether a cot is free is for seekWard to find. */
+  const wantsWard = (F, cr) => F.tasks.wards.length > 0 && !F.raid.length && cr.hp < maxHp(cr) * WARD_BELOW;
+  /** On the way to a sickbay's cot, or in it: not to be handed a post until they are well. */
+  function inWard(F, cr) {
+    const j = cr.job;
+    if (!j || j.k !== 'rest' || !j.room) return false;
+    const room = F.byId.get(j.room);
+    return !!room && !!ROOMS[room.type].ward;
+  }
   /** Walk to the nearest working sickbay with a free cot. `sleepers` doubles as the patient count: a sickbay has no bunks, so sleep() never sees it. */
   function seekWard(F, cr, f) {
     let best = null;
@@ -2066,7 +2075,7 @@
       cr.post = 0; // someone else can mind the room while they sleep
       return;
     }
-    if (F.tasks.wards.length && !F.raid.length && cr.hp < maxHp(cr) * WARD_BELOW && seekWard(F, cr, f)) {
+    if (wantsWard(F, cr) && seekWard(F, cr, f)) {
       cr.post = 0; // hurt: someone else can mind the room while they mend
       return;
     }
@@ -2268,9 +2277,11 @@
           endJob(F, cr);
           return;
         }
-        // Leave the post to drink, eat or sleep, but only if there is anything to drink or eat:
+        // Leave the post to drink, eat, sleep or heal, but only if there is anything to drink or eat:
         // a condenser hand who walks off in a drought only makes it worse.
         if ((cr.water < 0.28 && canGet(F, 'water', cr.at)) || (cr.food < 0.28 && canGet(F, 'food', cr.at)) || cr.rest < 0.2) endJob(F, cr);
+        // Hurt, and a cot is free: they leave the post, which another hand then takes
+        else if (wantsWard(F, cr) && F.tasks.wards.some((w) => w.sleepers < ROOMS[w.type].ward.beds)) endJob(F, cr);
         return;
       }
       case 'dig': {

@@ -97,6 +97,7 @@ function consumers(F, n) {
 function ward(hurts, opts) {
   const { M, F, g } = hall();
   const sb = built(B.addRoom(F, 'sickbay', 0, g));
+  run(M, 1); // its power and the task lists catch up before anyone is hurt, so the first thing a hurt hand sees is a working sickbay
   const crew = hurts.map(([hp, sol], k) => {
     const cr = B.addCrew(F, k % 3, g + 1);
     cr.hp = hp;
@@ -155,11 +156,46 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
   check(inWard(sb2, crew2[0]), 'setup: with no raid the same worker goes');
 }
 {
-  // a hurt hand with a post leaves it for the cot, so someone else can mind the room
-  const { M, sb, crew } = ward([[40]]);
-  crew[0].post = 12345;
+  // a hurt hand at their post leaves it for a cot, and another hand takes the post
+  const { M, F, g, sb } = ward([]);
+  const fd = built(B.addRoom(F, 'foundry', 9, g + 1));
+  run(M, 1);
+  for (let k = 0; k < 6; k++) B.addCrew(F, 5 + (k % 3), g + 1);
   run(M, 3);
-  check(inWard(sb, crew[0]) && crew[0].post === 0, `a patient should give up their post (${crew[0].post})`);
+  const mate = F.crew.find((c) => c.post === fd.id);
+  check(mate && fd.staff === 1, 'setup: a hand should hold the foundry post');
+  mate.hp = 40;
+  run(M, 8);
+  check(inWard(sb, mate), 'a hurt hand at their post should leave it for a cot');
+  check(mate.post === 0 && F.crew.some((c) => c !== mate && c.post === fd.id) && fd.staff === 1, `and the post should go to another hand while they mend (post ${mate.post}, staff ${fd.staff})`);
+}
+{
+  // with every cot taken, a hurt hand stays at their post rather than walking off to nothing
+  const { M, F, g, sb } = ward([[40], [40]]);
+  const fd = built(B.addRoom(F, 'foundry', 9, g + 1));
+  for (let k = 0; k < 5; k++) B.addCrew(F, 5 + (k % 3), g + 1);
+  run(M, 3);
+  const mate = F.crew.find((c) => c.post === fd.id);
+  check(mate && sb.sleepers === 2, `setup: both cots should be taken and a hand posted (${sb.sleepers})`);
+  mate.hp = 40;
+  let off = 0;
+  run(M, 4, () => {
+    if (!(mate.job && mate.job.k === 'op')) off++;
+  });
+  check(off === 0, `a hurt hand should stay at their post while no cot is free (${off} steps away from it)`);
+}
+{
+  // the nearest working sickbay
+  const { M, F, g } = hall();
+  const west = built(B.addRoom(F, 'sickbay', 0, g));
+  const east = built(B.addRoom(F, 'sickbay', 10, g));
+  run(M, 1);
+  const w = B.addCrew(F, 1, g + 1);
+  const e = B.addCrew(F, 11, g + 1);
+  w.hp = 40;
+  e.hp = 40;
+  run(M, 2);
+  check(w.job && w.job.room === west.id && e.job && e.job.room === east.id, 'a hurt hand should go to the nearer of two sickbays');
 }
 {
   // a meal comes first: hungry or thirsty crew eat or drink before they lie down
@@ -183,7 +219,11 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
     run(M, 1);
     check(!inWard(sb, cr), `a ${how} Sickbay should send its patient back out`);
     const h0 = cr.hp;
-    run(M, 3);
+    let back = 0;
+    run(M, 3, () => {
+      if (inWard(sb, cr)) back++;
+    });
+    check(back === 0, `a ${how} Sickbay should not draw its patient back in (${back} steps in a cot)`);
     check(near((cr.hp - h0) / 3, 0.5, 0.1), `and the patient should mend at the usual half a point a second (${(cr.hp - h0) / 3})`);
     if (how === 'switched off') sb.enabled = true;
     run(M, 6);
@@ -212,6 +252,13 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
   const { M: M2, sb: sb2, crew: crew2 } = ward([[100, 1]]);
   run(M2, 6);
   check(inWard(sb2, crew2[0]), 'setup: without a raider the soldier stays in the cot');
+  // and one at their elbow, at once
+  const { M: M3, F: F3, sb: sb3, crew: crew3 } = ward([[100, 1]]);
+  run(M3, 3);
+  check(inWard(sb3, crew3[0]), 'setup: the soldier should be in a cot');
+  check(B.spawnRaider(M3, F3, 1, crew3[0].at + 1) || B.spawnRaider(M3, F3, 1, crew3[0].at - 1), 'setup: a raider should land beside the cot');
+  run(M3, 0.2);
+  check(!inWard(sb3, crew3[0]), 'a soldier with a raider at their elbow should leave the cot at once');
 }
 {
   // they stay until fully well: a worker to 100, a soldier to 150
@@ -249,9 +296,9 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
 
 // ---- the Drone Bay
 /** A hall with a Drone Bay at its west end (columns 0 and 1, on the floor row). */
-function bay() {
+function bay(at) {
   const { M, F, g } = hall();
-  const dr = built(B.addRoom(F, 'drone', 0, g + 1));
+  const dr = built(B.addRoom(F, 'drone', at || 0, g + 1));
   const hurt = (type, c, r, frac) => {
     const o = built(B.addRoom(F, type, c, r));
     o.hp = B.ROOMS[type].hp * frac;
@@ -302,8 +349,8 @@ function bay() {
 }
 {
   // the range edge: six cells from footprint to footprint, every way round, corners as the longest side
-  const reach = (c, r) => {
-    const { M, hurt } = bay();
+  const reach = (c, r, at) => {
+    const { M, hurt } = bay(at);
     const lab = hurt('lab', c, r, 0.5);
     run(M, 2);
     return lab.hp > 80.5;
@@ -317,6 +364,8 @@ function bay() {
   check(!reach(4, g - 6), 'a room seven cells north should not');
   check(reach(5, g + 7), 'a room four cells east and six south should be in reach: the longer side counts');
   check(!reach(5, g + 8), 'and four east and seven south should not');
+  check(reach(3, g + 1, 10), 'a room six cells west should be in reach');
+  check(!reach(2, g + 1, 10), 'a room seven cells west should not');
 }
 {
   // a room a crew member has claimed is left to them
@@ -446,7 +495,7 @@ function bay() {
   check(aimed(['foundry', 'drone']) === 'drone', 'and to a Foundry');
   check(aimed(['drone', 'flak']) === 'flak', 'but a Flak point to a Drone Bay');
   check(aimed(['plate', 'sickbay']) === 'sickbay', 'a Sickbay is still a better mark than a plate');
-  check(aimed(['quarters', 'sickbay']) === 'quarters', 'but a poorer one than a room with no weight of its own');
+  check(aimed(['quarters', 'sickbay']) === 'quarters' && aimed(['sickbay', 'quarters']) === 'quarters', 'but a poorer one than a room with no weight of its own, whichever is nearer');
 }
 
 console.log('[brinkhold-care] ok');
