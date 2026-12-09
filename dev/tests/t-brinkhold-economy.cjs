@@ -101,6 +101,15 @@ function consumers(F, n) {
   check(B.TECH.messhalls.needs.join() === 'drill' && B.TECH.messhalls.branch === 'life', 'Mess Halls hang off the Drill Yard');
   check(B.TECH.assembly.needs.includes('smelting') && B.TECH.assembly.needs.includes('bracing') && B.TECH.assembly.branch === 'industry', 'Assembly Lines need Smelter Halls and Rock Bolting');
   check(!B.TECH.refining.crystal, 'Crystal Refining must not burn crystal to research: a crystal-starved hold could never get it');
+  for (const type of Object.keys(NEW)) {
+    check(B.BUILDABLE.includes(type) && B.ORDER.includes(type), `${type} should be on the build palette`);
+  }
+  // the AI never researches batteries, deep wells, mess halls or assembly lines: it would not build them, so the
+  // research would be spent for nothing. (Crystal Refining is the one the AI may use: see the AI section below.)
+  for (const node of ['batteries', 'aquifers', 'messhalls', 'assembly']) {
+    check(!B.AI_TECH.includes(node), `the AI should not research ${node}: it has no rule that builds it`);
+  }
+  check(!B.AI_TECH.includes('refining'), 'the AI should not research Crystal Refining until it has a rule to build a refinery');
   B.grantTech(F, ['batteries']);
   check(B.unlocked(F, 'battery'), 'a battery should open with its node');
   check(!Object.values(B.TECH).some((t) => (t.needs || []).some((n) => Object.values(NEW).includes(n))), 'nothing hangs off the five new nodes, so skipping them costs the AI no descendant');
@@ -172,6 +181,29 @@ function consumers(F, n) {
     run(M, 0.5); // the second bank alone has 6 and gives it up
     check(b.charge < 1e-6 && a.charge === 0, 'a bank should give only what it holds');
   }
+  // two banks cover only the shortfall, not 12 each: the pool moves exactly what is asked of it
+  {
+    const { M, F, p } = mk();
+    const a1 = built(B.addRoom(F, 'battery', 20, F.gal0 + 8));
+    const b1 = built(B.addRoom(F, 'battery', 22, F.gal0 + 8));
+    a1.charge = 400;
+    b1.charge = 400;
+    consumers(F, 7); // 21 wanted on 8 made: a shortfall of 13
+    run(M, 2);
+    check(near(800 - (a1.charge + b1.charge), 26, 0.6), `a shortfall of 13 should draw 26 from the pool in 2 s (${800 - (a1.charge + b1.charge)})`);
+    check(near(p.ratio, 1, 1e-9) && near(p.flow, -13, 0.05), `and hold the ratio at 1 (${p.ratio}, flow ${p.flow})`);
+  }
+  {
+    const { M, F, p } = mk();
+    const a1 = built(B.addRoom(F, 'battery', 20, F.gal0 + 8));
+    const b1 = built(B.addRoom(F, 'battery', 22, F.gal0 + 8));
+    const gen = B.ROOMS.core.gen;
+    B.ROOMS.core.gen = 15; // a surplus of 15: less than two banks could take
+    run(M, 2);
+    B.ROOMS.core.gen = gen;
+    check(near(a1.charge + b1.charge, 30, 0.6), `a surplus of 15 should store 30 in 2 s, not 12 a bank (${a1.charge + b1.charge})`);
+    check(near(p.flow, 15, 0.05), `the pool should show +15 (${p.flow})`);
+  }
   // a stopped, switched-off or unbuilt bank is out of it: neither charges nor gives
   for (const [name, off] of [['stopped', (b) => (b.stun = 60)], ['switched off', (b) => (b.enabled = false)], ['unbuilt', (b) => { b.built = false; b.build = 9; }]]) {
     const { M, F, p } = mk();
@@ -214,6 +246,14 @@ function consumers(F, n) {
     check(near(a, 0.34 * 20 * (1 + 0.05 * 3), 0.2), `a reclaimer three rows down should make 0.34 a second plus 15% (${a} in 20 s)`);
     check(near(b, 0.34 * 20 * (1 + 0.05 * 14), 0.2), `one fourteen rows down 70% more (${b} in 20 s)`);
     check(b > a * 1.4, 'a deeper reclaimer should out-make a shallower one');
+    check(near(F.power.demand, 6, 1e-9), `each reclaimer should draw 3 power (${F.power.demand})`);
+  });
+  // the depth bonus never goes below the base: a reclaimer set (by a save or a rule change) above the lip makes the plain 0.34
+  uncrewed(['reclaimer'], () => {
+    const { M, F } = bare(3);
+    const high = built(B.addRoom(F, 'reclaimer', 20, SKY - 2));
+    run(M, 20);
+    check(near(high.inv.water || 0, 0.34 * 20, 0.2), `a reclaimer above the lip should make the base 0.34 a second (${high.inv.water} in 20 s)`);
   });
 }
 
@@ -229,6 +269,16 @@ function consumers(F, n) {
     run(M, 20);
     check(near(ref.inv.crystal, 0.045 * 20, 0.05), `it should make 0.045 crystal a second (${ref.inv.crystal} in 20 s)`);
     check(near(25 - ref.inv.ore, 20, 0.3), `from a second's ore each (${25 - ref.inv.ore} used)`);
+    // the output shelf holds 30 crystal, where most rooms hold 20: it should still run at 25 and stop at 30
+    ref.inv.ore = 25;
+    ref.inv.crystal = 25;
+    run(M, 20);
+    check(ref.inv.crystal > 25.5, `a refinery should keep making past 20 crystal on its shelf (${ref.inv.crystal})`);
+    ref.inv.crystal = 29.99;
+    ref.inv.ore = 25;
+    run(M, 20);
+    check(ref.inv.crystal <= 30.001 && near(ref.inv.ore, 25, 0.5), `and stop, uneaten, when the shelf holds 30 (${ref.inv.crystal} crystal, ${ref.inv.ore} ore)`);
+    ref.inv.crystal = 0.9;
     ref.enabled = false;
     ref.inv.ore = 10;
     const before = ref.inv.crystal;
@@ -337,13 +387,13 @@ function consumers(F, n) {
    * Our hold with two workers and `type`, with two foundries beside it that also want hands unless `alone`. Returns how many
    * hands each took. A one-row room goes on the hall floor, where crew can walk to it.
    */
-  const posted = (type, water, alone) => {
+  const posted = (type, water, alone, hands = 2) => {
     const { M, F, g } = hall(9);
     F.byId.get(F.coreId).inv.water = water;
     const room = built(B.addRoom(F, type, 9, B.ROOMS[type].h === 1 ? g + 1 : g));
     const works = alone ? [] : [built(B.addRoom(F, 'foundry', 13, g)), built(B.addRoom(F, 'foundry', 13, g + 1))];
-    while (F.crew.length > 2) F.crew.pop();
-    while (F.crew.length < 2) B.addCrew(F, F.shaft + 1, g);
+    while (F.crew.length > hands) F.crew.pop();
+    while (F.crew.length < hands) B.addCrew(F, F.shaft + 1, g);
     run(M, 25);
     const at = (r) => F.crew.filter((c) => c.post === r.id).length;
     return { own: at(room), works: works.reduce((n, r) => n + at(r), 0) };
@@ -352,7 +402,25 @@ function consumers(F, n) {
     // the control: with nothing else wanting hands, the crew do reach this room, so the waiting below means something
     const solo = posted(type, 600, true);
     check(solo.own >= 1, `setup: a ${type} on its own should get a hand (${solo.own} at it)`);
+    // with hands to spare it takes a full crew: a refinery or assembly line two, a mess hall or reclaimer one
+    const full = posted(type, 600, true, 6);
+    check(full.own === B.ROOMS[type].crew, `a ${type} should be crewed by ${B.ROOMS[type].crew} (${full.own} at it)`);
   }
+  /** One free hand and two rooms that want it: which room got it. */
+  const contest = (a, b) => {
+    const { M, F, g } = hall(9);
+    const ra = built(B.addRoom(F, a, 9, g));
+    const rb = built(B.addRoom(F, b, 13, g));
+    while (F.crew.length > 2) F.crew.pop();
+    while (F.crew.length < 2) B.addCrew(F, F.shaft + 1, g);
+    run(M, 3);
+    const at = (r) => F.crew.filter((c) => c.post === r.id).length;
+    return [at(ra), at(rb)];
+  };
+  // the works wait for nothing but food and water, and a refinery or assembly line comes next, ahead of the small industries
+  check(contest('refinery', 'shellworks').join() === '1,0', 'with one hand, a refinery should be crewed before a Shell Works');
+  check(contest('assembly', 'shellworks').join() === '1,0', 'and an assembly line before a Shell Works');
+  check(contest('mess', 'missilefab').join() === '1,0', 'and a mess hall before a Missile Fab');
   for (const type of ['refinery', 'assembly', 'mess']) {
     const r = posted(type, 600);
     check(r.works === 2 && r.own === 0, `with two hands and two foundries a ${type} should wait behind the foundries (${r.own} at it, ${r.works} at the works)`);
@@ -384,6 +452,8 @@ function consumers(F, n) {
   check(aimed(['grapple', 'battery']) === 'battery', 'and a Battery Bank');
   check(aimed(['grapple', 'reclaimer']) === 'reclaimer', 'and a Water Reclaimer');
   check(aimed(['battery', 'refinery']) === 'refinery', 'and a refinery to a battery');
+  check(aimed(['reclaimer', 'lab']) === 'lab', 'but a Lab to a Water Reclaimer');
+  check(aimed(['battery', 'lab']) === 'lab', 'and a Lab to a Battery Bank');
 }
 
 console.log('[brinkhold-economy] ok');

@@ -2473,7 +2473,7 @@
       const b = ROOMS[room.type].battery;
       if (!b || !room.built) continue;
       cap += b.cap;
-      if (room.stun <= 0 && room.enabled && left > 0 && Math.abs(net) > 1e-9) {
+      if (room.stun <= 0 && room.enabled) {
         const room1 = Math.min(left, b.rate * dt);
         if (net > 0) {
           const take = Math.min(room1, b.cap - room.charge);
