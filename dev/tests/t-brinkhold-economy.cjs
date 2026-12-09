@@ -113,7 +113,11 @@ function consumers(F, n) {
   check(!B.AI_TECH.includes('refining'), 'the AI should not research Crystal Refining: its mine rule would not feed a refinery');
   B.grantTech(F, ['batteries']);
   check(B.unlocked(F, 'battery'), 'a battery should open with its node');
-  check(!Object.values(B.TECH).some((t) => (t.needs || []).some((n) => Object.values(NEW).includes(n))), 'nothing hangs off the five new nodes, so skipping them costs the AI no descendant');
+  // Skipping the five costs the AI nothing as long as nothing it researches hangs off them. One node does: Repair Drones (D2a) needs
+  // Battery Banks, and the AI skips it too.
+  const kids = Object.keys(B.TECH).filter((k) => (B.TECH[k].needs || []).some((n) => Object.values(NEW).includes(n)));
+  check(kids.join() === 'drones', `only Repair Drones should hang off the five new nodes (${kids.join()})`);
+  check(kids.every((k) => !B.AI_TECH.includes(k)), 'the AI should not research a node that hangs off one it skips');
 }
 
 // ---- Battery Bank

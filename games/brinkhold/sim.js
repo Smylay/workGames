@@ -63,6 +63,10 @@
   const REPAIR_COST = 1 / 25; // alloy per hp
   const BUF = 20; // default output buffer of a producing room
   const SOLDIER_HP = 150;
+  /** A crew member's full health: soldiers are drilled tougher than workers. One place, so a stronger trainee changes one line. */
+  const maxHp = (cr) => (cr.sol ? SOLDIER_HP : 100);
+  /** Crew hurt below this share of their health walk to a Sickbay, if one is working and no raider is in the hold. */
+  const WARD_BELOW = 0.75;
   const SOLDIER_HIT = 14; // one blow; soldiers and raiders each strike once a second
   const RAIDER_HP = 100;
   const RAIDER_HIT = 12;
@@ -142,6 +146,8 @@
     refinery: { name: 'Crystal Refinery', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 280, armour: 2, crew: 2, power: 5, in: { ore: 1.0 }, out: { crystal: 0.045 }, buf: 30, cost: { alloy: 170 }, work: 30, text: 'Cooks ore down into crystal when the veins run dry: about twenty ore to a crystal. It eats a Mine Shaft\u2019s worth of ore two and a half times over, so feed it from spare mines.' },
     mess: { name: 'Mess Hall', cat: 'life', w: 3, h: 2, mount: 'inside', hp: 260, crew: 1, power: 2, mess: { arrive: 0.5 }, cost: { alloy: 90 }, work: 22, text: 'Hot meals and a long table: while it is staffed and powered, new hands arrive half again as fast (every 16 s, not 24) as long as there are spare bunks, water and food. Halls do not stack.' },
     assembly: { name: 'Assembly Line', cat: 'industry', w: 4, h: 2, mount: 'inside', hp: 300, armour: 1, crew: 2, power: 6, assembly: { build: 0.5 }, cost: { alloy: 160 }, work: 32, text: 'Jigs and gantries: while it is staffed and powered, every build in the hold goes up half again as fast. Lines do not stack.' },
+    sickbay: { name: 'Sickbay', cat: 'life', w: 3, h: 2, mount: 'inside', hp: 200, armour: 1, crew: 0, power: 3, ward: { beds: 2, rate: 2.5 }, cost: { alloy: 100 }, work: 22, text: 'Two cots and a medic\u2019s kit that run on power alone, with no crew to post: while it is working, a hand or soldier hurt below three quarters of their health walks in and mends 3 HP a second (six times the usual half) until fully well. It does nothing during a raid, and a stopped, switched-off or unpowered one sends its patients back out.' },
+    drone: { name: 'Drone Bay', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 160, armour: 1, crew: 0, power: 4, drone: { range: 6, rate: 5 }, cost: { alloy: 140 }, work: 28, text: 'Repair drones that need no crew: while powered they mend the most damaged room within six cells, 5 HP a second (one crew member does 14), paying alloy from the stores. They leave a room a crew member is already mending, and do nothing for rock, beams or ladders.' },
     mesh: { name: 'Anti-Dig Mesh', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 120, armour: 1, crew: 0, power: 0, mesh: { r: 3, slow: 0.3 }, cost: { alloy: 70 }, work: 14, text: 'Wire and bolted plate laid in the roof: a raider digging within three cells of it does under a third of the damage to the rock. Your own crew, shells and shafts are not slowed. Meshes do not stack.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
@@ -152,7 +158,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'battery', 'condenser', 'fogcol', 'reclaimer', 'farm', 'hydro', 'quarters', 'mess', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'foundry', 'smelter', 'refinery', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'assembly', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'battery', 'condenser', 'fogcol', 'reclaimer', 'farm', 'hydro', 'quarters', 'mess', 'sickbay', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'drone', 'foundry', 'smelter', 'refinery', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'assembly', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -203,6 +209,8 @@
     refining: { name: 'Crystal Refining', branch: 'industry', needs: ['smelting'], cost: 170, legacy: 4, unlocks: ['refinery'], text: 'Cook ore down into crystal when the veins run dry. Needs no crystal to research.' },
     messhalls: { name: 'Mess Halls', branch: 'life', needs: ['drill'], cost: 110, legacy: 4, unlocks: ['mess'], text: 'A long table and hot meals: new hands arrive half again as fast.' },
     assembly: { name: 'Assembly Lines', branch: 'industry', needs: ['smelting', 'bracing'], cost: 160, legacy: 4, unlocks: ['assembly'], text: 'Jigs and gantries that put every build in the hold up half again as fast.' },
+    medicine: { name: 'Field Medicine', branch: 'life', needs: ['hydroponics'], cost: 130, legacy: 4, unlocks: ['sickbay'], text: 'Cots and a medic\u2019s kit on a power feed: hurt crew heal six times as fast.' },
+    drones: { name: 'Repair Drones', branch: 'engineering', needs: ['batteries'], cost: 210, legacy: 4, unlocks: ['drone'], text: 'Crewless drones that mend damaged rooms nearby, paid for in alloy.' },
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     flakbatteries: { name: 'Flak Batteries', branch: 'defence', needs: ['flaktech', 'bracing'], cost: 220, legacy: 4, unlocks: ['heavyflak'], text: 'Twin barrels on a bolted mount: a longer reach, two shots a volley, and a real chance against blimps.' },
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
@@ -526,6 +534,8 @@
       shDown: 0, // seconds left broken
       soaked: 0, // what it has soaked so far
       charge: 0, // a battery bank's stored power
+      mend: 0, // the room a drone bay is mending this step (0 for none): never saved
+      mendWhy: '', // why a drone bay is idle: 'nothing' to mend, or 'alloy' short
       shHit: -9,
       inv: {},
       built,
@@ -1092,7 +1102,7 @@
     const fl = field(F, st);
     let best = null;
     for (const cr of F.crew) {
-      if (cr.sol || cr.carry) continue;
+      if (cr.sol || cr.carry || inWard(F, cr)) continue; // a patient is not drafted
       if (cr.job && cr.job.k !== 'op' && cr.job.k !== 'rest') continue; // not mid-build, mid-dig or mid-haul
       const d = fl.dist[cr.at];
       if (d < 0) continue;
@@ -1413,7 +1423,7 @@
     const room = barracksFor(F);
     if (!room) return [];
     const f = field(F, room.stands[0]);
-    return F.crew.filter((cr) => cr.sol && f.dist[cr.at] >= 0 && f.dist[cr.at] <= 8 && (!cr.job || cr.job.k === 'muster' || cr.job.k === 'rest'));
+    return F.crew.filter((cr) => cr.sol && f.dist[cr.at] >= 0 && f.dist[cr.at] <= 8 && (!cr.job || cr.job.k === 'muster' || (cr.job.k === 'rest' && !inWard(F, cr))));
   }
   /** Why side F cannot send `n` soldiers over the chasm now, or '' if it can. */
   function whyNoRaid(M, F, n) {
@@ -1743,6 +1753,7 @@
     const water = [];
     const food = [];
     const beds = [];
+    const wards = [];
     for (const room of F.rooms) {
       if (!room.built) continue;
       const s = ROOMS[room.type];
@@ -1751,6 +1762,7 @@
       const at = room.stands[0];
       if (s.store) stores.push(room);
       if (s.beds) beds.push(room);
+      if (s.ward && room.eff > 0) wards.push(room); // a working sickbay only: eff is 0 when it is switched off, stopped or unpowered
       sources.push(room);
       if (room.enabled) {
         if (s.in) {
@@ -1791,7 +1803,7 @@
         repairs.push({ key: `c${i}`, cell: i, what: 'reinf', stands: reachFor(F, i), prio: 400, missing: rmax - F.reinf[i] });
       }
     }
-    F.tasks = { digs, builds, requests, sources, clears, repairs, stores, water, food, beds };
+    F.tasks = { digs, builds, requests, sources, clears, repairs, stores, water, food, beds, wards };
   }
 
   /** Hand out room posts: the most important rooms get crew first, and some hands stay free. */
@@ -1875,7 +1887,7 @@
       while (f < k) {
         let best = null;
         for (const cr of F.crew) {
-          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill')) continue;
+          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill') || inWard(F, cr)) continue;
           const busy = cr.job && cr.job.k !== 'rest' && cr.job.k !== 'eat' && cr.job.k !== 'drink';
           const d = fl.dist[cr.at];
           if (d < 0) continue;
@@ -2008,6 +2020,31 @@
     best.room.res[item] = (best.room.res[item] || 0) + 1;
     return startJob(F, cr, { k: item === 'water' ? 'drink' : 'eat', room: best.room.id, item }, best.cell);
   }
+  /** Hurt enough for a cot, with a working sickbay about and no raider in the hold. Whether a cot is free is for seekWard to find. */
+  const wantsWard = (F, cr) => F.tasks.wards.length > 0 && !F.raid.length && cr.hp < maxHp(cr) * WARD_BELOW;
+  /** On the way to a sickbay's cot, or in it: not to be handed a post until they are well. */
+  function inWard(F, cr) {
+    const j = cr.job;
+    if (!j || j.k !== 'rest' || !j.room) return false;
+    const room = F.byId.get(j.room);
+    return !!room && !!ROOMS[room.type].ward;
+  }
+  /** The nearest working sickbay with a free cot that a hand standing where `f` starts can walk to, as { room, cell, d }, or null. `sleepers` doubles as the patient count: a sickbay has no bunks, so sleep() never sees it. */
+  function freeCot(F, f) {
+    let best = null;
+    for (const room of F.tasks.wards) {
+      if (room.sleepers >= ROOMS[room.type].ward.beds) continue;
+      const st = nearest(f, room.stands);
+      if (st && (!best || st.d < best.d)) best = { room, cell: st.cell, d: st.d };
+    }
+    return best;
+  }
+  function seekWard(F, cr, f) {
+    const best = freeCot(F, f);
+    if (!best) return false;
+    best.room.sleepers++;
+    return startJob(F, cr, { k: 'rest', room: best.room.id }, best.cell);
+  }
   function sleep(F, cr, f) {
     let best = null;
     for (const room of F.tasks.beds) {
@@ -2040,6 +2077,10 @@
     if (cr.food < 0.35 && seek(F, cr, f, 'food')) return;
     if (cr.rest < 0.25 && sleep(F, cr, f)) {
       cr.post = 0; // someone else can mind the room while they sleep
+      return;
+    }
+    if (wantsWard(F, cr) && seekWard(F, cr, f)) {
+      cr.post = 0; // hurt: someone else can mind the room while they mend
       return;
     }
     if (cr.sol) {
@@ -2201,7 +2242,7 @@
           crewDies(M, F, cr, cr.water <= 0 ? 'thirst' : 'hunger');
           continue;
         }
-      } else if (cr.hp < (cr.sol ? SOLDIER_HP : 100)) cr.hp = Math.min(cr.sol ? SOLDIER_HP : 100, cr.hp + dt * 0.5);
+      } else if (cr.hp < maxHp(cr)) cr.hp = Math.min(maxHp(cr), cr.hp + dt * 0.5);
       if (!F.node[cr.at]) {
         fall(M, F, cr);
         if (F.crew[k] !== cr) continue;
@@ -2240,9 +2281,11 @@
           endJob(F, cr);
           return;
         }
-        // Leave the post to drink, eat or sleep, but only if there is anything to drink or eat:
+        // Leave the post to drink, eat, sleep or heal, but only if there is anything to drink or eat:
         // a condenser hand who walks off in a drought only makes it worse.
         if ((cr.water < 0.28 && canGet(F, 'water', cr.at)) || (cr.food < 0.28 && canGet(F, 'food', cr.at)) || cr.rest < 0.2) endJob(F, cr);
+        // Hurt, and a cot is free: they leave the post, which another hand then takes
+        else if (wantsWard(F, cr) && freeCot(F, field(F, cr.at))) endJob(F, cr);
         return;
       }
       case 'dig': {
@@ -2410,7 +2453,7 @@
         }
         cr.sol = 1;
         cr.post = 0;
-        cr.hp = SOLDIER_HP;
+        cr.hp = maxHp(cr);
         endJob(F, cr);
         M.events.push({ t: 'drafted', side: F.side, x: cr.x, y: cr.y });
         return;
@@ -2430,6 +2473,16 @@
         const room = j.room ? F.byId.get(j.room) : null;
         if (j.room && !room) {
           endJob(F, cr);
+          return;
+        }
+        const ward = room ? ROOMS[room.type].ward : null;
+        if (ward) {
+          if (room.eff <= 0) {
+            endJob(F, cr); // stopped, switched off or out of power: nobody stays in a dead sickbay
+            return;
+          }
+          cr.hp = Math.min(maxHp(cr), cr.hp + ward.rate * room.eff * dt);
+          if (cr.hp >= maxHp(cr)) endJob(F, cr);
           return;
         }
         cr.rest = Math.min(1, cr.rest + (room ? REST_RATE : REST_RATE / 3) * dt);
@@ -2945,7 +2998,7 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, battery: 4, reclaimer: 4, refinery: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, drone: 5, sickbay: 2, battery: 4, reclaimer: 4, refinery: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
   const DECOY_FADE = 4; // a decoy's pull falls by this for every one its owner has lost...
   const DECOY_FLOOR = 3; // ...to an ordinary room's
   /** How much a gun that picks its own mark (and a raider choosing a room) wants this room: its table weight, or a decoy's pull less what its owner has lost. */
@@ -3170,6 +3223,39 @@
       best.rd.hp -= sp.hit;
       M.events.push({ t: 'sentry', side: F.side, id: room.id, x1: room.c + room.w / 2, y1: room.r + room.h / 2, x2: best.rd.x, y2: best.rd.y - 0.5 });
       if (best.rd.hp <= 0) killRaider(M, F, best.rd);
+    }
+  }
+  /**
+   * Drone bays: each mends the most damaged room within its range (lowest share of its health; the lowest id on a tie, as rooms are listed in id order),
+   * slower than one crew member, paying REPAIR_COST alloy an HP out of the stores. A room a crew member has claimed to
+   * mend is left alone, so the two never work one room at once. Rock, beams and ladders are not rooms: no drone touches them.
+   */
+  function droneStep(F, dt) {
+    for (const room of F.rooms) {
+      const dr = ROOMS[room.type].drone;
+      if (!dr || !room.built) continue;
+      room.mend = 0;
+      room.mendWhy = 'nothing';
+      if (room.eff <= 0) continue;
+      let best = null;
+      for (const o of F.rooms) {
+        const max = ROOMS[o.type].hp;
+        if (!o.built || o.hp >= max || F.claims.has(`r${o.id}`)) continue;
+        const dx = Math.max(room.c - (o.c + o.w - 1), 0, o.c - (room.c + room.w - 1));
+        const dy = Math.max(room.r - (o.r + o.h - 1), 0, o.r - (room.r + room.h - 1));
+        if (Math.max(dx, dy) > dr.range) continue;
+        const frac = o.hp / max;
+        if (!best || frac < best.frac) best = { o, frac, max }; // rooms come in id order, so a tie goes to the lowest id
+      }
+      if (!best) continue;
+      const amt = Math.min(best.max - best.o.hp, dr.rate * room.eff * dt);
+      if (!spend(F, { alloy: amt * REPAIR_COST })) {
+        room.mendWhy = 'alloy';
+        continue;
+      }
+      best.o.hp += amt;
+      room.mend = best.o.id;
+      room.mendWhy = '';
     }
   }
   function shieldStep(M, F, dt) {
@@ -4114,7 +4200,7 @@
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
   const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'sentries'];
   /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
-  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly'];
+  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly', 'medicine', 'drones'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   function aiCounts(F) {
     const n = {};
@@ -4554,6 +4640,7 @@
       work(M, F, dt);
       shieldStep(M, F, dt);
       sentryStep(M, F, dt);
+      droneStep(F, dt);
       F.corrT = (F.corrT || 0) + dt;
       if (F.corrT >= 1) {
         corrode(M, F, F.corrT);
@@ -4758,6 +4845,6 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
