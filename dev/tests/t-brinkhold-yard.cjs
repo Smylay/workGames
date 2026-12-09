@@ -3,7 +3,7 @@
 //   of the barracks's own ground, at twice the speed (scaled by power: 1 + eff, so a half-powered yard is still faster than the
 //   barracks), and those who finish there are veterans: 40 more health (190, not 150), kept in a save. It needs a working Barracks to
 //   draft at all. Yards do not stack. A yard that stops mid-drill sends the recruit back to start again at the barracks.
-// Player-only: the AI does not research Veteran Drill and no AI list builds a yard. Each rule has a check that fails with it taken out.
+// The standard AI does not research Veteran Drill and none of its lists builds a yard. Each rule has a check that fails with it taken out.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
 

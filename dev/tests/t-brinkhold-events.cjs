@@ -5,7 +5,7 @@
 //   Tremor: announced (5 s ahead, or 35 s to a hold with a working Seismic Sensor, judged when the tremor is chosen), then 10 s of
 //   shaking in which every unheld ceiling cracks 4 times as fast in both holds. Supply: a crate near each cliff. Storm: 20 s of scrap
 //   every 2 s near each cliff, and a rare piece each to start. Each rule has a check that fails with it taken out.
-// The Sensor is player-only: the AI neither researches Seismology nor builds one.
+// The standard AI neither researches Seismology nor builds a Sensor (the Turtle does both).
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
 

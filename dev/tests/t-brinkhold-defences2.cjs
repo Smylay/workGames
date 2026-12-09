@@ -50,7 +50,7 @@ const built = (r) => {
   check(B.unlocked(F, 'mesh'), 'the mesh should open with its node');
   // the AI: it researches the node of a room it builds (sentries), and not those of rooms it never builds
   check(B.AI_TECH.includes('sentries') && B.AI_TECH.indexOf('sentries') > B.AI_TECH.indexOf('arcs'), 'the AI should research Sentry Guns, after the aiming and flak nodes, so its rule can fire in a real match');
-  check(!B.AI_TECH.includes('decoys') && !B.AI_TECH.includes('antidig'), 'but not Decoy Beacons or the Anti-Dig Mesh: it never builds them (player-only)');
+  check(!B.AI_TECH.includes('decoys') && !B.AI_TECH.includes('antidig'), 'but not Decoy Beacons or the Anti-Dig Mesh: the standard AI never builds them');
   check(!Object.values(B.TECH).some((t) => (t.needs || []).some((n) => n === 'decoys' || n === 'antidig' || n === 'sentries')), 'nothing hangs off the three new nodes, so the AI loses no descendant by skipping two');
   const named = new Set([...B.AI_SCRIPT.map((e) => e[0]), ...B.AI_LATE]);
   check(!named.has('beacon') && !named.has('mesh'), 'the AI build lists should not name a beacon or a mesh');

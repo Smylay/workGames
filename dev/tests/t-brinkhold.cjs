@@ -22,7 +22,7 @@ run(
     await page.waitForSelector(`${overlay} .bh-help`);
     await shot('help');
     await page.locator(`${overlay} button`, { hasText: 'Dig in' }).click();
-    // The dialog gives the enemy one of the AI styles (seed 7: the Rusher). This test plays the whole war against the standard AI it was
+    // The dialog gives the enemy one of the AI styles (some seeds give the Rusher, the Raider or the Turtle). This test plays the whole war against the standard AI it was
     // written for, so it starts the same siege again through the hook, which names no style (t-brinkhold-doctrines-ui covers the dialog).
     await T(() => window.__brinkhold.start({ seed: 7, diff: 'normal' }));
     await T(() => window.__brinkhold.setPaused(true));

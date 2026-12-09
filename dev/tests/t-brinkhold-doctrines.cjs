@@ -1,4 +1,4 @@
-// Brinkhold's AI doctrines (stage E2a), headless in Node: the framework, the Rusher and the Raider.
+// Brinkhold's AI doctrines (stages E2a and E2b), headless in Node: the framework, the Rusher, the Raider and the Turtle.
 //   A doctrine is a style the AI can play, chosen with `createMatch({ doctrine })`. Without the option every AI plays the standard AI,
 //   exactly as before: no doctrine is stored or saved. A doctrine only overlays the standard AI: its own research order (the standard
 //   order follows), a few numbers (guns wanted, the raid and the garrison) and one hook of extra wishes before the general growth.
@@ -31,15 +31,17 @@ const built = (r) => {
 
 // ---- the data
 {
-  check(same(Object.keys(B.DOCTRINES), ['rusher', 'raider']), `the doctrines should be the rusher and the raider (${Object.keys(B.DOCTRINES)})`);
-  check(same(B.DOCTRINE_MIX, ['standard', 'rusher', 'raider']), `a mix should draw from the standard AI and the two doctrines (${B.DOCTRINE_MIX})`);
-  check(B.DOCTRINES.rusher.name === 'Rusher' && B.DOCTRINES.raider.name === 'Raider', 'the doctrines should be called Rusher and Raider (the results card shows the name)');
+  check(same(Object.keys(B.DOCTRINES), ['rusher', 'raider', 'turtle']), `the doctrines should be the rusher, the raider and the turtle (${Object.keys(B.DOCTRINES)})`);
+  check(same(B.DOCTRINE_MIX, ['standard', 'rusher', 'raider', 'turtle']), `a mix should draw from the standard AI and the three doctrines (${B.DOCTRINE_MIX})`);
+  check(B.DOCTRINES.rusher.name === 'Rusher' && B.DOCTRINES.raider.name === 'Raider' && B.DOCTRINES.turtle.name === 'Turtle', 'the doctrines should be called Rusher, Raider and Turtle (the results card shows the name)');
   for (const [id, d] of Object.entries(B.DOCTRINES)) {
     check(d.name && d.text && Array.isArray(d.order), `${id} should have a name, a text and a research order`);
     check(new Set(d.order).size === d.order.length, `${id}'s research order should name no node twice`);
     check(B.AI_TECH.every((n) => d.order.includes(n)), `${id}'s order should still reach every node the standard AI researches`);
     check(d.order.every((n) => B.TECH[n]), `${id}'s order should name only real nodes`);
-    check(d.order.every((n) => B.AI_TECH.includes(n)), `${id} should not research a node the standard AI leaves to the player (${d.order.filter((n) => !B.AI_TECH.includes(n))})`);
+    const extra = d.order.filter((n) => !B.AI_TECH.includes(n));
+    if (id !== 'turtle') check(!extra.length, `${id} should not research a node the standard AI leaves to the player (${extra})`);
+    else check(same([...extra].sort(), ['aquifers', 'antidig', 'assembly', 'batteries', 'decoys', 'drones', 'magazines', 'medicine', 'messhalls', 'refining', 'seismics', 'shields', 'veterans'].sort()), `the Turtle should add exactly the nodes of the rooms it builds (${extra})`);
   }
 }
 
@@ -84,8 +86,8 @@ const built = (r) => {
 // ---- 'mix': a hash of the seed and the side, pinned
 {
   const want = {
-    1: ['rusher', 'raider'], 2: null, 3: null, 4: null, 5: [null, 'rusher'], 6: [null, 'rusher'],
-    7: ['raider', 'rusher'], 8: ['rusher', null], 9: ['raider', null], 10: [null, 'rusher'], 11: [null, 'rusher'], 12: [null, 'raider'],
+    1: ['turtle', 'rusher'], 2: ['raider', 'raider'], 3: ['turtle', 'raider'], 4: ['rusher', null], 5: ['turtle', 'rusher'], 6: [null, 'rusher'],
+    7: null, 8: ['turtle', null], 9: ['turtle', 'turtle'], 10: ['turtle', 'turtle'], 11: [null, 'raider'], 12: [null, 'turtle'],
   };
   for (const [seed, names] of Object.entries(want)) {
     const M = B.createMatch({ seed: +seed, ai: [0, 1], doctrine: 'mix' });
@@ -97,7 +99,7 @@ const built = (r) => {
     const one = B.createMatch({ seed, ai: [1], doctrine: 'mix' });
     check((both.doctrine && both.doctrine[1]) === (one.doctrine && one.doctrine[1]), `side 1's pick should not depend on whether side 0 is an AI (seed ${seed})`);
   }
-  // all three styles turn up, each about a third of the time, on both sides
+  // all four styles turn up, each about a quarter of the time, on both sides
   const tally = [{}, {}];
   for (let seed = 1; seed <= 90; seed++) {
     const M = B.createMatch({ seed, ai: [0, 1], doctrine: 'mix' });
@@ -106,7 +108,7 @@ const built = (r) => {
       tally[s][k] = (tally[s][k] || 0) + 1;
     }
   }
-  for (const s of [0, 1]) for (const k of B.DOCTRINE_MIX) check(tally[s][k] >= 18 && tally[s][k] <= 42, `side ${s} should get ${k} about a third of 90 seeds (${JSON.stringify(tally[s])})`);
+  for (const s of [0, 1]) for (const k of B.DOCTRINE_MIX) check(tally[s][k] >= 10 && tally[s][k] <= 36, `side ${s} should get ${k} about a quarter of 90 seeds (${JSON.stringify(tally[s])})`);
   check(B.doctrineHash(7, 0) !== B.doctrineHash(7, 1) && B.doctrineHash(7, 0) !== B.doctrineHash(8, 0), 'the hash should depend on the seed and the side');
   check(B.doctrineHash(7, 1) === B.doctrineHash(7, 1), 'and be the same every time');
   // choosing one draws nothing from the match's own random numbers, and 'standard' plays exactly like no option
@@ -135,6 +137,8 @@ const built = (r) => {
   };
   check(same(order('rusher', 9), ['howitzers', 'twinguns', 'smelting', 'armoury', 'mortars', 'bracing', 'missilery', 'guidance', 'geoplants']), `the Rusher should research its guns first (${order('rusher', 9)})`);
   check(same(order('raider', 5), ['drill', 'airships', 'bracing', 'geoplants', 'smelting']), `the Raider should research the drill and airships first (${order('raider', 5)})`);
+  check(same(order('turtle', 23), ['bracing', 'bulkheads', 'geoplants', 'seismics', 'drill', 'smelting', 'batteries', 'fogcomb', 'aquifers', 'flaktech', 'decoys', 'antidig', 'messhalls', 'hydroponics', 'medicine', 'veterans', 'armoury', 'magazines', 'drones', 'assembly', 'refining', 'reactors', 'shields']), `the Turtle should research its support nodes first (${order('turtle', 23)})`);
+  check(order('turtle', 24)[23] === 'howitzers', `and then fall back to the standard order (${order('turtle', 24)[23]})`);
   check(order('rusher', 12)[9] === 'drill', `after its own nodes the Rusher should fall back to the standard order (${order('rusher', 12)})`);
   // every node the standard AI researches is reached in the end
   for (const doc of ['rusher', 'raider']) {
@@ -151,6 +155,8 @@ const built = (r) => {
   for (const [t, n] of std) check(B.gunsWanted(null, t) === n, `the standard AI should want ${n} guns ${t} s into the war (${B.gunsWanted(null, t)})`);
   const rush = [[-361, 0], [-360, 3], [0, 3], [149, 3], [150, 4], [300, 5], [1950, 16], [3000, 16]];
   for (const [t, n] of rush) check(B.gunsWanted(B.DOCTRINES.rusher, t) === n, `the Rusher should want ${n} guns ${t} s into the war (${B.gunsWanted(B.DOCTRINES.rusher, t)})`);
+  const turtle = [[-241, 0], [-240, 2], [239, 2], [240, 3], [2400, 12], [5000, 12]];
+  for (const [t, n] of turtle) check(B.gunsWanted(B.DOCTRINES.turtle, t) === n, `the Turtle should want ${n} guns ${t} s into the war (${B.gunsWanted(B.DOCTRINES.turtle, t)})`);
   const raid = [[-241, 0], [-240, 2], [259, 2], [260, 3], [2080, 10], [4000, 10]];
   for (const [t, n] of raid) check(B.gunsWanted(B.DOCTRINES.raider, t) === n, `the Raider should want ${n} guns ${t} s into the war (${B.gunsWanted(B.DOCTRINES.raider, t)})`);
 }
@@ -200,7 +206,7 @@ const built = (r) => {
   const withHook = wants(probe);
   check(withHook.includes('vault'), `a doctrine's rules should be asked and its wish heard (${withHook})`);
   check(!wants(null).includes('vault'), 'and the standard AI should never want one');
-  check(seen === 'F,M,beds,big,cnt,crew,mouths,net,ok,t,warT', `the rules should be given what the AI judges by (${seen})`);
+  check(seen === 'F,M,beds,big,cnt,crew,demand,foe,mouths,net,ok,supply,t,warT', `the rules should be given what the AI judges by (${seen})`);
   // it comes after the survival, war and shell rules and exactly where the growth script would start: what the standard AI wants before
   // that point comes first, and the standard AI's next want is a growth script entry
   const std = wants(null);
@@ -293,6 +299,7 @@ const built = (r) => {
   check(raids('raider', 0, 0, 5).party === 3 && raids('raider', 0, 0, 6).party === 4, `the Raider one more: three of five and four of six (${raids('raider', 0, 0, 5).party}, ${raids('raider', 0, 0, 6).party})`);
   // when it looks again: after a hold-off the standard AI waits 60 s and the Raider 40; after a launch 420 and 240
   check(raids(null, 0, 2).jumps[0] === 60 && raids('raider', 0, 3).jumps[0] === 40, `a held-off raid should be looked at again in 60 s (standard) or 40 s (Raider): ${raids(null, 0, 2).jumps}, ${raids('raider', 0, 3).jumps}`);
+  check(raids('turtle', 0).jumps[0] === 600, `the Turtle should wait 600 s between blimps (${raids('turtle', 0).jumps})`);
   check(raids(null, 0).jumps[0] === 420 && raids('raider', 0).jumps[0] === 240, `and the next blimp after a launch should be 420 s off, or 240 s for the Raider: ${raids(null, 0).jumps}, ${raids('raider', 0).jumps}`);
   // alloy: a blimp costs 60, and the standard AI wants 120 more in the stores, the Raider 80
   check(up(null, 0, 0, 8, 179) === 0 && up(null, 0, 0, 8, 180) >= 1, `the standard AI should want 60 + 120 alloy for a blimp (${up(null, 0, 0, 8, 179)}, ${up(null, 0, 0, 8, 180)})`);
@@ -379,6 +386,199 @@ const built = (r) => {
   const N = B.createMatch({ seed: 7, ai: [1] });
   B.autopilot(N, 0);
   check(N.sides[0].ai && N.sides[0].ai.doc === null, 'and the standard AI when it was given none');
+}
+
+// ---- the Turtle's wishes, one at a time and then in order
+{
+  const rules = B.DOCTRINES.turtle.rules;
+  const TYPES = ['seismic', 'battery', 'geoplant', 'condenser', 'reclaimer', 'sickbay', 'mess', 'barracks', 'yard', 'foundry', 'assembly', 'magazine', 'drone', 'beacon', 'mesh', 'shieldproj', 'refinery'];
+  const guns = (n, extra) => [...Array.from({ length: n }, () => ({ built: true, type: 'autocannon' })), ...(extra || [])];
+  /** A Turtle's view of a hold. Every room it could want is already there (9 of each), so no earlier wish can hide the one under test; `o` lowers or sets what a case is about. */
+  const ctx = (o = {}) => {
+    const counts = Object.assign(Object.fromEntries(TYPES.map((t) => [t, 9])), o.counts);
+    return {
+      F: { rooms: guns(o.myGuns == null ? 9 : o.myGuns, o.myExtra), stats: { lost: o.lost || 0, raided: o.raided || 0 } },
+      foe: { rooms: guns(o.theirGuns || 0, o.theirExtra), tech: o.foeAir ? { airships: true } : {} },
+      cnt: (t) => counts[t] || 0,
+      ok: (t) => !(o.refuse || []).includes(t),
+      t: Object.assign({ ore: 0, crystal: 0 }, o.t),
+      crew: o.crew == null ? 60 : o.crew,
+      warT: o.warT == null ? -500 : o.warT,
+      net: Object.assign({ ore: 0 }, o.net),
+      supply: o.supply || 0,
+      demand: o.demand || 0,
+    };
+  };
+  const want = (o) => rules(ctx(o));
+  check(want() === null, `a hold with everything and nothing going on should want nothing from the Turtle (${want()})`);
+
+  // Each wish: [what it is, a hold that wants it, holds that do not].
+  const none = (a) => (a == null ? 'nothing' : a);
+  const cases = [
+    ['seismic', { counts: { seismic: 0 }, crew: 8 }, [['7 hands', { crew: 7 }], ['one already', { counts: { seismic: 1 } }], ['refused', { refuse: ['seismic'] }]]],
+    ['battery', { counts: { battery: 0 }, crew: 10 }, [['9 hands', { crew: 9 }], ['no geothermal plant', { counts: { geoplant: 0 } }], ['one already', { counts: { battery: 1 } }], ['refused', { refuse: ['battery'] }]]],
+    ['reclaimer', { counts: { reclaimer: 0 }, crew: 10 }, [['9 hands', { crew: 9 }], ['no condenser', { counts: { condenser: 0 } }], ['one already', { counts: { reclaimer: 1 }, crew: 10 }], ['refused', { counts: { reclaimer: 0 }, crew: 10, refuse: ['reclaimer'] }]]],
+    ['reclaimer', { counts: { reclaimer: 1 }, crew: 24 }, [['23 hands', { counts: { reclaimer: 1 }, crew: 23 }], ['two already', { counts: { reclaimer: 2 }, crew: 24 }]]],
+    ['sickbay', { counts: { sickbay: 0 }, crew: 12 }, [['11 hands', { crew: 11 }], ['one already', { counts: { sickbay: 1 } }], ['refused', { refuse: ['sickbay'] }]]],
+    ['mess', { counts: { mess: 0 }, crew: 14 }, [['13 hands', { crew: 13 }], ['one already', { counts: { mess: 1 } }], ['refused', { refuse: ['mess'] }]]],
+    ['yard', { counts: { yard: 0 }, crew: 16 }, [['15 hands', { crew: 15 }], ['no barracks', { counts: { barracks: 0 } }], ['one already', { counts: { yard: 1 } }], ['refused', { refuse: ['yard'] }]]],
+    ['assembly', { counts: { assembly: 0, foundry: 3 } }, [['2 foundries', { counts: { assembly: 0, foundry: 2 } }], ['one already', { counts: { foundry: 3, assembly: 1 } }], ['refused', { counts: { assembly: 0 }, refuse: ['assembly'] }]]],
+    ['magazine', { counts: { magazine: 0 }, myGuns: 3 }, [['2 guns', { counts: { magazine: 0 }, myGuns: 2 }], ['one already', { counts: { magazine: 1 }, myGuns: 3 }], ['refused', { counts: { magazine: 0 }, myGuns: 3, refuse: ['magazine'] }], ['guns not yet built, or not guns', { counts: { magazine: 0 }, myGuns: 2, myExtra: [{ built: false, type: 'autocannon' }, { built: true, type: 'seismic' }] }]]],
+    ['drone', { counts: { drone: 0 }, lost: 1, crew: 29 }, [['nothing lost, no war yet', { counts: { drone: 0 }, crew: 29 }], ['a minute-long war', { counts: { drone: 0 }, warT: 300, crew: 29 }], ['one already', { counts: { drone: 1 }, lost: 1, crew: 29 }], ['refused', { counts: { drone: 0 }, lost: 1, refuse: ['drone'] }]]],
+    ['drone', { counts: { drone: 0 }, warT: 301, crew: 29 }, []],
+    ['drone', { counts: { drone: 1 }, lost: 1, crew: 30 }, [['two already', { counts: { drone: 2 }, lost: 1, crew: 30 }]]],
+    ['beacon', { counts: { beacon: 0 }, theirGuns: 2 }, [['one gun', { counts: { beacon: 0 }, theirGuns: 1 }], ['one already against 2 guns', { counts: { beacon: 1 }, theirGuns: 2 }], ['refused', { counts: { beacon: 0 }, theirGuns: 2, refuse: ['beacon'] }], ['guns not yet built, or not guns', { counts: { beacon: 0 }, theirGuns: 1, theirExtra: [{ built: false, type: 'autocannon' }, { built: true, type: 'seismic' }] }]]],
+    ['beacon', { counts: { beacon: 1 }, theirGuns: 4 }, [['two already against 4 guns', { counts: { beacon: 2 }, theirGuns: 4 }]]],
+    ['beacon', { counts: { beacon: 2 }, theirGuns: 6 }, [['three already against 6 guns', { counts: { beacon: 3 }, theirGuns: 6 }], ['and never a fourth', { counts: { beacon: 3 }, theirGuns: 12 }]]],
+    ['mesh', { counts: { mesh: 0 }, raided: 1 }, [['not raided, no airships', { counts: { mesh: 0 } }], ['two already', { counts: { mesh: 2 }, raided: 1 }], ['refused', { counts: { mesh: 0 }, raided: 1, refuse: ['mesh'] }]]],
+    ['mesh', { counts: { mesh: 1 }, foeAir: true }, [['two already', { counts: { mesh: 2 }, foeAir: true }]]],
+    ['shieldproj', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 12, t: { crystal: 6 } }, [['3 guns', { counts: { shieldproj: 0 }, theirGuns: 3, supply: 12, t: { crystal: 6 } }], ['11 power spare', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 11, t: { crystal: 6 } }], ['5 crystal', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 12, t: { crystal: 5 } }], ['one already', { counts: { shieldproj: 1 }, theirGuns: 4, supply: 12, t: { crystal: 6 } }], ['refused', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 12, t: { crystal: 6 }, refuse: ['shieldproj'] }]]],
+    ['shieldproj', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 21, demand: 9, t: { crystal: 6 } }, [['power already spoken for', { counts: { shieldproj: 0 }, theirGuns: 4, supply: 20, demand: 9, t: { crystal: 6 } }]]],
+    ['refinery', { counts: { refinery: 0 }, t: { ore: 251 }, net: { ore: 0.21 } }, [['250 ore', { counts: { refinery: 0 }, t: { ore: 250 }, net: { ore: 0.21 } }], ['ore not coming in', { counts: { refinery: 0 }, t: { ore: 251 }, net: { ore: 0.2 } }], ['one already', { counts: { refinery: 1 }, t: { ore: 251 }, net: { ore: 0.21 } }], ['refused', { counts: { refinery: 0 }, t: { ore: 251 }, net: { ore: 0.21 }, refuse: ['refinery'] }]]],
+  ];
+  for (const [type, yes, no] of cases) {
+    check(want(yes) === type, `the Turtle should want a ${type} when ${JSON.stringify(yes)} (${none(want(yes))})`);
+    for (const [why, o] of no) check(want(o) === null, `but not a ${type} with ${why} (${none(want(o))})`);
+  }
+  // One hold, everything wanted at once: the wishes come in a fixed order, and each is wanted again until it has all it should.
+  {
+    const o = { counts: { foundry: 3, barracks: 1, geoplant: 1, condenser: 1 }, crew: 60, myGuns: 3, theirGuns: 6, lost: 1, raided: 1, foeAir: true, supply: 100, t: { ore: 300, crystal: 100 }, net: { ore: 1 } };
+    for (const t of TYPES) if (!(t in o.counts)) o.counts[t] = 0;
+    const order = [];
+    for (let i = 0; i < 30; i++) {
+      const w = want(o);
+      if (!w) break;
+      order.push(w);
+      o.counts[w]++;
+    }
+    const expect = ['seismic', 'battery', 'reclaimer', 'reclaimer', 'sickbay', 'mess', 'yard', 'assembly', 'magazine', 'drone', 'drone', 'beacon', 'beacon', 'beacon', 'mesh', 'mesh', 'shieldproj', 'refinery'];
+    check(order.join() === expect.join(), `the Turtle's wishes should come in this order (${order.join()})`);
+  }
+  check(B.DOCTRINES.turtle.quake === 8, 'the Turtle should plan 8 beams a think after a warned tremor');
+}
+
+// ---- the Turtle props its ceilings when a sensor has felt a tremor coming
+{
+  // One standard match to ten minutes, kept as a save: every case below starts from the same hold, changing only the doctrine and the tremor.
+  const base = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1], events: true });
+  while (!base.over && base.time < 600) {
+    B.step(base, 0.05);
+    base.events.length = 0;
+  }
+  const save = JSON.parse(JSON.stringify(B.serialise(base)));
+  /** Side 1's hold with every ceiling that has rock under it marked weak. */
+  const hold = (doc, phase, sensed) => {
+    const s = JSON.parse(JSON.stringify(save));
+    s.doctrine = doc ? [null, doc] : null;
+    const M = B.restore(s);
+    const F = M.sides[1];
+    for (let i = 0; i < B.N; i++) {
+      if (F.kind[i] !== B.OPEN || F.fix[i] === B.BEAM) continue;
+      const c = B.colOf(i);
+      const r = B.rowOf(i);
+      let k = 1;
+      while (k <= 3 && r + k < B.GH && F.kind[B.idx(c, r + k)] === B.OPEN) k++;
+      if (k <= 3 && r + k < B.GH && B.isRockK(F.kind[B.idx(c, r + k)])) F.weak[i] = 1;
+    }
+    Object.assign(M.ev, { at: 1e9, phase, kind: phase ? 'tremor' : '', strike: M.time + 35, told: [1, 1], sensed });
+    return { M, F };
+  };
+  /** Props planned in one think of the AI: the columns it chose. */
+  const oneThink = (doc, phase, sensed) => {
+    const { M, F } = hold(doc, phase, sensed);
+    const had = new Set(F.plans);
+    // Make it think on the very next step, before anything else can move the hold.
+    F.ai.t = 0;
+    B.step(M, 0.05);
+    M.events.length = 0;
+    check(F.ai.t > 0, 'the AI should have thought on that step');
+    return new Set(F.plans.filter((p) => p.type === 'beam' && !had.has(p)).map((p) => p.c)).size;
+  };
+  const calm = oneThink('turtle', '', [0, 0]);
+  check(calm === 3, `an ordinary think should prop three columns, the Turtle's too (${calm})`);
+  const warned = oneThink('turtle', 'warn', [0, 1]);
+  // This hold has 10 ceilings that can be propped, and 3 + 8 is more than that: the Turtle takes every one of them.
+  check(warned === 10, `a Turtle warned by its sensor should prop every ceiling it can reach in one think (${warned} against ${calm})`);
+  {
+    // The number asked for is the doctrine's own: with the knob at 5 it is five more than an ordinary think, no matter what else is in the code.
+    const knob = B.DOCTRINES.turtle.quake;
+    B.DOCTRINES.turtle.quake = 5;
+    try {
+      const five = oneThink('turtle', 'warn', [0, 1]);
+      check(five - calm === 5, `with the knob at 5 the Turtle should prop five more columns (${five} against ${calm})`);
+    } finally {
+      B.DOCTRINES.turtle.quake = knob;
+    }
+  }
+  const deaf = oneThink('turtle', 'warn', [0, 0]);
+  check(deaf === calm, `a warning with no sensor to hear it should change nothing (${deaf} against ${calm})`);
+  const quaking = oneThink('turtle', 'quake', [0, 1]);
+  check(quaking === calm, `once the ground is already shaking there is no more to be done (${quaking} against ${calm})`);
+  const std = oneThink(null, 'warn', [0, 1]);
+  check(std === 3, `the standard AI should do nothing special for a tremor (${std})`);
+  check(oneThink('rusher', 'warn', [0, 1]) === 3 && oneThink('raider', 'warn', [0, 1]) === 3, 'nor should the Rusher or the Raider');
+  check(B.DOCTRINES.rusher.quake === undefined && B.DOCTRINES.raider.quake === undefined, 'only the Turtle has a tremor reaction');
+  // aiShore's own limit: three by default, the number asked for otherwise, and never more than there are ceilings to prop.
+  const props = (limit) => {
+    const { M, F } = hold(null, '', [0, 0]);
+    const had = new Set(F.plans);
+    if (limit === undefined) B.aiShore(M, F);
+    else B.aiShore(M, F, limit);
+    return new Set(F.plans.filter((p) => p.type === 'beam' && !had.has(p)).map((p) => p.c)).size;
+  };
+  check(props() === 3 && props(1) === 1 && props(5) === 5 && props(8) === 8 && props(11) === 10 && props(40) === 10, `aiShore should prop as many columns as it is asked to, to the 10 this hold has ceilings for (${[props(), props(1), props(5), props(8), props(11), props(40)]})`);
+}
+
+// ---- the Turtle's wire goes under the column a raider would dig down
+{
+  const slotAt = (seed, ticks) => {
+    const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], events: true });
+    while (!M.over && Math.round(M.time * 20) < ticks) {
+      B.step(M, 0.05);
+      M.events.length = 0;
+    }
+    const F = M.sides[1];
+    B.grantTech(F, 'all');
+    const f = B.homeField(F);
+    return { site: B.raidSite(F), mesh: B.aiSlot(M, F, 'mesh', f), drone: B.aiSlot(M, F, 'drone', f) };
+  };
+  // Seed 1 at 12 minutes: an ordinary 2x1 room goes three cells off the raid column, the wire right beside it.
+  const a = slotAt(1, 14400);
+  check(a.site && a.site.c === 16, `a raider would dig down column 16 here (${a.site && a.site.c})`);
+  check(a.mesh && a.mesh.c === 17 && a.mesh.r === 16, `the mesh should go beside it, at 17,16 (${JSON.stringify(a.mesh)})`);
+  check(a.drone && a.drone.c === 12 && a.drone.r === 16, `where a room the same size goes elsewhere, at 12,16 (${JSON.stringify(a.drone)})`);
+  // Seed 2 at 16 minutes: a room the same size goes right on the column but deep; the wire takes the shallower hall three columns off.
+  const b = slotAt(2, 19200);
+  check(b.site && b.site.c === 17, `a raider would dig down column 17 here (${b.site && b.site.c})`);
+  check(b.mesh && b.mesh.c === 20 && b.mesh.r === 16, `the mesh should go at 20,16, in the hall its first strikes break into (${JSON.stringify(b.mesh)})`);
+  check(b.drone && b.drone.c === 16 && b.drone.r === 19, `where a room the same size goes at 16,19 (${JSON.stringify(b.drone)})`);
+}
+
+// ---- in a real match the Turtle builds the rooms the standard AI never does
+{
+  const NEW = ['seismic', 'battery', 'reclaimer', 'sickbay', 'mess', 'yard', 'assembly', 'magazine', 'drone', 'beacon', 'mesh', 'shieldproj', 'refinery'];
+  /** Side 1 plays `doc` against the standard AI, all research done and the stores kept full, so only the AI's own wishes decide what is built. Returns the new rooms side 1 has standing. */
+  const live = (doc, until) => {
+    const M = B.createMatch({ seed: 2, diff: 'normal', ai: [0, 1], ceasefire: 0, doctrine: [null, doc] });
+    for (const F of M.sides) B.grantTech(F, 'all');
+    const F = M.sides[1];
+    const count = () => {
+      const n = {};
+      for (const r of F.rooms) if (r.built && NEW.includes(r.type)) n[r.type] = (n[r.type] || 0) + 1;
+      return n;
+    };
+    for (let k = 0; !M.over && M.time < 40 * 60 && !until(count()); k++) {
+      B.step(M, 1 / 30);
+      M.events.length = 0;
+      if (k % 30 === 0) for (const G of M.sides) Object.assign(G.byId.get(G.coreId).inv, { alloy: 2000, crystal: 30, food: 600, water: 600, shells: 300 });
+    }
+    return count();
+  };
+  const want = { seismic: 1, battery: 1, reclaimer: 2, sickbay: 1, mess: 1, yard: 1, drone: 2, mesh: 2 };
+  const got = live('turtle', (n) => Object.entries(want).every(([t, k]) => (n[t] || 0) >= k));
+  for (const [t, k] of Object.entries(want)) check((got[t] || 0) >= k, `the Turtle should have built ${k} ${t} by forty minutes (${JSON.stringify(got)})`);
+  const std = live(null, () => false);
+  check(Object.keys(std).length === 0, `the standard AI should build none of them (${JSON.stringify(std)})`);
 }
 
 // ---- saves: the doctrines are kept, only when there are any
