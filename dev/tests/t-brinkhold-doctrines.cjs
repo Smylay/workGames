@@ -178,9 +178,11 @@ const built = (r) => {
 
 // ---- the hook: a doctrine's wish comes before the general growth, with what it needs to judge by
 {
+  let fix = null; // the match the last list was made from
   const wants = (doc) => {
     const M = B.createMatch({ seed: 7, diff: 'normal', ai: [1], ceasefire: 0 });
     const F = M.sides[1];
+    fix = { M, F };
     B.grantTech(F, 'all');
     F.byId.get(F.coreId).inv.crystal = 10;
     F.totals.crystal = 10; // the AI reads the totals, which a step would recount
@@ -197,16 +199,22 @@ const built = (r) => {
     return out;
   };
   let seen = null;
+  let ctx = null;
   const probe = {
     rules: (c) => {
       seen = Object.keys(c).sort().join();
+      ctx = c;
       return 'vault';
     },
   };
   const withHook = wants(probe);
+  const hookMatch = fix;
   check(withHook.includes('vault'), `a doctrine's rules should be asked and its wish heard (${withHook})`);
   check(!wants(null).includes('vault'), 'and the standard AI should never want one');
   check(seen === 'F,M,beds,big,cnt,crew,demand,foe,mouths,net,ok,supply,t,warT', `the rules should be given what the AI judges by (${seen})`);
+  // ...and the right values: this hold is a lone core (8 power made, none used, 8 hands and beds), 100 s into the war, the other side being the foe
+  const given = (c, m) => `${c.warT} ${c.supply} ${c.demand} ${c.crew} ${c.beds} ${c.mouths} ${c.foe === m.M.sides[0]} ${c.F === m.M.sides[1]} ${c.M === m.M}`;
+  check(given(ctx, hookMatch) === '100 8 0 8 8 8 true true true', `the rules should be given this hold's own figures (${given(ctx, hookMatch)})`);
   // it comes after the survival, war and shell rules and exactly where the growth script would start: what the standard AI wants before
   // that point comes first, and the standard AI's next want is a growth script entry
   const std = wants(null);
@@ -223,14 +231,17 @@ const built = (r) => {
   const early = wants({
     first: (c) => {
       seen = Object.keys(c).sort().join();
+      ctx = c;
       return 'vault';
     },
   });
+  const earlyMatch = fix;
   const atF = early.indexOf('vault');
   check(atF > 0, `a doctrine's first hook should be asked and its wish heard (${early})`);
   check(same(early.slice(0, atF), std.slice(0, atF)), `everything before it should be what the standard AI wants first (${early.slice(0, atF)} against ${std.slice(0, atF)})`);
   check(std[atF] === 'shellworks', `and the war rule should come right after it (${std[atF]})`);
   check(seen === 'F,M,beds,big,cnt,crew,demand,foe,mouths,net,ok,supply,t,warT', `the first hook should be given the same view as the rules (${seen})`);
+  check(given(ctx, earlyMatch) === '100 8 0 8 8 8 true true true', `and the same figures (${given(ctx, earlyMatch)})`);
   check(wants({ first: () => null }).join() === std.join(), 'a first hook with no wish should change nothing');
   check(B.DOCTRINES.rusher.first === undefined && B.DOCTRINES.raider.first === undefined, 'only the Turtle has wishes ahead of the guns');
 }
@@ -416,7 +427,7 @@ const built = (r) => {
   const ctx = (o = {}) => {
     const counts = Object.assign(Object.fromEntries(TYPES.map((t) => [t, 9])), o.counts);
     return {
-      F: { rooms: guns(o.myGuns == null ? 9 : o.myGuns, o.myExtra), stats: { lost: o.lost || 0, raided: o.raided || 0 } },
+      F: { rooms: guns(o.myGuns == null ? 9 : o.myGuns, o.myExtra), stats: { lost: o.lost || 0, raided: o.raided || 0 }, tech: {} },
       foe: { rooms: guns(o.theirGuns || 0, o.theirExtra), tech: o.foeAir ? { airships: true } : {} },
       cnt: (t) => counts[t] || 0,
       ok: (t) => !(o.refuse || []).includes(t),
@@ -459,7 +470,11 @@ const built = (r) => {
     check(want(yes) === type, `the Turtle should want a ${type} when ${JSON.stringify(yes)} (${none(want(yes))})`);
     const from = EARLY.includes(type) ? [first, late] : [late, first];
     check(from[0](ctx(yes)) === type && from[1](ctx(yes)) === null, `the ${type} should come from the ${EARLY.includes(type) ? 'first hook' : 'rules'} alone`);
-    for (const [why, o] of no) check(want(o) === null, `but not a ${type} with ${why} (${none(want(o))})`);
+    for (const [why, o] of no) {
+      // the room itself is absent unless the case says how many there are, or every case would be null because the hold is full of them
+      const n = Object.assign({}, o, { counts: Object.assign({ [type]: 0 }, o.counts) });
+      check(want(n) === null, `but not a ${type} with ${why} (${none(want(n))})`);
+    }
   }
   // One hold, everything wanted at once: the wishes come in a fixed order, and each is wanted again until it has all it should.
   {
@@ -476,6 +491,7 @@ const built = (r) => {
     check(order.join() === expect.join(), `the Turtle's wishes should come in this order (${order.join()})`);
   }
   check(B.DOCTRINES.turtle.quake === 8, 'the Turtle should plan 8 beams a think after a warned tremor');
+  check(JSON.stringify(B.DOCTRINES.turtle.raid) === '{"gap":600}' && JSON.stringify(B.DOCTRINES.turtle.guns) === '{"every":240,"max":12}' && B.DOCTRINES.turtle.garrison === undefined, `the Turtle changes the raid gap and the gun schedule and nothing else (${JSON.stringify([B.DOCTRINES.turtle.raid, B.DOCTRINES.turtle.guns, B.DOCTRINES.turtle.garrison])})`);
 }
 
 // ---- the Turtle props its ceilings when a sensor has felt a tremor coming
@@ -539,6 +555,18 @@ const built = (r) => {
   check(std === 3, `the standard AI should do nothing special for a tremor (${std})`);
   check(oneThink('rusher', 'warn', [0, 1]) === 3 && oneThink('raider', 'warn', [0, 1]) === 3, 'nor should the Rusher or the Raider');
   check(B.DOCTRINES.rusher.quake === undefined && B.DOCTRINES.raider.quake === undefined, 'only the Turtle has a tremor reaction');
+  {
+    // most matches in the tests have no events at all (`M.ev` is null): a Turtle must think through one without touching it
+    const M = B.createMatch({ seed: 1, diff: 'normal', ai: [1], doctrine: [null, 'turtle'] });
+    check(M.ev === null, 'setup: a match made without events has none');
+    let err = null;
+    try {
+      for (let k = 0; k < 20 * 20; k++) B.step(M, 0.05);
+    } catch (e) {
+      err = e.message;
+    }
+    check(err === null, `a Turtle should think through a match with no events (${err})`);
+  }
   // aiShore's own limit: three by default, the number asked for otherwise, and never more than there are ceilings to prop.
   const props = (limit) => {
     const { M, F } = hold(null, '', [0, 0]);
@@ -552,27 +580,46 @@ const built = (r) => {
 
 // ---- the Turtle's wire goes under the column a raider would dig down
 {
-  const slotAt = (seed, ticks) => {
+  /** A standard match played to each of the given minutes on `seed`; at each, a copy of side 1's hold with all research done, and where a mesh and a room the same size (a drone bay) would go. */
+  const slotsAt = (seed, minutes) => {
     const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], events: true });
-    while (!M.over && Math.round(M.time * 20) < ticks) {
-      B.step(M, 0.05);
-      M.events.length = 0;
+    const out = {};
+    for (const min of minutes) {
+      while (!M.over && Math.round(M.time * 20) < min * 1200) {
+        B.step(M, 0.05);
+        M.events.length = 0;
+      }
+      const C = B.restore(JSON.parse(JSON.stringify(B.serialise(M))));
+      const F = C.sides[1];
+      B.grantTech(F, 'all');
+      const f = B.homeField(F);
+      const site = B.raidSite(F);
+      const at = (type) => {
+        const sl = B.aiSlot(C, F, type, f);
+        return sl ? `${sl.c},${sl.r}` : null;
+      };
+      out[min] = { site: site && site.c, mesh: at('mesh'), drone: at('drone') };
     }
-    const F = M.sides[1];
-    B.grantTech(F, 'all');
-    const f = B.homeField(F);
-    return { site: B.raidSite(F), mesh: B.aiSlot(M, F, 'mesh', f), drone: B.aiSlot(M, F, 'drone', f) };
+    return out;
   };
-  // Seed 1 at 12 minutes: an ordinary 2x1 room goes three cells off the raid column, the wire right beside it.
-  const a = slotAt(1, 14400);
-  check(a.site && a.site.c === 16, `a raider would dig down column 16 here (${a.site && a.site.c})`);
-  check(a.mesh && a.mesh.c === 17 && a.mesh.r === 16, `the mesh should go beside it, at 17,16 (${JSON.stringify(a.mesh)})`);
-  check(a.drone && a.drone.c === 12 && a.drone.r === 16, `where a room the same size goes elsewhere, at 12,16 (${JSON.stringify(a.drone)})`);
-  // Seed 2 at 16 minutes: a room the same size goes right on the column but deep; the wire takes the shallower hall three columns off.
-  const b = slotAt(2, 19200);
-  check(b.site && b.site.c === 17, `a raider would dig down column 17 here (${b.site && b.site.c})`);
-  check(b.mesh && b.mesh.c === 20 && b.mesh.r === 16, `the mesh should go at 20,16, in the hall its first strikes break into (${JSON.stringify(b.mesh)})`);
-  check(b.drone && b.drone.c === 16 && b.drone.r === 19, `where a room the same size goes at 16,19 (${JSON.stringify(b.drone)})`);
+  // [seed, minute, the column a raider would dig down, where the mesh goes, where a room the same size goes (null: not asked)]. Each is a hold where the choice
+  // turns on a different part of the scoring: how far a slot is off the column (either side of it), how deep it is, and that it replaces the ordinary score.
+  const table = [
+    [1, 10, 16, '15,16', null], // beside the column
+    [1, 12, 16, '17,16', '12,16'],
+    [2, 16, 17, '20,16', '16,19'], // the shallower hall three columns off over the deeper one on the column
+    [3, 25, 16, '21,16', null], // five columns off, level with the column's hall, over a deeper hall nearer
+    [6, 18, 17, '10,13', null], // seven columns off to the left, shallow, over one three columns right and deeper
+  ];
+  const seeds = [...new Set(table.map((t) => t[0]))];
+  const got = {};
+  for (const sd of seeds) got[sd] = slotsAt(sd, table.filter((t) => t[0] === sd).map((t) => t[1]));
+  for (const [sd, min, site, mesh, drone] of table) {
+    const g = got[sd][min];
+    check(g.site === site, `seed ${sd} at ${min} min: a raider would dig down column ${site} (${g.site})`);
+    check(g.mesh === mesh, `seed ${sd} at ${min} min: the mesh should go at ${mesh} (${g.mesh})`);
+    if (drone) check(g.drone === drone, `seed ${sd} at ${min} min: a room the same size should go at ${drone}, where the mesh does not (${g.drone})`);
+  }
 }
 
 // ---- in a real match the Turtle builds the rooms the standard AI never does
