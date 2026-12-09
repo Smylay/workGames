@@ -259,7 +259,7 @@
   function nextTech(F) {
     if (F.ai) {
       if (F.stats.raided > 0 && techAvail(F, 'drill')) return 'drill';
-      return AI_TECH.find((id) => techAvail(F, id)) || null;
+      return (F.ai.doc ? F.ai.doc.order : AI_TECH).find((id) => techAvail(F, id)) || null;
     }
     let best = null;
     for (const id of TECH_IDS) if (techAvail(F, id) && (!best || TECH[id].cost < TECH[best].cost)) best = id;
@@ -4026,12 +4026,12 @@
     if (k === 0) return F.byId.get(F.coreId) ? F.byId.get(F.coreId).c - 1 : F.shaft + 3; // gallery 0 ends at the core
     return Math.min(F.face[g - SKY], F.face[g + 1 - SKY]) - 1 - LIP;
   }
-  function newAi(D, F) {
+  function newAi(D, F, doc) {
     const S = F.shaft;
     const gal = [];
     for (let k = 0; k < F.gals; k++) gal.push({ l: S, r: S, open: false });
     gal[0] = { l: Math.max(0, S - 3), r: S + 3, open: true };
-    return { t: 1, think: D.think, snag: D.snag, react: D.react, jitter: D.jitter, seen: {}, skip: {}, late: 0, gal, exp: null, hist: [] };
+    return { t: 1, think: D.think, snag: D.snag, react: D.react, jitter: D.jitter, seen: {}, skip: {}, late: 0, gal, exp: null, hist: [], doc: doc || null };
   }
   function aiPlan(M, F, type, c, r, opts) {
     if (!inGrid(c, r)) return false;
@@ -4404,6 +4404,62 @@
   /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
   const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly', 'medicine', 'drones', 'veterans', 'magazines', 'seismics'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
+  // ---- doctrines: a hold's AI can play a style. The standard AI above is the default; a doctrine only overlays it.
+  /** The numbers the standard AI uses, so a doctrine can change one without restating the rest. */
+  const GUNS_STD = { from: -240, base: 2, every: 200, max: 14 }; // guns wanted: none before `from` s of war, `base` then one more every `every` s, up to `max`
+  const RAID_STD = { gap: 420, retry: 60, flak: 2, margin: 2, reserve: 2, cash: 120 }; // a blimp every `gap` s; held off by `flak` flak points or `margin` defenders more than the party; `reserve` stay home; `cash` alloy beyond the blimp
+  const GARRISON_STD = { per: 12, max: 8, bonus: 2, start: 0, shells: false }; // one soldier per `per` workers (and `bonus` once raided), at least `start`; `shells`: keep a kit's shells for each from the start
+  /** How many guns an AI playing `doc` (or the standard one) wants `warT` seconds into the war (negative before it starts). */
+  function gunsWanted(doc, warT) {
+    const K = Object.assign({}, GUNS_STD, doc && doc.guns);
+    return warT < K.from ? 0 : Math.min(K.max, K.base + Math.max(0, Math.floor(warT / K.every)));
+  }
+  /** A research order: the nodes first, then the standard order for the rest. */
+  const orderFrom = (first, extra = []) => [...new Set([...first, ...AI_TECH, ...extra])];
+  const DOCTRINES = {
+    rusher: {
+      name: 'Rusher',
+      text: 'Arms early and builds guns faster than anyone, at the cost of a thinner economy.',
+      order: orderFrom(['howitzers', 'twinguns', 'smelting', 'armoury', 'mortars', 'bracing', 'missilery', 'guidance', 'geoplants']),
+      guns: { from: -360, base: 3, every: 150, max: 16 },
+    },
+    raider: {
+      name: 'Raider',
+      text: 'Drills soldiers early and sends blimps over the chasm often, with fewer guns at home.',
+      order: orderFrom(['drill', 'airships', 'bracing', 'geoplants', 'smelting']),
+      guns: { base: 2, every: 260, max: 10 },
+      raid: { gap: 240, retry: 40, flak: 3, margin: 3, reserve: 1, cash: 80 },
+      garrison: { per: 7, max: 10, bonus: 2, start: 3, shells: true },
+      rules: (c) => {
+        // A Barracks as soon as the drill is learnt, and a second once the hold has the hands for it.
+        if (c.crew >= 8 && !c.cnt('barracks') && c.ok('barracks')) return 'barracks';
+        if (c.crew >= 18 && hasTech(c.F, BLIMP.tech) && c.cnt('barracks') < 2 && c.ok('barracks')) return 'barracks';
+        return null;
+      },
+    },
+  };
+  /** What `doctrine: 'mix'` picks from, by a hash of the seed and the side. The standard AI is one of the styles. */
+  const DOCTRINE_MIX = ['standard', 'rusher', 'raider'];
+  const isDoctrine = (name) => Object.prototype.hasOwnProperty.call(DOCTRINES, name);
+  /** A well-mixed number from the seed and the side alone, so choosing a doctrine never touches the match's own random stream. */
+  function doctrineHash(seed, side) {
+    let h = (seed ^ Math.imul(side + 1, 0x27d4eb2f)) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35);
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  /** The doctrine each side plays, as names ([side0, side1], null for the standard AI), or null if neither plays one. */
+  function chooseDoctrines(want, seed, aiSides) {
+    const names = [null, null];
+    for (const s of aiSides) {
+      let d = Array.isArray(want) ? want[s] : want;
+      if (d === 'mix') d = DOCTRINE_MIX[doctrineHash(seed, s) % DOCTRINE_MIX.length];
+      names[s] = isDoctrine(d) ? d : null;
+    }
+    return names[0] || names[1] ? names : null;
+  }
+  const doctrineOf = (M, side) => (M.doctrine && M.doctrine[side] ? DOCTRINES[M.doctrine[side]] : null);
   function aiCounts(F) {
     const n = {};
     for (const room of F.rooms) n[room.type] = (n[room.type] || 0) + 1;
@@ -4509,7 +4565,7 @@
     const warT = M.time - M.warAt;
     let guns = 0;
     for (const type of WEAPONS) guns += cnt(type);
-    const gunsWant = warT < -240 ? 0 : Math.min(14, 2 + Math.max(0, Math.floor(warT / 200)));
+    const gunsWant = gunsWanted(F.ai.doc, warT);
     if (guns < gunsWant) {
       if (!cnt('shellworks') && ok('shellworks')) return 'shellworks';
       const g = gunType(M, F, cnt, guns, noSkip);
@@ -4533,6 +4589,11 @@
     if (shellUse > shellCap * inc && (t.shells || 0) < 60 && cnt('shellworks') + cnt('armoury') < 5 && ok('shellworks')) return big('armoury', 200) ? 'armoury' : 'shellworks';
     if (cnt('missile') && !cnt('missilefab') && ok('missilefab')) return 'missilefab';
     if (warT > 0 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
+    // A doctrine's own wishes come after the war and the shells and before the general growth.
+    if (F.ai.doc && F.ai.doc.rules) {
+      const w = F.ai.doc.rules({ M, F, cnt, ok, big, t, crew, beds, mouths, warT, net });
+      if (w) return w;
+    }
     // Growth.
     const reinf = reinfCount(F);
     const plates = platesNearCore(F);
@@ -4625,15 +4686,16 @@
   function aiRaid(M, F) {
     const ai = F.ai;
     if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
-    const n = Math.min(BLIMP.cap, boarders(F).length - 2); // the rest stay to hold the hold
-    if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + 120) return;
+    const R = Object.assign({}, RAID_STD, ai.doc && ai.doc.raid);
+    const n = Math.min(BLIMP.cap, boarders(F).length - R.reserve); // the rest stay to hold the hold
+    if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + R.cash) return;
     const foe = M.sides[1 - F.side];
     const flak = blimpFlak(foe);
-    if (flak >= 2 || soldierCount(foe) + sentryCount(foe) >= n + 2 || whyNoRaid(M, F, n)) {
-      ai.raidAt = M.time + 60; // look again in a minute
+    if (flak >= R.flak || soldierCount(foe) + sentryCount(foe) >= n + R.margin || whyNoRaid(M, F, n)) {
+      ai.raidAt = M.time + R.retry; // look again soon
       return;
     }
-    if (launchBlimp(M, F, n)) ai.raidAt = M.time + 420;
+    if (launchBlimp(M, F, n)) ai.raidAt = M.time + R.gap;
   }
   function aiThink(M, F) {
     const ai = F.ai;
@@ -4650,11 +4712,12 @@
     aiRubble(M, F);
     // A small garrison, once there is a barracks to drill it in.
     // Two more once a blimp has come over: it will come again.
-    const wantG = Math.min(8, Math.floor(workerCount(F) / 12) + Math.min(2, F.stats.raided));
+    const G = Object.assign({}, GARRISON_STD, ai.doc && ai.doc.garrison);
+    const wantG = Math.max(G.start, Math.min(G.max, Math.floor(workerCount(F) / G.per) + Math.min(G.bonus, F.stats.raided)));
     F.garrison = barracksFor(F) ? wantG : 0;
     // Once raided, keep a kit's shells in the stores for every soldier still to be drilled, Barracks or not yet: the guns
     // used them all while the Barracks was going up, and a hold with no shells could not issue a kit to anyone.
-    F.shellFloor = F.stats.raided > 0 ? KIT.shells * Math.max(0, Math.min(wantG, garrisonMax(F)) - soldierCount(F)) : 0; // recruits still drilling are not counted: their kit is issued when they finish
+    F.shellFloor = F.stats.raided > 0 || G.shells ? KIT.shells * Math.max(0, Math.min(wantG, garrisonMax(F)) - soldierCount(F)) : 0; // recruits still drilling are not counted: their kit is issued when they finish
     if (F.stats.raided > 0 && techAvail(F, 'drill') && F.project !== 'drill') F.project = 'drill'; // soldiers first once a blimp has been over
     aiRaid(M, F);
     // Give up on blueprints that have sat for minutes without anyone starting them.
@@ -4748,7 +4811,7 @@
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
     const F = M.sides[side];
-    if (!F.ai) F.ai = newAi(DIFFS[M.diff] || DIFFS.normal, F);
+    if (!F.ai) F.ai = newAi(DIFFS[M.diff] || DIFFS.normal, F, doctrineOf(M, F.side));
   }
   function aiStep(M, F, dt) {
     const ai = F.ai;
@@ -4801,6 +4864,7 @@
     };
     M.warAt = M.ceasefire;
     M.ev = null;
+    M.doctrine = chooseDoctrines(opts.doctrine, seed, opts.ai || [1]);
     M.sides.push(makeFortress(0, T0, { income: 1, aim: 1 }));
     M.sides.push(makeFortress(1, T1, { income: D.income, aim: D.aim }));
     for (const s of opts.ai || [1]) {
@@ -4809,7 +4873,7 @@
         F.income = D.income;
         F.aimMul = D.aim;
       }
-      F.ai = newAi(D, F);
+      F.ai = newAi(D, F, doctrineOf(M, s));
     }
     for (const F of M.sides) {
       structure(F);
@@ -4885,6 +4949,7 @@
       warAt: M.warAt,
       rs: M.rs,
       ...(M.ev ? { ev: { ...M.ev, told: [...M.ev.told], sensed: [...M.ev.sensed] } } : {}),
+      ...(M.doctrine ? { doctrine: [...M.doctrine] } : {}),
       wreckT: M.wreckT,
       rareT: M.rareT,
       nextWreck: M.nextWreck,
@@ -4931,7 +4996,7 @@
     if (!save || save.v !== 3) return null;
     // A siege saved before the two holds had their own depth has no `cv`: both were buried to the one difficulty depth.
     const D = DIFFS[save.diff] || DIFFS.normal;
-    const M = createMatch({ seed: save.seed, diff: save.diff, cover: save.cv || [D.cover, D.cover], ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1] });
+    const M = createMatch({ seed: save.seed, diff: save.diff, cover: save.cv || [D.cover, D.cover], ai: save.ai ? save.ai.map((a, i) => (a ? i : -1)).filter((i) => i >= 0) : [1], doctrine: save.doctrine });
     M.time = save.time;
     M.ceasefire = save.ceasefire;
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;
@@ -5051,7 +5116,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
