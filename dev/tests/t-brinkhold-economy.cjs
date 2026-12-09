@@ -104,12 +104,13 @@ function consumers(F, n) {
   for (const type of Object.keys(NEW)) {
     check(B.BUILDABLE.includes(type) && B.ORDER.includes(type), `${type} should be on the build palette`);
   }
-  // the AI never researches batteries, deep wells, mess halls or assembly lines: it would not build them, so the
-  // research would be spent for nothing. (Crystal Refining is the one the AI may use: see the AI section below.)
+  // All five rooms are player-only for now, so the AI never researches their nodes: it would pay for rooms it never builds.
   for (const node of ['batteries', 'aquifers', 'messhalls', 'assembly']) {
     check(!B.AI_TECH.includes(node), `the AI should not research ${node}: it has no rule that builds it`);
   }
-  check(!B.AI_TECH.includes('refining'), 'the AI should not research Crystal Refining until it has a rule to build a refinery');
+  // The refinery eats 1 ore a second, two and a half mines' worth, and the AI's mine rule only counts its foundries: a refinery
+  // would drain the ore and starve its alloy. Until the crystal-economy pass changes that rule, the AI keeps out of Crystal Refining.
+  check(!B.AI_TECH.includes('refining'), 'the AI should not research Crystal Refining: its mine rule would not feed a refinery');
   B.grantTech(F, ['batteries']);
   check(B.unlocked(F, 'battery'), 'a battery should open with its node');
   check(!Object.values(B.TECH).some((t) => (t.needs || []).some((n) => Object.values(NEW).includes(n))), 'nothing hangs off the five new nodes, so skipping them costs the AI no descendant');
