@@ -52,6 +52,7 @@ WorkGames.registerGame('brinkhold', {
       twincannon: '#ff9a5a', mortar: '#ffd27a', cluster: '#ff6a4a', buster: '#ff7a3a', railgun: '#c8ff7a',
       incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
       beacon: '#ff6a8a', sentry: '#ffa05a', mesh: '#8fb8dc',
+      battery: '#f2ee6a', reclaimer: '#38d6b8', refinery: '#ff8ae6', mess: '#ff9a6a', assembly: '#c7e05a',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -1479,6 +1480,148 @@ WorkGames.registerGame('brinkhold', {
           }
           break;
         }
+        case 'battery': {
+          shellInside(t, x, y, w, hh);
+          // a rack of tall cells whose fill is the stored charge: the stack fills left to right, so the level reads at a glance
+          const n = 4;
+          const cw = (w - 18) / n;
+          const top = y + 14;
+          const hgt = hh - 34;
+          for (let k = 0; k < n; k++) {
+            const cx = x + 9 + k * cw;
+            t.fillStyle = '#10141a';
+            rr(t, cx + 2, top, cw - 4, hgt, 3);
+            t.fill();
+            const fill = clamp(o.charge * n - k, 0, 1);
+            const fh = (hgt - 4) * fill;
+            t.fillStyle = hexA(acc, 0.3 + 0.55 * lit);
+            t.fillRect(cx + 4, top + hgt - 2 - fh, cw - 8, fh);
+            t.fillStyle = '#4a525e';
+            t.fillRect(cx + cw / 2 - 3, top - 5, 6, 5);
+          }
+          t.fillStyle = '#2d343d';
+          t.fillRect(x + 6, y + hh - 17, w - 12, 5);
+          glow(t, x + w / 2, top + hgt / 2, w * 0.4, acc, 0.22 * o.charge * lit);
+          lamp(t, x + 10, y + hh - 9, acc, lit * (0.4 + 0.6 * o.charge));
+          lamp(t, x + w - 10, y + hh - 9, '#ffb547', lit);
+          break;
+        }
+        case 'reclaimer': {
+          shellInside(t, x, y, w, hh);
+          // a pump head over a drop pipe that runs down through the floor, and drops that fall while it works
+          const px = x + w * 0.34;
+          t.fillStyle = '#2d343d';
+          rr(t, px - 13, y + 5, 26, hh - 14, 4);
+          t.fill();
+          dome(t, px, y + 10, 9);
+          t.fillStyle = '#4a525e';
+          t.fillRect(px - 3, y + hh - 12, 6, 12);
+          const run = lit > 0.3 ? time * 26 * lit : 0;
+          for (let k = 0; k < 3; k++) {
+            const dy = (k * 11 + run) % (hh - 20);
+            t.fillStyle = hexA('#5ec8ff', 0.35 + 0.5 * lit);
+            circle(t, px, y + 16 + dy, 1.8);
+            t.fill();
+          }
+          // a small tank at the other end, with a water line
+          t.fillStyle = '#10141a';
+          rr(t, x + w * 0.62, y + 8, w * 0.3, hh - 16, 3);
+          t.fill();
+          t.fillStyle = hexA('#5ec8ff', 0.3 + 0.4 * lit);
+          t.fillRect(x + w * 0.62 + 2, y + hh * 0.45, w * 0.3 - 4, hh * 0.55 - 10);
+          glow(t, x + w * 0.77, y + hh * 0.6, 16, acc, 0.3 * lit);
+          lamp(t, x + 9, y + hh - 6, acc, lit * (0.5 + 0.5 * pulse));
+          break;
+        }
+        case 'refinery': {
+          shellInside(t, x, y, w, hh);
+          // a squat crucible over a fire, a pipe in from the ore side and a tray of cut crystal at the foot
+          const heat = lit * (0.7 + 0.3 * Math.sin(time * 2.7));
+          const cx = x + w * 0.4;
+          t.fillStyle = '#26140e';
+          t.beginPath();
+          t.moveTo(cx - w * 0.2, y + 12);
+          t.lineTo(cx + w * 0.2, y + 12);
+          t.lineTo(cx + w * 0.14, y + hh - 28);
+          t.lineTo(cx - w * 0.14, y + hh - 28);
+          t.closePath();
+          t.fill();
+          t.fillStyle = hexA('#ff9a4a', 0.3 + 0.6 * heat);
+          t.fillRect(cx - w * 0.17, y + 14, w * 0.34, 8);
+          glow(t, cx, y + 20, 34, '#ff9a4a', 0.4 * heat);
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + 6, y + 16, cx - w * 0.2 - x - 4, 4);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 8, y + hh - 18, w - 16, 7);
+          for (let k = 0; k < 5; k++) {
+            const gx = x + w * 0.5 + k * 11;
+            t.fillStyle = hexA(acc, 0.45 + 0.4 * lit);
+            t.beginPath();
+            t.moveTo(gx, y + hh - 18);
+            t.lineTo(gx + 4, y + hh - 28);
+            t.lineTo(gx + 8, y + hh - 18);
+            t.closePath();
+            t.fill();
+          }
+          glow(t, x + w * 0.72, y + hh - 22, 20, acc, 0.3 * lit);
+          lamp(t, x + w - 10, y + hh - 6, acc, lit * (0.5 + 0.5 * pulse));
+          break;
+        }
+        case 'mess': {
+          shellInside(t, x, y, w, hh);
+          // a long table under a lamp, with bowls on it and steam rising: it reads as a canteen, not a store
+          const ty = y + hh * 0.58;
+          t.fillStyle = '#3b3128';
+          t.fillRect(x + 8, ty, w - 16, 7);
+          t.fillStyle = '#2a221b';
+          t.fillRect(x + 12, ty + 7, 4, hh - (ty - y) - 13);
+          t.fillRect(x + w - 16, ty + 7, 4, hh - (ty - y) - 13);
+          t.fillStyle = '#2d343d';
+          t.fillRect(x + 8, ty + 17, w - 16, 4);
+          for (let k = 0; k < 3; k++) {
+            const bx = x + w * (0.25 + 0.25 * k);
+            t.fillStyle = '#8a929f';
+            t.beginPath();
+            t.arc(bx, ty, 6, 0, Math.PI);
+            t.fill();
+            for (let q = 0; q < 2; q++) {
+              const rise = (time * 14 + k * 9 + q * 13) % 22;
+              t.fillStyle = hexA('#e8eef5', (0.35 - rise / 70) * lit);
+              circle(t, bx + Math.sin(time * 2 + k + q) * 3, ty - 6 - rise, 2 + rise / 9);
+              t.fill();
+            }
+          }
+          glow(t, x + w / 2, y + 12, 40, acc, 0.35 * lit);
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + w / 2 - 12, y + 6, 24, 4);
+          lamp(t, x + w / 2, y + 12, acc, lit);
+          break;
+        }
+        case 'assembly': {
+          shellInside(t, x, y, w, hh);
+          // a gantry over a belt: a carriage that travels the rail, an arm that drops a welding spark, a part on the belt
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + 6, y + 10, w - 12, 5);
+          t.fillRect(x + 6, y + 10, 5, hh - 26);
+          t.fillRect(x + w - 11, y + 10, 5, hh - 26);
+          const run = lit > 0.3 ? time * lit : 0;
+          const car = x + 22 + (0.5 + 0.5 * Math.sin(run * 1.3)) * (w - 56);
+          t.fillStyle = '#6a7482';
+          t.fillRect(car - 8, y + 13, 16, 8);
+          t.fillRect(car - 2, y + 21, 4, hh * 0.28);
+          const spark = lit > 0.3 && Math.sin(time * 19) > 0.2 ? 1 : 0;
+          glow(t, car, y + 21 + hh * 0.28, 22, acc, 0.6 * spark);
+          lamp(t, car, y + 21 + hh * 0.28, '#ffffff', spark * 0.9);
+          t.fillStyle = '#2a2f37';
+          t.fillRect(x + 8, y + hh - 18, w - 16, 7);
+          for (let k = 0; k < 4; k++) {
+            t.fillStyle = hexA(acc, 0.3 + 0.4 * lit);
+            t.fillRect(x + 12 + ((k * 40 + run * 30) % (w - 34)), y + hh - 28, 16, 10);
+          }
+          lamp(t, x + 10, y + hh - 6, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 6, acc, lit);
+          break;
+        }
         case 'vault': {
           t.fillStyle = '#2b3037';
           rr(t, x + 1, y + 1, w - 2, hh - 2, 4);
@@ -2360,7 +2503,7 @@ WorkGames.registerGame('brinkhold', {
         lit,
         ang: room._ang,
         recoil: clamp(1 - (M.time - (room.fired != null ? room.fired : -9)) / 0.3, 0, 1),
-        charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : s.shield ? clamp(room.shield / s.shield.cap, 0, 1) : 0,
+        charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : s.shield ? clamp(room.shield / s.shield.cap, 0, 1) : s.battery ? clamp(room.charge / s.battery.cap, 0, 1) : 0,
         loaded: s.shot === 'missile' && room.timer >= s.reload - 0.01,
         hook: room.type === 'grapple' ? hookOf(F, room) : null,
       };
@@ -3487,6 +3630,16 @@ WorkGames.registerGame('brinkhold', {
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
       if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.battery) {
+        const pw = F.power;
+        if (pw.flow < -0.05) return { text: `Powering the hold: ${Math.round(pw.stored)} of ${pw.cap} left (−${fmt1(-pw.flow)}/s)`, lvl: 'warn', icon: 'power' };
+        if (pw.flow > 0.05) return { text: `Charging: ${Math.round(pw.stored)} of ${pw.cap} (+${fmt1(pw.flow)}/s)`, lvl: 'ok' };
+        if (pw.stored >= pw.cap - 0.5) return { text: `Full: ${pw.cap} stored`, lvl: 'ok' };
+        if (pw.stored <= 0.5) return { text: 'Empty: no spare power to store', lvl: 'warn' };
+        return { text: `Holding ${Math.round(pw.stored)} of ${pw.cap}`, lvl: 'ok' };
+      }
+      if (s.mess) return { text: `Serving: new hands arrive every ${Math.round(B.ARRIVE / (1 + B.bonusOf(F, 'mess', 'arrive')))} s, not ${B.ARRIVE}`, lvl: 'ok' };
+      if (s.assembly) return { text: `Running: builds go up ${Math.round(B.bonusOf(F, 'assembly', 'build') * 100)}% faster`, lvl: 'ok' };
       if (s.decoy) {
         const w = B.targetWeight(F, room, 3);
         const seen = F.stats.beaconsLost || 0;
@@ -3540,6 +3693,10 @@ WorkGames.registerGame('brinkhold', {
       if (s.decoy) parts.push('draws guns that pick their own mark; aimed shots ignore it; fades as the enemy shoots some down');
       if (s.sentry) parts.push(`shoots a raider it can walk to within ${s.sentry.range} cells: ${s.sentry.hit} every ${s.sentry.cool} s, no crew or ammo`);
       if (s.mesh) parts.push(`raiders digging within ${s.mesh.r} cells work at ${Math.round(s.mesh.slow * 100)}% speed; meshes do not stack`);
+      if (s.battery) parts.push(`stores ${s.battery.cap} power, ${s.battery.rate} a second in or out; banks share one pool`);
+      if (s.depthGain) parts.push(`+${Math.round(s.depthGain * 100)}% for every row below the lip`);
+      if (s.mess) parts.push(`new hands arrive ${Math.round(s.mess.arrive * 100)}% faster; halls do not stack`);
+      if (s.assembly) parts.push(`every build goes up ${Math.round(s.assembly.build * 100)}% faster; lines do not stack`);
       parts.push(`${s.hp} HP`);
       return parts.join(' · ');
     }
@@ -3580,7 +3737,9 @@ WorkGames.registerGame('brinkhold', {
       const digging = M.sides[1].raid.filter((rd) => rd.owner === 0).length;
       if (digging) out.push({ lvl: 'info', text: `${digging} of your raider${digging > 1 ? 's are' : ' is'} in their hold. No orders: they dig down and go for crew and the most valuable rooms.` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
-      if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
+      if (F.power.demand > F.power.supply + 0.01 && F.power.flow < -0.05 && F.power.ratio >= 0.999) {
+        out.push({ lvl: 'warn', text: `Running on batteries: ${Math.round(F.power.stored)} left, about ${Math.ceil(F.power.stored / -F.power.flow)} s at this draw. Build more power.` });
+      } else if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
       if (Object.keys(B.TECH).some((id) => !F.tech[id])) {
         const node = F.project && B.TECH[F.project];
         if (!n('lab') && !n('institute')) out.push({ lvl: 'info', text: 'Build a Research Lab (Industry) to unlock new rooms and guns. R shows the research tree.' });
@@ -3771,7 +3930,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.out) {
         for (const k in s.out) {
           parts.push(row(RES_INFO[k].name, liveText(() => {
-            const mul = s.vein ? 1 + (s.vein / s.out.ore) * B.veinsTouching(F, room) : 1;
+            const mul = (s.vein ? 1 + (s.vein / s.out.ore) * B.veinsTouching(F, room) : 1) * (s.depthGain ? 1 + s.depthGain * Math.max(0, room.r - B.SKY) : 1);
             return `+${fmt1(s.out[k] * mul * F.income * room.eff * 60)}/min`;
           })));
         }
@@ -3788,6 +3947,9 @@ WorkGames.registerGame('brinkhold', {
       })));
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
       if (s.decoy) parts.push(row('Enemy pull', liveText(() => `${B.targetWeight(F, room, 3)} (a gun is 8 to 15; ${F.stats.beaconsLost || 0} shot down)`)));
+      if (s.battery) parts.push(row('Pool', liveText(() => `${Math.round(F.power.stored)} of ${F.power.cap} stored${Math.abs(F.power.flow) > 0.05 ? `, ${F.power.flow > 0 ? '+' : '−'}${fmt1(Math.abs(F.power.flow))}/s` : ''}`)));
+      if (s.mess) parts.push(row('New hands', liveText(() => `every ${Math.round(B.ARRIVE / (1 + B.bonusOf(F, 'mess', 'arrive')))} s (${B.ARRIVE} s with no hall)`)));
+      if (s.assembly) parts.push(row('Build speed', liveText(() => `+${Math.round(B.bonusOf(F, 'assembly', 'build') * 100)}% on every build`)));
       if (ROOMS[room.type].shield) parts.push(row('Soaked', liveText(() => `${Math.round(room.soaked)} so far`)));
       if (s.store) parts.push(h('p', { class: 'bh-small' }, `Shelves for ${s.store} of anything. Every store raises the hold's limit by that much.`));
       if (s.cat === 'weapons') {
@@ -3937,8 +4099,11 @@ WorkGames.registerGame('brinkhold', {
       const sup = F.power.supply;
       const dem = F.power.demand;
       powFill.style.width = `${clamp(sup > 0 ? dem / sup : 1, 0, 1) * 100}%`;
-      powerEl.classList.toggle('is-short', dem > sup + 0.01);
-      powText.textContent = `${fmt1(dem)} / ${fmt1(sup)}`;
+      powerEl.classList.toggle('is-short', dem > sup + Math.max(0, -F.power.flow) + 0.01);
+      const bank = F.power.cap > 0 ? ` · ${Math.round(F.power.stored)}` : '';
+      powText.textContent = `${fmt1(dem)} / ${fmt1(sup)}${bank}`;
+      const tip = F.power.cap > 0 ? `Power used / made, then stored in batteries: ${Math.round(F.power.stored)} of ${F.power.cap}. Short power slows every powered room.` : 'Power used / made. Short power slows every powered room.';
+      if (powerEl.title !== tip) powerEl.title = tip;
       for (const type of B.BUILDABLE) {
         const b = palBtns[type];
         if (!b) continue;

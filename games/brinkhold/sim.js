@@ -137,6 +137,11 @@
     shieldproj: { name: 'Shield Projector', cat: 'defence', w: 2, h: 2, mount: 'inside', hp: 240, armour: 3, crew: 1, power: 12, shield: { r: 4, cap: 700, regen: 25, delay: 5, down: 12, pulse: 50, fire: 40 }, cost: { alloy: 260, crystal: 6 }, work: 40, text: 'Throws a field over every room within four cells: it soaks shells, rockets and beams until its charge runs out, then drops for a while and starts again from empty. Pulses and fire shells are turned away too, at a cost. It does nothing for rock, fire already burning, soldiers inside or a cave-in, and a stopped, unmanned or unpowered projector holds no field.' },
     beacon: { name: 'Decoy Beacon', cat: 'defence', w: 1, h: 1, mount: 'face', hp: 60, armour: 0, crew: 0, power: 0, decoy: 16, cost: { alloy: 30 }, work: 6, text: 'A cheap blinking mast that draws the enemy’s own-pick fire away from your guns. They stop falling for it once a few have been shot down. A shot someone aimed by hand still goes where it was told.' },
     sentry: { name: 'Sentry Gun', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 160, armour: 2, crew: 0, power: 3, sentry: { range: 6, hit: 8, cool: 0.5 }, cost: { alloy: 120 }, work: 24, text: 'A bolted-down gun that needs no crew: it shoots any raider it can walk to within six cells of itself, about as hard as a soldier. It does nothing for a raider still digging in, and a stopped or unpowered one holds its fire.' },
+    battery: { name: 'Battery Bank', cat: 'life', w: 2, h: 2, mount: 'inside', hp: 220, armour: 2, crew: 0, power: 0, battery: { cap: 400, rate: 12 }, cost: { alloy: 110 }, work: 22, text: 'Cells that store surplus power and give it back when the hold runs short: up to 400 stored, 12 a second in or out. Banks share one pool. A stopped or switched-off bank neither charges nor gives.' },
+    reclaimer: { name: 'Deep Well', cat: 'life', w: 2, h: 1, mount: 'inside', deep: true, hp: 180, armour: 1, crew: 1, power: 3, out: { water: 0.34 }, depthGain: 0.05, cost: { alloy: 70 }, work: 16, text: 'Draws groundwater out of the deep rock: a little more than a Mist Condenser, and 5% more for every row it sits below the lip. Buried, so no gun can see it.' },
+    refinery: { name: 'Crystal Refinery', cat: 'industry', w: 3, h: 2, mount: 'inside', hp: 280, armour: 2, crew: 2, power: 5, in: { ore: 1.0 }, out: { crystal: 0.045 }, buf: 30, cost: { alloy: 170 }, work: 30, text: 'Cooks ore down into crystal when the veins run dry: about twenty ore to a crystal. It eats a Mine Shaft\u2019s worth of ore two and a half times over, so feed it from spare mines.' },
+    mess: { name: 'Mess Hall', cat: 'life', w: 3, h: 2, mount: 'inside', hp: 260, crew: 1, power: 2, mess: { arrive: 0.5 }, cost: { alloy: 90 }, work: 22, text: 'Hot meals and a long table: while it is staffed and powered, new hands arrive half again as fast (every 16 s, not 24) as long as there are spare bunks, water and food. Halls do not stack.' },
+    assembly: { name: 'Assembly Line', cat: 'industry', w: 4, h: 2, mount: 'inside', hp: 300, armour: 1, crew: 2, power: 6, assembly: { build: 0.5 }, cost: { alloy: 160 }, work: 32, text: 'Jigs and gantries: while it is staffed and powered, every build in the hold goes up half again as fast. Lines do not stack.' },
     mesh: { name: 'Anti-Dig Mesh', cat: 'defence', w: 2, h: 1, mount: 'inside', hp: 120, armour: 1, crew: 0, power: 0, mesh: { r: 3, slow: 0.3 }, cost: { alloy: 70 }, work: 14, text: 'Wire and bolted plate laid in the roof: a raider digging within three cells of it does under a third of the damage to the rock. Your own crew, shells and shafts are not slowed. Meshes do not stack.' },
   });
   // Fixtures go in a single open cell; reinforcement goes on rock.
@@ -147,7 +152,7 @@
   };
   const isFix = (t) => !!FIX[t];
   const specOf = (t) => ROOMS[t] || FIX[t];
-  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'condenser', 'fogcol', 'farm', 'hydro', 'quarters', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'foundry', 'smelter', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
+  const ORDER = ['core', 'geo', 'geoplant', 'reactor', 'battery', 'condenser', 'fogcol', 'reclaimer', 'farm', 'hydro', 'quarters', 'mess', 'barracks', 'depot', 'vault', 'plate', 'bulkhead', 'reactiveplate', 'shieldproj', 'beacon', 'sentry', 'mesh', 'foundry', 'smelter', 'refinery', 'mine', 'grapple', 'shellworks', 'armoury', 'lab', 'institute', 'missilefab', 'assembly', 'flak', 'heavyflak', 'pointdef', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun'];
   const PRI = Object.fromEntries(ORDER.map((t, i) => [t, i]));
 
   // ================================================================ research: a tree of nodes
@@ -193,6 +198,11 @@
     bulkheads: { name: 'Bulkheads', branch: 'defence', needs: ['bracing'], cost: 90, legacy: 1, unlocks: ['bulkhead'], text: 'Tall armoured walls for where shells will land.' },
     reactivearmour: { name: 'Reactive Armour', branch: 'defence', needs: ['bulkheads', 'smelting'], cost: 200, legacy: 4, unlocks: ['reactiveplate'], text: 'Plates with a crumple layer: no one hit can take more than a sliver off them.' },
     shields: { name: 'Ion Shields', branch: 'defence', needs: ['reactors', 'bulkheads'], cost: 320, crystal: true, legacy: 4, unlocks: ['shieldproj'], text: 'A projected field over the rooms round it that soaks shells until it breaks. Hungry for power. Research burns a little crystal.' },
+    batteries: { name: 'Battery Banks', branch: 'power', needs: ['geoplants'], cost: 140, legacy: 4, unlocks: ['battery'], text: 'Cells that store surplus power for the moments the hold runs short.' },
+    aquifers: { name: 'Deep Wells', branch: 'life', needs: ['fogcomb'], cost: 110, legacy: 4, unlocks: ['reclaimer'], text: 'Pumps that draw groundwater out of deep rock: a safe water source that no gun can see.' },
+    refining: { name: 'Crystal Refining', branch: 'industry', needs: ['smelting'], cost: 170, legacy: 4, unlocks: ['refinery'], text: 'Cook ore down into crystal when the veins run dry. Needs no crystal to research.' },
+    messhalls: { name: 'Mess Halls', branch: 'life', needs: ['drill'], cost: 110, legacy: 4, unlocks: ['mess'], text: 'A long table and hot meals: new hands arrive half again as fast.' },
+    assembly: { name: 'Assembly Lines', branch: 'industry', needs: ['smelting', 'bracing'], cost: 160, legacy: 4, unlocks: ['assembly'], text: 'Jigs and gantries that put every build in the hold up half again as fast.' },
     flaktech: { name: 'Flak', branch: 'defence', needs: [], cost: 100, legacy: 2, unlocks: ['flak'], text: 'Points on the cliff that shoot down shells and missiles, and raiders’ blimps.' },
     flakbatteries: { name: 'Flak Batteries', branch: 'defence', needs: ['flaktech', 'bracing'], cost: 220, legacy: 4, unlocks: ['heavyflak'], text: 'Twin barrels on a bolted mount: a longer reach, two shots a volley, and a real chance against blimps.' },
     pointguns: { name: 'Point Guns', branch: 'defence', needs: ['flaktech', 'missilery'], cost: 180, legacy: 4, unlocks: ['pointdef'], text: 'Rapid-fire guns that swat rockets, pulse rounds and fire shells close in.' },
@@ -405,7 +415,7 @@
       tech: {}, // researched nodes: id -> true
       tprog: {}, // research points banked towards each node not yet done
       project: null, // the node the labs are working on
-      power: { supply: 0, demand: 0, ratio: 1 },
+      power: { supply: 0, demand: 0, ratio: 1, stored: 0, cap: 0, flow: 0 },
       prod: {},
       use: {},
       totals: {},
@@ -515,6 +525,7 @@
       shDelay: 0, // seconds before it starts charging again after a hit
       shDown: 0, // seconds left broken
       soaked: 0, // what it has soaked so far
+      charge: 0, // a battery bank's stored power
       shHit: -9,
       inv: {},
       built,
@@ -1599,7 +1610,7 @@
     }
     return false;
   }
-  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, heavyflak: 2.4, pointdef: 2.4, shieldproj: 2.4, autocannon: 2.5, twincannon: 2.5, mortar: 2.5, incendiary: 2.5, emp: 2.5, arc: 2.5, howitzer: 2.5, missile: 2.5, cluster: 2.5, breaker: 2.5, buster: 2.5, lance: 2.5, railgun: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, missilefab: 6 };
+  const POST_PRI = { geo: 0, condenser: 1, farm: 2, flak: 2.4, heavyflak: 2.4, pointdef: 2.4, shieldproj: 2.4, autocannon: 2.5, twincannon: 2.5, mortar: 2.5, incendiary: 2.5, emp: 2.5, arc: 2.5, howitzer: 2.5, missile: 2.5, cluster: 2.5, breaker: 2.5, buster: 2.5, lance: 2.5, railgun: 2.5, mine: 3, foundry: 3.5, smelter: 3.5, refinery: 3.7, assembly: 3.9, lab: 4, institute: 4, shellworks: 4.5, armoury: 4.5, grapple: 5, mess: 5.5, missilefab: 6 };
 
   function buildTasks(M, F) {
     walkGraph(F);
@@ -2259,7 +2270,7 @@
           endJob(F, cr);
           return;
         }
-        p.prog += dt * inc;
+        p.prog += dt * inc * (1 + bonusOf(F, 'assembly', 'build'));
         if (p.prog >= specOf(p.type).work) {
           const chk = planReady(F, p);
           if (chk.ok) completePlan(M, F, p);
@@ -2436,6 +2447,54 @@
     for (const [x, y] of around(room.c, room.r, room.w, room.h)) if (inGrid(x, y) && F.kind[idx(x, y)] === STONE && F.vein[idx(x, y)] === 1) n++;
     return n;
   }
+  /** The best bonus of one kind among F's built rooms, scaled by how well each is working (staffed, powered, not stopped). Bonuses of a kind do not stack. */
+  function bonusOf(F, kind, field) {
+    let best = 0;
+    for (const room of F.rooms) {
+      const b = ROOMS[room.type][kind];
+      if (!b || !room.built) continue;
+      best = Math.max(best, b[field] * room.eff);
+    }
+    return best;
+  }
+  /**
+   * Battery banks pool their charge. Surplus power (supply less demand) charges them, up to 12 a second a bank, and a
+   * shortfall is made up from them at the same rate until they are empty; the extra is returned so the caller can add
+   * it to the supply. A stopped or switched-off bank neither charges nor gives, and a bank is never a demand.
+   * F.power gets the pool: `stored` and `cap` over every built bank, and `flow` (positive while charging).
+   */
+  function batteryStep(F, net, dt) {
+    let stored = 0;
+    let cap = 0;
+    let flow = 0;
+    let drawn = 0;
+    let left = Math.abs(net) * dt;
+    for (const room of F.rooms) {
+      const b = ROOMS[room.type].battery;
+      if (!b || !room.built) continue;
+      cap += b.cap;
+      if (room.stun <= 0 && room.enabled) {
+        const room1 = Math.min(left, b.rate * dt);
+        if (net > 0) {
+          const take = Math.min(room1, b.cap - room.charge);
+          room.charge += take;
+          left -= take;
+          flow += take / dt;
+        } else {
+          const give = Math.min(room1, room.charge);
+          room.charge -= give;
+          left -= give;
+          drawn += give / dt;
+          flow -= give / dt;
+        }
+      }
+      stored += room.charge;
+    }
+    F.power.stored = stored;
+    F.power.cap = cap;
+    F.power.flow = flow;
+    return drawn;
+  }
   function genOf(room) {
     const s = ROOMS[room.type];
     return s.gen ? s.gen + (s.genDepth ? s.genDepth * Math.max(0, room.r - SKY + 0.5) : 0) : 0;
@@ -2471,7 +2530,8 @@
     F.beds = beds;
     F.power.supply = supply;
     F.power.demand = demand;
-    F.power.ratio = demand > 0 ? Math.min(1, supply / demand) : 1;
+    const drawn = batteryStep(F, supply - demand, dt);
+    F.power.ratio = demand > 0 ? Math.min(1, (supply + drawn) / demand) : 1;
     for (const room of F.rooms) {
       const s = ROOMS[room.type];
       room.eff = room.staff * (s.power ? F.power.ratio : 1);
@@ -2493,6 +2553,7 @@
         }
         let mul = inc;
         if (s.vein) mul *= 1 + (s.vein / s.out.ore) * veinsTouching(F, room);
+        if (s.depthGain) mul *= 1 + s.depthGain * Math.max(0, room.r - SKY); // water drawn from deep rock: more the deeper it sits
         const cap = s.buf || BUF;
         let full = false;
         for (const k in s.out) {
@@ -2553,7 +2614,7 @@
     // New hands come while there are spare bunks, water and food.
     // A skeleton crew always turns up, so a hold that lost everyone can start again.
     if (F.crew.length < F.beds && (((t.water || 0) >= 4 && (t.food || 0) >= 4) || workerCount(F) < 3)) {
-      F.arriveT += dt * inc;
+      F.arriveT += dt * inc * (1 + bonusOf(F, 'mess', 'arrive'));
       if (F.arriveT >= ARRIVE) {
         F.arriveT = 0;
         if (core) {
@@ -2884,7 +2945,7 @@
   }
 
   // ================================================================ combat
-  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
+  const TARGET_WEIGHT = { railgun: 15, lance: 14, arc: 10, emp: 9, incendiary: 6, breaker: 13, buster: 13, howitzer: 12, missile: 11, cluster: 11, twincannon: 9, autocannon: 8, mortar: 7, heavyflak: 8, pointdef: 5, shieldproj: 9, sentry: 8, mesh: 2, battery: 4, reclaimer: 4, refinery: 5, flak: 7, core: 6, lab: 5, condenser: 4, foundry: 4, grapple: 3, plate: 1 };
   const DECOY_FADE = 4; // a decoy's pull falls by this for every one its owner has lost...
   const DECOY_FLOOR = 3; // ...to an ordinary room's
   /** How much a gun that picks its own mark (and a raider choosing a room) wants this room: its table weight, or a decoy's pull less what its owner has lost. */
@@ -4053,7 +4114,7 @@
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
   const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'sentries'];
   /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
-  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig'];
+  const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   function aiCounts(F) {
     const n = {};
@@ -4552,7 +4613,7 @@
           crack: list(F.crack, (v) => v > 0.05),
           marks: Array.from(F.mark, (v, i) => (v ? i : -1)).filter((i) => i >= 0),
           dig: list(F.digP, (v) => v > 0),
-          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}), ...(r.shield > 0 || r.shDelay > 0 || r.shDown > 0 || r.soaked > 0 ? { sh: r1(r.shield), sdl: r1(r.shDelay), sdn: r1(r.shDown), sk: r1(r.soaked) } : {}) })),
+          rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}), ...(r.shield > 0 || r.shDelay > 0 || r.shDown > 0 || r.soaked > 0 ? { sh: r1(r.shield), sdl: r1(r.shDelay), sdn: r1(r.shDown), sk: r1(r.soaked) } : {}), ...(r.charge > 0 ? { ch: r1(r.charge) } : {}) })),
           nextId: F.nextId,
           plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
           nextPlan: F.nextPlan,
@@ -4642,6 +4703,7 @@
         room.shDelay = r.sdl || 0;
         room.shDown = r.sdn || 0;
         room.soaked = r.sk || 0;
+        room.charge = r.ch || 0;
         room.inv = { ...r.inv };
         if (r.type === 'core') F.coreId = room.id;
       }
@@ -4694,7 +4756,7 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
