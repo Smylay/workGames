@@ -155,6 +155,13 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
   check(inWard(sb2, crew2[0]), 'setup: with no raid the same worker goes');
 }
 {
+  // a hurt hand with a post leaves it for the cot, so someone else can mind the room
+  const { M, sb, crew } = ward([[40]]);
+  crew[0].post = 12345;
+  run(M, 3);
+  check(inWard(sb, crew[0]) && crew[0].post === 0, `a patient should give up their post (${crew[0].post})`);
+}
+{
   // a meal comes first: hungry or thirsty crew eat or drink before they lie down
   for (const [need, job] of [['food', 'eat'], ['water', 'drink']]) {
     const { M, sb, crew } = ward([[40]]);
@@ -394,6 +401,20 @@ function bay() {
     run(t.M, 3);
     check(target.hp === 40 && t.dr.mend === 0, `a ${how} drone bay should mend nothing (${target.hp}, mending ${t.dr.mend})`);
   }
+}
+{
+  // nothing unbuilt either way: an unbuilt bay does no mending, and a room still going up is not mended
+  const { M, F, g, hurt } = bay();
+  const sitting = B.addRoom(F, 'drone', 4, g + 1, 0); // never finished
+  const lab = hurt('lab', 8, 10, 0.25);
+  F.rooms.find((r) => r.type === 'drone' && r.built).enabled = false; // the finished bay is off: only the unbuilt one could act
+  run(M, 3);
+  check(lab.hp === 40 && sitting.mend === 0, `a bay still being built should mend nothing (${lab.hp})`);
+  const { M: M2, F: F2, g: g2 } = bay();
+  const raw = B.addRoom(F2, 'lab', 4, g2 + 1, 0);
+  raw.hp = 40;
+  run(M2, 3);
+  check(raw.hp === 40, `a room still being built should not be mended (${raw.hp})`);
 }
 {
   // it mends rooms only: a cracked beam in range is left for the crew

@@ -1762,7 +1762,7 @@
       const at = room.stands[0];
       if (s.store) stores.push(room);
       if (s.beds) beds.push(room);
-      if (s.ward && room.enabled && room.stun <= 0 && room.eff > 0) wards.push(room); // a working sickbay only
+      if (s.ward && room.eff > 0) wards.push(room); // a working sickbay only: eff is 0 when it is switched off, stopped or unpowered
       sources.push(room);
       if (room.enabled) {
         if (s.in) {
