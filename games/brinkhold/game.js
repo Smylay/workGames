@@ -53,6 +53,7 @@ WorkGames.registerGame('brinkhold', {
       incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
       beacon: '#ff6a8a', sentry: '#ffa05a', mesh: '#8fb8dc',
       battery: '#f2ee6a', reclaimer: '#38d6b8', refinery: '#ff8ae6', mess: '#ff9a6a', assembly: '#c7e05a',
+      sickbay: '#f4f8ff', drone: '#9d7aff',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -1622,6 +1623,71 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, x + w - 10, y + hh - 6, acc, lit);
           break;
         }
+        case 'sickbay': {
+          shellInside(t, x, y, w, hh);
+          // a cross on the back wall, two cots under it and a pulse monitor beside them: a ward, not a bunk hall
+          const cx = x + w / 2;
+          const cy = y + hh * 0.3;
+          glow(t, cx, cy, 34, acc, 0.3 * lit);
+          t.fillStyle = hexA(acc, 0.35 + 0.6 * lit);
+          t.fillRect(cx - 4, cy - 12, 8, 24);
+          t.fillRect(cx - 12, cy - 4, 24, 8);
+          const cw = (w - 36) / 2;
+          for (let k = 0; k < 2; k++) {
+            const bx = x + 10 + k * (cw + 16);
+            t.fillStyle = '#3a4350';
+            t.fillRect(bx, y + hh - 24, cw, 6);
+            t.fillRect(bx + 2, y + hh - 18, 3, 12);
+            t.fillRect(bx + cw - 5, y + hh - 18, 3, 12);
+            t.fillStyle = '#aeb8c6';
+            t.fillRect(bx + 2, y + hh - 30, cw - 4, 7);
+            t.fillStyle = '#e8eef5';
+            t.fillRect(bx + 3, y + hh - 34, 12, 5);
+          }
+          t.fillStyle = '#10161c';
+          t.fillRect(x + w - 34, y + 10, 24, 16);
+          t.strokeStyle = hexA('#7dffb0', 0.35 + 0.55 * lit);
+          t.lineWidth = 1.2;
+          t.beginPath();
+          for (let q = 0; q <= 20; q += 2) {
+            const ph = (q + time * 14 * lit) % 20;
+            const dy = ph > 8 && ph < 11 ? -6 : ph >= 11 && ph < 13 ? 4 : 0;
+            if (q === 0) t.moveTo(x + w - 32 + q, y + 18 + dy);
+            else t.lineTo(x + w - 32 + q, y + 18 + dy);
+          }
+          t.stroke();
+          lamp(t, x + 10, y + 10, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 8, acc, lit);
+          break;
+        }
+        case 'drone': {
+          shellInside(t, x, y, w, hh);
+          // a launch pad with two drones: parked and dim while idle, hovering with their rotors a blur while they mend
+          const up = o.mend;
+          t.fillStyle = '#4a525e';
+          t.fillRect(x + 6, y + hh - 12, w - 12, 5);
+          t.fillStyle = hexA(acc, 0.25 + 0.4 * lit);
+          for (let k = 0; k < 2; k++) t.fillRect(x + w * (0.3 + 0.4 * k) - 9, y + hh - 12, 18, 2);
+          for (let k = 0; k < 2; k++) {
+            const dx = x + w * (0.3 + 0.4 * k);
+            const dy = y + hh - 21 - up * (7 + Math.sin(time * 5 + k * 2) * 2);
+            t.fillStyle = '#aab4c3';
+            rr(t, dx - 8, dy - 4, 16, 8, 3);
+            t.fill();
+            t.fillStyle = '#7d8896';
+            t.fillRect(dx - 14, dy - 1, 28, 3);
+            for (const sx of [-13, 13]) {
+              const spin = up && lit > 0.3 ? 0.4 + 0.6 * Math.abs(Math.sin(time * 40 + k + sx)) : 0.3;
+              t.fillStyle = hexA(acc, 0.25 + 0.5 * up * lit);
+              t.fillRect(dx + sx - 5 * spin, dy - 4, 10 * spin, 2);
+            }
+            glow(t, dx, dy, 14, acc, 0.4 * up * lit);
+            lamp(t, dx, dy, acc, lit * (0.35 + 0.65 * up));
+          }
+          lamp(t, x + 10, y + hh - 6, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 6, acc, lit);
+          break;
+        }
         case 'vault': {
           t.fillStyle = '#2b3037';
           rr(t, x + 1, y + 1, w - 2, hh - 2, 4);
@@ -2506,6 +2572,7 @@ WorkGames.registerGame('brinkhold', {
         charge: s.reload ? clamp(room.timer / s.reload, 0, 1) : s.shield ? clamp(room.shield / s.shield.cap, 0, 1) : s.battery ? clamp(room.charge / s.battery.cap, 0, 1) : 0,
         loaded: s.shot === 'missile' && room.timer >= s.reload - 0.01,
         hook: room.type === 'grapple' ? hookOf(F, room) : null,
+        mend: room.mend > 0 ? 1 : 0,
       };
       if (building) g.globalAlpha = 0.4;
       art(g, room.type, x, y, w, hh, o);
@@ -2856,19 +2923,20 @@ WorkGames.registerGame('brinkhold', {
         if (!seen(cx - R, cy - R, R * 2, R * 2, 40)) continue;
         drawField(F, room, sh, cx, cy, R);
       }
-      // A selected mesh shows how far it reaches: the cells where a raider digs slowly
+      // A selected mesh shows how far it reaches (the cells where a raider digs slowly), and a selected drone bay how far its drones fly
       if (selected && selected.side === F.side) {
         const room = F.byId.get(selected.id);
-        const me = room && room.built && ROOMS[room.type].mesh;
-        if (me) {
-          const x0 = Math.max(0, room.c - me.r) * C;
-          const y0 = Math.max(0, room.r - me.r) * C;
-          const x1 = Math.min(GW, room.c + room.w + me.r) * C;
-          const y1 = Math.min(GH, room.r + room.h + me.r) * C;
+        const sp = room && room.built && (ROOMS[room.type].mesh || ROOMS[room.type].drone);
+        const reach = sp ? (sp.r != null ? sp.r : sp.range) : 0;
+        if (reach) {
+          const x0 = Math.max(0, room.c - reach) * C;
+          const y0 = Math.max(0, room.r - reach) * C;
+          const x1 = Math.min(GW, room.c + room.w + reach) * C;
+          const y1 = Math.min(GH, room.r + room.h + reach) * C;
           g.save();
-          g.fillStyle = hexA('#8fb8dc', 0.08);
+          g.fillStyle = hexA(ACCENT[room.type], 0.08);
           g.fillRect(x0, y0, x1 - x0, y1 - y0);
-          g.strokeStyle = hexA('#8fb8dc', 0.6);
+          g.strokeStyle = hexA(ACCENT[room.type], 0.6);
           g.lineWidth = 1.5;
           g.setLineDash([10, 6]);
           g.lineDashOffset = -M.time * 10;
@@ -2876,18 +2944,18 @@ WorkGames.registerGame('brinkhold', {
           g.restore();
         }
       }
-      // Repair drones
+      // Repair drones: a spark flies from the bay to the room it is mending and back
       for (const room of F.rooms) {
-        if (room.type !== 'repair' || room.eff <= 0 || !room.mending) continue;
-        const o = F.byId.get(room.mending);
-        if (!o || o.hp >= ROOMS[o.type].hp - 0.5) continue;
+        if (!ROOMS[room.type].drone || !room.built || !room.mend) continue;
+        const o = F.byId.get(room.mend);
+        if (!o) continue;
         const k = 0.5 - 0.5 * Math.cos(M.time * 1.3 + room.id);
         const x = lerp((room.c + room.w / 2) * C, (o.c + o.w / 2) * C, k);
         const y = lerp((room.r + room.h / 2) * C, (o.r + o.h / 2) * C, k) - Math.sin(k * Math.PI) * 30;
-        g.fillStyle = '#c9f7da';
+        g.fillStyle = '#e4dcff';
         circle(g, x, y, 3);
         g.fill();
-        glow(g, x, y, 12, '#6bff9e', 0.6);
+        glow(g, x, y, 12, ACCENT.drone, 0.6);
       }
       g.restore();
     }
@@ -3640,6 +3708,16 @@ WorkGames.registerGame('brinkhold', {
       }
       if (s.mess) return { text: `Serving: new hands arrive every ${Math.round(B.ARRIVE / (1 + B.bonusOf(F, 'mess', 'arrive')))} s, not ${B.ARRIVE}`, lvl: 'ok' };
       if (s.assembly) return { text: `Running: builds go up ${Math.round(B.bonusOf(F, 'assembly', 'build') * 100)}% faster`, lvl: 'ok' };
+      if (s.ward) {
+        const n = room.sleepers || 0;
+        return n ? { text: `Healing ${n} of ${s.ward.beds} cots: ${fmt1(s.ward.rate * room.eff + 0.5)} HP a second each`, lvl: 'ok' } : { text: `Ready: ${s.ward.beds} free cots for crew hurt below ${Math.round(B.WARD_BELOW * 100)}%`, lvl: 'ok' };
+      }
+      if (s.drone) {
+        const o = room.mend && F.byId.get(room.mend);
+        if (o) return { text: `Mending ${ROOMS[o.type].name}: ${fmt1(s.drone.rate * room.eff)} HP a second`, lvl: 'ok' };
+        if (room.mendWhy === 'alloy') return { text: 'Short of alloy: the stores cannot pay for repairs', lvl: 'warn' };
+        return { text: `Nothing to mend within ${s.drone.range} cells`, lvl: 'ok' };
+      }
       if (s.decoy) {
         const w = B.targetWeight(F, room, 3);
         const seen = F.stats.beaconsLost || 0;
@@ -3694,6 +3772,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.sentry) parts.push(`shoots a raider it can walk to within ${s.sentry.range} cells: ${s.sentry.hit} every ${s.sentry.cool} s, no crew or ammo`);
       if (s.mesh) parts.push(`raiders digging within ${s.mesh.r} cells work at ${Math.round(s.mesh.slow * 100)}% speed; meshes do not stack`);
       if (s.battery) parts.push(`stores ${s.battery.cap} power, ${s.battery.rate} a second in or out; banks share one pool`);
+      if (s.ward) parts.push(`${s.ward.beds} cots, no crew: crew hurt below ${Math.round(B.WARD_BELOW * 100)}% mend ${fmt1(s.ward.rate + 0.5)} HP a second, not 0.5, until well; not in a raid`);
+      if (s.drone) parts.push(`mends the most damaged room within ${s.drone.range} cells, ${s.drone.rate} HP a second (a crew member does ${B.REPAIR_RATE}) for ${Math.round(1 / B.REPAIR_COST)} HP to the alloy; leaves rooms a crew member is mending`);
       if (s.depthGain) parts.push(`+${Math.round(s.depthGain * 100)}% for every row below the lip`);
       if (s.mess) parts.push(`new hands arrive ${Math.round(s.mess.arrive * 100)}% faster; halls do not stack`);
       if (s.assembly) parts.push(`every build goes up ${Math.round(s.assembly.build * 100)}% faster; lines do not stack`);
@@ -3736,6 +3816,8 @@ WorkGames.registerGame('brinkhold', {
       }
       const digging = M.sides[1].raid.filter((rd) => rd.owner === 0).length;
       if (digging) out.push({ lvl: 'info', text: `${digging} of your raider${digging > 1 ? 's are' : ' is'} in their hold. No orders: they dig down and go for crew and the most valuable rooms.` });
+      const hurtCrew = F.crew.filter((cr) => cr.hp < B.maxHp(cr) * B.WARD_BELOW).length;
+      if (hurtCrew >= 2 && B.unlocked(F, 'sickbay') && !n('sickbay')) out.push({ lvl: 'info', text: `${hurtCrew} crew are badly hurt and mending half a point a second. A Sickbay (Life) mends them ${fmt1((ROOMS.sickbay.ward.rate + 0.5) / 0.5)} times as fast.` });
       if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
       if (F.power.demand > F.power.supply + 0.01 && F.power.flow < -0.05 && F.power.ratio >= 0.999) {
         out.push({ lvl: 'warn', text: `Running on batteries: ${Math.round(F.power.stored)} left, about ${Math.ceil(F.power.stored / -F.power.flow)} s at this draw. Build more power.` });
@@ -3941,10 +4023,11 @@ WorkGames.registerGame('brinkhold', {
         parts.push(row('Hook', liveText(() => (room.snag ? 'Out after wreckage' : room.eff > 0 ? 'Watching for wreckage' : 'Stopped'))));
         parts.push(h('p', { class: 'bh-small' }, 'Takes small pieces drifting close by itself. Click a pulsing rare piece in the chasm to send it out.'));
       }
-      if (room.type === 'repair') parts.push(row('Mending', liveText(() => {
-        const o = room.mending && F.byId.get(room.mending);
-        return o && o.hp < ROOMS[o.type].hp - 0.5 ? ROOMS[o.type].name : 'Nothing damaged';
+      if (s.drone) parts.push(row('Mending', liveText(() => {
+        const o = room.mend && F.byId.get(room.mend);
+        return o ? `${ROOMS[o.type].name} (${Math.round((o.hp / ROOMS[o.type].hp) * 100)}%)` : room.mendWhy === 'alloy' ? 'Short of alloy' : 'Nothing in reach';
       })));
+      if (s.ward) parts.push(row('Patients', liveText(() => `${room.sleepers || 0} of ${s.ward.beds} cots`)));
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
       if (s.decoy) parts.push(row('Enemy pull', liveText(() => `${B.targetWeight(F, room, 3)} (a gun is 8 to 15; ${F.stats.beaconsLost || 0} shot down)`)));
       if (s.battery) parts.push(row('Pool', liveText(() => `${Math.round(F.power.stored)} of ${F.power.cap} stored${Math.abs(F.power.flow) > 0.05 ? `, ${F.power.flow > 0 ? '+' : '−'}${fmt1(Math.abs(F.power.flow))}/s` : ''}`)));
