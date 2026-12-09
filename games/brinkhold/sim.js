@@ -3033,9 +3033,9 @@
     e.at = M.warAt + EV_FIRST[0] + randEv(M) * (EV_FIRST[1] - EV_FIRST[0]);
     return e;
   }
-  /** The first working Seismic Sensor (powered, switched on, not stunned: a room still on the plans has no `eff`), or null. */
+  /** The first working Seismic Sensor (built, powered, switched on, not stunned), or null. A room set back to unbuilt keeps its last `eff`, so `built` is checked too. */
   function sensorFor(F) {
-    for (const room of F.rooms) if (room.eff > 0 && ROOMS[room.type].sensor) return room;
+    for (const room of F.rooms) if (room.built && room.eff > 0 && ROOMS[room.type].sensor) return room;
     return null;
   }
   const quakeMul = (M) => (M.ev && M.ev.phase === 'quake' ? QUAKE_MUL : 1);

@@ -167,7 +167,7 @@ function firstEvent(kind, opts = {}) {
 
 // ---- a sensor: thirty-five seconds' notice, for the hold that has one, if it is working when the tremor is chosen
 const sensorCase = (what, make, told) => {
-  const f = firstEvent('tremor', { calm: true, before: (M) => make(M.sides[0]) });
+  const f = firstEvent('tremor', { calm: true, before: (M) => make(M.sides[0], M) });
   check(f, `setup: some seed should open with a tremor (${what})`);
   const { M, log } = f;
   const warns = log.filter((x) => x.phase === 'warn');
@@ -185,6 +185,16 @@ const put = (F, c, r) => built(B.addRoom(F, 'seismic', c, r || F.gal0 + 6));
 sensorCase('a working sensor', (F) => put(F, 2), true);
 sensorCase('two sensors', (F) => (put(F, 2), put(F, 4)), true);
 sensorCase('a sensor still on the plans', (F) => B.addRoom(F, 'seismic', 2, F.gal0 + 6, 0), false);
+sensorCase('a sensor set back on the plans after it worked', (F, M) => {
+  // a room set back to unbuilt keeps the eff it last had, so only its `built` flag says it is not working
+  const s = put(F, 2);
+  for (let i = 0; i < 40; i++) B.step(M, DT);
+  check(s.built && s.eff > 0, 'setup: the sensor should be working before it is set back');
+  s.built = false;
+  for (let i = 0; i < 40; i++) B.step(M, DT);
+  check(!s.built && s.eff > 0, 'setup: and keep its eff once set back');
+  return s;
+}, false);
 sensorCase('a switched-off sensor', (F) => {
   const s = put(F, 2);
   s.enabled = false;
