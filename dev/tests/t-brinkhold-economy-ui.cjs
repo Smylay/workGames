@@ -185,6 +185,59 @@ await run(
     await sleep(200);
     st = await state();
     check(/^Empty: no spare power to store$/.test(st), `an empty bank with nothing flowing should say so: ${JSON.stringify(st)}`);
+    // the cells fill with the charge: the bank's own picture differs between empty and full, and is steady between two looks at the same charge
+    const apart = (a, b) =>
+      T(async ([x, y]) => {
+        const load = (b64) =>
+          new Promise((res) => {
+            const im = new Image();
+            im.onload = () => res(im);
+            im.src = `data:image/png;base64,${b64}`;
+          });
+        const [i, j] = await Promise.all([load(x), load(y)]);
+        const px = (im) => {
+          const c = document.createElement('canvas');
+          c.width = im.width;
+          c.height = im.height;
+          const g = c.getContext('2d');
+          g.drawImage(im, 0, 0);
+          return g.getImageData(0, 0, im.width, im.height).data;
+        };
+        const p = px(i);
+        const q = px(j);
+        if (p.length !== q.length) return 255;
+        let sum = 0;
+        for (let k = 0; k < p.length; k += 4) sum += Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]);
+        return sum / (p.length / 4) / 3;
+      }, [a.toString('base64'), b.toString('base64')]);
+    const picture = async () => {
+      const q = await T((id) => {
+        const W = window.__brinkhold;
+        const room = W.M.sides[0].byId.get(id);
+        const a = W.cellScreen(0, room.c, room.r);
+        const z = W.cellScreen(0, room.c + room.w - 1, room.r + room.h - 1);
+        const n = W.cellScreen(0, room.c + 1, room.r);
+        return { a, z, step: n.x - a.x };
+      }, ids.battery);
+      return page.screenshot({ clip: { x: q.a.x - q.step / 2 + 8, y: q.a.y - q.step / 2 + 8, width: q.z.x - q.a.x + q.step - 16, height: q.z.y - q.a.y + q.step - 16 } });
+    };
+    await power(0, 0, false);
+    await sleep(250);
+    const emptyA = await picture();
+    const emptyB = await picture();
+    await power(0, 400, false);
+    await sleep(250);
+    const full = await picture();
+    await power(0, 200, false);
+    await sleep(250);
+    const half = await picture();
+    const still = await apart(emptyA, emptyB);
+    const fill = await apart(emptyA, full);
+    const mid = await apart(half, full);
+    check(still < 2, `setup: the bank's picture should be steady between two looks (${still.toFixed(2)})`);
+    check(fill > 6, `a full bank should look different from an empty one (${fill.toFixed(2)})`);
+    check(mid > 3, `and a half-full one different from a full one (${mid.toFixed(2)})`);
+    await shot('battery-full');
     await power(0, 300, true); // two sentries want 6 and nothing is made
     await sleep(200);
     st = await state();
@@ -221,6 +274,20 @@ await run(
     check(b.short, 'the bar should go short once the bank is dry');
     adv = await advice();
     check(/Power short \(0 made, 6 wanted\)/.test(adv), `and the advice should say so: ${JSON.stringify(adv)}`);
+    // a bank can give only 12 a second: if more than that is missing, the hold is short even with charge left
+    const sentryPower = await T(() => {
+      const B = window.__brinkhold.B;
+      const was = B.ROOMS.sentry.power;
+      B.ROOMS.sentry.power = 20; // two of them: 40 wanted
+      return was;
+    });
+    await power(0, 300, true);
+    await sleep(250);
+    b = await bar();
+    check(b.short, 'the bar should be short when the bank cannot keep up');
+    adv = await advice();
+    check(/Power short \(0 made, 40 wanted\)/.test(adv) && !/Running on batteries/.test(adv), `and the advice should call it a shortage, not batteries: ${JSON.stringify(adv)}`);
+    await T((was) => (window.__brinkhold.B.ROOMS.sentry.power = was), sentryPower);
     await power(8, 0, false);
 
     // ---- the water reclaimer: the panel's output includes the depth bonus
@@ -262,6 +329,16 @@ await run(
     panel = await page.locator('.bh-panel').first().innerText();
     check(/New hands\s*every 16 s \(24 s with no hall\)/.test(panel), `and the panel should say it too: ${JSON.stringify(panel)}`);
     await shot('mess');
+    // the text follows the room's number and not a fixed one: a hall twice as good halves the wait
+    await T(() => {
+      window.__brinkhold.B.ROOMS.mess.mess.arrive = 1;
+      window.__brinkhold.fast(0.3);
+    });
+    await sleep(250);
+    st = await state();
+    panel = await page.locator('.bh-panel').first().innerText();
+    check(/^Serving: new hands arrive every 12 s, not 24$/.test(st) && /New hands\s*every 12 s/.test(panel), `a better hall should say so: ${JSON.stringify(st)}`);
+    await T(() => (window.__brinkhold.B.ROOMS.mess.mess.arrive = 0.5));
     await page.keyboard.press('Escape');
     await select('assembly');
     st = await state();
@@ -269,6 +346,15 @@ await run(
     panel = await page.locator('.bh-panel').first().innerText();
     check(/Build speed\s*\+50% on every build/.test(panel), `and the panel should say it too: ${JSON.stringify(panel)}`);
     await shot('assembly');
+    await T(() => {
+      window.__brinkhold.B.ROOMS.assembly.assembly.build = 1;
+      window.__brinkhold.fast(0.3);
+    });
+    await sleep(250);
+    st = await state();
+    panel = await page.locator('.bh-panel').first().innerText();
+    check(/^Running: builds go up 100% faster$/.test(st) && /Build speed\s*\+100% on every build/.test(panel), `a better line should say so: ${JSON.stringify(st)}`);
+    await T(() => (window.__brinkhold.B.ROOMS.assembly.assembly.build = 0.5));
     // a stopped hall or line stops claiming it: the line is dead weight while it is off
     await T((id) => {
       const W = window.__brinkhold;
@@ -291,6 +377,8 @@ await run(
     const overlay = '.kit-overlay:not([hidden])';
     await setup(page, T, false, false);
     await T(() => window.__brinkhold.setPaused(true));
+    const plain = await T(() => ({ text: document.querySelector('.bh-power__text').textContent, title: document.querySelector('.bh-power').title }));
+    check(/^0 \/ 8$/.test(plain.text) && !/batter/.test(plain.title), `with no bank the power bar should show no stored figure: ${JSON.stringify(plain)}`);
     await page.locator('.bh-top button[aria-label="Research"]').click();
     await page.waitForSelector(`${overlay} .bh-tree`);
     for (const [id, name, unlocks] of [
