@@ -1,8 +1,8 @@
-// Brinkhold's economy rooms (stage D1), headless in Node: the Battery Bank, Water Reclaimer, Crystal Refinery, Mess Hall and
+// Brinkhold's economy rooms (stage D1), headless in Node: the Battery Bank, Deep Well, Crystal Refinery, Mess Hall and
 // Assembly Line.
 //   Battery Bank: surplus power charges the pool (12 a second a bank, 400 a bank); a shortfall is made up from it at the same rate;
 //     stopped, switched-off and unbuilt banks do nothing; a bank is never a demand; the charge is saved.
-//   Water Reclaimer: water from deep rock, 5% more for every row below the lip; crewed ahead of the works while water is short.
+//   Deep Well: water from deep rock, 5% more for every row below the lip; crewed ahead of the works while water is short.
 //   Crystal Refinery: ore in, crystal out (a twentieth of a crystal's worth of ore each), crewed after the foundries.
 //   Mess Hall: new hands arrive half again as fast while it works; halls do not stack.
 //   Assembly Line: every build goes up half again as fast while it works; lines do not stack.
@@ -231,7 +231,7 @@ function consumers(F, n) {
   }
 }
 
-// ---- Water Reclaimer
+// ---- Deep Well
 {
   const { M, F } = bare(3);
   check(B.checkPlace(F, 'reclaimer', 20, SKY + 3, { dig: true }).ok, 'a reclaimer should go underground');
@@ -451,9 +451,9 @@ function consumers(F, n) {
   check(aimed(['grapple']) === 'grapple', 'setup: the mortar should pick the only exposed room');
   check(aimed(['grapple', 'refinery']) === 'refinery', 'an unmarked gun should prefer a Crystal Refinery to a Grapple Arm');
   check(aimed(['grapple', 'battery']) === 'battery', 'and a Battery Bank');
-  check(aimed(['grapple', 'reclaimer']) === 'reclaimer', 'and a Water Reclaimer');
+  check(aimed(['grapple', 'reclaimer']) === 'reclaimer', 'and a Deep Well');
   check(aimed(['battery', 'refinery']) === 'refinery', 'and a refinery to a battery');
-  check(aimed(['reclaimer', 'lab']) === 'lab', 'but a Lab to a Water Reclaimer');
+  check(aimed(['reclaimer', 'lab']) === 'lab', 'but a Lab to a Deep Well');
   check(aimed(['battery', 'lab']) === 'lab', 'and a Lab to a Battery Bank');
 }
 
