@@ -205,7 +205,8 @@ const built = (r) => {
 
 // ---- the Raider raids on thinner odds: a party of three against four defenders it would not have gone for as the standard AI
 {
-  const raids = (doc, defenders, flakN, soldiers = 8) => {
+  const raids = (doc, defenders, flakN, soldiers = 8, alloy = 0) => {
+    // with `alloy`: no stepping, just the AI's raid decision on the spot with its stores' total set to exactly that much
     const M = B.createMatch({ seed: 7, diff: 'normal', ai: [0], ceasefire: 0, doctrine: [doc, null] });
     for (const side of [0, 1]) {
       const F = M.sides[side];
@@ -242,19 +243,34 @@ const built = (r) => {
     for (let k = 0; k < (flakN || 0); k++) built(B.addRoom(D, 'flak', D.landEdge - 1 - 2 * k, B.SKY - 1));
     let up = 0;
     let party = 0; // the first blimp's soldiers
+    const jumps = []; // each time the AI sets when to look at a raid again: how far ahead, in seconds
+    let lastAt = 0;
     const watch = (m) => {
       for (const e of m.events) if (e.t === 'blimpUp' && e.side === 0) up++;
       if (!party) for (const b of m.blimps) if (b.owner === 0) party = b.cargo.length;
+      const at = A.ai.raidAt || 0;
+      if (at !== lastAt) {
+        lastAt = at;
+        jumps.push(Math.round((at - m.time) * 10) / 10);
+      }
     };
+    if (alloy) {
+      A.ai.raidAt = 1e9; // let the soldiers walk to the Barracks without the AI raiding on its own
+      run(M, 12);
+      A.ai.raidAt = 0;
+      A.totals.alloy = alloy;
+      B.aiRaid(M, A);
+      return { up: M.blimps.filter((b) => b.owner === 0).length, party: 0, jumps: [] };
+    }
     run(M, 20, watch);
     const core = A.byId.get(A.coreId);
     for (let k = 0; k < 60; k++) {
       run(M, 5, watch);
       core.inv.alloy = Math.max(core.inv.alloy, 400);
     }
-    return { up, party };
+    return { up, party, jumps };
   };
-  const up = (doc, d, f, n) => raids(doc, d, f, n).up;
+  const up = (doc, d, f, n, a) => raids(doc, d, f, n, a).up;
   // defenders: with eight soldiers the party is four either way. The standard AI will not go against 4+2 soldiers, the Raider against 4+3.
   check(up(null, 5) === 1 && up(null, 6) === 0, `the standard AI should go against five defenders and not six (${up(null, 5)}, ${up(null, 6)})`);
   check(up('raider', 6) >= 1 && up('raider', 7) === 0, `the Raider should go against six and not seven (${up('raider', 6)}, ${up('raider', 7)})`);
@@ -264,8 +280,91 @@ const built = (r) => {
   // the party: one of the soldiers is never free at the Barracks. The standard AI keeps two home, the Raider one.
   check(raids(null, 0, 0, 5).party === 2 && raids(null, 0, 0, 6).party === 3, `the standard AI should send two soldiers of five and three of six (${raids(null, 0, 0, 5).party}, ${raids(null, 0, 0, 6).party})`);
   check(raids('raider', 0, 0, 5).party === 3 && raids('raider', 0, 0, 6).party === 4, `the Raider one more: three of five and four of six (${raids('raider', 0, 0, 5).party}, ${raids('raider', 0, 0, 6).party})`);
+  // when it looks again: after a hold-off the standard AI waits 60 s and the Raider 40; after a launch 420 and 240
+  check(raids(null, 0, 2).jumps[0] === 60 && raids('raider', 0, 3).jumps[0] === 40, `a held-off raid should be looked at again in 60 s (standard) or 40 s (Raider): ${raids(null, 0, 2).jumps}, ${raids('raider', 0, 3).jumps}`);
+  check(raids(null, 0).jumps[0] === 420 && raids('raider', 0).jumps[0] === 240, `and the next blimp after a launch should be 420 s off, or 240 s for the Raider: ${raids(null, 0).jumps}, ${raids('raider', 0).jumps}`);
+  // alloy: a blimp costs 60, and the standard AI wants 120 more in the stores, the Raider 80
+  check(up(null, 0, 0, 8, 170) === 0 && up(null, 0, 0, 8, 190) >= 1, `the standard AI should want 60 + 120 alloy for a blimp (${up(null, 0, 0, 8, 170)}, ${up(null, 0, 0, 8, 190)})`);
+  check(up('raider', 0, 0, 8, 130) === 0 && up('raider', 0, 0, 8, 150) >= 1, `and the Raider 60 + 80 (${up('raider', 0, 0, 8, 130)}, ${up('raider', 0, 0, 8, 150)})`);
   // and it goes again sooner: 240 s between blimps against 420 (the window is 320 s)
   check(up(null, 0) === 1 && up('raider', 0) === 2, `the Raider should send a second blimp in the time the standard AI sends one (${up(null, 0)}, ${up('raider', 0)})`);
+}
+
+// ---- the garrison: soldiers wanted by the workers, and shells kept back for their kit
+{
+  const hold = (doc, workers, raided) => {
+    const M = B.createMatch({ seed: 7, diff: 'normal', ai: [1], ceasefire: 0, doctrine: [null, doc] });
+    const F = M.sides[1];
+    const core = F.byId.get(F.coreId);
+    core.inv = { water: 400, food: 400, ore: 0, alloy: 400, shells: 60, missiles: 0, crystal: 30 };
+    B.grantTech(F, 'all');
+    while (F.crew.length < workers) B.addCrew(F, core.c, core.r + 1);
+    const g = F.gal0;
+    for (let r = g; r <= g + 1; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idxs(c, r)] = B.OPEN;
+    F.ver++;
+    F.structDirty = true;
+    F.walkDirty = true;
+    run(M, 3);
+    built(B.addRoom(F, 'barracks', 0, g));
+    F.stats.raided = raided;
+    run(M, 3);
+    return { garrison: F.garrison, floor: F.shellFloor };
+  };
+  const table = [
+    [null, 24, 0, 2, 0], ['raider', 24, 0, 3, 12],
+    [null, 60, 0, 5, 0], ['raider', 60, 0, 8, 32],
+    [null, 100, 0, 8, 0], ['raider', 100, 0, 10, 40],
+    [null, 24, 3, 4, 16], ['raider', 24, 3, 5, 20],
+  ];
+  for (const [doc, workers, raided, garrison, floor] of table) {
+    const h = hold(doc, workers, raided);
+    check(h.garrison === garrison && h.floor === floor, `${doc || 'standard'} with ${workers} workers, raided ${raided} times, should want ${garrison} soldiers and keep ${floor} shells for their kits (${JSON.stringify(h)})`);
+  }
+}
+
+// ---- guns: the AI asks for another gun by the doctrine's schedule
+{
+  const wantsGun = (doc, secsIntoWar) => {
+    const M = B.createMatch({ seed: 7, diff: 'normal', ai: [1], ceasefire: 0 });
+    const F = M.sides[1];
+    const core = F.byId.get(F.coreId);
+    core.inv = { water: 400, food: 400, ore: 0, alloy: 900, shells: 100, missiles: 0, crystal: 30 };
+    B.grantTech(F, 'all');
+    const g = F.gal0;
+    for (let r = g; r <= g + 1; r++) for (let c = 0; c <= F.shaft - 1; c++) F.kind[idxs(c, r)] = B.OPEN;
+    F.ver++;
+    F.structDirty = true;
+    F.walkDirty = true;
+    run(M, 2);
+    built(B.addRoom(F, 'autocannon', 3, g));
+    built(B.addRoom(F, 'autocannon', 5, g));
+    F.ai.doc = doc;
+    M.time = M.warAt + secsIntoWar;
+    const not = new Set();
+    for (let k = 0; k < 40; k++) {
+      const w = B.aiWant(M, F, not);
+      if (!w) return false;
+      if (B.ROOMS[w] && B.ROOMS[w].cat === 'weapons') return true;
+      not.add(w);
+    }
+    return false;
+  };
+  // with two guns up the standard AI wants a third at 200 s into the war and not before; the Rusher wants one from the start
+  check(!wantsGun(null, 100) && wantsGun(null, 220), `the standard AI with two guns should want a third 200 s into the war and not at 100 (${wantsGun(null, 100)}, ${wantsGun(null, 220)})`);
+  check(wantsGun(B.DOCTRINES.rusher, 100), 'the Rusher with two guns should want a third at 100 s');
+  check(!wantsGun(B.DOCTRINES.raider, 220) && wantsGun(B.DOCTRINES.raider, 270), `the Raider should want it only at 260 s (${wantsGun(B.DOCTRINES.raider, 220)}, ${wantsGun(B.DOCTRINES.raider, 270)})`);
+  check(!wantsGun({ guns: { base: 2, max: 2 } }, 5000), 'a doctrine that caps the guns at two should be obeyed');
+}
+
+// ---- the player's hold, handed to the AI, plays the style its side was given
+{
+  const M = B.createMatch({ seed: 7, ai: [1] });
+  M.doctrine = ['rusher', null];
+  B.autopilot(M, 0);
+  check(M.sides[0].ai && M.sides[0].ai.doc === B.DOCTRINES.rusher, 'autopilot should give the hold the style its side was given');
+  const N = B.createMatch({ seed: 7, ai: [1] });
+  B.autopilot(N, 0);
+  check(N.sides[0].ai && N.sides[0].ai.doc === null, 'and the standard AI when it was given none');
 }
 
 // ---- saves: the doctrines are kept, only when there are any
