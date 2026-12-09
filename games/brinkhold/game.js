@@ -5151,7 +5151,7 @@ WorkGames.registerGame('brinkhold', {
 
     // ================================================================ match flow
     function startMatch(opts) {
-      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true });
+      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true, doctrine: opts.doctrine }); // the New siege dialog asks for a mix of styles; a test may name one
       afterLoad();
       save();
     }
@@ -5238,7 +5238,7 @@ WorkGames.registerGame('brinkhold', {
               storage.set('diff', v.diff);
               const seed = Math.max(1, Math.min(999999, parseInt(seedIn.value, 10) || randSeed()));
               overlay.hide();
-              startMatch({ seed, diff: v.diff });
+              startMatch({ seed, diff: v.diff, doctrine: 'mix' });
               if (!storage.get('seenHelp', false)) {
                 storage.set('seenHelp', true);
                 showHelp();
@@ -5414,7 +5414,7 @@ WorkGames.registerGame('brinkhold', {
       overlay.show({
         kicker: won ? 'Victory' : 'Defeat',
         title: won ? 'Their core is rubble' : 'Your core has fallen',
-        text: `${B.DIFFS[M.diff].name} · ${fmtTime(M.time)}${best && best.isNew ? ' · fastest win yet' : best ? ` · fastest ${fmtTime(best.best)}` : ''}`,
+        text: `${B.DIFFS[M.diff].name} · ${fmtTime(M.time)}${best && best.isNew ? ' · fastest win yet' : best ? ` · fastest ${fmtTime(best.best)}` : ''} · Their style: ${M.doctrine && M.doctrine[1] ? B.DOCTRINES[M.doctrine[1]].name : 'Standard'}`,
         content: table,
         buttons: [
           { label: 'New siege', primary: true, onClick: () => newMatchDialog(false) },
