@@ -271,6 +271,22 @@ await run(
     st = await state();
     check(/^Feeding: 5 rounds a second to guns within 6 cells$/.test(st), `the feeding line should follow the room's own rate: ${JSON.stringify(st)}`);
     await T(() => (window.__brinkhold.B.ROOMS.magazine.feed.rate = 3));
+    // a little short of power (92%): the rounds a second follow it, 3 * 0.92
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 7.36;
+      W.B.ROOMS.magazine.power = 8;
+      W.fast(0.3);
+    });
+    await sleep(250);
+    st = await state();
+    check(/^Feeding: 2\.8 rounds a second to guns within 6 cells$/.test(st), `a magazine at 92% power should say 2.8 rounds a second: ${JSON.stringify(st)}`);
+    await T(() => {
+      const W = window.__brinkhold;
+      W.B.ROOMS.core.gen = 8;
+      W.B.ROOMS.magazine.power = 0;
+      W.fast(0.2);
+    });
     await shot('magazine-feeding');
     await T(() => window.__brinkhold.fast(6));
     await sleep(250);

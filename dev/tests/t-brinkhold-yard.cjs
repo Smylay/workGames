@@ -191,6 +191,22 @@ for (const [what, stop] of [['switched off', (y) => (y.enabled = false)], ['stun
   check(got.cr && !got.cr.vet && got.cr.hp === 150, `a recruit finished at the barracks after a ${what} yard should be an ordinary soldier`);
 }
 {
+  // the recruit is the hand nearest the yard, not the hand nearest the barracks: two hands the same distance from the barracks (4 cells),
+  // one of them a lower id and 9 cells further from the yard
+  const { M, F, g } = hall(5);
+  const bar = built(B.addRoom(F, 'barracks', 9, g)); // cols 9-12
+  const yd = built(B.addRoom(F, 'yard', 0, g)); // cols 0-2
+  run(M, 1);
+  const far = B.addCrew(F, 14, g + 1);
+  const near = B.addCrew(F, 5, g + 1);
+  check(far.id < near.id, 'setup: the far hand should have the lower id');
+  for (let k = 0; k < 3; k++) B.addCrew(F, 14, g + 1); // five hands, so a garrison of one is allowed
+  B.setGarrison(F, 1);
+  run(M, 6);
+  const d = drilling(F);
+  check(d.length === 1 && d[0] === near && d[0].job.room === yd.id, `the recruit should be the hand nearest the yard (${d.length && d[0].id}, near ${near.id}, far ${far.id})`);
+}
+{
   // the yard drills nobody without a barracks to muster at
   const sc = scene({ barracks: false, yards: [0] });
   run(sc.M, 40);

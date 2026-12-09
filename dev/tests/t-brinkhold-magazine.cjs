@@ -275,6 +275,23 @@ function haulsTo(opts) {
   check(!mag.inv.alloy && !mag.inv.water && !mag.inv.food && !mag.inv.ore, 'and nothing else');
 }
 {
+  // it is topped up in loads: nothing is carried for less than a quarter of the shelf (20 shells, 4 missiles), and a load is carried
+  // when that much is gone
+  const run1 = (shells, missiles) => {
+    const { M, F, g, mag } = scene({ shells });
+    mag.inv.missiles = missiles;
+    F.byId.get(F.coreId).inv.shells = 600;
+    F.byId.get(F.coreId).inv.missiles = 100;
+    for (let k = 0; k < 6; k++) B.addCrew(F, 12 + (k % 3), g + 1);
+    run(M, 30);
+    return mag;
+  };
+  const topped = run1(61, 13);
+  check(topped.inv.shells === 61 && topped.inv.missiles === 13, `a magazine 19 shells and 3 missiles short should not be topped up (${topped.inv.shells}, ${topped.inv.missiles})`);
+  const low = run1(60, 12);
+  check(low.inv.shells === 80 && low.inv.missiles === 16, `one 20 shells and 4 missiles short should be filled (${low.inv.shells}, ${low.inv.missiles})`);
+}
+{
   // works touching it pass shells straight in
   const { M, F, g, mag } = scene({ shells: 0 });
   const works = built(B.addRoom(F, 'shellworks', 6, g + 1)); // a 2x1 on the same row, touching
