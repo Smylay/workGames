@@ -210,23 +210,25 @@ const inWard = (sb, cr) => !!(cr.job && cr.job.k === 'rest' && cr.job.room === s
 {
   // a sickbay that stops sends its patient out; when it works again they come back
   for (const how of ['switched off', 'stopped']) {
-    const { M, sb, crew } = ward([[40]]);
+    const { M, F, sb, crew } = ward([[40]]);
     const cr = crew[0];
     run(M, 4);
     check(inWard(sb, cr), `setup (${how}): the patient should be in a cot`);
     if (how === 'switched off') sb.enabled = false;
-    else sb.stun = 6;
+    else sb.stun = 14;
     run(M, 1);
     check(!inWard(sb, cr), `a ${how} Sickbay should send its patient back out`);
+    // (a hand who walks in and straight out again within a step is never seen in a cot, so look at the list they choose from)
+    check(F.tasks.wards.length === 0, `and should not be offered to the next patient (${F.tasks.wards.length} listed)`);
     const h0 = cr.hp;
     let back = 0;
-    run(M, 3, () => {
-      if (inWard(sb, cr)) back++;
+    run(M, 10, () => {
+      if (inWard(sb, cr)) back++; // a hand left idle looks for work every few seconds: ten of them is a few looks
     });
     check(back === 0, `a ${how} Sickbay should not draw its patient back in (${back} steps in a cot)`);
-    check(near((cr.hp - h0) / 3, 0.5, 0.1), `and the patient should mend at the usual half a point a second (${(cr.hp - h0) / 3})`);
+    check(near((cr.hp - h0) / 10, 0.5, 0.05), `and the patient should mend at the usual half a point a second (${(cr.hp - h0) / 10})`);
     if (how === 'switched off') sb.enabled = true;
-    run(M, 6);
+    run(M, 10);
     check(inWard(sb, cr), `once the Sickbay works again the patient should go back (${how})`);
   }
 }
