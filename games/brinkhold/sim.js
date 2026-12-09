@@ -4452,16 +4452,19 @@
       guns: { every: 240, max: 12 },
       raid: { gap: 600 },
       quake: 8,
+      // Ahead of the guns, as soon as the first two stand: the sensor, or the warning it gives is never there when a tremor comes. Putting the
+      // other cheap rooms here as well was tried (E2b) and made the Turtle lose more: it is alloy the guns needed.
+      first: (c) => (c.crew >= 8 && c.cnt('seismic') < 1 && c.ok('seismic') ? 'seismic' : null),
+      // After the guns and the flak: storage, water, the people and the works, and the rest against what the other side has.
       rules: (c) => {
         const { F, foe, cnt, ok, t, crew, warT, net, supply, demand } = c;
         const need = (type, n = 1) => cnt(type) < n && ok(type);
         let theirGuns = 0;
         for (const r of foe.rooms) if (r.built && ROOMS[r.type].cat === 'weapons') theirGuns++;
-        // Early and cheap: a sensor to hear a tremor, storage for the power plant's surplus, a second source of water.
-        if (crew >= 8 && need('seismic')) return 'seismic';
+        // Cheap: storage for the power plant's surplus, a second source of water.
         if (crew >= 10 && cnt('geoplant') && need('battery')) return 'battery';
         if (crew >= 10 && cnt('condenser') && need('reclaimer', crew >= 24 ? 2 : 1)) return 'reclaimer';
-        // The people: a mess hall, a sickbay and, with a Barracks, a drill yard.
+        // The people: a sickbay, a mess hall and, with a Barracks, a drill yard.
         if (crew >= 12 && need('sickbay')) return 'sickbay';
         if (crew >= 14 && need('mess')) return 'mess';
         if (crew >= 16 && cnt('barracks') && need('yard')) return 'yard';
@@ -4604,6 +4607,13 @@
     }
     if (held > room4 * 0.75 && !F.plans.some((p) => p.type === 'depot') && ok('depot')) return 'depot';
     if (!cnt('lab') && (crew >= 10 || M.time > 360) && ok('lab')) return 'lab';
+    // A doctrine may ask for a room ahead of the guns (the first two have come already). A hold short of alloy wants a gun at every
+    // think, so wishes that wait for the guns to be satisfied are never reached until late in the match.
+    const view = (warT) => ({ M, F, foe: M.sides[1 - F.side], cnt, ok, big, t, crew, beds, mouths, warT, net, supply, demand });
+    if (F.ai.doc && F.ai.doc.first) {
+      const w = F.ai.doc.first(view(M.time - M.warAt));
+      if (w) return w;
+    }
     // The war: a gun more every few minutes from just before the ceasefire ends, and their ammunition.
     const warT = M.time - M.warAt;
     let guns = 0;
@@ -4634,7 +4644,7 @@
     if (warT > 0 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // A doctrine's own wishes come after the war and the shells and before the general growth.
     if (F.ai.doc && F.ai.doc.rules) {
-      const w = F.ai.doc.rules({ M, F, foe: M.sides[1 - F.side], cnt, ok, big, t, crew, beds, mouths, warT, net, supply, demand });
+      const w = F.ai.doc.rules(view(warT));
       if (w) return w;
     }
     // Growth.
