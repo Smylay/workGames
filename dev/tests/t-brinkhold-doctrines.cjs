@@ -198,9 +198,14 @@ const built = (r) => {
   check(withHook.includes('vault'), `a doctrine's rules should be asked and its wish heard (${withHook})`);
   check(!wants(null).includes('vault'), 'and the standard AI should never want one');
   check(seen === 'F,M,beds,big,cnt,crew,mouths,net,ok,t,warT', `the rules should be given what the AI judges by (${seen})`);
-  // it comes after the survival rules and before the growth script
+  // it comes after the survival, war and shell rules and exactly where the growth script would start: what the standard AI wants before
+  // that point comes first, and the standard AI's next want is a growth script entry
   const std = wants(null);
   check(withHook[0] === 'foundry' && std[0] === 'foundry', 'survival should still come before any doctrine');
+  const at = withHook.indexOf('vault');
+  check(at > 0 && at < std.length, `the doctrine's wish should come before the standard AI has run out of wishes (${at} of ${std.length})`);
+  check(same(withHook.slice(0, at), std.slice(0, at)), `everything before the wish should be what the standard AI wants first (${withHook.slice(0, at)} against ${std.slice(0, at)})`);
+  check(B.AI_SCRIPT.some(([type]) => type === std[at]), `and the standard AI's next want should be the growth script's (${std[at]})`);
   check(wants({ rules: () => null }).join() === std.join(), 'a hook with no wish should change nothing');
   check(wants({}).join() === std.join(), 'and a doctrine with no hook should change nothing');
 }
