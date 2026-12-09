@@ -4140,8 +4140,8 @@
     }
     // A blimp has been over: soldiers to meet the next, so a Barracks comes before the rest of the growth.
     if (F.stats.raided > 0 && !cnt('barracks') && !F.plans.some((p) => p.type === 'barracks') && ok('barracks')) return 'barracks';
-    // ...and sentry guns on the floor to back them: one after the first blimp, two after the second.
-    if (F.stats.raided > 0 && cnt('barracks') && cnt('sentry') < Math.min(2, F.stats.raided) && ok('sentry')) return 'sentry';
+    // ...and sentry guns on the floor to back them, Barracks or not: one after the first blimp, two after the second.
+    if (F.stats.raided > 0 && cnt('sentry') < Math.min(2, F.stats.raided) && ok('sentry')) return 'sentry';
     // Hands before rooms: a room nobody can work is alloy wasted.
     if (beds - mouths <= 1 && crew < crewWant && beds < 72 && ok('quarters')) return big('barracks', 160) ? 'barracks' : 'quarters';
     const oreIn = cnt('mine') * 0.42 * inc + cnt('grapple') * 0.08 * inc;
