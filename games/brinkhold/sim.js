@@ -1055,7 +1055,7 @@
   }
   /** The first working Training Yard (built, switched on and powered), or null. Recruits drill there, and finish as veterans. */
   function yardFor(F) {
-    for (const room of F.rooms) if (room.enabled && room.eff > 0 && ROOMS[room.type].yard && room.stands && room.stands.length) return room; // an unbuilt room has no power ratio and no stands
+    for (const room of F.rooms) if (room.built && room.enabled && room.eff > 0 && ROOMS[room.type].yard && room.stands && room.stands.length) return room;
     return null;
   }
   const freeIn = (room, k) => Math.max(0, (room.inv[k] || 0) - ((room.res && room.res[k]) || 0));
