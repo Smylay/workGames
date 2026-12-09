@@ -162,6 +162,20 @@ function armed(M, F, n) {
   check(D.stats.died > 0 || core.hp < 5000, 'raiders in an undefended hold should do harm once they are in');
 }
 
+// ---- a veteran (D2b) goes aboard with the health they have and lands as a raider of that much: 190, where a plain soldier lands with 150
+{
+  const { M, A, D } = duel({ a: 2 });
+  const [vet, plain] = A.crew.filter((c) => c.sol);
+  vet.vet = 1;
+  vet.hp = 190;
+  const blimp = B.launchBlimp(M, A, 2);
+  check(blimp && blimp.cargo.slice().sort((x, y) => x - y).join() === '150,190', `a veteran and a plain soldier should board with 190 and 150 (${blimp && blimp.cargo})`);
+  check(plain.hp === 150, 'setup: the other soldier should be a plain 150');
+  check(untilLanded(M, D, 2), 'setup: both should land');
+  const landed = D.raid.map((r) => `${r.hp}/${r.mx}`).sort().join();
+  check(landed === '150/150,190/190', `a veteran should land as a raider of 190 (hp/max: ${landed})`);
+}
+
 // ---- landing right over the core: the dig never strikes the room under it; the garrison meets them as they come down
 {
   const { M, A, D } = duel({ d: 5 });

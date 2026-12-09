@@ -53,7 +53,7 @@ WorkGames.registerGame('brinkhold', {
       incendiary: '#ff8a3a', emp: '#6ff3ff', arc: '#b99cff', heavyflak: '#ffd23a', pointdef: '#9affb0', reactiveplate: '#ffb347', shieldproj: '#6fd8ff',
       beacon: '#ff6a8a', sentry: '#ffa05a', mesh: '#8fb8dc',
       battery: '#f2ee6a', reclaimer: '#38d6b8', refinery: '#ff8ae6', mess: '#ff9a6a', assembly: '#c7e05a',
-      sickbay: '#f4f8ff', drone: '#9d7aff',
+      sickbay: '#f4f8ff', drone: '#9d7aff', yard: '#b8ff6a', magazine: '#ffb84a',
     };
     const CATS = [
       { id: 'structure', name: 'Structure' },
@@ -1688,6 +1688,69 @@ WorkGames.registerGame('brinkhold', {
           lamp(t, x + w - 10, y + hh - 6, acc, lit);
           break;
         }
+        case 'yard': {
+          shellInside(t, x, y, w, hh);
+          // a drill ground: veteran chevrons on the back wall, painted marks on the floor and two dummies that sway while it is working
+          for (let k = 0; k < 3; k++) {
+            const cx = x + w / 2 + (k - 1) * 26;
+            t.fillStyle = hexA(acc, 0.25 + 0.65 * lit);
+            t.beginPath();
+            t.moveTo(cx - 9, y + 20);
+            t.lineTo(cx, y + 11);
+            t.lineTo(cx + 9, y + 20);
+            t.lineTo(cx + 9, y + 25);
+            t.lineTo(cx, y + 16);
+            t.lineTo(cx - 9, y + 25);
+            t.closePath();
+            t.fill();
+          }
+          t.fillStyle = '#3a414c';
+          t.fillRect(x + 6, y + hh - 9, w - 12, 3);
+          t.fillStyle = hexA(acc, 0.2 + 0.5 * lit);
+          for (let k = 0; k < 7; k++) t.fillRect(x + 12 + k * ((w - 36) / 6), y + hh - 8, 9, 1);
+          for (let k = 0; k < 2; k++) {
+            const dx = x + w * (0.25 + 0.5 * k);
+            const sway = Math.sin(time * 3 + k * 2) * 3 * lit;
+            t.fillStyle = '#5a626e';
+            t.fillRect(dx - 1.5, y + hh - 34, 3, 26);
+            t.fillStyle = '#a89870';
+            t.beginPath();
+            t.ellipse(dx + sway, y + hh - 38, 8, 11, 0, 0, Math.PI * 2);
+            t.fill();
+            t.strokeStyle = hexA(acc, 0.35 + 0.55 * lit);
+            t.lineWidth = 1.5;
+            t.beginPath();
+            t.arc(dx + sway, y + hh - 39, 4, 0, Math.PI * 2);
+            t.stroke();
+          }
+          lamp(t, x + 10, y + hh - 14, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 14, acc, lit);
+          break;
+        }
+        case 'magazine': {
+          shellInside(t, x, y, w, hh);
+          // racked rounds on the back wall and a feed belt along the floor whose links crawl while it is loading a gun
+          const rounds = 7;
+          for (let k = 0; k < rounds; k++) {
+            const sx = x + 10 + k * ((w - 26) / (rounds - 1));
+            const missile = k % 3 === 2;
+            t.fillStyle = missile ? '#c9d0da' : '#b68a34';
+            t.fillRect(sx, y + 12, 6, hh - 32);
+            t.fillStyle = missile ? '#ff5a7a' : '#3a3f48';
+            t.fillRect(sx, y + 8, 6, 5);
+          }
+          t.fillStyle = '#242830';
+          t.fillRect(x + 6, y + hh - 13, w - 12, 6);
+          for (let q = 0; q < 8; q++) {
+            const bx = x + 8 + ((q * ((w - 22) / 8) + time * 55 * o.feed) % (w - 22));
+            t.fillStyle = hexA(acc, 0.25 + 0.6 * o.feed * lit);
+            t.fillRect(bx, y + hh - 12, 7, 4);
+          }
+          glow(t, x + w - 12, y + hh - 10, 12, acc, 0.35 * o.feed * lit);
+          lamp(t, x + 10, y + hh - 4, '#ffb547', lit);
+          lamp(t, x + w - 10, y + hh - 4, acc, lit);
+          break;
+        }
         case 'vault': {
           t.fillStyle = '#2b3037';
           rr(t, x + 1, y + 1, w - 2, hh - 2, 4);
@@ -2573,6 +2636,7 @@ WorkGames.registerGame('brinkhold', {
         loaded: s.shot === 'missile' && room.timer >= s.reload - 0.01,
         hook: room.type === 'grapple' ? hookOf(F, room) : null,
         mend: room.mend > 0 ? 1 : 0,
+        feed: room.feed > 0 ? 1 : 0,
       };
       if (building) g.globalAlpha = 0.4;
       art(g, room.type, x, y, w, hh, o);
@@ -3718,6 +3782,16 @@ WorkGames.registerGame('brinkhold', {
         if (room.mendWhy === 'alloy') return { text: 'Short of alloy: the stores cannot pay for repairs', lvl: 'warn' };
         return { text: `Nothing to mend within ${s.drone.range} cells`, lvl: 'ok' };
       }
+      if (s.yard) {
+        if (!B.barracksFor(F)) return { text: 'No working Barracks: nobody is drilled until one stands', lvl: 'warn' };
+        return { text: `Working: recruits drill in ${Math.round(B.DRILL_TIME / (1 + (s.yard.rate - 1) * room.eff))} s, not ${B.DRILL_TIME}, and finish as veterans of ${B.SOLDIER_HP + B.VET_HP}`, lvl: 'ok' };
+      }
+      if (s.feed) {
+        if (room.feedWhy === 'none') return { text: `No gun within ${s.feed.range} cells to feed`, lvl: 'warn' };
+        if (room.feedWhy === 'empty') return { text: 'Empty: haulers will stock it, and the guns wait on them', lvl: 'warn' };
+        if (room.feed > 0) return { text: `Feeding: ${fmt1(s.feed.rate * room.eff)} rounds a second to guns within ${s.feed.range} cells`, lvl: 'ok' };
+        return { text: `Ready: every gun within ${s.feed.range} cells is full`, lvl: 'ok' };
+      }
       if (s.decoy) {
         const w = B.targetWeight(F, room, 3);
         const seen = F.stats.beaconsLost || 0;
@@ -3774,6 +3848,8 @@ WorkGames.registerGame('brinkhold', {
       if (s.battery) parts.push(`stores ${s.battery.cap} power, ${s.battery.rate} a second in or out; banks share one pool`);
       if (s.ward) parts.push(`${s.ward.beds} cots, no crew: crew hurt below ${Math.round(B.WARD_BELOW * 100)}% mend ${fmt1(s.ward.rate + 0.5)} HP a second, not 0.5, until well; not in a raid`);
       if (s.drone) parts.push(`mends the most damaged room within ${s.drone.range} cells, ${s.drone.rate} HP a second (a crew member does ${B.REPAIR_RATE}) for ${Math.round(1 / B.REPAIR_COST)} HP to the alloy; leaves rooms a crew member is mending`);
+      if (s.yard) parts.push(`no crew: recruits drill ${s.yard.rate}x as fast while it is powered and finish as veterans with ${B.VET_HP} more health; needs a working Barracks; yards do not stack`);
+      if (s.feed) parts.push(`holds ${s.feed.cap.shells} shells and ${s.feed.cap.missiles} missiles; loads guns within ${s.feed.range} cells ${s.feed.rate} rounds a second with no hauling`);
       if (s.depthGain) parts.push(`+${Math.round(s.depthGain * 100)}% for every row below the lip`);
       if (s.mess) parts.push(`new hands arrive ${Math.round(s.mess.arrive * 100)}% faster; halls do not stack`);
       if (s.assembly) parts.push(`every build goes up ${Math.round(s.assembly.build * 100)}% faster; lines do not stack`);
@@ -4028,6 +4104,14 @@ WorkGames.registerGame('brinkhold', {
         return o ? `${ROOMS[o.type].name} (${Math.round((o.hp / ROOMS[o.type].hp) * 100)}%)` : room.mendWhy === 'alloy' ? 'Short of alloy' : 'Nothing in reach';
       })));
       if (s.ward) parts.push(row('Patients', liveText(() => `${room.sleepers || 0} of ${s.ward.beds} cots`)));
+      if (s.yard) parts.push(row('Drill', liveText(() => `${Math.round(B.DRILL_TIME / (1 + (s.yard.rate - 1) * room.eff))} s a recruit (barracks ${B.DRILL_TIME} s)`)));
+      if (s.feed) {
+        parts.push(row('Shelf', liveText(() => `${Math.floor(room.inv.shells || 0)} of ${s.feed.cap.shells} shells, ${Math.floor(room.inv.missiles || 0)} of ${s.feed.cap.missiles} missiles`)));
+        parts.push(row('In reach', liveText(() => {
+          const n = F.rooms.filter((o) => o.built && ROOMS[o.type].mag && B.roomDist(room, o) <= s.feed.range).length;
+          return `${n} ${n === 1 ? 'gun' : 'guns'}`;
+        })));
+      }
       if (ROOMS[room.type].intercept) parts.push(row('Shot down', liveText(() => `${F.stats.intercepts} by all flak`)));
       if (s.decoy) parts.push(row('Enemy pull', liveText(() => `${B.targetWeight(F, room, 3)} (a gun is 8 to 15; ${F.stats.beaconsLost || 0} shot down)`)));
       if (s.battery) parts.push(row('Pool', liveText(() => `${Math.round(F.power.stored)} of ${F.power.cap} stored${Math.abs(F.power.flow) > 0.05 ? `, ${F.power.flow > 0 ? '+' : '−'}${fmt1(Math.abs(F.power.flow))}/s` : ''}`)));
