@@ -161,53 +161,68 @@ await run(
         W.fast(0);
       }, [ids.sentry, dx, dy]);
       await sleep(700); // the barrel eases round in real time even while the sim is paused
-      const q = await T((id) => {
+      return T((id) => {
         const W = window.__brinkhold;
         const room = W.M.sides[0].byId.get(id);
-        return { ...W.cellScreen(0, room.c, room.r), ft: room._ft, fx: room._fx, fy: room._fy, time: W.M.time };
+        return { ft: room._ft, fx: room._fx, fy: room._fy, time: W.M.time, ang: room._ang };
       }, ids.sentry);
-      const clip = { x: Math.max(0, q.x - 60), y: Math.max(0, q.y - 60), width: 160, height: 120 };
-      return { q, png: await page.screenshot({ clip }) };
     };
     const left = await aim(-260, 40);
     st = await page.locator('.bh-state').first().innerText();
     check(/^Firing on a raider$/.test(st), `a sentry that just fired should say so: ${JSON.stringify(st)}`);
-    check(left.q.ft === left.q.time && left.q.fx !== undefined, 'the shot should be noted on the room (when and where)');
+    check(left.ft === left.time && left.fx !== undefined, 'the shot should be noted on the room (when and where)');
     await shot('sentry-left');
     const right = await aim(260, 40);
     const up = await aim(30, -240);
-    check(!left.png.equals(right.png), 'the barrel should swing from one raider to another side of it');
-    check(!right.png.equals(up.png), 'and again to one overhead');
+    // the barrel turns onto each raider: the angle from the gun to the shot, in the hold's own frame
+    for (const [name, got, dx, dy] of [['to the left', left, -260, 40], ['to the right', right, 260, 40], ['overhead', up, 30, -240]]) {
+      const want = Math.atan2(dy, dx);
+      check(Math.abs(got.ang - want) < 0.15, `the barrel should swing onto a raider ${name} (${got.ang.toFixed(2)} against ${want.toFixed(2)})`);
+    }
     await shot('sentry-up');
     await page.keyboard.press('Escape');
 
     // ---- the mesh: a state line, and the zone it covers is drawn only while it is selected
-    await T((id) => {
+    const view = () => T((id) => {
       const W = window.__brinkhold;
       const room = W.M.sides[0].byId.get(id);
       const p = W.B.roomCentre(W.M.sides[0], room);
       W.look(p.x, p.y, 0.9);
       W.setPaused(true);
     }, ids.mesh);
+    // `n` cells of the row the mesh is on, starting `from` cells west of it (the zone reaches 3 cells out); each is clear of the room and of the selection box round it
+    const strip = async (from, n) => {
+      const q = await T(([id, from]) => {
+        const W = window.__brinkhold;
+        const room = W.M.sides[0].byId.get(id);
+        const a = W.cellScreen(0, room.c - from, room.r);
+        const b = W.cellScreen(0, room.c - from + 1, room.r);
+        return { a, step: b.x - a.x };
+      }, [ids.mesh, from]);
+      return page.screenshot({ clip: { x: q.a.x - q.step / 2 + 3, y: q.a.y - q.step / 2 + 3, width: q.step * n - 6, height: q.step - 6 } });
+    };
+    await view();
     await sleep(300);
-    const off = await page.screenshot();
+    const edge = [[3, 1], [2, 2]]; // inside the zone: its outermost cell, then the two beside the room
+    const out = [4, 1]; // one past the zone
+    const off = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
+    await sleep(300);
+    const still = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
+    check(off.every((p, k) => p.equals(still[k])), 'setup: the strips beside the mesh should be still when nothing changes');
     await select('mesh');
-    await T((id) => {
-      const W = window.__brinkhold;
-      const room = W.M.sides[0].byId.get(id);
-      const p = W.B.roomCentre(W.M.sides[0], room);
-      W.look(p.x, p.y, 0.9);
-    }, ids.mesh);
+    await view();
     await sleep(300);
     st = await page.locator('.bh-state').first().innerText();
     check(/^Laid: raiders dig at 30% speed within 3 cells$/.test(st), `a laid mesh should say what it does: ${JSON.stringify(st)}`);
-    const on = await page.screenshot();
-    check(!off.equals(on), 'a selected mesh should draw the zone it covers');
+    const on = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
+    check(!off[0].equals(on[0]), "a selected mesh should tint the cells it reaches, out to the third");
+    check(!off[1].equals(on[1]), 'including the ones beside it');
+    check(off[2].equals(on[2]), 'but not the one past that');
     await shot('mesh-zone');
     await page.keyboard.press('Escape');
-    await sleep(250);
-    const gone = await page.screenshot();
-    check(!on.equals(gone), 'and drop it again when the mesh is deselected');
+    await sleep(300);
+    const gone = await Promise.all([...edge, out].map(([f, n]) => strip(f, n)));
+    check(off.every((p, k) => p.equals(gone[k])), 'and put them back when the mesh is deselected');
   },
   { query: '?debug', viewport: { width: 1280, height: 760 } },
 );
