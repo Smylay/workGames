@@ -179,6 +179,39 @@ await run(
     const state = async () => (await page.locator('.bh-state').first().innerText()).trim();
     const panelText = async () => await page.locator('.bh-panel').first().innerText();
 
+    // pixels of a room's accent colour: how bright its picture is (amber for the belt, lime for the chevrons)
+    const accent = async (id, kind) => {
+      const q = await T((id) => {
+        const W = window.__brinkhold;
+        const room = W.M.sides[0].byId.get(id);
+        const a = W.cellScreen(0, room.c, room.r);
+        const z = W.cellScreen(0, room.c + room.w - 1, room.r + room.h - 1);
+        const n = W.cellScreen(0, room.c + 1, room.r);
+        return { a, z, step: n.x - a.x };
+      }, id);
+      const buf = await page.screenshot({ clip: { x: q.a.x - q.step / 2 + 8, y: q.a.y - q.step / 2 + 8, width: q.z.x - q.a.x + q.step - 16, height: q.z.y - q.a.y + q.step - 16 } });
+      return T(async ([b64, kind]) => {
+        const im = await new Promise((res) => {
+          const i = new Image();
+          i.onload = () => res(i);
+          i.src = `data:image/png;base64,${b64}`;
+        });
+        const c = document.createElement('canvas');
+        c.width = im.width;
+        c.height = im.height;
+        const g = c.getContext('2d');
+        g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, im.width, im.height).data;
+        let n = 0;
+        for (let k = 0; k < d.length; k += 4) {
+          const amber = d[k] > 215 && d[k + 1] > 150 && d[k + 1] < 215 && d[k + 2] < 130;
+          const lime = d[k] > 130 && d[k] < 215 && d[k + 1] > 215 && d[k + 2] < 160;
+          if (kind === 'lime' ? lime : amber) n++;
+        }
+        return n;
+      }, [buf.toString('base64'), kind]);
+    };
+
     // ---- the yard: how fast it drills, following its rate and its power, and no barracks
     await select('yard');
     await T(() => window.__brinkhold.fast(0.3));
@@ -191,36 +224,42 @@ await run(
       const W = window.__brinkhold;
       W.B.ROOMS.yard.yard.rate = 3;
       W.B.VET_HP = 50;
+      W.B.SOLDIER_HP = 160;
       W.fast(0.2);
     });
     await sleep(250);
     st = await state();
-    check(/^Working: recruits drill in 10 s, not 30, and finish as veterans of 200$/.test(st), `the yard line should follow the room's own rate and the veterans' bonus: ${JSON.stringify(st)}`);
+    check(/^Working: recruits drill in 10 s, not 30, and finish as veterans of 210$/.test(st), `the yard line should follow the room's own rate and the health numbers: ${JSON.stringify(st)}`);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.yard.yard.rate = 2;
       W.B.VET_HP = 40;
+      W.B.SOLDIER_HP = 150;
       W.fast(0.2);
     });
-    // a little short of power (92%: the generic "short" line shows below 90%): the drill time follows it, 30 / (1 + 0.92)
+    // a little short of power (92%: the generic "short" line shows below 90%): the drill time follows it, 30 / (1 + 0.92) = 15.6.
+    // The page's drill time is raised to 300 for the check, so that 300 / 1.92 = 156 cannot be mistaken for 300 / (2 * 0.92) = 163.
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.core.gen = 7.36;
       W.B.ROOMS.yard.power = 8;
+      W.B.DRILL_TIME = 300;
       W.fast(0.3);
     });
     await sleep(250);
     st = await state();
-    check(/^Working: recruits drill in 16 s, not 30, /.test(st), `a yard at 92% power should say 16 s: ${JSON.stringify(st)}`);
+    check(/^Working: recruits drill in 156 s, not 300, /.test(st), `a yard at 92% power should say 156 s of a 300 s drill: ${JSON.stringify(st)}`);
     panel = await panelText();
-    check(/Drill\s+16 s a recruit \(barracks 30 s\)/.test(panel), `and so should the panel: ${JSON.stringify(panel)}`);
+    check(/Drill\s+156 s a recruit \(barracks 300 s\)/.test(panel), `and so should the panel: ${JSON.stringify(panel)}`);
     await T(() => {
       const W = window.__brinkhold;
       W.B.ROOMS.core.gen = 8;
       W.B.ROOMS.yard.power = 0;
+      W.B.DRILL_TIME = 30;
       W.fast(0.3);
     });
     await shot('yard-working');
+    const chevronsOn = await accent(ids.yard, 'lime');
     await T((id) => {
       const W = window.__brinkhold;
       W.M.sides[0].byId.get(id).enabled = false;
@@ -242,6 +281,8 @@ await run(
     await sleep(250);
     st = await state();
     check(/^Switched off$/.test(st), `a switched-off yard should say so: ${JSON.stringify(st)}`);
+    const chevronsOff = await accent(ids.yard, 'lime');
+    check(chevronsOn > chevronsOff + 15, `a working yard's chevrons should be brighter than a switched-off one's (${chevronsOn} lime pixels, off ${chevronsOff})`);
     await T((id) => {
       const W = window.__brinkhold;
       W.M.sides[0].byId.get(id).enabled = true;
@@ -342,40 +383,12 @@ await run(
     await sleep(250);
     st = await state();
     check(/^Empty: haulers will stock it, and the guns wait on them$/.test(st), `a bare shelf with a gun to feed should say so: ${JSON.stringify(st)}`);
-    // the belt picture: links crawl and brighten while it feeds
-    const accent = async () => {
-      const q = await T((id) => {
-        const W = window.__brinkhold;
-        const room = W.M.sides[0].byId.get(id);
-        const a = W.cellScreen(0, room.c, room.r);
-        const z = W.cellScreen(0, room.c + room.w - 1, room.r + room.h - 1);
-        const n = W.cellScreen(0, room.c + 1, room.r);
-        return { a, z, step: n.x - a.x };
-      }, ids.magazine);
-      const buf = await page.screenshot({ clip: { x: q.a.x - q.step / 2 + 8, y: q.a.y - q.step / 2 + 8, width: q.z.x - q.a.x + q.step - 16, height: q.z.y - q.a.y + q.step - 16 } });
-      return T(async (b64) => {
-        const im = await new Promise((res) => {
-          const i = new Image();
-          i.onload = () => res(i);
-          i.src = `data:image/png;base64,${b64}`;
-        });
-        const c = document.createElement('canvas');
-        c.width = im.width;
-        c.height = im.height;
-        const g = c.getContext('2d');
-        g.drawImage(im, 0, 0);
-        const d = g.getImageData(0, 0, im.width, im.height).data;
-        let n = 0;
-        for (let k = 0; k < d.length; k += 4) if (d[k] > 215 && d[k + 1] > 150 && d[k + 1] < 215 && d[k + 2] < 130) n++;
-        return n;
-      }, buf.toString('base64'));
-    };
     await T((id) => (window.__brinkhold.M.sides[0].byId.get(id).feed = 0), ids.magazine);
     await sleep(200);
-    const idle = await accent();
+    const idle = await accent(ids.magazine, 'amber');
     await T((id) => (window.__brinkhold.M.sides[0].byId.get(id).feed = 0.6), ids.magazine);
     await sleep(200);
-    const feeding = await accent();
+    const feeding = await accent(ids.magazine, 'amber');
     check(feeding > idle + 20, `a magazine's belt should glow while it feeds (${feeding} amber pixels, idle ${idle})`);
     await T((id) => (window.__brinkhold.M.sides[0].byId.get(id).feed = 0), ids.magazine);
     // nothing in reach: both guns are gone

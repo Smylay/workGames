@@ -193,6 +193,17 @@ function near(a, b, tol) {
   run(sc.M, 3);
   check(drilling(sc.F).length === 1 && drilling(sc.F)[0].job.room === sc.barracks.id, 'a switched-off yard should not take recruits');
 }
+{
+  // the barracks's own drill stops when the barracks is switched off (the yard path is covered by the loop below)
+  const sc = scene();
+  run(sc.M, 10);
+  check(drilling(sc.F).length === 1 && drilling(sc.F)[0].job.t > 5, `setup: the recruit should be well into the barracks drill (${drilling(sc.F).length && drilling(sc.F)[0].job.t})`);
+  sc.barracks.enabled = false;
+  run(sc.M, 1);
+  check(drilling(sc.F).length === 0, 'a barracks switched off mid-drill should send the recruit back to work');
+  const none = untilSoldier(sc, 40);
+  check(none.t < 0, 'and nobody should finish drilling at a barracks that is off');
+}
 for (const [what, stop] of [['switched off', (y) => (y.enabled = false)], ['stunned', (y) => (y.stun = 99)]]) {
   const sc = scene({ yards: [0] });
   run(sc.M, 14);
