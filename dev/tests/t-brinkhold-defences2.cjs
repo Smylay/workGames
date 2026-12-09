@@ -181,10 +181,11 @@ const pin = (rd, room) => {
     if (opts.mode) rd.mode = opts.mode;
     let shots = 0;
     let killedAt = null;
+    const t0 = M.time;
     run(M, opts.secs || 8, (m) => {
       F.crew = [];
       for (const e of m.events) if (e.t === 'sentry') shots++;
-      if (!F.raid.includes(rd) && killedAt == null) killedAt = m.time;
+      if (!F.raid.includes(rd) && killedAt == null) killedAt = m.time - t0;
       if (F.raid.includes(rd)) {
         if (opts.mode === 'dig') rd.cool = 1e6;
         else pin(rd, depot);
@@ -201,8 +202,8 @@ const pin = (rd, room) => {
   // reach is by walking, not through the rock
   const far = fight({ name: 'far', depotAt: 1, secs: 6 });
   check(far.alive && far.shots === 0 && far.hp === 100, `a raider more than six steps along the hall should be left alone (${far.shots} shots)`);
-  const above = fight({ name: 'clifftop', cell: idx(11, SKY - 1), secs: 6, mode: 'dig' });
-  check(above.shots === 0, `a raider on the clifftop is five cells away through rock but far along the ladder: it should not be shot (${above.shots})`);
+  const above = fight({ name: 'clifftop', cell: idx(11, SKY - 1), secs: 2 });
+  check(above.shots === 0 && above.alive, `a raider on the clifftop is five cells off through rock but ten steps along the ladder: it should not be shot (${above.shots})`);
   // a raider still digging in is not one it can reach
   const digging = fight({ name: 'digging', mode: 'dig', secs: 6 });
   check(digging.shots === 0 && digging.alive, `a raider in dig mode should not be shot, even in the hall (${digging.shots})`);
@@ -221,7 +222,19 @@ const pin = (rd, room) => {
   });
   check(dark.shots <= 1, `a sentry with no power should all but stop (${dark.shots})`);
 
-  // it fires on the weakest, then the nearest, and counts as a defender for the AI
+  // short of power it fires at the power it has: four more sentries (stand-less, on the hall's top row) take the hold to 15 against 8
+  const full = fight({ name: 'full power', secs: 16 });
+  const weak = fight({
+    name: 'short of power',
+    secs: 16,
+    tweak: (s, F, M) => {
+      for (const c of [0, 2, 4, 6]) built(B.addRoom(F, 'sentry', c, F.gal0));
+    },
+  });
+  check(full.killedAt != null && weak.killedAt != null, `setup: both should kill the raider inside sixteen seconds (${full.killedAt}, ${weak.killedAt})`);
+  check(weak.killedAt > full.killedAt * 1.5, `a sentry at about half power should take about twice as long (${full.killedAt && full.killedAt.toFixed(1)} s against ${weak.killedAt && weak.killedAt.toFixed(1)} s)`);
+
+  // it counts as a defender for the AI
   const M = B.createMatch({ seed: 3, diff: 'normal', ai: [] });
   const F = M.sides[0];
   const s1 = built(B.addRoom(F, 'sentry', 9, F.gal0 + 1));
