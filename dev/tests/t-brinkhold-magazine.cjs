@@ -4,7 +4,7 @@
 //   to footprint, the longer gap) a whole round at a time at 3 rounds a second scaled by power, the emptiest gun first (lowest id on a
 //   tie). A gun with a stocked magazine in reach stops asking for hauling, and asks again when the shelf is empty or the magazine
 //   stops. Haulers never take a round out of it, so it feeds nothing out of reach. Works touching it pass shells in.
-// Player-only: the AI does not research Ammunition Stores and no AI list builds a magazine. Each rule has a check that fails with it taken out.
+// The standard AI does not research Ammunition Stores and none of its lists builds a magazine. Each rule has a check that fails with it taken out.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
 

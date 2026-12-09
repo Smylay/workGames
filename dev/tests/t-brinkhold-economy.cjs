@@ -104,7 +104,7 @@ function consumers(F, n) {
   for (const type of Object.keys(NEW)) {
     check(B.BUILDABLE.includes(type) && B.ORDER.includes(type), `${type} should be on the build palette`);
   }
-  // All five rooms are player-only for now, so the AI never researches their nodes: it would pay for rooms it never builds.
+  // The standard AI builds none of the five rooms, so it never researches their nodes: it would pay for rooms it never builds.
   for (const node of ['batteries', 'aquifers', 'messhalls', 'assembly']) {
     check(!B.AI_TECH.includes(node), `the AI should not research ${node}: it has no rule that builds it`);
   }

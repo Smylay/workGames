@@ -647,7 +647,7 @@ function flakRun(type, secs, feed, opts) {
   B.addRoom(S, 'flak', S.face[6] - 1, B.SKY + 6);
   for (const r of S.rooms) r.build = 0, r.built = true;
   check(B.blimpFlak(S) === 2, `heavy flak and flak count against a blimp raid, point defence does not (${B.blimpFlak(S)})`);
-  // The AI's build lists never name the plate or the projector: both are player-only until the AI has a turtle doctrine.
+  // The standard AI's build lists never name the plate or the projector (only the Turtle doctrine builds a projector, and nothing builds a plate).
   const named = new Set([...B.AI_SCRIPT.map((e) => e[0]), ...B.AI_LATE]);
   check(!named.has('reactiveplate') && !named.has('shieldproj'), 'the AI should not build a reactive plate or a projector');
   // And it never pays research for them: the two nodes are out of its list, while the two flak nodes it does use are in.
@@ -795,7 +795,7 @@ function flakRun(type, secs, feed, opts) {
     const one = hold(seed, ['missile']);
     check(!one.pointdef, `facing one rocket gun it should not (seed ${seed}: ${one.pointdef || 0})`);
     check(!air.heavyflak, 'and no heavy flak against rockets');
-    check(!air.reactiveplate && !air.shieldproj, 'the AI armours rock, not plates or fields: it should never build a reactive plate or a projector (player only)');
+    check(!air.reactiveplate && !air.shieldproj, 'the AI armours rock, not plates or fields: the standard AI should never build a reactive plate or a projector');
   }
   const noTech = hold(7, ['missile', 'emp'], (S) => { delete S.tech.pointguns; });
   check(!noTech.pointdef, `without Point Guns researched the AI should not build point defence (${noTech.pointdef || 0})`);

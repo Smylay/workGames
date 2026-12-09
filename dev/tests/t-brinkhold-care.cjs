@@ -6,7 +6,7 @@
 //   Drone Bay: crewless, powered. Mends the most damaged room (lowest share of its health, lowest id on a tie) within six cells
 //     (Chebyshev, footprint to footprint) at 5 HP a second scaled by power, paying a 25th of an alloy an HP from the stores.
 //     Leaves a room a crew member has claimed to mend. Idles with no alloy. Never touches rock, beams or ladders.
-// Both are player-only: no node is on the AI's list and no AI list builds them. Each has a check that fails with its rule taken out.
+// The standard AI builds neither (the Turtle does: t-brinkhold-doctrines): no node is on its list and none of its build lists names them. Each has a check that fails with its rule taken out.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
 

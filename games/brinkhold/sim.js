@@ -4148,9 +4148,9 @@
   }
 
   /** Prop up cracking ceilings and rock that can't safely be dug yet. */
-  function aiShore(M, F) {
+  function aiShore(M, F, limit = 3) {
     let n = 0;
-    for (let i = 0; i < N && n < 3; i++) {
+    for (let i = 0; i < N && n < limit; i++) {
       const weak = F.weak[i] && F.kind[i] === OPEN;
       if (!weak && !(F.unsafe && F.unsafe[i])) continue;
       const c = colOf(i);
@@ -4264,6 +4264,10 @@
     }
     if (s.mount === 'clad') return null;
     const core = F.byId.get(F.coreId);
+    // Wire goes under the column a raider would dig down, in the hall its first strikes break into.
+    const meshSite = type === 'mesh' ? raidSite(F) : null;
+    let meshTop = SKY;
+    if (meshSite) while (meshTop < GH && isRockK(F.kind[idx(meshSite.c, meshTop)])) meshTop++;
     for (let k = 0; k < F.gals; k++) {
       if (!gl[k].open) continue;
       const g = galRow(F, k);
@@ -4285,6 +4289,10 @@
           score -= v * 4;
         }
         if (s.beds || s.store) score -= k * 0.6;
+        if (meshSite) {
+          const d = c > meshSite.c ? c - meshSite.c : meshSite.c > c + s.w - 1 ? meshSite.c - (c + s.w - 1) : 0;
+          score = Math.max(0, d - 2) * 3 + Math.max(0, r - meshTop - 2) * 3 + k * 0.1;
+        }
         // Next to the rooms it trades with, so goods pass through the wall instead of being carried.
         const likes = LIKES[type];
         if (likes) {
@@ -4401,7 +4409,7 @@
   const AI_LATE = ['reinf', 'quarters', 'plateCore', 'flak', 'reinf', 'depot'];
   /** What the AI researches, in order: the first 600 points are the nodes it wanted first when research was a single tier. */
   const AI_TECH_FIRST = ['bracing', 'geoplants', 'drill', 'smelting', 'armoury', 'howitzers', 'flaktech', 'airships', 'missilery', 'guidance', 'institute', 'hydroponics', 'siege', 'reactors', 'ionics', 'fogcomb', 'strongroom', 'bulkheads', 'twinguns', 'mortars', 'bunkerbusters', 'clusters', 'railguns', 'incendiaries', 'emps', 'arcs', 'flakbatteries', 'pointguns', 'sentries'];
-  /** Nodes whose rooms the AI never builds (the plate, the projector, the beacon and the mesh are player-only until the turtle doctrine), so it never pays research for them. */
+  /** Nodes whose rooms the standard AI never builds, so it never pays research for them. The Turtle builds all but the Reactive Plate (the AI cannot place a plate) and puts these nodes in its own research order. */
   const AI_PLAYER_ONLY_TECH = ['reactivearmour', 'shields', 'decoys', 'antidig', 'batteries', 'aquifers', 'refining', 'messhalls', 'assembly', 'medicine', 'drones', 'veterans', 'magazines', 'seismics'];
   const AI_TECH = AI_TECH_FIRST.concat(TECH_IDS.filter((id) => !AI_TECH_FIRST.includes(id))).filter((id) => !AI_PLAYER_ONLY_TECH.includes(id));
   // ---- doctrines: a hold's AI can play a style. The standard AI above is the default; a doctrine only overlays it.
@@ -4437,9 +4445,47 @@
         return null;
       },
     },
+    turtle: {
+      name: 'Turtle',
+      text: 'Digs in: props ceilings the moment a Seismic Sensor feels a tremor, and builds the support and defence rooms the others skip, with fewer guns.',
+      order: orderFrom(['bracing', 'bulkheads', 'geoplants', 'seismics', 'drill', 'smelting', 'batteries', 'fogcomb', 'aquifers', 'flaktech', 'decoys', 'antidig', 'messhalls', 'hydroponics', 'medicine', 'veterans', 'armoury', 'magazines', 'drones', 'assembly', 'refining', 'reactors', 'shields']),
+      guns: { every: 240, max: 12 },
+      raid: { gap: 600 },
+      quake: 8,
+      // Ahead of the guns, as soon as the first two stand: the sensor, or the warning it gives is never there when a tremor comes. Putting the
+      // other cheap rooms here as well was tried (E2b) and made the Turtle lose more: it is alloy the guns needed.
+      first: (c) => (c.crew >= 8 && c.cnt('seismic') < 1 && c.ok('seismic') ? 'seismic' : null),
+      // After the guns and the flak: storage, water, the people and the works, and the rest against what the other side has.
+      rules: (c) => {
+        const { F, foe, cnt, ok, t, crew, warT, net, supply, demand } = c;
+        const need = (type, n = 1) => cnt(type) < n && ok(type);
+        let theirGuns = 0;
+        for (const r of foe.rooms) if (r.built && ROOMS[r.type].cat === 'weapons') theirGuns++;
+        // Cheap: storage for the power plant's surplus, a second source of water.
+        if (crew >= 10 && cnt('geoplant') && need('battery')) return 'battery';
+        if (crew >= 10 && cnt('condenser') && need('reclaimer', crew >= 24 ? 2 : 1)) return 'reclaimer';
+        // The people: a sickbay, a mess hall and, with a Barracks, a drill yard.
+        if (crew >= 12 && need('sickbay')) return 'sickbay';
+        if (crew >= 14 && need('mess')) return 'mess';
+        if (crew >= 16 && cnt('barracks') && need('yard')) return 'yard';
+        // The works: assembly once there is industry to speed up, a magazine once there are guns to feed.
+        if (cnt('foundry') >= 3 && need('assembly')) return 'assembly';
+        let guns = 0;
+        for (const r of F.rooms) if (r.built && ROOMS[r.type].cat === 'weapons') guns++;
+        if (guns >= 3 && need('magazine')) return 'magazine';
+        if ((F.stats.lost > 0 || warT > 300) && need('drone', crew >= 30 ? 2 : 1)) return 'drone';
+        // Against what the other side has: decoys against guns, wire against raiders, a field against a battery of guns.
+        if (theirGuns >= 2 && need('beacon', Math.min(3, Math.floor(theirGuns / 2)))) return 'beacon';
+        if ((F.stats.raided > 0 || hasTech(foe, BLIMP.tech)) && need('mesh', 2)) return 'mesh';
+        if (theirGuns >= 4 && supply - demand >= ROOMS.shieldproj.power && (t.crystal || 0) >= ROOMS.shieldproj.cost.crystal && need('shieldproj')) return 'shieldproj';
+        // Crystal from ore only when there is ore to spare, so the foundries are never starved.
+        if ((t.ore || 0) > 250 && (net.ore || 0) > 0.2 && need('refinery')) return 'refinery';
+        return null;
+      },
+    },
   };
   /** What `doctrine: 'mix'` picks from, by a hash of the seed and the side. The standard AI is one of the styles. */
-  const DOCTRINE_MIX = ['standard', 'rusher', 'raider'];
+  const DOCTRINE_MIX = ['standard', 'rusher', 'raider', 'turtle'];
   const isDoctrine = (name) => Object.prototype.hasOwnProperty.call(DOCTRINES, name);
   /** A well-mixed number from the seed and the side alone, so choosing a doctrine never touches the match's own random stream. */
   function doctrineHash(seed, side) {
@@ -4561,6 +4607,13 @@
     }
     if (held > room4 * 0.75 && !F.plans.some((p) => p.type === 'depot') && ok('depot')) return 'depot';
     if (!cnt('lab') && (crew >= 10 || M.time > 360) && ok('lab')) return 'lab';
+    // A doctrine may ask for a room ahead of the guns (the first two have come already). A hold short of alloy wants a gun at every
+    // think, so wishes that wait for the guns to be satisfied are never reached until late in the match.
+    const view = (warT) => ({ M, F, foe: M.sides[1 - F.side], cnt, ok, big, t, crew, beds, mouths, warT, net, supply, demand });
+    if (F.ai.doc && F.ai.doc.first) {
+      const w = F.ai.doc.first(view(M.time - M.warAt));
+      if (w) return w;
+    }
     // The war: a gun more every few minutes from just before the ceasefire ends, and their ammunition.
     const warT = M.time - M.warAt;
     let guns = 0;
@@ -4591,7 +4644,7 @@
     if (warT > 0 && cnt('flak') < Math.min(3, 1 + Math.floor(warT / 600)) && (t.crystal || 0) >= 1 && ok('flak')) return 'flak';
     // A doctrine's own wishes come after the war and the shells and before the general growth.
     if (F.ai.doc && F.ai.doc.rules) {
-      const w = F.ai.doc.rules({ M, F, cnt, ok, big, t, crew, beds, mouths, warT, net });
+      const w = F.ai.doc.rules(view(warT));
       if (w) return w;
     }
     // Growth.
@@ -4709,6 +4762,8 @@
     if (!st.length) return;
     const f = field(F, st[0]);
     aiShore(M, F);
+    // A sensor has felt a tremor coming: a turtle props every weak ceiling it can reach before the shaking starts.
+    if (ai.doc && ai.doc.quake && M.ev && M.ev.phase === 'warn' && M.ev.sensed[F.side]) aiShore(M, F, ai.doc.quake);
     aiRubble(M, F);
     // A small garrison, once there is a barracks to drill it in.
     // Two more once a blimp has come over: it will come again.
