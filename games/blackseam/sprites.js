@@ -291,6 +291,142 @@
     return P;
   }
 
+  // ------------------------------------------------------------------ Mother Lode: the seam itself, a heap of ore with a furnace for a heart
+  // Drawn on a 128 x 128 canvas (the other monsters use 64 x 64) because it stands 2.2 cells tall.
+  function motherlode(pose, ph) {
+    const P = new Paint(128, 128);
+    const step = Math.sin(ph * TAU);
+    const hurt = pose === 'pain';
+    const wind = pose === 'wind';
+    const rel = pose === 'release';
+    const open = wind ? 0.5 : rel ? 1 : 0;
+    const glow = hurt ? 0.5 : wind || rel ? 1.1 : 0.75 + 0.2 * Math.sin(ph * TAU * 2);
+    const ore = (x, y, rx, ry, base, o) => ball(P, x, y, rx, ry, R.stone, base, Object.assign({ bevel: Math.min(rx, ry) * 0.85, gain: 11, outline: OL }, o));
+
+    // legs: two stumps of ore that take turns lifting
+    for (const [side, lift] of [[-1, Math.max(0, step)], [1, Math.max(0, -step)]]) {
+      const lx = 64 + side * 22;
+      const ly = 121 - lift * 5;
+      limb(P, lx, 90, lx + side * 2, ly - 5, 14, 12, R.stone, 4.5, { bevel: 9, gain: 11, outline: OL });
+      ore(lx + side * 2, ly - 4, 16, 7, 3.5);
+    }
+    // torso: a heap of lumps round a dark core
+    ore(64, 70, 41, 34, 4.5, { bevel: 24 });
+    for (let i = 0; i < 18; i++) {
+      const a = hash(i, 1, 310) * TAU;
+      const rr = 12 + hash(i, 2, 310) * 28;
+      const r = 4 + hash(i, 3, 310) * 6;
+      ore(64 + Math.cos(a) * rr * 1.05, 70 + Math.sin(a) * rr * 0.8, r, r * 0.85, 3 + hash(i, 4, 310) * 4);
+    }
+    // glowing seams of amber ore running through it
+    for (let k = 0; k < 9; k++) {
+      let x = 40 + hash(k, 1, 311) * 48;
+      let y = 44 + hash(k, 2, 311) * 8;
+      for (let s = 0; s < 6; s++) {
+        const nx = x + (hash(k, s + 3, 311) - 0.5) * 12;
+        const ny = y + 5 + hash(k, s + 9, 311) * 5;
+        if (Math.hypot(nx - 64, ny - 72) < 40) P.line(x, y, nx, ny, c(R.fire, Math.round(7 + glow * 3 + (s % 2) * 2)), 1);
+        x = nx;
+        y = ny;
+      }
+    }
+    // the furnace in its chest
+    ball(P, 64, 74, 16, 13, R.stone, 1, { flat: 1, bevel: 0, outline: OL });
+    ball(P, 64, 75, 13, 10, R.fire, 4 + glow * 5, { bevel: 9, gain: 5 });
+    ball(P, 64, 76, 7, 5.5, R.white, 11 + glow * 3, { flat: Math.min(15, Math.round(11 + glow * 3)), bevel: 0 });
+    for (const bx of [58, 64, 70]) P.line(bx, 63, bx, 87, OL, 1);
+    // arms
+    for (const side of [-1, 1]) {
+      const sx = 64 + side * 38;
+      let hx;
+      let hy;
+      if (wind) {
+        hx = 64 + side * 24;
+        hy = 22;
+      } else if (rel) {
+        hx = 64 + side * 30;
+        hy = 88;
+      } else {
+        hx = 64 + side * 49 + side * step * 2;
+        hy = 88 - side * step * 3;
+      }
+      limb(P, sx, 56, hx - side * 3, hy - 6, 12, 10, R.stone, 4, { bevel: 9, outline: OL });
+      ore(hx, hy, 13, 12, 4.5, { bevel: 9, gain: 12 });
+      for (const a of [-0.8, 0, 0.8]) {
+        const bx = hx + Math.sin(a) * 9;
+        const by = hy + 9 + Math.cos(a) * 3;
+        P.shape(M.poly([bx - 2.4, by - 3, bx + 2.4, by - 3, bx + Math.sin(a) * 2, by + 6]), R.steel, { bevel: 1.5, base: 8, gain: 10, outline: OL });
+      }
+    }
+    // a boulder held overhead while it winds up
+    if (wind) {
+      ball(P, 64, 14, 17, 14, R.rust, 6, { bevel: 12, gain: 12, outline: OL });
+      for (let k = 0; k < 4; k++) P.line(52 + k * 6, 8 + (k % 2) * 4, 56 + k * 6, 20, c(R.fire, 12), 1);
+    }
+    // head with the hard hat and lamp fused into the rock
+    const hy = wind ? 34 : 33;
+    ore(64, hy, 17, 14, 5, { bevel: 11, gain: 12 });
+    ball(P, 64, hy - 9, 15, 6.5, R.gold, 7.5, { bevel: 5, gain: 11, outline: OL });
+    P.rect(46, hy - 5, 36, 3, c(R.gold, 6));
+    P.rect(46, hy - 5, 36, 1, c(R.gold, 12));
+    ball(P, 64, hy - 11, 5.5, 3.4, R.ice, 13, { flat: 13, bevel: 0 });
+    ball(P, 64, hy - 11, 2.6, 1.7, R.white, 15, { flat: 15, bevel: 0 });
+    const ey = hy + 1;
+    if (hurt) {
+      P.line(54, ey, 61, ey + 1, OL, 2);
+      P.line(67, ey + 1, 74, ey, OL, 2);
+    } else {
+      P.line(53, ey - 3, 61, ey, OL, 2);
+      P.line(75, ey - 3, 67, ey, OL, 2);
+      P.rect(55, ey, 6, 3, c(R.fire, 7));
+      P.rect(67, ey, 6, 3, c(R.fire, 7));
+      P.px(56, ey, c(R.fire, 14));
+      P.px(68, ey, c(R.fire, 14));
+      P.rect(55, ey + 1, 6, 1, c(R.fire, 12));
+      P.rect(67, ey + 1, 6, 1, c(R.fire, 12));
+    }
+    ball(P, 64, hy + 8 + open * 2, 11, 3 + open * 4.5, R.blood, 2, { flat: 2, bevel: 0 });
+    for (let i = 0; i < 7; i++) {
+      const tx = 55 + i * 3;
+      P.shape(M.poly([tx - 1.5, hy + 5, tx + 1.5, hy + 5, tx, hy + 9 + (i % 2)]), R.bone, { bevel: 1, base: 11, gain: 5 });
+      P.shape(M.poly([tx - 1.5, hy + 12 + open * 8, tx + 1.5, hy + 12 + open * 8, tx, hy + 8 + open * 7 - (i % 2)]), R.bone, { bevel: 1, base: 10, gain: 5 });
+    }
+    P.outline(OL);
+    return P;
+  }
+  /** The boss collapses in a heap: it sinks into itself, the furnace flares and goes out in the rubble. */
+  function motherlodeDeath(stand) {
+    return [[1.02, 0.95], [1.08, 0.8], [1.18, 0.56], [1.32, 0.34]].map(([sx, sy], i) => {
+      const Q = new Paint(128, 128);
+      Q.shape(M.ell(64, 121, 26 + i * 13, 3 + i * 2.5), R.stone, { bevel: 3, base: 3.5, gain: 8 });
+      Q.blit(stand.transformed(0, 64, 122, sx, sy), 0, 0);
+      for (let k = 0; k < 14 + i * 10; k++) {
+        const a = hash(k, i, 320) * TAU;
+        const rr = (6 + hash(k, i + 4, 320) * 30) * (0.6 + i * 0.3);
+        const x = 64 + Math.cos(a) * rr;
+        const y = 120 - Math.abs(Math.sin(a)) * rr * (0.18 + 0.1 * (3 - i));
+        const s = 1.5 + hash(k, i + 8, 320) * 3.5;
+        if (k % 3 === 0) Q.px(x, y - 1, c(R.fire, 9 + ((k + i) % 5)));
+        else ball(Q, x, y, s, s * 0.7, R.stone, 3 + hash(k, i + 12, 320) * 4, { bevel: 1.5 });
+      }
+      Q.outline(OL);
+      return Q;
+    });
+  }
+  function bossMonster() {
+    const walk = [0, 0.25, 0.5, 0.75].map((ph) => motherlode('walk', ph));
+    const stand = motherlode('walk', 0);
+    const out = {
+      walk: walk.map((p) => sprite(p)),
+      attack: [sprite(motherlode('wind', 0)), sprite(motherlode('release', 0))],
+      pain: [sprite(motherlode('pain', 0))],
+      death: motherlodeDeath(stand).map((p) => sprite(p)),
+      xdeath: motherlodeDeath(stand).slice(0, 3).map((p) => sprite(p)),
+    };
+    out.stand = out.walk[0];
+    return out;
+  }
+
   // ------------------------------------------------------------------ builders per monster
   function walkFrames(fn) {
     return [0, 0.25, 0.5, 0.75].map((ph) => fn('walk', ph));
@@ -319,6 +455,7 @@
       slagger: monster('slagger', { walk: (p, ph) => slagger('walk', ph), attack: [slagger('throw', 0), slagger('throw2', 0)], pain: slagger('pain', 0.1), gore: R.stone }),
       hollowed: monster('hollowed', { walk: (p, ph) => hollowed('walk', ph), attack: [hollowed('attack', 0), hollowed('attack2', 0)], pain: hollowed('pain', 0.1) }),
       gloamer: monster('gloamer', { walk: (p, ph) => gloamer('walk', ph), attack: [gloamer('attack', 0), gloamer('attack', 0.5)], pain: gloamer('pain', 0), death: { squash: true, pool: R.violet }, gore: R.violet }),
+      motherlode: bossMonster(),
     };
     cache = { monsters };
     BS.sprites2 && Object.assign(cache, BS.sprites2(BS.art));

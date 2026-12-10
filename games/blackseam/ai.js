@@ -4,7 +4,6 @@
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
   const TICRATE = 35;
-  let nextId = 1;
 
   // hp, r (collision radius), spd (cells per second), pain (chance out of 256 to flinch when hit), sw/sh (drawn size in cells),
   // melee/ranged: wind = tics of wind-up, rel = tics of follow-through. The blow lands between the two.
@@ -45,7 +44,7 @@
     const def = MON[th.type];
     if (!def) throw new Error(`unknown monster ${th.type}`);
     return {
-      isMonster: true, id: nextId++, type: th.type, def, x: th.x, y: th.y, px: th.x, py: th.y, r: def.r, hp: def.hp,
+      isMonster: true, id: (sim.monsterCount = (sim.monsterCount || 0) + 1), type: th.type, def, x: th.x, y: th.y, px: th.x, py: th.y, r: def.r, hp: def.hp,
       state: 'idle', timer: 0, painT: 0, age: sim.rnd(0, 30), facing: sim.rnd(0, 7) * (Math.PI / 4), dir: 0, moveCount: 0,
       reaction: def.react, alerted: false, dead: false, deathT: 0, xdeath: false, los: false, atkKind: '', stuck: 0, cool: 0,
     };
