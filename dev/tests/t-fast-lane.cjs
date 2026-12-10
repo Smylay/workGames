@@ -71,26 +71,81 @@ run(
     }
     if (!(shape.frostline.maxGrade > shape.pinewood.maxGrade)) throw new Error('Frostline should be hillier than Pinewood');
 
+    // The flat floor that fills in past the terrain must stay under every bit of road in sight.
+    // It used to follow the car's height, so on a downhill the road ahead sank beneath it and
+    // the floor showed as a flat wall of haze.
+    const floor = await page.evaluate(() => {
+      const F = window.__fastLane;
+      const out = {};
+      for (const id of ['redmesa', 'neon']) {
+        F.start(id, { seed: 1 });
+        const far = F.fogFar;
+        let worst = Infinity;
+        for (let s = 200; s < 15000; s += 25) {
+          let lo = Infinity;
+          for (let k = s; k <= s + far; k += 5) lo = Math.min(lo, F.roadY(k));
+          worst = Math.min(worst, lo - F.floorY(s));
+        }
+        out[id] = +worst.toFixed(2);
+      }
+      return out;
+    });
+    console.log('lowest road in sight minus floor height:', JSON.stringify(floor));
+    for (const [id, gap] of Object.entries(floor)) if (!(gap > 1)) throw new Error(`${id}: the floor plane rises above the road ahead`);
+
     // 5. Steering is yours: let go and the car keeps drifting; on a bend it runs wide.
     await page.evaluate(() => {
       const F = window.__fastLane;
       F.start('pinewood', { seed: 21 });
       F.clearTraffic();
+      F.run.u = F.laneU(0);
       F.simulate(0.3);
     });
     const u0 = await page.evaluate(() => window.__fastLane.run.u);
     await page.keyboard.down('ArrowRight');
-    await page.evaluate(() => window.__fastLane.simulate(0.25));
+    await page.evaluate(() => window.__fastLane.simulate(0.1));
     await page.keyboard.up('ArrowRight');
     const drift = await page.evaluate((u0) => {
       const F = window.__fastLane;
-      F.simulate(0.15);
+      F.simulate(0.1);
       const a = { u: F.run.u, vu: F.run.vu };
-      F.simulate(0.6);
+      F.simulate(0.4);
       return { pushed: +(a.u - u0).toFixed(2), vuAtRelease: +a.vu.toFixed(2), vuLater: +F.run.vu.toFixed(2), driftAfter: +(F.run.u - a.u).toFixed(2) };
     }, u0);
     console.log('steering drift:', JSON.stringify(drift));
     if (!(drift.vuLater > drift.vuAtRelease * 0.8 && drift.driftAfter > 0.5)) throw new Error('the car straightened itself after the key was released');
+
+    // Nimble: a clean lane change (steer until halfway, countersteer until the slide stops) at
+    // cruising speed is quick and lands in the next lane. It runs in one evaluate so the live
+    // frame loop cannot move the car between steps.
+    const laneChange = await page.evaluate(() => {
+      const F = window.__fastLane;
+      const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }));
+      F.start('pinewood', { seed: 21 });
+      F.clearTraffic();
+      F.run.u = F.laneU(0);
+      F.simulate(0.3);
+      const u0 = F.run.u;
+      const laneW = F.X.laneW;
+      let t = 0;
+      const tick = 1 / 120;
+      key('keydown', 'ArrowRight');
+      while (t < 3 && F.run.u - u0 < laneW / 2) {
+        F.simulate(tick);
+        t += tick;
+      }
+      key('keyup', 'ArrowRight');
+      key('keydown', 'ArrowLeft');
+      while (t < 3 && F.run.vu > 0) {
+        F.simulate(tick);
+        t += tick;
+      }
+      key('keyup', 'ArrowLeft');
+      return { seconds: +t.toFixed(2), moved: +(F.run.u - u0).toFixed(2), laneW, kmh: Math.round(F.run.speed * 3.6) };
+    });
+    console.log('lane change:', JSON.stringify(laneChange));
+    if (!(laneChange.seconds < 0.8)) throw new Error('a lane change takes too long: the car is sluggish');
+    if (!(laneChange.moved > laneChange.laneW * 0.9 && laneChange.moved < laneChange.laneW * 1.4)) throw new Error('a clean lane change overshoots or falls short');
 
     const wide = await page.evaluate(() => {
       const F = window.__fastLane;
