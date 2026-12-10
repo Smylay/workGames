@@ -33,6 +33,20 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'fast-lane',
+    title: 'Fast Lane',
+    description:
+      'Weave through motorway traffic at ever-climbing speed. Skim past lorries for near-miss chains and shrug off a scrape, but a head-on hit into the back of anything ends the run. Five roads, from a quiet forest valley to a neon city at night.',
+    genre: 'arcade',
+    tags: ['Racing', 'Endless', '3D'],
+    players: '1 Player',
+    playtime: '2–10 min',
+    controls:
+      '← → or A D steer, ↓ / S / Space brake, C camera, M sound, Esc pause. Touch: hold the left or right side to steer, both to brake',
+    isNew: true,
+    trending: true,
+  },
+  {
     id: 'brinkhold',
     title: 'Brinkhold',
     description:

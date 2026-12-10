@@ -175,6 +175,19 @@ To do:
   - **Weakness: a blueprint in front that cannot finish holds the stores for the ones behind** until it is moved back or cancelled; the queued line says which blueprint is ahead, not why it is stuck.
 - [ ] Sound: guns, impacts, digging.
 
+## Fast Lane
+
+Done:
+
+- [x] Endless motorway traffic weaver with a distance-based speed ramp, near-miss chains, scrapes that cost speed and square rear hits that end the run
+- [x] Five roads from Easy to Insane (Pinewood Valley, Saltmarsh Coast, Red Mesa, Frostline Pass, Neon Sprawl), with roadworks and tunnels on the harder ones
+- [x] Cockpit (with a live rear-view mirror), chase and bumper cameras; synth sound; touch controls
+
+To do:
+
+- [ ] **Human balance pass.** Traffic density and the speed ramps were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
+- [ ] Performance check on a slow office PC. Low graphics drops the mirror, halves the scenery and lowers the resolution, but it hasn't been measured on real hardware.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -184,6 +197,7 @@ To do:
 - [x] Horde tower defence on fixed paths: Swarmbreak
 - [x] Logistics: Throughput (traffic and supply chains in a growing town)
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
+- [x] Endless motorway traffic weaver: Fast Lane
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
