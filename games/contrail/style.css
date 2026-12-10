@@ -223,6 +223,14 @@
   line-height: 1.4;
 }
 
+.ct-card__terrain {
+  color: #8fb3c9;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .ct-card__pay {
   color: #9ff5c2;
   font-weight: 800;
