@@ -129,10 +129,12 @@
   font-weight: 700;
 }
 
+/* The brake and rear-traffic pills sit top centre (under the mirror in the
+   cockpit) so they never cover the speed dial. --fl-pill is set from game.js. */
 .fl-brake {
   position: absolute;
   left: 50%;
-  bottom: max(86px, 13vh);
+  top: calc(var(--fl-pill, 72px) + 38px);
   padding: 4px 12px;
   border-radius: 6px;
   background: rgba(200, 20, 30, 0.85);
@@ -149,6 +151,43 @@
 
 .fl-brake.is-on {
   opacity: 1;
+}
+
+/* Something is about to run into the back of you. */
+.fl-rear {
+  position: absolute;
+  left: 50%;
+  top: var(--fl-pill, 72px);
+  padding: 5px 14px;
+  border: 2px solid #ff5a5a;
+  border-radius: 999px;
+  background: rgba(30, 0, 0, 0.7);
+  color: #ffd2d2;
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.fl-rear::before {
+  content: "▼ ";
+  color: #ff5a5a;
+}
+
+.fl-rear.is-on {
+  animation: fl-rear 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes fl-rear {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.fl-mirror.is-warn {
+  border-color: #e0262b;
 }
 
 .fl-combo {

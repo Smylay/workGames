@@ -16,11 +16,13 @@ WorkGames.registerGame('fast-lane', {
     const CHUNK = 40; // metres of road per built chunk
     const STEP = 5; // metres between road cross-sections
     const BEHIND = 90; // metres of world kept behind the car
-    const DASH = 12; // lane-line pattern length (m)
+    const DASH = 9; // lane-line period (m): a 3 m line and a 6 m gap
+    const ROAD_TEX = 18; // the road texture repeats every two dash periods
     const EDGE = 0.9; // tarmac between the outer lane lines and the barriers
     const PW = 0.92; // player half width
     const PL = 2.15; // player half length
     const NEAR = 1.2; // lateral gap (m) that still counts as a near miss
+    const REAR_SPIN = 35; // km/h of closing speed at which a hit from behind spins you out
     const COMBO_TIME = 4; // seconds a near-miss combo survives without another
     const SUB = 1 / 120; // physics step
     const SEA_Y = -14;
@@ -59,8 +61,8 @@ WorkGames.registerGame('fast-lane', {
         wallGap: 26,
         freeLanes: 2,
         crashOverlap: 0.8,
-        curve: [[28, 560], [10, 240]],
-        hill: [[4, 650], [1.5, 260]],
+        bends: { straight: [700, 1500], turn: [0.05, 0.12], hmax: 0.12, grip: 0.35 },
+        hill: [[14, 700], [4, 200]],
         tunnels: null,
         works: null,
         theme: 'forest',
@@ -95,8 +97,9 @@ WorkGames.registerGame('fast-lane', {
         wallGap: 22,
         freeLanes: 1,
         crashOverlap: 0.72,
-        curve: [[45, 430], [16, 190]],
-        hill: [[3, 500], [1, 210]],
+        bends: { straight: [350, 900], turn: [0.08, 0.18], hmax: 0.18, grip: 0.45 },
+        hill: [[12, 520], [4, 170]],
+        hillBase: 16,
         tunnels: null,
         works: null,
         theme: 'coast',
@@ -132,8 +135,8 @@ WorkGames.registerGame('fast-lane', {
         wallGap: 20,
         freeLanes: 1,
         crashOverlap: 0.68,
-        curve: [[18, 900], [6, 350]],
-        hill: [[7, 800], [2, 300]],
+        bends: { straight: [500, 1200], turn: [0.08, 0.2], hmax: 0.2, grip: 0.5 },
+        hill: [[18, 800], [6, 230]],
         tunnels: null,
         works: { every: [3000, 5000], len: [260, 380] },
         theme: 'desert',
@@ -168,8 +171,8 @@ WorkGames.registerGame('fast-lane', {
         wallGap: 18,
         freeLanes: 1,
         crashOverlap: 0.62,
-        curve: [[50, 400], [18, 170]],
-        hill: [[16, 550], [5, 220]],
+        bends: { straight: [200, 600], turn: [0.12, 0.28], hmax: 0.28, grip: 0.65 },
+        hill: [[26, 600], [7, 200], [1.5, 70]],
         tunnels: { every: [1500, 2600], len: [260, 480] },
         works: { every: [2200, 3600], len: [260, 400] },
         theme: 'alpine',
@@ -204,8 +207,8 @@ WorkGames.registerGame('fast-lane', {
         wallGap: 14,
         freeLanes: 1,
         crashOverlap: 0.56,
-        curve: [[30, 480], [10, 220]],
-        hill: [[4, 500]],
+        bends: { straight: [250, 700], turn: [0.1, 0.24], hmax: 0.24, grip: 0.6 },
+        hill: [[14, 520], [5, 170]],
         tunnels: null,
         works: { every: [1700, 2900], len: [240, 380] },
         theme: 'city',
@@ -267,8 +270,9 @@ WorkGames.registerGame('fast-lane', {
     const popsEl = h('div', { class: 'fl-pops', 'aria-live': 'polite' });
     const bannerEl = h('div', { class: 'fl-banner' });
     const brakeEl = h('div', { class: 'fl-brake' }, 'Braking');
+    const rearEl = h('div', { class: 'fl-rear', role: 'status' }, 'Traffic closing behind');
     const helpEl = h('div', { class: 'fl-help' }, '← → steer · ↓ or Space brake · C camera · M sound · Esc pause');
-    const app = h('div', { class: 'fl' }, canvas, vignette, cockpit, mirrorEl, speedo, comboEl, popsEl, bannerEl, brakeEl, helpEl, flashEl);
+    const app = h('div', { class: 'fl' }, canvas, vignette, cockpit, mirrorEl, speedo, comboEl, popsEl, bannerEl, brakeEl, rearEl, helpEl, flashEl);
     root.append(app);
     const hud = kit.hud(root, [
       { id: 'score', label: 'Score', value: '0' },
@@ -393,6 +397,35 @@ WorkGames.registerGame('fast-lane', {
       tex.anisotropy = Math.min(8, maxAniso);
       return tex;
     }
+    // Fine grit for the ground either side, multiplied with each strip's colour. Without it the
+    // verges are flat colour and give the eye nothing to track, which makes speed feel slow.
+    const groundTex = canvasTex(
+      256,
+      256,
+      (g, w, hgt) => {
+        g.fillStyle = '#f2f2f2';
+        g.fillRect(0, 0, w, hgt);
+        for (let i = 0; i < 16; i++) {
+          const x = Math.random() * w;
+          const y = Math.random() * hgt;
+          const rad = 18 + Math.random() * 40;
+          const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+          grad.addColorStop(0, 'rgba(0,0,0,0.09)');
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = grad;
+          g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+        }
+        for (let i = 0; i < 1400; i++) {
+          const v = Math.floor(140 + Math.random() * 90);
+          g.fillStyle = `rgb(${v},${v},${v})`;
+          g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 2.5, 2 + Math.random() * 5);
+        }
+        g.fillStyle = 'rgba(255,255,255,0.6)';
+        for (let i = 0; i < 400; i++) g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 1.5, 1 + Math.random() * 2);
+      },
+      { repeat: true },
+    );
+    groundTex.anisotropy = Math.min(16, maxAniso);
     const softTex = canvasTex(64, 64, (g, s) => {
       const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
       grad.addColorStop(0, 'rgba(255,255,255,1)');
@@ -502,6 +535,7 @@ WorkGames.registerGame('fast-lane', {
     // ---------------------------------------------------------------- materials
     const MAT = {
       solid: keep(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })),
+      terrain: keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, side: THREE.DoubleSide })),
       glow: keep(new THREE.MeshBasicMaterial({ vertexColors: true })),
       road: keep(new THREE.MeshLambertMaterial({ color: 0xffffff })),
       win: keep(new THREE.MeshBasicMaterial({ map: winTex, vertexColors: true })),
@@ -544,7 +578,7 @@ WorkGames.registerGame('fast-lane', {
       ico: tpl(new THREE.IcosahedronGeometry(1, 0)),
     };
     const bucket = () => ({ p: [], n: [], c: [], t: [] });
-    const builder = (ox = 0, oy = 0, oz = 0) => ({ ox, oy, oz, solid: bucket(), glow: bucket(), road: bucket(), win: bucket(), pool: bucket() });
+    const builder = (ox = 0, oy = 0, oz = 0) => ({ ox, oy, oz, solid: bucket(), terrain: bucket(), glow: bucket(), road: bucket(), win: bucket(), pool: bucket() });
 
     function tri(B, key, a, b, c, col, ta, tb, tc) {
       const k = B[key];
@@ -619,7 +653,7 @@ WorkGames.registerGame('fast-lane', {
     }
     function meshesFrom(B, group, mats = MAT) {
       const geos = [];
-      for (const key of ['solid', 'glow', 'road', 'win', 'pool']) {
+      for (const key of ['solid', 'terrain', 'glow', 'road', 'win', 'pool']) {
         if (!B[key].p.length) continue;
         const geo = geoFrom(B[key]);
         geos.push(geo);
@@ -962,20 +996,109 @@ WorkGames.registerGame('fast-lane', {
     }
 
     // ================================================================ the road
-    // The centre line is a sum of sines in x (bends) and y (hills); s is distance along it and u is
-    // the sideways offset (right is positive). Everything else is placed in (s, u).
-    let curveK = [];
+    // s is distance along the road and u the sideways offset (right is positive). The centre line
+    // runs along -z; x(s) bends it sideways and y(s) lifts it. Bends are straights joined by smooth
+    // curves: each curve eases the heading h = dx/ds from one value to the next, so the curvature
+    // is zero on the straights and rises and falls smoothly through a curve. Hills are sines.
+    const GRIP = 18; // m/s² of sideways acceleration at full lock
+    let bends = [];
+    let bendEnd = 0;
+    let bendH = 0;
+    let bendX = 0;
+    let rngRoad = Math.random;
     let hillK = [];
-    const rx = (s) => curveK.reduce((v, c) => v + c.a * Math.sin(s / c.l + c.p), 0);
-    const rdx = (s) => curveK.reduce((v, c) => v + (c.a / c.l) * Math.cos(s / c.l + c.p), 0);
-    const ry = (s) => hillK.reduce((v, c) => v + c.a * Math.sin(s / c.l + c.p), 0);
+    let hillBase = 0;
+    function bendsUpTo(s) {
+      const c = map.bends;
+      const vmax = ms(map.maxKmh);
+      // The tightest curvature, so that holding the line at top speed takes `grip` of full lock.
+      const kMax = (c.grip * GRIP) / (vmax * vmax);
+      while (bendEnd < s) {
+        const straight = bends.length ? c.straight[0] + rngRoad() * (c.straight[1] - c.straight[0]) : 350 + rngRoad() * 250;
+        const s0 = bendEnd + straight;
+        const x0 = bendX + bendH * straight;
+        let sign = rngRoad() < 0.5 ? -1 : 1;
+        if (Math.abs(bendH + sign * c.turn[0]) > c.hmax) sign = -sign;
+        const h1 = clamp(bendH + sign * (c.turn[0] + rngRoad() * (c.turn[1] - c.turn[0])), -c.hmax, c.hmax);
+        const dh = h1 - bendH;
+        const L = Math.max(160, (1.5 * Math.abs(dh)) / kMax);
+        bends.push({ s0, L, h0: bendH, dh, x0 });
+        bendX = x0 + bendH * L + dh * L * 0.5;
+        bendH = h1;
+        bendEnd = s0 + L;
+      }
+    }
+    /** Index of the last bend starting at or before s, or -1 on the opening straight. */
+    function bendIndex(s) {
+      if (s > bendEnd - 400) bendsUpTo(s + 2500);
+      let lo = 0;
+      let hi = bends.length - 1;
+      let found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (bends[mid].s0 <= s) {
+          found = mid;
+          lo = mid + 1;
+        } else hi = mid - 1;
+      }
+      return found;
+    }
+    function rx(s) {
+      const i = bendIndex(s);
+      if (i < 0) return 0;
+      const b = bends[i];
+      const d = s - b.s0;
+      if (d >= b.L) return b.x0 + b.h0 * b.L + b.dh * b.L * 0.5 + (b.h0 + b.dh) * (d - b.L);
+      const t = d / b.L;
+      return b.x0 + b.h0 * d + b.dh * b.L * (t * t * t - (t * t * t * t) / 2);
+    }
+    function rdx(s) {
+      const i = bendIndex(s);
+      if (i < 0) return 0;
+      const b = bends[i];
+      const t = Math.min(1, (s - b.s0) / b.L);
+      return b.h0 + b.dh * t * t * (3 - 2 * t);
+    }
+    /** d²x/ds²: positive while the road turns right. */
+    function rkx(s) {
+      const i = bendIndex(s);
+      if (i < 0) return 0;
+      const b = bends[i];
+      const t = (s - b.s0) / b.L;
+      return t >= 1 ? 0 : (b.dh / b.L) * 6 * t * (1 - t);
+    }
+    const ry = (s) => hillK.reduce((v, c) => v + c.a * Math.sin(s / c.l + c.p), hillBase);
     const rdy = (s) => hillK.reduce((v, c) => v + (c.a / c.l) * Math.cos(s / c.l + c.p), 0);
+    /** World metres per metre of s (s is measured along -z, not along the curve). */
+    function stretch(s) {
+      const a = rdx(s);
+      const b = rdy(s);
+      return Math.sqrt(1 + a * a + b * b);
+    }
+    /** How fast the road turns right, in radians per world metre. */
+    function turnRate(s) {
+      const a = rdx(s);
+      return rkx(s) / ((1 + a * a) * stretch(s));
+    }
     function at(s, u, up, out = [0, 0, 0]) {
       const dx = rdx(s);
       const n = Math.sqrt(1 + dx * dx);
       out[0] = rx(s) + u / n;
       out[1] = ry(s) + up;
       out[2] = -s + (u * dx) / n;
+      return out;
+    }
+    /** The car's world direction: the road's direction at s turned right by `head` radians. */
+    function carDir(s, head, out = [0, 0, 0]) {
+      const a = rdx(s);
+      const b = rdy(s);
+      const n = Math.sqrt(1 + a * a + b * b);
+      const m = Math.sqrt(1 + a * a);
+      const c = Math.cos(head);
+      const sn = Math.sin(head);
+      out[0] = (a / n) * c + (1 / m) * sn;
+      out[1] = (b / n) * c;
+      out[2] = (-1 / n) * c + (a / m) * sn;
       return out;
     }
     const yawAt = (s) => -Math.atan(rdx(s));
@@ -1307,14 +1430,21 @@ WorkGames.registerGame('fast-lane', {
         mesh.rotation.y = yawAt(s) + yawOff;
         extras.push(mesh);
       };
+      // Ground texture runs along s; restart it every kilometre (a whole number of tiles) so the
+      // coordinates stay small.
+      const tBase = Math.floor(s0 / 1000) * 1000;
+      const tv = (x) => (x - tBase) / 4;
       // Road surfaces: ours, and the oncoming carriageway beyond the central reservation.
       for (let s = s0; s < s1 - 1e-6; s += STEP) {
         const sb = s + STEP;
-        const va = s / DASH;
-        const vb = sb / DASH;
+        const va = s / ROAD_TEX;
+        const vb = sb / ROAD_TEX;
         quad(B, 'road', at(s, X.uL, 0), at(s, X.uR, 0), at(sb, X.uR, 0), at(sb, X.uL, 0), K.white, [0, va], [1, va], [1, vb], [0, vb]);
         quad(B, 'road', at(s, X.on0, 0), at(s, X.on1, 0), at(sb, X.on1, 0), at(sb, X.on0, 0), K.white, [1, va], [0, va], [0, vb], [1, vb]);
-        if (X.medianW > 1.5) quad(B, 'solid', at(s, X.uR + 0.3, -0.12), at(s, X.on0 - 0.3, -0.12), at(sb, X.on0 - 0.3, -0.12), at(sb, X.uR + 0.3, -0.12), THEME.median);
+        if (X.medianW > 1.5) {
+          const mw = (X.on0 - X.uR - 0.6) / 4;
+          quad(B, 'terrain', at(s, X.uR + 0.3, -0.12), at(s, X.on0 - 0.3, -0.12), at(sb, X.on0 - 0.3, -0.12), at(sb, X.uR + 0.3, -0.12), THEME.median, [0, tv(s)], [mw, tv(s)], [mw, tv(sb)], [0, tv(sb)]);
+        }
         else quad(B, 'solid', at(s, X.uR, 0), at(s, X.on0, 0), at(sb, X.on0, 0), at(sb, X.uR, 0), C(0x55585e));
       }
       // Ground on both sides.
@@ -1327,7 +1457,7 @@ WorkGames.registerGame('fast-lane', {
             const ha = THEME.height(side, da, s);
             const hb = THEME.height(side, db, s);
             const col = THEME.color(side, (da + db) / 2, (ha + hb) / 2, Math.abs(hb - ha) / (db - da), s);
-            quad(B, 'solid', ground(side, da, s), ground(side, db, s), ground(side, db, s + STEP), ground(side, da, s + STEP), col);
+            quad(B, 'terrain', ground(side, da, s), ground(side, db, s), ground(side, db, s + STEP), ground(side, da, s + STEP), col, [da / 4, tv(s)], [db / 4, tv(s)], [db / 4, tv(s + STEP)], [da / 4, tv(s + STEP)]);
           }
         }
       }
@@ -1344,6 +1474,23 @@ WorkGames.registerGame('fast-lane', {
       else {
         guardrail(B, s0, s1, X.uR + 0.05, -1);
         guardrail(B, s0, s1, X.on0 - 0.05, 1);
+      }
+      // Road studs every 18 m: white on the lane lines, red at the left edge, amber by the central
+      // reservation. Tiny, but they flick past right beside the car.
+      for (let s = Math.ceil((s0 - 6) / ROAD_TEX) * ROAD_TEX + 6; s < s1; s += ROAD_TEX) {
+        if (s < s0) continue;
+        const yaw = yawAt(s);
+        for (let i = 0; i <= X.lanes; i++) {
+          const edge = i === 0 ? -0.1 : i === X.lanes ? 0.1 : 0;
+          const p = at(s, X.uL + EDGE + i * X.laneW + edge, 0.025);
+          addGeo(B, 'glow', T.box, p[0], p[1], p[2], 0.11, 0.05, 0.17, yaw, i === 0 ? STUD.red : i === X.lanes ? STUD.amber : STUD.white);
+        }
+      }
+      // Overpasses: driving under something is one of the strongest cues for speed.
+      const kb0 = Math.max(0, Math.floor((s0 - 1500) / 2100) - 1);
+      for (let kb = kb0; kb < kb0 + 3; kb++) {
+        const sb = bridgeS(kb);
+        if (sb >= s0 && sb < s1 && !inTunnel(sb, 60)) overpass(B, sb);
       }
       // Marker posts every 50 m (a cheap but strong cue for speed).
       if (!city) {
@@ -1394,6 +1541,41 @@ WorkGames.registerGame('fast-lane', {
       for (const e of extras) group.add(e);
       scene.add(group);
       return { group, geos };
+    }
+    const STUD = { white: C(0xe6ebef), red: C(0xff3a30), amber: C(0xffa62a) };
+    /** Where the k-th overpass sits: roughly every 2.1 km, kept clear of the sign gantries. */
+    function bridgeS(k) {
+      let s = 1500 + k * 2100 + (mulberry((runSeed * 31 + k * 104729) >>> 0)() - 0.5) * 900;
+      const g = (((s - 640) % 1000) + 1000) % 1000;
+      if (g < 40 || g > 960) s += 90;
+      return s;
+    }
+    function overpass(B, s) {
+      const yaw = yawAt(s);
+      const city = map.theme === 'city';
+      const face = city ? C(0x2c2f37) : C(0xb3afa6);
+      const under = city ? C(0x1d1f25) : C(0x8a867e);
+      const uA = X.uL - 9;
+      const uB = X.on1 + 9;
+      const uM = (uA + uB) / 2;
+      const deck = at(s, uM, 7.1);
+      box(B, 'solid', deck[0], deck[1], deck[2], uB - uA, 1.1, 9, under, yaw);
+      for (const e of [-4.45, 4.45]) {
+        const q = at(s + e, uM, 8.1);
+        box(B, 'solid', q[0], q[1], q[2], uB - uA, 0.95, 0.35, face, yaw);
+      }
+      const piers = [X.uL - 4, X.on1 + 4];
+      if (X.on0 - X.uR > 2.5) piers.push((X.uR + X.on0) / 2);
+      for (const u of piers) {
+        const p = at(s, u, 0);
+        box(B, 'solid', p[0], p[1] + 3.3, p[2], 1.3, 6.6, 2.4, face, yaw);
+      }
+      if (city) {
+        for (const e of [-4.6, 4.6]) {
+          const q = at(s + e, uM, 7.5);
+          box(B, 'glow', q[0], q[1], q[2], uB - uA, 0.12, 0.05, C(0x48e0ff), yaw);
+        }
+      }
     }
     function guardrail(B, s0, s1, u, face) {
       const col = C(0xb4bac2);
@@ -1523,10 +1705,17 @@ WorkGames.registerGame('fast-lane', {
         if (!lines) {
           g.fillStyle = L.asphalt;
           g.fillRect(0, 0, w, hgt);
-          for (let i = 0; i < 2600; i++) {
-            g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
+          // Repair patches and seams, then fine grit: detail that streams past at speed.
+          for (let i = 0; i < 5; i++) {
+            g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.035)';
+            g.fillRect(Math.random() * w, Math.random() * hgt, (1 + Math.random() * 2.5) * px, (1.5 + Math.random() * 4) * (hgt / ROAD_TEX));
+          }
+          for (let i = 0; i < 9000; i++) {
+            g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.1)';
             g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 2, 1 + Math.random() * 2);
           }
+          g.fillStyle = 'rgba(0,0,0,0.18)';
+          for (let k = 0; k < 2; k++) g.fillRect(0, (k * 0.5 + 0.3) * hgt, w, 1.5);
           for (let i = 0; i < m.lanes; i++) {
             for (const off of [-0.85, 0.85]) {
               g.fillStyle = 'rgba(0,0,0,0.12)';
@@ -1544,13 +1733,13 @@ WorkGames.registerGame('fast-lane', {
         g.fillStyle = '#f1f1ec';
         for (let i = 1; i < m.lanes; i++) {
           const x = (EDGE + i * m.laneW - 0.075) * px;
-          g.fillRect(x, 0, 0.15 * px, hgt * (4 / DASH));
+          for (let k = 0; k < ROAD_TEX / DASH; k++) g.fillRect(x, ((k * DASH) / ROAD_TEX) * hgt, 0.15 * px, hgt * (3 / ROAD_TEX));
         }
       };
-      const roadTex = canvasTex(512, 512, drawRoad(false), { repeat: true, keepFn: keepMap });
+      const roadTex = canvasTex(512, 1024, drawRoad(false), { repeat: true, keepFn: keepMap });
       roadTex.wrapS = THREE.ClampToEdgeWrapping;
       roadTex.anisotropy = Math.min(16, maxAniso);
-      const lineTex = canvasTex(512, 512, drawRoad(true), { repeat: true, keepFn: keepMap });
+      const lineTex = canvasTex(512, 1024, drawRoad(true), { repeat: true, keepFn: keepMap });
       lineTex.wrapS = THREE.ClampToEdgeWrapping;
       MAT.road.map = roadTex;
       MAT.road.emissiveMap = lineTex;
@@ -1791,7 +1980,11 @@ WorkGames.registerGame('fast-lane', {
     }
     const maxBlocked = () => X.lanes - map.freeLanes;
 
-    function spawnTraffic(sMin, sMax, attempts) {
+    /**
+     * Add one vehicle. With `flow`, traffic faster than the player arrives from behind instead of
+     * appearing ahead, so slowing down never empties the road: it fills up from the mirror.
+     */
+    function spawnTraffic(sMin, sMax, attempts, flow = false) {
       const mixList = Object.entries(map.mix);
       for (let a = 0; a < attempts; a++) {
         const type = weighted(mixList, rngRun);
@@ -1799,13 +1992,14 @@ WorkGames.registerGame('fast-lane', {
         const lw = [];
         for (let i = 0; i < X.lanes; i++) lw.push([i, def.big ? Math.max(0.15, 3 - i * 1.3) : 1 + (i > 0 && i < X.lanes - 1 ? 0.3 : 0)]);
         const lane = weighted(lw, rngRun);
-        const s = sMin + rngRun() * (sMax - sMin);
-        if (laneClosed(lane, s, 900, 30)) continue;
-        if (traffic.some((o) => occ(o).includes(lane) && Math.abs(o.s - s) < def.hl + o.hl + 16)) continue;
-        if (blockedLanes(null, s, def.hl, [lane]) > maxBlocked()) continue;
         const [lo, hi] = map.laneKmh;
         let kmh = lerp(lo, hi, X.lanes > 1 ? lane / (X.lanes - 1) : 0.5) * (0.92 + rngRun() * 0.16);
         if (def.cap) kmh = Math.min(kmh, def.cap * (0.92 + rngRun() * 0.08));
+        let s = sMin + rngRun() * (sMax - sMin);
+        if (flow && ms(kmh) > run.speed + 1.5) s = run.s - BEHIND + 4 + rngRun() * 16;
+        if (laneClosed(lane, s, 900, 30)) continue;
+        if (traffic.some((o) => occ(o).includes(lane) && Math.abs(o.s - s) < def.hl + o.hl + 16)) continue;
+        if (blockedLanes(null, s, def.hl, [lane]) > maxBlocked()) continue;
         addTraffic(type, lane, s, ms(kmh));
         return true;
       }
@@ -1872,15 +2066,12 @@ WorkGames.registerGame('fast-lane', {
           leadV = o.v;
         }
       }
+      // The player, if they are in our path. Drivers expect the car ahead to be doing motorway
+      // speed, so a crawling player is noticed late; brake too hard and you get hit.
+      let pGap = Infinity;
       if (run && (state === 'running' || state === 'crashing' || state === 'over')) {
         const ds = run.s - t.s;
-        if (ds > 0 && ds < 140 && Math.abs(run.u - t.u) < t.hw + PW + 0.3) {
-          const g = ds - t.hl - PL;
-          if (g < gap) {
-            gap = g;
-            leadV = run.speed;
-          }
-        }
+        if (ds > 0 && ds < 140 && Math.abs(run.u - t.u) < t.hw + PW + 0.3) pGap = ds - t.hl - PL;
       }
       const zone = closedAhead(t.lane, t.s, 700);
       if (zone) {
@@ -1893,6 +2084,7 @@ WorkGames.registerGame('fast-lane', {
       let target = t.want;
       const safe = 5 + t.v * 0.9;
       if (gap < safe * 2.2) target = Math.min(target, leadV + (gap - safe) * 0.6);
+      if (pGap < safe) target = Math.min(target, run.speed + (pGap - safe * 0.6) * 0.5);
       // Don't drive alongside others so that every lane is blocked: hang back instead.
       let rearmost = true;
       let aheadV = Infinity;
@@ -1914,7 +2106,8 @@ WorkGames.registerGame('fast-lane', {
         if (zone) {
           dir = t.lane === 0 ? 1 : -1;
           urgent = true;
-        } else if (gap < 45 && leadV < t.want - 3 && rngRun() < dt * 1.2 * t.def.change) dir = rngRun() < 0.75 ? 1 : -1;
+        } else if (pGap < safe * 1.6 && run.speed < t.v - 3 && rngRun() < dt * 3 * t.def.change) dir = rngRun() < 0.5 ? 1 : -1;
+        else if (gap < 45 && leadV < t.want - 3 && rngRun() < dt * 1.2 * t.def.change) dir = rngRun() < 0.75 ? 1 : -1;
         else if (rngRun() < dt * map.changeRate * t.def.change) dir = rngRun() < 0.5 ? 1 : -1;
         if (dir) {
           const L = t.lane + dir;
@@ -1945,13 +2138,13 @@ WorkGames.registerGame('fast-lane', {
         const dv = t.target - t.v;
         t.v += clamp(dv, -(t.wrecked ? 9 : 7) * dt, 2.2 * dt);
         if (t.v < 0) t.v = 0;
-        t.s += t.v * dt;
+        t.s += (t.v * dt) / stretch(t.s);
         if (t.fixed) t.nudgeV *= Math.exp(-3 * dt);
         else t.nudgeV += (-t.nudge * 5 - t.nudgeV * 3) * dt;
         t.nudge += t.nudgeV * dt;
         t.u = uOf(t);
       }
-      for (const o of oncoming) o.s -= o.v * dt;
+      for (const o of oncoming) o.s -= (o.v * dt) / stretch(o.s);
     }
 
     // ================================================================ run state
@@ -1960,7 +2153,14 @@ WorkGames.registerGame('fast-lane', {
     let clock = 0;
     let thinkAcc = 0;
     const baseSpeed = (s) => ms(map.startKmh + (map.maxKmh - map.startKmh) * (1 - Math.exp(-Math.max(0, s) / map.ramp)));
-    const latMax = (v) => 6.5 + v * 0.075;
+    /** Turn rate at full lock: limited by grip at speed, and by the steering at a crawl. */
+    const yawMax = (v) => Math.min(1.2, GRIP / Math.max(1, v));
+    /** Set the sideways speed by turning the car relative to the road. */
+    function setVu(vu) {
+      const r = run;
+      r.head = Math.asin(clamp(vu / Math.max(1, r.speed), -0.5, 0.5));
+      r.vu = r.speed * Math.sin(r.head);
+    }
 
     function clearWorld() {
       for (const [k, c] of [...chunks]) dropChunk(k, c);
@@ -1979,8 +2179,13 @@ WorkGames.registerGame('fast-lane', {
       runSeed = seed != null ? seed >>> 0 : (Math.random() * 4294967295) >>> 0;
       rngRun = mulberry(runSeed);
       thinkAcc = 0;
-      curveK = m.curve.map(([a, l]) => ({ a, l, p: rngRun() * Math.PI * 2 }));
-      hillK = m.hill.map(([a, l]) => ({ a, l, p: rngRun() * Math.PI * 2 }));
+      rngRoad = mulberry((runSeed ^ 0x5bd1e995) >>> 0);
+      bends = [];
+      bendEnd = 0;
+      bendH = 0;
+      bendX = 0;
+      hillK = m.hill.map(([a, l]) => ({ a, l, p: rngRoad() * Math.PI * 2 }));
+      hillBase = m.hillBase || 0;
       nextTunnel = m.tunnels ? 700 + rngRun() * 500 : Infinity;
       nextWorks = m.works ? 1300 + rngRun() * 700 : Infinity;
       const lane = Math.floor((X.lanes - 1) / 2);
@@ -2007,9 +2212,14 @@ WorkGames.registerGame('fast-lane', {
         grind: 0,
         lastNear: { t: -9, side: 0 },
         crash: null,
-        autoSteer: 0,
+        head: 0,
+        autoU: laneU(lane),
         autoBrake: false,
         fovKick: 0,
+        slowT: 0,
+        passedBy: 0,
+        rearTTC: Infinity,
+        lastHorn: -9,
       };
       zonesUpTo(0);
       // Fill the road ahead with traffic, leaving the first stretch clear.
@@ -2017,6 +2227,7 @@ WorkGames.registerGame('fast-lane', {
       for (let i = 0; i < 400 && liveCount() < targetCount(); i++) spawnTraffic(90, far, 1);
       for (let i = 0; i < 40; i++) spawnOncoming(-BEHIND + rngRun() * (far + BEHIND));
       camU = run.u;
+      camHead = 0;
       ensureChunks(999);
       placeAll(0);
     }
@@ -2027,10 +2238,13 @@ WorkGames.registerGame('fast-lane', {
     function maintainTraffic() {
       const r = run;
       const far = spawnFar();
-      if (liveCount() < targetCount()) spawnTraffic(r.s + far - 140, r.s + far, 4);
+      const lostAhead = Math.max(map.look.fogFar, far) + 40;
+      if (liveCount() < targetCount()) spawnTraffic(r.s + far - 140, r.s + far, 4, true);
       const kept = [];
       for (const t of traffic) {
-        if (t.s < r.s - BEHIND || (!t.static && t.s > r.s + far + 400)) removeTraffic(t);
+        // Gone behind, or out of sight ahead and pulling away (that frees a slot for one from behind).
+        const gone = t.s < r.s - BEHIND || (!t.static && (t.s > r.s + far + 400 || (t.s > r.s + lostAhead && t.v > r.speed)));
+        if (gone) removeTraffic(t);
         else kept.push(t);
       }
       traffic = kept;
@@ -2121,7 +2335,7 @@ WorkGames.registerGame('fast-lane', {
       let brake = false;
       if (r.auto) {
         if (thinkNow) autopilot();
-        input = r.autoSteer;
+        input = autoSteerInput();
         brake = r.autoBrake;
       } else {
         if (keys.isDown('ArrowLeft', 'KeyA')) input -= 1;
@@ -2131,24 +2345,47 @@ WorkGames.registerGame('fast-lane', {
       }
       r.brake = brake;
       const base = baseSpeed(r.s);
-      // Braking goes below the slowest traffic, so being boxed in behind a slow car is always escapable.
+      // Braking goes below the slowest traffic, so a queue ahead is always escapable; the traffic
+      // behind is the price.
       const want = brake ? Math.min(base, ms(10)) : base;
       if (r.speed > want) r.speed = Math.max(want, r.speed - (brake ? 26 : 9) * dt);
       else r.speed = Math.min(want, r.speed + 7 * dt);
-      r.steer += clamp(input - r.steer, -7 * dt, 7 * dt);
-      const lat = latMax(r.speed);
-      r.vu += clamp(r.steer * lat - r.vu, -45 * dt, 45 * dt);
+      // Steering turns the car; nothing straightens it but you. Let go and the wheel centres, but
+      // the car keeps its heading, and on a bend the road turns away underneath it.
+      const rate = input === 0 ? 8 : 5;
+      r.steer += clamp(input - r.steer, -rate * dt, rate * dt);
+      const v = r.speed;
+      r.head = clamp(r.head + (r.steer * yawMax(v) - turnRate(r.s) * v) * dt, -0.5, 0.5);
+      r.vu = v * Math.sin(r.head);
       r.u += r.vu * dt;
       barriers(dt);
-      const ds = r.speed * dt;
-      r.s += ds;
+      const wd = v * Math.cos(r.head) * dt;
+      r.s += wd / stretch(r.s);
       if (state === 'running') {
-        r.score += ds * (r.speed * 3.6) / 100;
-        r.top = Math.max(r.top, r.speed);
+        r.score += (wd * (v * 3.6)) / 100;
+        r.top = Math.max(r.top, v);
         if (r.comboT > 0 && (r.comboT -= dt) <= 0) r.combo = 0;
+        // Crawling loses the chain.
+        if (v < base * 0.6) {
+          r.slowT += dt;
+          if (r.slowT > 0.8 && r.combo > 0) {
+            r.combo = 0;
+            r.comboT = 0;
+            pop('Too slow · combo lost', 'bad');
+          }
+        } else r.slowT = 0;
       }
       r.shake = Math.max(0, r.shake - dt * 2.2);
       r.fovKick = Math.max(0, r.fovKick - dt * 3);
+    }
+
+    /** Autopilot steering: head for r.autoU, allowing for the bend. */
+    function autoSteerInput() {
+      const r = run;
+      const v = Math.max(3, r.speed);
+      const wantVu = clamp((r.autoU - r.u) * 2.5, -9, 9);
+      const acc = clamp((wantVu - r.vu) * 5, -GRIP, GRIP);
+      return clamp((acc / v + turnRate(r.s) * v) / yawMax(v), -1, 1);
     }
 
     function barriers(dt) {
@@ -2160,7 +2397,9 @@ WorkGames.registerGame('fast-lane', {
       const side = r.u < lo ? -1 : 1;
       r.u = side < 0 ? lo : hi;
       const impact = Math.abs(r.vu);
-      if (Math.sign(r.vu) === side) r.vu = -side * Math.min(4, impact * 0.35);
+      if (state === 'crashing') {
+        if (Math.sign(r.vu) === side) r.vu = -side * Math.min(4, impact * 0.35);
+      } else if (Math.sign(r.vu) === side) setVu(-side * Math.min(4, impact * 0.35));
       if (state !== 'running') return;
       if (impact > 2.5 && r.grind <= 0) {
         r.speed -= Math.min(6, impact * 0.5);
@@ -2177,6 +2416,7 @@ WorkGames.registerGame('fast-lane', {
 
     function collide() {
       const r = run;
+      r.rearTTC = Infinity;
       for (const t of traffic) {
         const dx = t.u - r.u;
         const ds = t.s - r.s;
@@ -2185,19 +2425,57 @@ WorkGames.registerGame('fast-lane', {
         if (oz > 0 && !t.touched) t.minGap = Math.min(t.minGap, -ox);
         if (ox > 0 && oz > 0) {
           const frontal = t.prevOz <= 0;
-          if (frontal && ds > 0 && ox > map.crashOverlap) {
-            crash(t, dx);
-            return;
-          }
-          contact(t, frontal ? 'clip' : 'side', dx, ox, ds);
+          if (frontal && ox > map.crashOverlap) {
+            // Square into the back of something ends the run; something square into the back of
+            // us spins us out if it was much faster, or just shunts us along.
+            if (ds > 0) {
+              crash(t, dx, false);
+              return;
+            }
+            if (t.v - r.speed > ms(REAR_SPIN)) {
+              crash(t, dx, true);
+              return;
+            }
+            shunt(t, t.v - r.speed);
+          } else contact(t, frontal ? 'clip' : 'side', dx, ox, ds);
         }
         t.prevOx = ox;
         t.prevOz = oz;
+        // Warn about anything closing fast from behind in our path.
+        if (ds < 0 && ox > -0.3 && t.v > r.speed + 2) r.rearTTC = Math.min(r.rearTTC, Math.max(0, -ds - PL - t.hl) / (t.v - r.speed));
+        if (t.wasAhead === false && ds > 0) r.passedBy++;
+        t.wasAhead = ds > 0;
         if (!t.passed && ds < -(PL + t.hl)) {
           t.passed = true;
           r.overtakes++;
-          if (!t.touched && t.minGap < NEAR) nearMiss(t, Math.max(0, t.minGap), Math.sign(dx) || 1);
+          if (!t.touched && t.minGap < NEAR && r.speed - t.v > ms(25)) nearMiss(t, Math.max(0, t.minGap), Math.sign(dx) || 1);
         }
+      }
+      if (r.rearTTC < 1.6 && clock - r.lastHorn > 2.5) {
+        r.lastHorn = clock;
+        audio.horn();
+      }
+    }
+
+    function shunt(t, closing) {
+      const r = run;
+      t.s = r.s - PL - t.hl - 0.05;
+      t.u = uOf(t);
+      t.touched = true;
+      if (clock - t.lastHit > 0.35) {
+        t.lastHit = clock;
+        const dv = Math.max(0, closing);
+        r.speed += dv * 0.6;
+        t.v = Math.max(0, t.v - dv * 0.7);
+        t.target = Math.min(t.target, r.speed - 1);
+        r.shake = Math.max(r.shake, 0.7);
+        r.scrapes++;
+        if (r.combo > 0) pop('Combo lost', 'bad');
+        r.combo = 0;
+        r.comboT = 0;
+        pop('Shunted!', 'warn');
+        audio.scrape();
+        sparkBurst(at(r.s - PL, r.u, 0.5), 12, 0);
       }
     }
 
@@ -2211,7 +2489,7 @@ WorkGames.registerGame('fast-lane', {
         t.lastHit = clock;
         r.speed *= kind === 'clip' ? 0.88 : 0.95;
         if (ds < 0) t.target = Math.min(t.target, r.speed - 2);
-        r.vu = -dir * Math.max(2.5, Math.abs(r.vu) * 0.6);
+        setVu(-dir * Math.max(2.5, Math.abs(r.vu) * 0.6));
         r.shake = Math.max(r.shake, kind === 'clip' ? 0.8 : 0.45);
         r.scrapes++;
         if (r.combo > 0) pop('Combo lost', 'bad');
@@ -2248,11 +2526,17 @@ WorkGames.registerGame('fast-lane', {
       audio.whoosh(q);
     }
 
-    function crash(t, dx) {
+    function crash(t, dx, rear = false) {
       const r = run;
       state = 'crashing';
-      r.crash = { t: 0, by: t, kmh: Math.round(r.speed * 3.6), spin: (dx > 0 ? -1 : 1) * (3 + Math.random() * 3), yaw: 0, y: 0, vy: 2 + r.speed * 0.05, roll: 0 };
-      t.v += r.speed * 0.3;
+      const closing = Math.round(Math.abs(t.v - r.speed) * 3.6);
+      const spin = (dx > 0 ? -1 : 1) * (rear ? 6 + Math.random() * 3 : 3 + Math.random() * 3);
+      r.crash = { t: 0, by: t, rear, closing, kmh: Math.round(r.speed * 3.6), spin, yaw: 0, y: 0, vy: rear ? 1.5 : 2 + r.speed * 0.05, roll: 0 };
+      if (rear) {
+        const vp = r.speed;
+        r.speed = Math.max(r.speed, t.v * 0.75);
+        t.v = Math.max(0, (t.v + vp) * 0.4);
+      } else t.v += r.speed * 0.3;
       t.nudgeV += Math.sign(dx || 1) * 3;
       t.wrecked = !t.static;
       r.vu = -Math.sign(dx || 1) * 4;
@@ -2261,11 +2545,11 @@ WorkGames.registerGame('fast-lane', {
       flashEl.classList.remove('is-on');
       void flashEl.offsetWidth;
       flashEl.classList.add('is-on');
-      const p = at(r.s + PL, r.u + dx * 0.5, 0.8);
+      const p = at(r.s + (rear ? -PL : PL), r.u + dx * 0.5, 0.8);
       sparkBurst(p, 60, 0);
       for (let i = 0; i < 26; i++) particles.emit(particles.smoke, p[0], p[1], p[2], (Math.random() - 0.5) * 4, 1 + Math.random() * 3, (Math.random() - 0.5) * 4 - r.speed * 0.2, 1.6 + Math.random());
       audio.crash();
-      pop('Wrecked!', 'bad');
+      pop(rear ? 'Spun out!' : 'Wrecked!', 'bad');
     }
 
     function stepCrash(dt) {
@@ -2351,13 +2635,12 @@ WorkGames.registerGame('fast-lane', {
     }
     function autopilot() {
       const r = run;
-      const latV = latMax(r.speed) * 0.8;
       const cands = [];
       for (let i = 0; i < X.lanes; i++) cands.push(laneU(i));
       cands.push(clamp(r.u, X.uL + PW + 0.2, X.uR - PW - 0.2));
       let best = null;
       for (const cu of cands) {
-        const tl = Math.max(0.05, Math.abs(cu - r.u) / latV);
+        const tl = 0.2 + 0.55 * Math.sqrt(Math.abs(cu - r.u));
         let hit = Infinity;
         for (const t of traffic) {
           const ds = t.s - r.s;
@@ -2396,7 +2679,7 @@ WorkGames.registerGame('fast-lane', {
         const score = (hit === Infinity ? 100 : hit * 10) - Math.abs(cu - r.u) * 0.4;
         if (!best || score > best.score) best = { cu, hit, score };
       }
-      r.autoSteer = clamp(((best.cu - r.u) * 4) / latMax(r.speed), -1, 1);
+      r.autoU = best.cu;
       r.autoBrake = best.hit < 2.2;
     }
 
@@ -2485,7 +2768,7 @@ WorkGames.registerGame('fast-lane', {
     }
     function updateSpeedLines(dt, v) {
       const kmh = v * 3.6;
-      lineMat.opacity = clamp((kmh - 170) / 260, 0, 0.42);
+      lineMat.opacity = clamp((kmh - 130) / 230, 0, 0.4);
       speedLines.visible = lineMat.opacity > 0.01;
       if (!speedLines.visible) return;
       const len = 1 + v * 0.07;
@@ -2599,6 +2882,24 @@ WorkGames.registerGame('fast-lane', {
         cone() {
           burst(0.12, 'bandpass', 900, 500, 0.25);
         },
+        horn() {
+          if (!ac || !enabled) return;
+          const t = ac.currentTime;
+          const g = ac.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.09, t + 0.03);
+          g.gain.setValueAtTime(0.09, t + 0.38);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+          g.connect(master);
+          for (const f of [392, 494]) {
+            const o = ac.createOscillator();
+            o.type = 'square';
+            o.frequency.value = f;
+            o.connect(g);
+            o.start(t);
+            o.stop(t + 0.5);
+          }
+        },
         crash() {
           burst(1.3, 'lowpass', 1600, 90, 0.9);
           burst(0.5, 'highpass', 4000, 2000, 0.35);
@@ -2675,7 +2976,7 @@ WorkGames.registerGame('fast-lane', {
       newRun(m, { attract: true });
       overlay.show({
         title: 'Fast Lane',
-        text: 'Speed only climbs. Skim traffic for near-miss points; scrapes cost speed, a square hit from behind ends the run.',
+        text: 'Speed only climbs. Skim traffic for near-miss points. Scrapes cost speed; a square hit ends the run, and so does crawling until the traffic behind runs into you.',
         content: mapPicker(),
         options: [
           { id: 'view', label: 'Camera', value: prefs.view, choices: [{ value: 'cockpit', label: 'Cockpit' }, { value: 'chase', label: 'Chase' }, { value: 'bumper', label: 'Bumper' }] },
@@ -2748,10 +3049,13 @@ WorkGames.registerGame('fast-lane', {
       updateHud();
       const by = r.crash.by;
       const what = by.static ? 'the roadworks truck' : `the back of a ${by.def.name}`;
+      const how = r.crash.rear
+        ? `A ${by.def.name} ran into the back of you, ${r.crash.closing} km/h faster than you.`
+        : `You hit ${what} at ${r.crash.kmh} km/h.`;
       overlay.show({
         kicker: record ? 'New best!' : map.name,
         title: `${fmt(r.score)} points`,
-        text: `You hit ${what} at ${r.crash.kmh} km/h.`,
+        text: how,
         stats: [
           ['Distance', `${(r.s / 1000).toFixed(2)} km`],
           ['Top speed', `${Math.round(r.top * 3.6)} km/h`],
@@ -2768,6 +3072,8 @@ WorkGames.registerGame('fast-lane', {
 
     // ================================================================ rendering
     let camU = 0;
+    let camHead = 0;
+    const fwd = [0, 0, 0];
     const camPos = new THREE.Vector3();
     const look = new THREE.Vector3();
     const tmp = [0, 0, 0];
@@ -2807,9 +3113,9 @@ WorkGames.registerGame('fast-lane', {
       }
       // Player.
       const c = r.crash;
-      placeVehicle(player.group, r.s, r.u, -Math.atan2(r.vu, Math.max(8, r.speed)) * 1.4 + (c ? c.yaw : 0), false);
+      placeVehicle(player.group, r.s, r.u, -r.head + (c ? c.yaw : 0), false);
       player.group.position.y += c ? c.y : 0;
-      player.body.rotation.z = c ? c.roll : -r.vu * 0.006;
+      player.body.rotation.z = c ? c.roll : -r.steer * GRIP * 0.0012;
       // Cones.
       let n = 0;
       for (const cn of cones) {
@@ -2844,30 +3150,34 @@ WorkGames.registerGame('fast-lane', {
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
       camU += (r.u - camU) * (1 - Math.exp(-6 * dt || 0));
+      camHead += (r.head - camHead) * (1 - Math.exp(-5 * dt || 0));
+      // A fast, fine road buzz on top of the impact shake.
+      const buzz = sr * 0.006 * Math.sin(clock * 53) + sr * 0.004 * Math.sin(clock * 31 + 1);
       let fov = 64;
       camera.up.set(0, 1, 0);
+      const F = carDir(r.s, r.head, fwd);
       if (view === 'cockpit') {
-        fov = 70 + sr * 18;
-        const p = at(r.s - 0.1, r.u + 0.32, 1.12, tmp);
-        camera.position.set(p[0] + jx, p[1] + jy, p[2]);
-        const l = at(r.s + 40, r.u + 0.32 + r.vu * 0.25, 0.75, tmp2);
-        look.set(l[0], l[1], l[2]);
-        camera.lookAt(look);
-        camera.rotateZ(-r.steer * 0.025);
-      } else if (view === 'bumper') {
         fov = 72 + sr * 20;
-        const p = at(r.s + 1.9, r.u, 0.62, tmp);
-        camera.position.set(p[0] + jx, p[1] + jy, p[2]);
-        const l = at(r.s + 40, r.u + r.vu * 0.2, 0.45, tmp2);
-        look.set(l[0], l[1], l[2]);
+        const p = at(r.s - 0.1, r.u + 0.32, 1.02, tmp);
+        camera.position.set(p[0] + jx, p[1] + jy + buzz, p[2]);
+        look.set(p[0] + F[0] * 40, p[1] + F[1] * 40 - 0.3, p[2] + F[2] * 40);
+        camera.lookAt(look);
+        camera.rotateZ(-r.steer * 0.03);
+      } else if (view === 'bumper') {
+        fov = 74 + sr * 22;
+        const p = at(r.s, r.u, 0.55, tmp);
+        camera.position.set(p[0] + F[0] * 1.9 + jx, p[1] + F[1] * 1.9 + jy + buzz, p[2] + F[2] * 1.9);
+        look.set(camera.position.x + F[0] * 40, camera.position.y + F[1] * 40 - 0.15, camera.position.z + F[2] * 40);
         camera.lookAt(look);
         camera.rotateZ(-r.steer * 0.02);
       } else if (view === 'chase') {
-        fov = 62 + sr * 16;
-        const p = at(r.s - 7.4, camU, 2.75, tmp);
-        camera.position.set(p[0] + jx, p[1] + jy, p[2]);
-        const l = at(r.s + 14, r.u * 0.6 + camU * 0.4, 0.9, tmp2);
-        look.set(l[0], l[1], l[2]);
+        fov = 64 + sr * 18;
+        // Low and close behind the car, swinging round with its heading a little late.
+        const back = 6.2 - sr * 0.6;
+        const p = at(r.s - back * Math.cos(camHead), camU - back * Math.sin(camHead), 2.05 - sr * 0.25, tmp);
+        camera.position.set(p[0] + jx, p[1] + jy + buzz * 0.5, p[2]);
+        const c = at(r.s, r.u, 0.85, tmp2);
+        look.set(c[0] + F[0] * 14, c[1] + F[1] * 14, c[2] + F[2] * 14);
         camera.lookAt(look);
       } else if (view === 'attract') {
         fov = 58;
@@ -2894,7 +3204,7 @@ WorkGames.registerGame('fast-lane', {
       const inside = view === 'cockpit' || view === 'bumper';
       player.group.visible = !inside;
       cockpit.hidden = view !== 'cockpit';
-      wheelEl.setAttribute('transform', `rotate(${(r.steer * 70).toFixed(1)} 800 950)`);
+      wheelEl.setAttribute('transform', `rotate(${(r.steer * 65).toFixed(1)} 800 950)`);
       needleEl.setAttribute('transform', `rotate(${(-120 + clamp(kmh / 400, 0, 1) * 240).toFixed(1)})`);
       digEl.textContent = String(Math.round(kmh));
       speedoNum.textContent = String(Math.round(kmh));
@@ -2921,10 +3231,10 @@ WorkGames.registerGame('fast-lane', {
     }
     function renderMirror() {
       const r = run;
-      const p = at(r.s - 0.2, r.u + 0.1, 1.25, tmp);
+      const p = at(r.s - 0.2, r.u + 0.1, 1.2, tmp);
       mirrorCam.position.set(p[0], p[1], p[2]);
-      const l = at(r.s - 60, r.u, 0.9, tmp2);
-      mirrorCam.lookAt(l[0], l[1], l[2]);
+      const F = carDir(r.s, r.head, fwd);
+      mirrorCam.lookAt(p[0] - F[0] * 60, p[1] - F[1] * 60 - 0.3, p[2] - F[2] * 60);
       speedLines.visible = false;
       const playerVis = player.group.visible;
       player.group.visible = false;
@@ -2942,6 +3252,59 @@ WorkGames.registerGame('fast-lane', {
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, W, H);
       renderer.autoClear = true;
+    }
+
+    // ---------------------------------------------------------------- speed blur
+    // On High graphics the scene renders into a target, then one full-screen pass smears it
+    // outwards from the middle in proportion to speed, with a little colour fringing at the
+    // edges. The centre stays sharp, so you can still read the traffic ahead.
+    const post = { rt: null, size: new THREE.Vector2(), scene: new THREE.Scene() };
+    post.mat = keep(
+      new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, fringe: { value: 0 }, center: { value: new THREE.Vector2(0.5, 0.52) } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float amount;
+          uniform float fringe;
+          uniform vec2 center;
+          varying vec2 vUv;
+          void main() {
+            vec2 d = vUv - center;
+            float r = length(d * vec2(1.0, 0.7));
+            float k = amount * smoothstep(0.1, 0.75, r);
+            vec3 acc = vec3(0.0);
+            for (int i = 0; i < 8; i++) {
+              acc += texture2D(tDiffuse, vUv - d * (k * float(i) / 7.0)).rgb;
+            }
+            acc /= 8.0;
+            float f = fringe * smoothstep(0.3, 0.85, r);
+            acc.r = mix(acc.r, texture2D(tDiffuse, vUv - d * (k * 0.5 + f)).r, 0.5);
+            acc.b = mix(acc.b, texture2D(tDiffuse, vUv - d * (k * 0.5 - f)).b, 0.5);
+            gl_FragColor = vec4(acc, 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    const postQuad = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 2)), post.mat);
+    postQuad.frustumCulled = false;
+    post.scene.add(postQuad);
+    function renderScene(blur) {
+      if (blur < 0.002) {
+        renderer.render(scene, camera);
+        return;
+      }
+      renderer.getDrawingBufferSize(post.size);
+      if (!post.rt) post.rt = new THREE.WebGLRenderTarget(post.size.x, post.size.y, { samples: 4 });
+      else if (post.rt.width !== post.size.x || post.rt.height !== post.size.y) post.rt.setSize(post.size.x, post.size.y);
+      renderer.setRenderTarget(post.rt);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      post.mat.uniforms.tDiffuse.value = post.rt.texture;
+      post.mat.uniforms.amount.value = blur;
+      post.mat.uniforms.fringe.value = blur * 0.06;
+      renderer.render(post.scene, orthoCam);
     }
 
     function render(dt) {
@@ -2969,17 +3332,31 @@ WorkGames.registerGame('fast-lane', {
       updateSpeedLines(dt, moving && view !== 'attract' ? r.speed : 0);
       vignette.style.opacity = String(moving && view !== 'attract' ? clamp((r.speed * 3.6 - 150) / 220, 0, 0.75) : 0);
       brakeEl.classList.toggle('is-on', state === 'running' && r.brake);
+      const rearWarn = state === 'running' && r.rearTTC < 2.5;
+      rearEl.classList.toggle('is-on', rearWarn);
+      mirrorEl.classList.toggle('is-warn', rearWarn);
       comboEl.classList.toggle('is-on', state === 'running' && r.combo > 0);
       if (r.combo > 0) {
         comboMult.textContent = `×${1 + Math.min(9, r.combo)}`;
         comboBar.style.transform = `scaleX(${clamp(r.comboT / COMBO_TIME, 0, 1).toFixed(3)})`;
       }
       audio.update(r.speed, state === 'running');
-      renderer.render(scene, camera);
+      const sr = clamp((r.speed * 3.6 - 120) / 240, 0, 1);
+      renderScene(prefs.quality !== 'low' && moving && view !== 'attract' ? sr * sr * 0.07 : 0);
       const mirror = view === 'cockpit' && prefs.quality !== 'low';
       mirrorEl.hidden = !mirror;
       if (mirror) renderMirror();
+      let pillTop = 72;
+      if (view === 'cockpit') {
+        const m = mirrorRect();
+        pillTop = Math.max(pillTop, Math.round(m.y + m.h + 10));
+      }
+      if (pillTop !== lastPillTop) {
+        lastPillTop = pillTop;
+        app.style.setProperty('--fl-pill', `${pillTop}px`);
+      }
     }
+    let lastPillTop = -1;
     let tunnelFade = 0;
 
     function applyQuality() {
@@ -3044,6 +3421,22 @@ WorkGames.registerGame('fast-lane', {
           return map && map.id;
         },
         laneU: (i) => laneU(i),
+        get bends() {
+          return bends;
+        },
+        /** Shape of the first `len` metres of road: share that is curved, tightest radius, steepest grade. */
+        roadStats(len) {
+          let curved = 0;
+          let maxTurn = 0;
+          let maxGrade = 0;
+          for (let s = 0; s < len; s += 10) {
+            const k = Math.abs(turnRate(s));
+            if (k > 1e-6) curved += 10;
+            maxTurn = Math.max(maxTurn, k);
+            maxGrade = Math.max(maxGrade, Math.abs(rdy(s)));
+          }
+          return { curvedShare: +(curved / len).toFixed(3), minRadius: maxTurn ? Math.round(1 / maxTurn) : null, maxGrade: +maxGrade.toFixed(3) };
+        },
         /** Start a run on a road, optionally seeded, optionally driven by the autopilot. */
         start(id, { seed, auto = false } = {}) {
           prefs.map = id || prefs.map;
@@ -3087,7 +3480,8 @@ WorkGames.registerGame('fast-lane', {
             scrapes: run.scrapes,
             cones: run.conesHit,
             traffic: traffic.length,
-            crash: run.crash ? `${run.crash.by.type} at ${run.crash.kmh} km/h` : null,
+            crash: run.crash ? `${run.crash.rear ? 'rear-ended by ' : ''}${run.crash.by.type} at ${run.crash.kmh} km/h` : null,
+            passedBy: run.passedBy,
           };
         },
       };
@@ -3101,6 +3495,7 @@ WorkGames.registerGame('fast-lane', {
       clearWorld();
       for (const d of mapDisposables) d.dispose();
       for (const d of disposables) d.dispose && d.dispose();
+      if (post.rt) post.rt.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     };

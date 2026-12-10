@@ -182,11 +182,15 @@ Done:
 - [x] Endless motorway traffic weaver with a distance-based speed ramp, near-miss chains, scrapes that cost speed and square rear hits that end the run
 - [x] Five roads from Easy to Insane (Pinewood Valley, Saltmarsh Coast, Red Mesa, Frostline Pass, Neon Sprawl), with roadworks and tunnels on the harder ones
 - [x] Cockpit (with a live rear-view mirror), chase and bumper cameras; synth sound; touch controls
+- [x] Manual steering: the car keeps its heading when you let go and runs wide on bends unless you steer
+- [x] Braking has a price: faster traffic arrives from behind, a big closing-speed hit from behind spins you out, and crawling loses the near-miss chain
+- [x] Roads are straights joined by eased curves (more and tighter on harder roads, capped by grip at top speed) with bigger hills
+- [x] Sense of speed: ground grit, shorter lane dashes, road studs, overpasses, lower cameras, road buzz and a radial speed blur on High graphics
 
 To do:
 
-- [ ] **Human balance pass.** Traffic density and the speed ramps were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
-- [ ] Performance check on a slow office PC. Low graphics drops the mirror, halves the scenery and lowers the resolution, but it hasn't been measured on real hardware.
+- [ ] **Human balance pass.** Traffic density, speed ramps, steering grip (18 m/s²) and the rear-end threshold (35 km/h closing) were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
+- [ ] Performance check on a slow office PC. High graphics adds the mirror and a full-screen blur pass; Low drops both, halves the scenery and lowers the resolution. Neither has been measured on real hardware.
 
 ## New games
 
