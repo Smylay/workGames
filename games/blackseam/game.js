@@ -73,6 +73,7 @@ WorkGames.registerGame('blackseam', {
       showMap = false;
       mouse.dx = 0;
       pendingSlot = -1;
+      latch.fire = latch.use = false;
       msg = { text: '', t: 0 };
       state = 'playing';
       root.classList.add('bs--play');
@@ -505,7 +506,10 @@ WorkGames.registerGame('blackseam', {
         }
         list.push({ x: d.x, y: d.y, z, sw: sz[0], sh: sz[1], s, flip: (d.seed & 1) === 1, full: d.type === 'lamp' });
       }
+      const pl = sim.player;
       for (const pr of sim.projectiles) {
+        // a charge you just fired starts at your face and would fill the screen; the muzzle flash covers for it
+        if (pr.def.fromPlayer && Math.hypot(pr.x - pl.x, pr.y - pl.y) < 1.1) continue;
         const frames = S.fx[pr.def.fx];
         const size = pr.kind === 'boulder' ? 0.6 : pr.kind === 'charge' ? 0.36 : 0.3;
         list.push({ x: lerp(pr.px, pr.x), y: lerp(pr.py, pr.y), z: 0.45 - size / 2, sw: size, sh: size, s: frames[(pr.age >> 2) % frames.length], flip: false, full: true });

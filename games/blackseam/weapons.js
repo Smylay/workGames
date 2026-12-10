@@ -9,24 +9,84 @@
     const TAU = Math.PI * 2;
     const W = 128;
     const H = 104;
-    const box = (P, x, y, w, h, ramp, base, o) => P.shape(M.rect(x, y, w, h), ramp, Object.assign({ bevel: 2.5, base, gain: 10, outline: OL }, o));
-    const poly = (P, pts, ramp, base, o) => P.shape(M.poly(pts), ramp, Object.assign({ bevel: 3, base, gain: 11, outline: OL }, o));
-    const glove = (P, x, y, r = 9, back = false) => {
-      ball(P, x, y, r, r * 0.9, R.rust, 8, { bevel: r * 0.8, gain: 11, outline: OL });
-      if (back) return;
-      for (let k = -1; k <= 1; k++) P.line(x - r * 0.6, y - r * 0.5 + k * (r * 0.3), x + r * 0.5, y - r * 0.5 + k * (r * 0.3) - 1, c(R.rust, 3), 1);
-      P.px(x - r * 0.55, y - r * 0.8, c(R.rust, 13));
+    // ---------------------------------------------------------------- shared parts for the weapon art
+    // Weapons are seen from behind and a little above, the way you hold them. Each part is painted on its own layer
+    // so it gets a dark outline of its own; that is what keeps the pieces of a small sprite readable.
+    const sh = (v) => Math.max(0, Math.min(15, Math.round(v)));
+    const dith = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+    const layer = (P, fn) => {
+      const T = new Paint(W, H);
+      fn(T);
+      T.outline(OL);
+      P.blit(T, 0, 0);
     };
-    /** A sleeve running from a glove off the bottom edge: plain overall cloth with one reflective stripe. */
+    const half = (y0, y1, w0, w1, y) => (w0 + (w1 - w0) * ((y - y0) / Math.max(1, y1 - y0))) / 2;
+    /**
+     * A hard-surface body: a lit top face with two flanks that flare toward the viewer. (cx, y0, w0) is the far end
+     * (the muzzle side), (y1, w1) the near end. `top` is the share of the width taken by the top face.
+     */
+    const slab = (P, cx, y0, y1, w0, w1, ramp, base, o = {}) => {
+      const topF = o.top === undefined ? 0.58 : o.top;
+      for (let y = Math.round(y0); y <= Math.round(y1); y++) {
+        const t = (y - y0) / Math.max(1, y1 - y0);
+        const hw = half(y0, y1, w0, w1, y);
+        const th = hw * topF;
+        for (let x = Math.round(cx - hw); x < Math.round(cx + hw); x++) {
+          const dx = x + 0.5 - cx;
+          const s = Math.abs(dx) <= th ? base + 2 + t * 1.6 - (Math.abs(dx) / Math.max(1, th)) * 0.9 : dx < 0 ? base - 0.6 + t * 1.2 : base - 3.6 + t * 1.2;
+          P.px(x, y, c(ramp, sh(s + dith(x, y) * 0.9)));
+        }
+        P.px(Math.round(cx - th), y, c(ramp, sh(base + 6)));
+        P.px(Math.round(cx + th), y, c(ramp, sh(base - 4.5)));
+      }
+    };
+    /** A round tube with cylinder shading across its width. */
+    const tube = (P, cx, y0, y1, w0, w1, ramp, base, gain = 10) => {
+      for (let y = Math.round(y0); y <= Math.round(y1); y++) {
+        const t = (y - y0) / Math.max(1, y1 - y0);
+        const w = w0 + (w1 - w0) * t;
+        for (let x = Math.round(cx - w / 2); x < Math.round(cx + w / 2); x++) {
+          const u = (x + 0.5 - (cx - w / 2)) / w;
+          const lit = 1 - Math.abs(u - 0.33) * 1.9;
+          P.px(x, y, c(ramp, sh(base + (lit - 0.5) * gain + t + dith(x, y) * 0.8)));
+        }
+      }
+    };
+    /** A work-gloved fist seen from behind: knuckles, finger gaps and a buckled cuff. (x, y) is the top centre. */
+    const fist = (P, x, y, o = {}) => {
+      const w = o.w || 30;
+      const h = o.h || 24;
+      layer(P, (T) => {
+        T.shape(M.poly([x - w / 2 + 5, y, x + w / 2 - 5, y, x + w / 2, y + 6, x + w / 2 - 1, y + h, x - w / 2 + 1, y + h, x - w / 2, y + 6]), R.rust, { bevel: 5, base: 8.5, gain: 11 });
+        for (let k = 1; k <= 3; k++) {
+          const fx = Math.round(x - w / 2 + (w * k) / 4);
+          T.line(fx, y + 3, fx, y + 11, c(R.rust, 3), 1);
+          T.px(fx + 1, y + 2, c(R.rust, 14));
+        }
+        T.line(x - w / 2 + 4, y + 12, x + w / 2 - 4, y + 12, c(R.rust, 4), 1);
+        T.rect(x - w / 2 + 2, y + h - 8, w - 4, 6, c(R.earth, 5));
+        T.rect(x - w / 2 + 2, y + h - 8, w - 4, 1, c(R.earth, 11));
+        T.rect(x - 2, y + h - 8, 5, 6, c(R.gold, 8));
+        T.rect(x - 2, y + h - 8, 5, 1, c(R.gold, 14));
+      });
+    };
+    /** A teal coverall sleeve running off the bottom edge, with one reflective stripe. */
     const sleeve = (P, x0, y0, x1, y1, r) => {
-      limb(P, x0, y0, x1, y1, r, r * 1.25, R.steel, 5, { bevel: r, outline: OL });
-      const t = 0.3;
-      const mx = x0 + (x1 - x0) * t;
-      const my = y0 + (y1 - y0) * t;
-      const dx = y1 - y0;
-      const dy = x0 - x1;
-      const m = Math.hypot(dx, dy) || 1;
-      P.line(mx - (dx / m) * r * 0.8, my - (dy / m) * r * 0.8, mx + (dx / m) * r * 0.8, my + (dy / m) * r * 0.8, c(R.bone, 12), 2);
+      layer(P, (T) => {
+        limb(T, x0, y0, x1, y1, r, r * 1.3, R.teal, 6.5, { bevel: r, gain: 12 });
+        const mx = x0 + (x1 - x0) * 0.32;
+        const my = y0 + (y1 - y0) * 0.32;
+        const dx = y1 - y0;
+        const dy = x0 - x1;
+        const m = Math.hypot(dx, dy) || 1;
+        T.line(mx - (dx / m) * r * 0.85, my - (dy / m) * r * 0.85, mx + (dx / m) * r * 0.85, my + (dy / m) * r * 0.85, c(R.bone, 13), 2);
+      });
+    };
+    const arms = (P, dy, o) => {
+      sleeve(P, o.rx + 2, o.ry + dy + 16, o.rx + 40, H + 36, 11);
+      sleeve(P, o.lx - 2, o.ly + dy + 16, o.lx - 40, H + 36, 10);
+      fist(P, o.lx, o.ly + dy, { w: o.lw || 28 });
+      fist(P, o.rx, o.ry + dy, { w: o.rw || 30 });
     };
     const flash = (P, x, y, s, ramp = R.fire) => {
       const pts = [];
@@ -46,27 +106,9 @@
       P.outline(OL);
       return sprite(P, { ax: W / 2, ay: H });
     };
-    function cyl(P, x, y, w, h, ramp, base, gain) {
-      for (let i = 0; i < w; i++) {
-        const u = (i + 0.5) / w;
-        const lit = 1 - Math.abs(u - 0.32) * 1.7;
-        for (let j = 0; j < h; j++) {
-          const dith = (BAYER[((y + j) & 3) * 4 + ((x + i) & 3)] + 0.5) / 16;
-          P.px(x + i, y + j, ramp * 16 + Math.max(0, Math.min(15, Math.floor(base + (lit - 0.5) * gain + dith))));
-        }
-      }
-    }
-    const hands = (P, dy, o) => {
-      // left hand supports from the side, right hand on the grip; sleeves run off the bottom
-      sleeve(P, o.lx - 6, o.ly + dy + 6, o.lx - 34, H + 26, 10);
-      sleeve(P, o.rx + 6, o.ry + dy + 8, o.rx + 36, H + 26, 11);
-      glove(P, o.lx, o.ly + dy, o.lr || 13);
-      glove(P, o.rx, o.ry + dy, o.rr || 14);
-    };
 
     // ---------------------------------------------------------------- pick: a curved head on a long handle
     const pick = (hx, hy, tx, ty, span, tilt) => (P) => {
-      limb(P, hx, hy, tx, ty, 4, 3.2, R.earth, 6, { outline: OL });
       const dx = tx - hx;
       const dy = ty - hy;
       const len = Math.hypot(dx, dy);
@@ -74,70 +116,107 @@
       const uy = dy / len;
       const nx = -uy;
       const ny = ux;
-      const cx = tx + ux * span * 0.5;
-      const cy = ty + uy * span * 0.5;
-      const tip = (side) => [tx + nx * span * side - ux * span * 0.1 + tilt * side, ty + ny * span * side - uy * span * 0.1 + span * 0.1];
-      const A = tip(1);
-      const B = tip(-1);
-      let prev = A;
-      for (let i = 1; i <= 10; i++) {
-        const t = i / 10;
-        const px = (1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * cx + t * t * B[0];
-        const py = (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * cy + t * t * B[1];
-        const r = 1 + 5 * Math.sin(t * Math.PI);
-        limb(P, prev[0], prev[1], px, py, i === 1 ? 1 : Math.max(1, r), r, R.steel, 8, { bevel: Math.max(1.2, r * 0.7), gain: 10 });
-        prev = [px, py];
-      }
-      ball(P, tx, ty, 6.5, 6.5, R.stone, 5, { bevel: 4, outline: OL });
-      glove(P, hx + ux * 14, hy + uy * 14, 12);
-      sleeve(P, hx + ux * 24, hy + uy * 24 + 6, hx + 20, H + 34, 10);
+      layer(P, (T) => {
+        limb(T, hx, hy, tx, ty, 5, 3.8, R.earth, 6.5, { bevel: 3.6, gain: 12 });
+        for (let k = 0; k < 4; k++) {
+          const t = 0.14 + k * 0.05;
+          T.line(hx + dx * t - nx * 4.5, hy + dy * t - ny * 4.5, hx + dx * t + nx * 4.5, hy + dy * t + ny * 4.5, c(R.earth, 3), 1);
+        }
+      });
+      layer(P, (T) => {
+        const tip = (side) => [tx + nx * span * side - ux * span * 0.1 + tilt * side, ty + ny * span * side - uy * span * 0.1 + span * 0.12];
+        const A = tip(1);
+        const B = tip(-1);
+        // two quadratic curves between the tips: the outer rim far out, the inner edge close to the handle
+        const ctl = (d) => [2 * (tx + ux * span * d) - (A[0] + B[0]) / 2, 2 * (ty + uy * span * d) - (A[1] + B[1]) / 2];
+        const bez = (k, t) => [(1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * k[0] + t * t * B[0], (1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * k[1] + t * t * B[1]];
+        const outer = ctl(0.66);
+        const inner = ctl(0.2);
+        const pts = [];
+        for (let i = 0; i <= 16; i++) pts.push(...bez(outer, i / 16));
+        for (let i = 16; i >= 0; i--) pts.push(...bez(inner, i / 16));
+        T.shape(M.poly(pts), R.steel, { bevel: 3.6, base: 8.5, gain: 11 });
+        ball(T, tx, ty, 7, 7, R.stone, 6, { bevel: 4.5, gain: 11 });
+        T.px(tx - 2, ty - 3, c(R.stone, 14));
+      });
+      const f1 = [hx + ux * 12, hy + uy * 12];
+      const f2 = [hx + ux * 36, hy + uy * 36];
+      sleeve(P, f1[0] + 2, f1[1] + 12, f1[0] + 22, H + 38, 10);
+      fist(P, f1[0], f1[1] - 4, { w: 26 });
+      fist(P, f2[0], f2[1] - 8, { w: 24 });
     };
     const pickFrames = [
-      frame(pick(90, 118, 78, 54, 32, 4)),
-      frame(pick(112, 118, 118, 40, 28, 3)),
-      frame(pick(66, 130, 62, 66, 44, 0)),
-      frame(pick(56, 122, 36, 62, 30, -3)),
+      frame(pick(88, 112, 76, 48, 34, 4)),
+      frame(pick(108, 112, 112, 34, 30, 3)),
+      frame(pick(64, 124, 60, 62, 46, 0)),
+      frame(pick(54, 116, 32, 58, 32, -3)),
     ];
 
-    // ---------------------------------------------------------------- rivet pistol
+    // ---------------------------------------------------------------- rivet pistol: brass nozzle, serrated slide, air hose
     const pistol = (flashSize) => (P, dy) => {
-      poly(P, [57, 36 + dy, 71, 36 + dy, 85, 86 + dy, 43, 86 + dy], R.steel, 7.5, { bevel: 7, gain: 12 });
-      P.line(60, 40 + dy, 51, 84 + dy, c(R.steel, 13), 1);
-      P.line(68, 40 + dy, 76, 84 + dy, c(R.steel, 4), 1);
-      P.rect(62, 30 + dy, 4, 8, c(R.stone, 4));
-      P.rect(62, 30 + dy, 1, 8, c(R.stone, 11));
-      for (const x of [48, 75]) {
-        P.rect(x, 78 + dy, 6, 7, c(R.stone, 3));
-        P.rect(x, 78 + dy, 6, 1, c(R.stone, 11));
-      }
-      box(P, 38, 84 + dy, 52, 18, R.stone, 5, { bevel: 4 });
-      P.rect(40, 91 + dy, 48, 4, c(R.rust, 9));
-      P.rect(40, 91 + dy, 48, 1, c(R.rust, 13));
-      poly(P, [47, 100 + dy, 81, 100 + dy, 90, H + 12 + dy, 38, H + 12 + dy], R.earth, 5, { bevel: 6 });
-      hands(P, dy, { lx: 36, ly: 100, rx: 84, ry: 102 });
-      if (flashSize) flash(P, 64, 28, flashSize);
+      layer(P, (T) => {
+        let prev = [76, 74];
+        for (const [x, y] of [[92, 72], [104, 82], [110, 98], [108, 122]]) {
+          limb(T, prev[0], prev[1] + dy, x, y + dy, 2.8, 2.8, R.stone, 5, { bevel: 2.8, gain: 9 });
+          prev = [x, y];
+        }
+        T.rect(100, 84 + dy, 9, 3, c(R.gold, 9));
+      });
+      layer(P, (T) => {
+        slab(T, 64, 22 + dy, 46 + dy, 13, 18, R.gold, 8, { top: 0.66 });
+        T.rect(63, 17 + dy, 3, 6, c(R.stone, 4));
+        T.px(63, 17 + dy, c(R.stone, 13));
+      });
+      layer(P, (T) => {
+        slab(T, 64, 44 + dy, 84 + dy, 20, 38, R.steel, 7.5, { top: 0.6 });
+        T.line(64, 48 + dy, 64, 62 + dy, c(R.steel, 12), 1);
+        for (let y = 66; y <= 80; y += 3) {
+          const hw = half(44, 84, 20, 38, y);
+          const th = hw * 0.6;
+          T.line(Math.round(64 - hw) + 2, y + dy, Math.round(64 - th) - 2, y + dy, c(R.steel, 2), 1);
+          T.line(Math.round(64 + th) + 2, y + dy, Math.round(64 + hw) - 2, y + dy, c(R.steel, 1), 1);
+        }
+        T.rect(54, 66 + dy, 5, 6, c(R.stone, 5));
+        T.rect(54, 66 + dy, 5, 1, c(R.stone, 13));
+        T.rect(69, 66 + dy, 5, 6, c(R.stone, 3));
+        T.rect(69, 66 + dy, 5, 1, c(R.stone, 11));
+      });
+      arms(P, dy, { lx: 50, ly: 82, rx: 72, ry: 76, lw: 30, rw: 32 });
+      if (flashSize) flash(P, 64, 16 + dy, flashSize);
     };
     const pistolFrames = [frame(pistol(0)), frame(pistol(18), 6), frame(pistol(0), 3), frame(pistol(0), 1)];
 
-    // ---------------------------------------------------------------- scattergun
+    // ---------------------------------------------------------------- scattergun: long vented barrel, ridged pump
     const scatter = (o) => (P, dy) => {
       const fy = o.pump || 0;
-      poly(P, [54, 30 + dy, 74, 30 + dy, 84, 74 + dy, 44, 74 + dy], R.steel, 7, { bevel: 8, gain: 12 });
-      P.line(58, 34 + dy, 50, 72 + dy, c(R.steel, 13), 1);
-      ball(P, 64, 28 + dy, 17, 6, R.stone, 8, { bevel: 4, gain: 12, outline: OL });
-      ball(P, 64, 28 + dy, 12.5, 3.8, R.stone, 1, { flat: 1, bevel: 0 });
-      box(P, 38, 60 + fy + dy, 52, 20, R.earth, 7, { bevel: 4 });
-      for (let k = 0; k < 5; k++) P.rect(40, 64 + fy + k * 3 + dy, 48, 1, c(R.earth, 3));
-      box(P, 34, 78 + dy, 60, 22, R.stone, 5, { bevel: 4 });
-      P.rect(62, 84 + dy, 20, 6, c(R.gold, 6));
-      P.rect(62, 84 + dy, 20, 1, c(R.gold, 11));
-      poly(P, [44, 98 + dy, 84, 98 + dy, 92, H + 12 + dy, 36, H + 12 + dy], R.earth, 5, { bevel: 6 });
-      hands(P, dy, { lx: 33, ly: 70 + fy, rx: 80, ry: 104, lr: 14 });
-      if (o.flash) flash(P, 64, 20, o.flash);
-      if (o.shell) {
-        P.rect(94, 70 + dy, 5, 9, c(R.blood, 8));
-        P.rect(94, 77 + dy, 5, 3, c(R.gold, 10));
-      }
+      layer(P, (T) => {
+        slab(T, 64, 24 + dy, 76 + dy, 17, 32, R.steel, 7, { top: 0.62 });
+        T.line(64, 28 + dy, 64, 72 + dy, c(R.steel, 13), 1);
+        for (let y = 32; y < 70; y += 5) {
+          T.px(62, y + dy, c(R.steel, 3));
+          T.px(66, y + dy, c(R.steel, 3));
+        }
+        T.rect(63, 18 + dy, 3, 7, c(R.gold, 11));
+        T.px(63, 18 + dy, c(R.gold, 15));
+      });
+      layer(P, (T) => {
+        slab(T, 64, 52 + fy + dy, 76 + fy + dy, 40, 48, R.earth, 6.5, { top: 0.74 });
+        for (let k = 0; k < 6; k++) {
+          const yy = 56 + fy + dy + k * 3;
+          T.line(46, yy, 82, yy, c(R.earth, 3), 1);
+          T.line(46, yy + 1, 82, yy + 1, c(R.earth, 10), 1);
+        }
+      });
+      layer(P, (T) => {
+        slab(T, 64, 74 + dy, 96 + dy, 42, 52, R.stone, 5.5, { top: 0.7 });
+        T.rect(78, 80 + dy, 10, 6, c(R.stone, 1));
+        if (o.shell) {
+          T.rect(80, 77 + dy, 6, 8, c(R.blood, 9));
+          T.rect(80, 82 + dy, 6, 3, c(R.gold, 12));
+        }
+      });
+      arms(P, dy, { lx: 33, ly: 56 + fy, rx: 72, ry: 86, lw: 30, rw: 32 });
+      if (o.flash) flash(P, 64, 20 + dy, o.flash);
     };
     const scatterFrames = [
       frame(scatter({})),
@@ -147,83 +226,109 @@
       frame(scatter({ pump: 8 }), 1),
     ];
 
-    // ---------------------------------------------------------------- spinner (rotary gun)
+    // ---------------------------------------------------------------- spinner: a ring of barrels that turns, belt-fed
     const spinner = (rot, flashSize) => (P, dy) => {
-      poly(P, [48, 36 + dy, 80, 36 + dy, 92, 88 + dy, 36, 88 + dy], R.steel, 6.5, { bevel: 10, gain: 13 });
-      for (let k = 0; k < 5; k++) P.line(40, 46 + k * 9 + dy, 88, 42 + k * 9 + dy, c(R.steel, 3), 1);
-      ball(P, 64, 32 + dy, 19, 8.5, R.stone, 7, { bevel: 5, gain: 12, outline: OL });
-      for (let i = 0; i < 4; i++) {
+      const bs = [0, 1, 2, 3].map((i) => {
         const a = rot + (i / 4) * TAU;
-        const bx = 64 + Math.cos(a) * 11;
-        const by = 32 + dy + Math.sin(a) * 4.4;
-        ball(P, bx, by, 4.8, 3.3, R.stone, 3, { bevel: 2, outline: OL });
-        ball(P, bx, by, 2.6, 1.8, R.stone, 1, { flat: 1, bevel: 0 });
+        return { x: 64 + Math.cos(a) * 17, z: Math.sin(a) };
+      });
+      bs.sort((a, b) => a.z - b.z);
+      for (const b of bs) layer(P, (T) => tube(T, b.x, 22 + dy - b.z * 3, 68 + dy - b.z * 3, 9, 13, R.steel, 6 + b.z * 1.6, 11));
+      for (const yy of [36, 54]) {
+        layer(P, (T) => {
+          const hw = Math.round(26 + (yy - 22) * 0.1);
+          T.rect(64 - hw, yy + dy, hw * 2, 5, c(R.gold, 6));
+          T.rect(64 - hw, yy + dy, hw * 2, 1, c(R.gold, 12));
+          T.rect(64 - hw, yy + dy + 4, hw * 2, 1, c(R.gold, 3));
+          for (const bx of [-hw + 3, hw - 4]) T.px(64 + bx, yy + dy + 2, c(R.stone, 3));
+        });
       }
-      box(P, 92, 56 + dy, 24, 38, R.rust, 6, { bevel: 4 });
-      for (let k = 0; k < 6; k++) {
-        const t = (k + (rot > 1 ? 0.5 : 0)) / 6;
-        const bx = 90 - t * 24;
-        const by = 60 + dy + t * 26;
-        P.rect(bx, by, 8, 3, c(R.gold, 10));
-        P.rect(bx, by, 8, 1, c(R.gold, 14));
-      }
-      box(P, 34, 86 + dy, 60, 16, R.stone, 5, { bevel: 3 });
-      poly(P, [44, 100 + dy, 84, 100 + dy, 92, H + 12 + dy, 36, H + 12 + dy], R.earth, 5, { bevel: 6 });
-      hands(P, dy, { lx: 33, ly: 92, rx: 78, ry: 104 });
-      if (flashSize) flash(P, 64, 24, flashSize);
+      layer(P, (T) => {
+        slab(T, 64, 64 + dy, 94 + dy, 54, 74, R.stone, 5.5, { top: 0.7 });
+        T.rect(54, 72 + dy, 20, 5, c(R.gold, 7));
+        T.rect(54, 72 + dy, 20, 1, c(R.gold, 13));
+      });
+      layer(P, (T) => {
+        T.shape(M.rect(94, 54 + dy, 26, 40), R.rust, { bevel: 3, base: 6.5, gain: 11 });
+        T.rect(97, 59 + dy, 20, 3, c(R.rust, 3));
+        T.rect(97, 76 + dy, 20, 3, c(R.rust, 3));
+        for (let k = 0; k < 6; k++) {
+          const t = (k + (rot > 1 ? 0.5 : 0)) / 6;
+          T.rect(92 - t * 22, 58 + dy + t * 26, 8, 3, c(R.gold, 10));
+          T.rect(92 - t * 22, 58 + dy + t * 26, 8, 1, c(R.gold, 14));
+        }
+      });
+      arms(P, dy, { lx: 34, ly: 86, rx: 70, ry: 90, lw: 30, rw: 32 });
+      if (flashSize) flash(P, 64, 18 + dy, flashSize);
     };
     const spinnerFrames = [frame(spinner(0.2, 0)), frame(spinner(0.95, 17), 2), frame(spinner(1.7, 13), 1), frame(spinner(2.45, 17), 2)];
 
-    // ---------------------------------------------------------------- thumper (blasting launcher)
+    // ---------------------------------------------------------------- thumper: a fat mortar tube loaded from the top with a red charge
     const thumper = (o) => (P, dy) => {
-      poly(P, [44, 38 + dy, 84, 38 + dy, 100, 90 + dy, 28, 90 + dy], R.rust, 6.5, { bevel: 12, gain: 13 });
-      for (const y of [54, 72]) P.rect(36 - (y - 54) / 3, y + dy, 56 + (y - 54) * 0.7, 3, c(R.stone, 3));
-      P.rect(38, 55 + dy, 52, 1, c(R.stone, 9));
-      ball(P, 64, 36 + dy, 23, 9.5, R.rust, 9, { bevel: 6, gain: 12, outline: OL });
-      ball(P, 64, 37 + dy, 17, 6.4, R.stone, 1, { flat: 1, bevel: 0 });
-      if (!o.fired) {
-        ball(P, 64, 39 + dy, 10, 3.8, R.blood, 6, { bevel: 3, gain: 8 });
-        P.line(64, 37 + dy, 69, 30 + dy, c(R.earth, 8), 1);
-        P.px(70, 29 + dy, c(R.fire, 15));
-      }
-      box(P, 58, 28 + dy, 12, 4, R.stone, 4, { bevel: 1 });
-      box(P, 34, 88 + dy, 60, 14, R.stone, 5, { bevel: 3 });
-      poly(P, [46, 100 + dy, 82, 100 + dy, 92, H + 12 + dy, 36, H + 12 + dy], R.earth, 5, { bevel: 6 });
-      hands(P, dy, { lx: 30, ly: 78, rx: 82, ry: 104, lr: 14 });
+      layer(P, (T) => {
+        slab(T, 64, 34 + dy, 92 + dy, 46, 66, R.rust, 6.5, { top: 0.6 });
+        for (const [yy, hh] of [[40, 4], [70, 5], [84, 5]]) {
+          const w = Math.round(half(34, 92, 46, 66, yy) * 2);
+          T.rect(64 - (w >> 1), yy + dy, w, hh, c(R.gold, 6));
+          T.rect(64 - (w >> 1), yy + dy, w, 1, c(R.gold, 12));
+        }
+        T.rect(55, 47 + dy, 18, 22, c(R.stone, 1));
+        T.rect(55, 47 + dy, 18, 1, c(R.stone, 6));
+        if (!o.fired) {
+          T.shape(M.rect(58, 50 + dy, 12, 18), R.blood, { bevel: 3, base: 8, gain: 10 });
+          T.rect(58, 56 + dy, 12, 2, c(R.bone, 12));
+          T.line(64, 50 + dy, 69, 43 + dy, c(R.earth, 9), 1);
+          T.px(70, 42 + dy, c(R.fire, 15));
+          T.px(69, 42 + dy, c(R.fire, 12));
+        }
+      });
+      layer(P, (T) => {
+        slab(T, 64, 27 + dy, 37 + dy, 54, 56, R.steel, 6, { top: 0.8 });
+        T.rect(60, 20 + dy, 8, 9, c(R.stone, 4));
+        T.rect(60, 20 + dy, 8, 1, c(R.stone, 12));
+        T.rect(63, 17 + dy, 2, 4, c(R.gold, 13));
+      });
+      arms(P, dy, { lx: 26, ly: 72, rx: 76, ry: 88, lw: 30, rw: 32 });
       if (o.smoke) {
         for (let k = 0; k < 9; k++) {
           const sx = 64 + (hash(k, 1, 95) - 0.5) * 46;
-          const sy = 26 + dy - hash(k, 2, 95) * 14;
+          const sy = 30 + dy - hash(k, 2, 95) * 14;
           const rr = 5 + hash(k, 3, 95) * 6;
           ball(P, sx, sy, rr, rr * 0.8, R.stone, 6 + hash(k, 4, 95) * 3, { bevel: rr, gain: 5 });
         }
       }
-      if (o.flash) flash(P, 64, 26, o.flash);
+      if (o.flash) flash(P, 64, 26 + dy, o.flash);
     };
     const thumperFrames = [frame(thumper({})), frame(thumper({ fired: true, flash: 32 }), 10), frame(thumper({ fired: true, smoke: true }), 7), frame(thumper({ fired: true }), 14), frame(thumper({}), 4)];
 
-    // ---------------------------------------------------------------- sunlamp
+    // ---------------------------------------------------------------- sunlamp: a big brass reflector on a grip, with a power cell
     const sunlamp = (power) => (P, dy) => {
-      cyl(P, 55, 58 + dy, 18, 36, R.stone, 5.5, 11);
-      box(P, 82, 66 + dy, 16, 28, R.steel, 5, { bevel: 3 });
-      P.rect(85, 70 + dy, 10, 18, c(R.ice, 6 + power * 5));
-      P.rect(86, 71 + dy, 8, 5, c(R.ice, 11 + power * 3));
-      ball(P, 64, 36 + dy, 36, 27, R.gold, 6, { bevel: 8, gain: 12, outline: OL });
-      ball(P, 64, 38 + dy, 29, 21, R.gold, 9, { bevel: 14, gain: 6 });
-      ball(P, 64, 38 + dy, 18, 13, R.white, 10 + power * 4, { bevel: 12, gain: 5 });
-      ball(P, 64, 38 + dy, 7, 5, R.white, 15, { flat: 15, bevel: 0 });
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TAU + 0.4;
-        P.line(64 + Math.cos(a) * 13, 38 + dy + Math.sin(a) * 9, 64 + Math.cos(a) * 31, 38 + dy + Math.sin(a) * 23, c(R.gold, 4), 1);
-      }
-      poly(P, [50, 92 + dy, 78, 92 + dy, 88, H + 12 + dy, 40, H + 12 + dy], R.earth, 5, { bevel: 6 });
-      hands(P, dy, { lx: 42, ly: 86, rx: 78, ry: 104, lr: 12 });
+      layer(P, (T) => {
+        tube(T, 64, 62 + dy, 96 + dy, 14, 18, R.stone, 5.5, 11);
+        T.rect(55, 62 + dy, 18, 2, c(R.stone, 11));
+      });
+      layer(P, (T) => {
+        T.shape(M.rect(82, 66 + dy, 18, 30), R.steel, { bevel: 3, base: 5.5, gain: 11 });
+        T.rect(86, 70 + dy, 10, 20, c(R.ice, 6 + power * 5));
+        T.rect(87, 71 + dy, 8, 5, c(R.ice, 11 + power * 3));
+      });
+      layer(P, (T) => {
+        ball(T, 64, 38 + dy, 36, 27, R.gold, 6, { bevel: 8, gain: 12 });
+        ball(T, 64, 40 + dy, 29, 21, R.gold, 9, { bevel: 14, gain: 6 });
+        ball(T, 64, 40 + dy, 18, 13, R.white, 10 + power * 4, { bevel: 12, gain: 5 });
+        ball(T, 64, 40 + dy, 7, 5, R.white, 15, { flat: 15, bevel: 0 });
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * TAU + 0.4;
+          T.line(64 + Math.cos(a) * 13, 40 + dy + Math.sin(a) * 9, 64 + Math.cos(a) * 31, 40 + dy + Math.sin(a) * 23, c(R.gold, 4), 1);
+        }
+      });
+      arms(P, dy, { lx: 38, ly: 84, rx: 70, ry: 88, lw: 28, rw: 30 });
       if (power > 0) {
         for (let k = 0; k < 50; k++) {
           const a = hash(k, 1, 97) * TAU;
           const rr = 38 + hash(k, 2, 97) * 14;
           const x = 64 + Math.cos(a) * rr;
-          const y = 38 + dy + Math.sin(a) * rr * 0.75;
+          const y = 40 + dy + Math.sin(a) * rr * 0.75;
           if (!P.get(x, y)) P.px(x, y, c(hash(k, 3, 97) > 0.5 ? R.white : R.gold, 11 + (k % 4)));
         }
       }
