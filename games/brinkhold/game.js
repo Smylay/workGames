@@ -5350,7 +5350,193 @@ WorkGames.registerGame('brinkhold', {
     function typeName(t) {
       return (ROOMS[t] || B.FIX[t]).name;
     }
-    /** The research tree: a section per branch, a card per node. Click an open node to point the labs at it. The sim is paused while this is open, so it only redraws on a click. */
+    // ---------------------------------------------------------------- the research tree drawn as a tree
+    const TG = { w: 172, h: 44, gx: 52, gy: 8, rows: 7, pad: 10 }; // card size, gaps, cards a column holds, margin
+    let techPlan = null;
+    /**
+     * Where each node sits in the branching view: { pos: {id: {c, r}}, cols, rows }. A node goes in the first column
+     * right of everything it needs that has room (seven cards), cheapest first, so the tree reads left to right in
+     * the order it is researched. Each column is then sorted to sit level with what it needs and what it opens, which
+     * keeps the lines short and few of them cross.
+     */
+    function techLayout() {
+      if (techPlan) return techPlan;
+      const T = B.TECH;
+      const ids = Object.keys(T);
+      const br = Object.keys(B.BRANCHES);
+      const order = ids.slice().sort((a, b) => B.techDepth(a) - B.techDepth(b) || T[a].cost - T[b].cost || br.indexOf(T[a].branch) - br.indexOf(T[b].branch));
+      const col = {};
+      const cols = [];
+      for (const id of order) {
+        let c = 0;
+        for (const p of T[id].needs) c = Math.max(c, col[p] + 1);
+        while ((cols[c] || []).length >= TG.rows) c++;
+        col[id] = c;
+        (cols[c] = cols[c] || []).push(id);
+      }
+      for (const k of cols) k.sort((a, b) => br.indexOf(T[a].branch) - br.indexOf(T[b].branch) || T[a].cost - T[b].cost);
+      const kids = {};
+      for (const id of ids) for (const p of T[id].needs) (kids[p] = kids[p] || []).push(id);
+      const row = {};
+      const setRows = () => cols.forEach((k) => k.forEach((id, i) => (row[id] = i)));
+      const level = (k, near) => {
+        const key = new Map(k.map((id) => [id, near(id).length ? near(id).reduce((a, o) => a + row[o], 0) / near(id).length : row[id]]));
+        k.sort((a, b) => key.get(a) - key.get(b));
+        setRows();
+      };
+      setRows();
+      for (let sweep = 0; sweep < 6; sweep++) {
+        for (let c = 1; c < cols.length; c++) level(cols[c], (id) => T[id].needs);
+        for (let c = cols.length - 2; c >= 0; c--) level(cols[c], (id) => kids[id] || []);
+      }
+      const pos = {};
+      for (const id of ids) pos[id] = { c: col[id], r: row[id] };
+      techPlan = { pos, cols: cols.length, rows: Math.max(...cols.map((k) => k.length)) };
+      return techPlan;
+    }
+    const SVGNS = 'http://www.w3.org/2000/svg';
+    function svgEl(tag, attrs) {
+      const el = document.createElementNS(SVGNS, tag);
+      for (const k in attrs) el.setAttribute(k, attrs[k]);
+      return el;
+    }
+    /**
+     * The branching view: a card per node in columns, lines from what it needs, scrolling sideways. Hover or focus a
+     * card (tap on a phone) to light the chain still needed to reach it. Returns the pane and its cards for update().
+     */
+    function techGraph(choose, explain) {
+      const T = B.TECH;
+      const L = techLayout();
+      const x = (c) => TG.pad + c * (TG.w + TG.gx);
+      const y = (r) => TG.pad + r * (TG.h + TG.gy);
+      const width = x(L.cols) - TG.gx + TG.pad;
+      const height = y(L.rows) - TG.gy + TG.pad;
+      const svg = svgEl('svg', { class: 'bh-graph__lines', width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true' });
+      const field = h('div', { class: 'bh-graph__field', style: `width:${width}px;height:${height}px` }, svg);
+      const edges = [];
+      const nodes = {};
+      for (const id in T) {
+        const n = T[id];
+        const p = L.pos[id];
+        for (const m of n.needs) {
+          const q = L.pos[m];
+          const x1 = x(q.c) + TG.w;
+          const y1 = y(q.r) + TG.h / 2;
+          const x2 = x(p.c);
+          const y2 = y(p.r) + TG.h / 2;
+          const bend = Math.min(TG.gx * 0.8, (x2 - x1) / 2);
+          const path = svgEl('path', { d: `M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`, 'data-from': m, 'data-to': id });
+          svg.append(path);
+          edges.push({ from: m, to: id, path });
+        }
+        const bar = h('i');
+        const state = h('span', { class: 'bh-gnode__state' });
+        const el = h(
+          'button',
+          {
+            type: 'button',
+            class: 'bh-gnode',
+            'data-id': id,
+            style: `left:${x(p.c)}px;top:${y(p.r)}px;width:${TG.w}px;height:${TG.h}px;--bc:${B.BRANCHES[n.branch].colour}`,
+            onclick: () => {
+              pinned = id;
+              choose(id);
+            },
+            onpointerenter: () => light(id),
+            onpointerleave: () => light(pinned),
+            onfocus: () => light(id),
+          },
+          h('b', { class: 'bh-gnode__name' }, n.name),
+          state,
+          h('span', { class: 'bh-node__bar' }, bar),
+        );
+        nodes[id] = { el, bar, state };
+        field.append(el);
+      }
+      let pinned = null;
+      /** Light node id and every node and line on the way to it that is not researched yet. */
+      function light(id) {
+        const F = F0();
+        const chain = new Set();
+        const walk = (k) => {
+          if (chain.has(k)) return;
+          chain.add(k);
+          for (const m of T[k].needs) if (!F.tech[m]) walk(m);
+        };
+        if (id) walk(id);
+        for (const k in nodes) {
+          nodes[k].el.classList.toggle('is-path', chain.has(k) && k !== id);
+          nodes[k].el.classList.toggle('is-focus', k === id);
+        }
+        for (const e of edges) e.path.classList.toggle('is-path', chain.has(e.to) && chain.has(e.from) && !F.tech[e.from]);
+        explain(id);
+      }
+      // Listeners on this scroller go with it when the screen is closed and rebuilt, so they take no signal: the
+      // game's signal would keep every closed tree alive until the game itself closes.
+      const scroller = h('div', { class: 'bh-graph', tabindex: '-1' }, field);
+      // A mouse wheel turned over the tree scrolls it sideways, unless the tree or the panel round it has to scroll
+      // up or down (then the wheel does that, and Shift+wheel, a trackpad or a drag goes sideways).
+      scroller.addEventListener(
+        'wheel',
+        (e) => {
+          if (e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+          const outer = scroller.closest('.kit-content');
+          if (scroller.scrollWidth <= scroller.clientWidth + 1 || scroller.scrollHeight > scroller.clientHeight + 1) return;
+          if (outer && outer.scrollHeight > outer.clientHeight + 1) return;
+          scroller.scrollLeft += e.deltaY;
+          e.preventDefault();
+        },
+        { passive: false },
+      );
+      // Drag the tree with the mouse to move about it (a finger already scrolls it).
+      let drag = null;
+      scroller.addEventListener(
+        'pointerdown',
+        (e) => {
+          if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('.bh-gnode')) return;
+          drag = { x: e.clientX, y: e.clientY, l: scroller.scrollLeft, t: scroller.scrollTop, id: e.pointerId };
+          scroller.setPointerCapture(e.pointerId);
+          scroller.classList.add('is-dragging');
+        },
+      );
+      scroller.addEventListener(
+        'pointermove',
+        (e) => {
+          if (!drag || e.pointerId !== drag.id) return;
+          scroller.scrollLeft = drag.l - (e.clientX - drag.x);
+          scroller.scrollTop = drag.t - (e.clientY - drag.y);
+        },
+      );
+      const endDrag = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        drag = null;
+        scroller.classList.remove('is-dragging');
+      };
+      scroller.addEventListener('pointerup', endDrag);
+      scroller.addEventListener('pointercancel', endDrag);
+      return {
+        scroller,
+        nodes,
+        edges,
+        light,
+        /** Bring a node into the middle of the view (or as near as the ends allow). */
+        reveal(id) {
+          if (!id) return;
+          scroller.scrollLeft = Math.max(0, x(L.pos[id].c) + TG.w / 2 - scroller.clientWidth / 2);
+        },
+        set pinned(id) {
+          pinned = id;
+        },
+        get pinned() {
+          return pinned;
+        },
+      };
+    }
+    /**
+     * The research screen, in two tabs: by branch (a section per branch, a card per node) and as a tree (columns of
+     * nodes with lines from what each needs, scrolling sideways). Click an open node to point the labs at it. The
+     * sim is paused while this is open, so it only redraws on a click.
+     */
     function showResearch() {
       if (!M) return;
       for (const el of ui.querySelectorAll(':scope > .kit-toast')) el.remove(); // a toast left over would sit on the title
@@ -5360,7 +5546,7 @@ WorkGames.registerGame('brinkhold', {
       const now = h('p', { class: 'bh-tree__now' });
       let refused = ''; // what a click on a locked node said, shown until the next click
       const cards = {};
-      const tree = h('div', { class: 'bh-tree' }, now);
+      const list = h('div', { class: 'bh-tree__list', role: 'tabpanel', id: 'bh-research-list' });
       for (const bid in B.BRANCHES) {
         const mine = ids.filter((id) => B.TECH[id].branch === bid).sort((a, b) => B.techDepth(a) - B.techDepth(b));
         if (!mine.length) continue;
@@ -5381,40 +5567,102 @@ WorkGames.registerGame('brinkhold', {
           cards[id] = { card, bar, state };
           row.append(card);
         }
-        tree.append(h('section', { class: 'bh-branch', style: `--bc:${B.BRANCHES[bid].colour}` }, h('h3', {}, B.BRANCHES[bid].name), row));
+        list.append(h('section', { class: 'bh-branch', style: `--bc:${B.BRANCHES[bid].colour}` }, h('h3', {}, B.BRANCHES[bid].name), row));
+      }
+      // The tree tab: a key to the branch colours, a line about the node under the pointer, and the tree.
+      const detail = h('p', { class: 'bh-graph__detail' });
+      const graph = techGraph(choose, explain);
+      const key = h(
+        'div',
+        { class: 'bh-graph__key' },
+        Object.keys(B.BRANCHES).map((bid) => h('span', { style: `--bc:${B.BRANCHES[bid].colour}` }, B.BRANCHES[bid].name)),
+      );
+      const treePane = h('div', { class: 'bh-tree__graph', role: 'tabpanel', id: 'bh-research-tree' }, detail, graph.scroller);
+      let view = storage.get('researchView', 'list') === 'tree' ? 'tree' : 'list';
+      const tabBtn = (v, label, pane) =>
+        h('button', { type: 'button', class: 'bh-tab', role: 'tab', 'aria-controls': pane, 'data-view': v, onclick: () => setView(v) }, label);
+      const tabs = h('div', { class: 'bh-tabs', role: 'tablist', 'aria-label': 'Research view' }, tabBtn('list', 'By branch', 'bh-research-list'), tabBtn('tree', 'Tree', 'bh-research-tree'));
+      const tree = h('div', { class: 'bh-tree' }, now, h('div', { class: 'bh-tree__bar' }, tabs, key), list, treePane);
+      function setView(v) {
+        view = v;
+        storage.set('researchView', v);
+        for (const t of tabs.children) t.setAttribute('aria-selected', String(t.dataset.view === v));
+        list.hidden = v !== 'list';
+        treePane.hidden = v !== 'tree';
+        tree.classList.toggle('is-graph', v === 'tree');
+        key.hidden = v !== 'tree';
+        if (v === 'tree') {
+          const first = F.project && !F.tech[F.project] ? F.project : ids.find((id) => B.techAvail(F, id));
+          graph.light(graph.pinned);
+          graph.reveal(graph.pinned || first);
+        }
+      }
+      /** The tree tab's line about one node: what it costs, what it opens, and what it still needs. */
+      function explain(id) {
+        if (!id) {
+          detail.textContent = 'Point at a node to see what it opens and the chain it needs. Lines run from what a node needs to what it opens.';
+          return;
+        }
+        const n = B.TECH[id];
+        const bits = [`${n.name} (${B.BRANCHES[n.branch].name}): ${n.cost} RP${n.crystal ? ' + crystal' : ''}`];
+        if (n.unlocks.length) bits.push(`unlocks ${n.unlocks.map(typeName).join(', ')}`);
+        bits.push(stateText(id));
+        detail.textContent = `${bits.join(' · ')}. ${n.text}`;
       }
       function choose(id) {
         refused = '';
         if (!B.setProject(F, id) && !F.tech[id]) refused = `${nameOf(id)} needs ${B.TECH[id].needs.filter((n) => !F.tech[n]).map(nameOf).join(' and ')} first.`;
+        graph.pinned = id;
         update();
+        if (view === 'tree') graph.light(id);
+      }
+      let rate = 0;
+      let stall = '';
+      let labs = [];
+      /** A node's state in words: done, what it still needs, being researched, or open. */
+      function stateText(id) {
+        const n = B.TECH[id];
+        const have = !!F.tech[id];
+        const open = B.techAvail(F, id);
+        const active = F.project === id && !have;
+        const banked = have ? n.cost : Math.min(F.tprog[id] || 0, n.cost);
+        if (have) return 'Done';
+        if (!open) return `Needs ${n.needs.filter((m) => !F.tech[m]).map(nameOf).join(' and ')}`;
+        if (active) return `${labs.length ? 'Researching' : 'Chosen'} · ${Math.floor(banked)} of ${n.cost}${rate > 0 ? ` · about ${Math.max(1, Math.ceil((n.cost - banked) / rate / 60))} min at ${fmt1(rate)}/s` : stall ? ` · ${stall}` : ''}`;
+        return banked > 0 ? `Click to resume · ${Math.floor(banked)} of ${n.cost} banked` : 'Click to research';
       }
       function update() {
-        const labs = F.rooms.filter((r) => ROOMS[r.type].research && r.built !== 0); // labs and institutes
-        let rate = 0;
+        labs = F.rooms.filter((r) => ROOMS[r.type].research && r.built !== 0); // labs and institutes
+        rate = 0;
         for (const r of labs) if (r.status === 'researching') rate += ROOMS[r.type].research * (r.eff || 0) * F.income;
-        const stall = !labs.length ? '' : rate > 0 ? '' : labs.some((r) => r.status === 'needs crystal') ? 'the labs need crystal' : 'the labs are stalled (crew or power)';
+        stall = !labs.length ? '' : rate > 0 ? '' : labs.some((r) => r.status === 'needs crystal') ? 'the labs need crystal' : 'the labs are stalled (crew or power)';
         for (const id of ids) {
           const n = B.TECH[id];
-          const c = cards[id];
           const have = !!F.tech[id];
           const open = B.techAvail(F, id);
           const active = F.project === id && !have;
           const banked = have ? n.cost : Math.min(F.tprog[id] || 0, n.cost);
-          c.card.classList.toggle('is-done', have);
-          c.card.classList.toggle('is-open', open && !active);
-          c.card.classList.toggle('is-active', active);
-          c.card.classList.toggle('is-locked', !have && !open);
+          const width = `${Math.round((banked / n.cost) * 100)}%`;
+          const txt = stateText(id);
+          const c = cards[id];
+          const g = graph.nodes[id];
+          for (const el of [c.card, g.el]) {
+            el.classList.toggle('is-done', have);
+            el.classList.toggle('is-open', open && !active);
+            el.classList.toggle('is-active', active);
+            el.classList.toggle('is-locked', !have && !open);
+            el.setAttribute('aria-disabled', String(have || !open));
+          }
           // Two or more steps from anything open: shown small, so a big tree stays short to scroll.
           c.card.classList.toggle('is-far', !have && !open && n.needs.some((m) => !F.tech[m] && !B.techAvail(F, m)));
-          c.card.setAttribute('aria-disabled', String(have || !open));
-          c.bar.style.width = `${Math.round((banked / n.cost) * 100)}%`;
-          let txt;
-          if (have) txt = 'Done';
-          else if (!open) txt = `Needs ${n.needs.filter((m) => !F.tech[m]).map(nameOf).join(' and ')}`;
-          else if (active) txt = `${labs.length ? 'Researching' : 'Chosen'} · ${Math.floor(banked)} of ${n.cost}${rate > 0 ? ` · about ${Math.max(1, Math.ceil((n.cost - banked) / rate / 60))} min at ${fmt1(rate)}/s` : stall ? ` · ${stall}` : ''}`;
-          else txt = banked > 0 ? `Click to resume · ${Math.floor(banked)} of ${n.cost} banked` : 'Click to research';
+          c.bar.style.width = width;
+          g.bar.style.width = width;
           if (c.state.textContent !== txt) c.state.textContent = txt;
+          const short = have ? 'Done' : active ? `${labs.length ? 'Researching' : 'Chosen'} · ${Math.floor(banked)}/${n.cost}` : open ? `${n.cost} RP${n.crystal ? ' + crystal' : ''}` : `Locked · ${n.cost} RP`;
+          if (g.state.textContent !== short) g.state.textContent = short;
+          g.el.title = `${n.name}: ${txt}`;
         }
+        for (const e of graph.edges) e.path.classList.toggle('is-met', !!F.tech[e.from]);
         const cur = F.project && B.TECH[F.project];
         let msg;
         if (!labs.length) msg = `Build a Research Lab (Industry) to start. ${cur ? `${cur.name} is chosen and waits for it.` : 'Pick a node below.'}`;
@@ -5422,6 +5670,7 @@ WorkGames.registerGame('brinkhold', {
         else msg = done === ids.length ? 'Everything is researched.' : 'Nothing is being researched: click an open node.';
         now.textContent = refused || msg;
         now.classList.toggle('is-warn', !!refused);
+        explain(graph.pinned);
       }
       const done = ids.filter((id) => F.tech[id]).length; // nothing finishes while this is open: the sim is paused
       overlay.show({
@@ -5431,6 +5680,7 @@ WorkGames.registerGame('brinkhold', {
         buttons: [{ label: 'Back to the siege', primary: true, onClick: () => overlay.hide() }],
       });
       update();
+      setView(view);
     }
     function helpList() {
       return h(
