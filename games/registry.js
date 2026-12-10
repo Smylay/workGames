@@ -36,7 +36,7 @@ WorkGames.games = [
     id: 'blackseam',
     title: 'Blackseam',
     description:
-      'The lift down into the Blackseam mine has gone silent. Fight through the Hollowed, miners the deep has emptied out, with a pick, a rivet pistol, a scattergun, a spinner, a charge thumper and a sunlamp. Three colour-keyed doors, secret rooms and a boss wait across four levels.',
+      'The lift down into the Blackseam mine has gone silent. Fight through the Hollowed, miners the deep has emptied out, with a pick, a rivet pistol, a scattergun, a spinner, a charge thumper and a sunlamp. Brass, crimson and cobalt keys, secret rooms and a boss wait across four levels.',
     genre: 'arcade',
     tags: ['Shooter', 'Retro', 'First-person'],
     players: '1 Player',

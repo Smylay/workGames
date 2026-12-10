@@ -40,6 +40,7 @@ WorkGames.registerGame('blackseam', {
     let levelIndex = 0;
     let entryCarry = null; // what you walked into the level with, for Retry
     let acc = 0;
+    let lastAlpha = 0; // how far between two tics the last playing frame was drawn, so a pause freezes that frame
     let showMap = false;
     let msg = { text: '', lines: [], t: 0 };
     let lockLostAt = -1e9;
@@ -676,7 +677,8 @@ WorkGames.registerGame('blackseam', {
             const p = sim.player;
             audio.setListener(p.x, p.y, p.angle);
           }
-          draw(state === 'playing' ? acc / TIC : 0);
+          if (state === 'playing') lastAlpha = acc / TIC;
+          draw(state === 'playing' || state === 'paused' ? lastAlpha : 0);
         })
         .start();
     }
