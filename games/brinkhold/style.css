@@ -1293,19 +1293,10 @@
   outline-offset: 1px;
 }
 
-.bh-tree__list[hidden],
-.bh-tree__graph[hidden] {
-  display: none;
-}
-
 .bh-tree__graph {
   display: grid;
   gap: 8px;
   min-width: 0;
-}
-
-.bh-graph__key[hidden] {
-  display: none;
 }
 
 .bh-graph__key {
