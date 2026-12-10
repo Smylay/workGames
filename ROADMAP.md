@@ -194,6 +194,26 @@ To do:
 - [ ] **Human balance pass.** Traffic density, speed ramps, steering grip (40 m/s²) and the rear-end threshold (35 km/h closing) were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
 - [ ] Performance check on a slow office PC. High graphics adds the mirror and a full-screen blur pass; Low drops both, halves the scenery and lowers the resolution. Neither has been measured on real hardware.
 
+## Blackseam
+
+Done:
+
+- [x] Software raycaster on a plain 2D canvas, drawn as a 320x200 palette-indexed picture, so it works from file:// on a locked-down PC with no WebGL
+- [x] Four levels (Pithead, Galleries, Pump Rooms, Deepest Shaft) with brass, crimson and cobalt keys, secret rooms and par times
+- [x] Level select with a starting kit for each level; the loadout carries from level to level
+- [x] Six weapons (Pick, Rivet pistol, Scattergun, Spinner, Thumper, Sunlamp) and pickups for ammo, medkits, armour and the satchel
+- [x] Five regular enemies (Hollowed, Foreman, Slagger, Rockjaw, Gloamer) and the Mother Lode boss, 1800 hp, at the end of Deepest Shaft
+- [x] Four skills, with Veteran and Nightmare adding extra monsters; textures and sprites drawn in code (no image files in the game itself) and synthesised sound
+- [x] Browser tests for the controls, weapons, doors, death, exit and end panel, and Node tests for level structure, reachability, ammo budget and a bot that finishes every level in god mode and most Rookie runs without it
+
+To do:
+
+- [ ] **Human playtest.** Difficulty, the boss fight and weapon feel have only been checked with the bot. Nobody has played it by hand yet.
+- [ ] **Sound check.** The synthesised sound has never been listened to by a person.
+- [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
+- [ ] **Weakness: Ctrl does not fire.** Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is a click or F.
+- [ ] **Touch and more levels.** There are no touch controls, and only four levels are built.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -204,6 +224,7 @@ To do:
 - [x] Logistics: Throughput (traffic and supply chains in a growing town)
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
+- [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones

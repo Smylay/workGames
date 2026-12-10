@@ -1,0 +1,68 @@
+/* Blackseam: the game draws itself on one canvas; this only dresses the panels that sit on top of it. */
+.bs {
+  user-select: none;
+  -webkit-user-select: none;
+  background: #000;
+}
+
+.bs .kit-canvas {
+  image-rendering: pixelated;
+  cursor: default;
+}
+
+.bs.bs--play .kit-canvas {
+  cursor: none;
+}
+
+.bs .kit-overlay {
+  background: rgba(8, 4, 2, 0.66);
+}
+
+.bs .kit-panel {
+  border: 1px solid #5b3a12;
+  box-shadow: 0 0 0 1px #1a0f05, 0 14px 44px rgba(0, 0, 0, 0.75), inset 0 0 40px rgba(255, 150, 30, 0.07);
+  background: linear-gradient(180deg, #1d1712, #120e0b);
+}
+
+.bs .kit-kicker {
+  color: #e8a43c;
+  letter-spacing: 0.34em;
+}
+
+.bs .kit-title {
+  font-family: Impact, 'Arial Narrow Bold', 'Haettenschweiler', sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 #000, 0 0 18px rgba(255, 140, 20, 0.35);
+}
+
+.bs-title-big {
+  font-size: clamp(2.2rem, 7vw, 3.4rem);
+}
+
+.bs-keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0 0 1.1rem;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.bs-keys dt {
+  color: #e8a43c;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bs-keys dd {
+  margin: 0;
+  color: var(--text-muted, #b8b8b8);
+}
+
+.bs-note {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted, #a0a0a0);
+  font-size: 0.78rem;
+}

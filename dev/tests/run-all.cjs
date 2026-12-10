@@ -43,6 +43,7 @@ function pick(file) {
   let m = file.match(/^dev\/tests\/(t-.*\.cjs)$/);
   if (m) return all.includes(m[1]) ? [m[1]] : [];
   if (file === 'dev/tests/atom-works-solutions.cjs') return forGame('atom-works');
+  if (file === 'dev/tests/blackseam-bot.cjs') return forGame('blackseam');
   if (file === 'games/registry.js' || /^games\/[^/_]+\/cover\./.test(file)) return SMOKE;
   m = file.match(/^games\/([^/_][^/]*)\//);
   if (m) return [...forGame(m[1]), ...SMOKE];

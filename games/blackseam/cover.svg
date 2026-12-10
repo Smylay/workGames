@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0b0a0f"/>
+    <stop offset="1" stop-color="#1b1410"/>
+  </linearGradient>
+  <linearGradient id="wall" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#1b1410"/>
+    <stop offset="1" stop-color="#2a1a14"/>
+  </linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2a1a14"/>
+    <stop offset="1" stop-color="#0b0a0f"/>
+  </linearGradient>
+  <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#6a4226"/>
+    <stop offset="1" stop-color="#2e1c12"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#fff3c4"/>
+    <stop offset=".25" stop-color="#ffb23e" stop-opacity=".95"/>
+    <stop offset=".6" stop-color="#ff7a1a" stop-opacity=".4"/>
+    <stop offset="1" stop-color="#8a3b1c" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="beam" x1="0" y1="1" x2="0" y2="0">
+    <stop offset="0" stop-color="#ffb23e" stop-opacity=".30"/>
+    <stop offset="1" stop-color="#ffb23e" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0b0a0f" stop-opacity="0"/>
+    <stop offset="1" stop-color="#0b0a0f" stop-opacity=".92"/>
+  </linearGradient>
+  <radialGradient id="vignette" cx="50%" cy="46%" r="72%">
+    <stop offset=".55" stop-color="#0b0a0f" stop-opacity="0"/>
+    <stop offset="1" stop-color="#0b0a0f" stop-opacity=".9"/>
+  </radialGradient>
+</defs>
+<rect width="640" height="360" fill="url(#bg)"/>
+<!-- tunnel shell, converging on the vanishing point (320,165) -->
+<path d="M0 0 L640 0 L344 150 L296 150Z" fill="#0b0a0f"/>
+<path d="M0 360 L640 360 L344 180 L296 180Z" fill="url(#floor)"/>
+<path d="M0 0 L296 150 L296 180 L0 360Z" fill="url(#wall)"/>
+<path d="M640 0 L344 150 L344 180 L640 360Z" fill="url(#wall)"/>
+<g stroke="#8a3b1c" stroke-width="1.2" opacity=".35">
+  <path d="M0 60 L296 160 M0 140 L296 166 M640 60 L344 160 M640 140 L344 166"/>
+  <path d="M90 0 L300 152 M560 0 L340 152"/>
+</g>
+<!-- ceiling lamps -->
+<circle cx="320" cy="130.6" r="3.4" fill="#ff7a1a" opacity=".35"/>
+<circle cx="320" cy="130.6" r="1.8" fill="#ffb23e"/>
+<circle cx="320" cy="113.3" r="5.0" fill="#ff7a1a" opacity=".35"/>
+<circle cx="320" cy="113.3" r="2.3" fill="#ffb23e"/>
+<circle cx="320" cy="91.2" r="7.2" fill="#ff7a1a" opacity=".35"/>
+<circle cx="320" cy="91.2" r="2.8" fill="#ffb23e"/>
+<circle cx="320" cy="56.8" r="10.6" fill="#ff7a1a" opacity=".35"/>
+<circle cx="320" cy="56.8" r="3.6" fill="#ffb23e"/>
+
+<!-- far end: the amber glow -->
+<circle cx="320" cy="165" r="120" fill="url(#glow)"/>
+<rect x="296" y="150" width="48" height="30" fill="#ffb23e"/>
+<rect x="306" y="156" width="28" height="18" fill="#fff3c4" opacity=".85"/>
+<!-- rails and sleepers -->
+<g stroke="#2a1a14" fill="none">
+<line x1="213.6" y1="350.3" x2="426.4" y2="350.3" stroke="#2a1a14" stroke-width="7.6"/>
+<line x1="230.4" y1="321.0" x2="409.6" y2="321.0" stroke="#2a1a14" stroke-width="6.6"/>
+<line x1="243.8" y1="297.6" x2="396.2" y2="297.6" stroke="#2a1a14" stroke-width="5.8"/>
+<line x1="256.2" y1="276.1" x2="383.8" y2="276.1" stroke="#2a1a14" stroke-width="5.0"/>
+<line x1="266.2" y1="258.6" x2="373.8" y2="258.6" stroke="#2a1a14" stroke-width="4.4"/>
+<line x1="275.2" y1="243.0" x2="364.8" y2="243.0" stroke="#2a1a14" stroke-width="3.8"/>
+<line x1="283.0" y1="229.4" x2="357.0" y2="229.4" stroke="#2a1a14" stroke-width="3.3"/>
+<line x1="289.8" y1="217.7" x2="350.2" y2="217.7" stroke="#2a1a14" stroke-width="2.9"/>
+<line x1="295.4" y1="207.9" x2="344.6" y2="207.9" stroke="#2a1a14" stroke-width="2.5"/>
+<line x1="299.8" y1="200.1" x2="340.2" y2="200.1" stroke="#2a1a14" stroke-width="2.3"/>
+<line x1="303.2" y1="194.3" x2="336.8" y2="194.3" stroke="#2a1a14" stroke-width="2.0"/>
+<line x1="306.6" y1="188.4" x2="333.4" y2="188.4" stroke="#2a1a14" stroke-width="1.8"/>
+</g>
+<line x1="220" y1="360" x2="320" y2="165" stroke="#5b5b63" stroke-width="6"/>
+<line x1="420" y1="360" x2="320" y2="165" stroke="#5b5b63" stroke-width="6"/>
+<line x1="224" y1="360" x2="320" y2="165" stroke="#9aa0a8" stroke-width="1.2" opacity=".5"/>
+<line x1="416" y1="360" x2="320" y2="165" stroke="#9aa0a8" stroke-width="1.2" opacity=".5"/>
+<!-- timber sets, far to near -->
+<g>
+  <rect x="235.4" y="123.0" width="4.5" height="95.2" fill="url(#wood)"/>
+  <rect x="400.1" y="123.0" width="4.5" height="95.2" fill="url(#wood)"/>
+  <rect x="235.4" y="123.0" width="169.1" height="5.0" fill="url(#wood)"/>
+  <path d="M237.7 128.0 L257.3 147.6 M402.3 128.0 L382.7 147.6" stroke="#20130d" stroke-width="1.3"/>
+  <rect x="234.9" y="128.0" width="5.6" height="1.3" fill="#8a3b1c"/>
+  <rect x="399.5" y="128.0" width="5.6" height="1.3" fill="#8a3b1c"/>
+</g>
+<g>
+  <rect x="193.2" y="102.0" width="6.7" height="142.8" fill="url(#wood)"/>
+  <rect x="440.1" y="102.0" width="6.7" height="142.8" fill="url(#wood)"/>
+  <rect x="193.2" y="102.0" width="253.7" height="7.6" fill="url(#wood)"/>
+  <path d="M196.5 109.6 L225.9 139.0 M443.5 109.6 L414.1 139.0" stroke="#20130d" stroke-width="1.8"/>
+  <rect x="192.3" y="109.6" width="8.4" height="1.8" fill="#8a3b1c"/>
+  <rect x="439.3" y="109.6" width="8.4" height="1.8" fill="#8a3b1c"/>
+</g>
+<g>
+  <rect x="138.8" y="75.0" width="9.6" height="204.0" fill="url(#wood)"/>
+  <rect x="491.6" y="75.0" width="9.6" height="204.0" fill="url(#wood)"/>
+  <rect x="138.8" y="75.0" width="362.4" height="10.8" fill="url(#wood)"/>
+  <path d="M143.6 85.8 L185.6 127.8 M496.4 85.8 L454.4 127.8" stroke="#20130d" stroke-width="2.3"/>
+  <rect x="137.6" y="85.8" width="12.0" height="2.3" fill="#8a3b1c"/>
+  <rect x="490.4" y="85.8" width="12.0" height="2.3" fill="#8a3b1c"/>
+</g>
+<g>
+  <rect x="54.2" y="33.0" width="14.1" height="299.2" fill="url(#wood)"/>
+  <rect x="571.7" y="33.0" width="14.1" height="299.2" fill="url(#wood)"/>
+  <rect x="54.2" y="33.0" width="531.5" height="15.8" fill="url(#wood)"/>
+  <path d="M61.3 48.8 L122.9 110.4 M578.7 48.8 L517.1 110.4" stroke="#20130d" stroke-width="3.1"/>
+  <rect x="52.5" y="48.8" width="17.6" height="3.1" fill="#8a3b1c"/>
+  <rect x="569.9" y="48.8" width="17.6" height="3.1" fill="#8a3b1c"/>
+</g>
+
+<!-- lamp beam rising from the bottom centre -->
+<path d="M292 360 L348 360 L330 214 L310 214Z" fill="url(#beam)"/>
+<!-- the hollowed miner -->
+<g fill="#0b0a0f">
+  <polyline points="308,206 300,236 294,256" fill="none" stroke="#0b0a0f" stroke-width="12" stroke-linecap="round"/>
+  <polyline points="330,206 340,234 346,256" fill="none" stroke="#0b0a0f" stroke-width="12" stroke-linecap="round"/>
+  <ellipse cx="292" cy="258" rx="9" ry="4"/>
+  <ellipse cx="348" cy="258" rx="9" ry="4"/>
+  <path d="M312 142 Q332 130 346 146 Q354 170 338 200 L306 204 Q296 170 312 142Z"/>
+  <ellipse cx="320" cy="204" rx="16" ry="9"/>
+  <ellipse cx="327" cy="128" rx="10" ry="12" transform="rotate(18 327 128)"/>
+  <polyline points="338,152 358,186 350,226" fill="none" stroke="#0b0a0f" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="306,152 286,186 292,224" fill="none" stroke="#0b0a0f" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="350" cy="228" r="6"/>
+  <circle cx="292" cy="226" r="6"/>
+</g>
+<!-- pickaxe -->
+<polyline points="292,226 266,122" fill="none" stroke="#5a3a22" stroke-width="4" stroke-linecap="round"/>
+<path d="M244 126 Q258 96 294 110 L286 116 Q266 104 252 130 Z" fill="#3a3a40" stroke="#ffb23e" stroke-width=".6" opacity=".9"/>
+<!-- eyes -->
+<circle cx="324" cy="124" r="6" fill="#ff3b2e" opacity=".35"/>
+<circle cx="332" cy="125" r="6" fill="#ff3b2e" opacity=".35"/>
+<circle cx="324" cy="124" r="2.2" fill="#ff3b2e"/>
+<circle cx="332" cy="125" r="2.2" fill="#ff3b2e"/>
+<!-- foreground fade and vignette (no title: the site draws it) -->
+<rect x="0" y="236" width="640" height="124" fill="url(#fade)"/>
+<rect width="640" height="360" fill="url(#vignette)"/>
+</svg>
