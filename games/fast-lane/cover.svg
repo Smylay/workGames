@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1b1f4a"/>
+    <stop offset=".45" stop-color="#7a3b6e"/>
+    <stop offset=".75" stop-color="#f08a4b"/>
+    <stop offset="1" stop-color="#ffd27a"/>
+  </linearGradient>
+  <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3a3a46"/>
+    <stop offset="1" stop-color="#1c1c22"/>
+  </linearGradient>
+  <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ff9a3c"/>
+    <stop offset="1" stop-color="#d4520f"/>
+  </linearGradient>
+  <radialGradient id="sun" cx="50%" cy="50%" r="50%">
+    <stop offset="0" stop-color="#fff3c4"/>
+    <stop offset=".5" stop-color="#ffd27a" stop-opacity=".9"/>
+    <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="640" height="360" fill="url(#sky)"/>
+<circle cx="320" cy="150" r="70" fill="url(#sun)"/>
+<!-- far hills -->
+<path d="M0 168 L60 140 L120 158 L190 128 L250 156 L320 146 L390 158 L460 124 L530 150 L590 134 L640 152 L640 180 L0 180Z" fill="#4b2a52"/>
+<path d="M0 180 L80 162 L170 176 L250 166 L320 172 L400 164 L480 178 L560 160 L640 172 L640 190 L0 190Z" fill="#2f1d3d"/>
+<!-- verges -->
+<path d="M0 180 L640 180 L640 360 L0 360Z" fill="#20283a"/>
+<!-- motorway in perspective -->
+<path d="M300 172 L340 172 L640 330 L640 360 L0 360 L0 330Z" fill="url(#road)"/>
+<!-- hard shoulder lines -->
+<path d="M302 172 L306 172 L22 360 L0 360 L0 352Z" fill="#f2f2f2"/>
+<path d="M334 172 L338 172 L640 352 L640 360 L618 360Z" fill="#f2f2f2"/>
+<!-- lane dashes -->
+<g fill="#f6f6f6">
+  <path d="M313 176 L315 176 L311 186 L308 186Z"/>
+  <path d="M304 200 L308 200 L299 220 L293 220Z"/>
+  <path d="M286 246 L293 246 L276 284 L265 284Z"/>
+  <path d="M252 318 L264 318 L246 360 L228 360Z"/>
+  <path d="M325 176 L327 176 L330 186 L327 186Z"/>
+  <path d="M332 200 L336 200 L343 220 L337 220Z"/>
+  <path d="M347 246 L354 246 L371 284 L360 284Z"/>
+  <path d="M376 318 L388 318 L408 360 L390 360Z"/>
+</g>
+<!-- speed streaks -->
+<g stroke="#ffffff" stroke-linecap="round" opacity=".55">
+  <line x1="40" y1="250" x2="150" y2="214" stroke-width="2"/>
+  <line x1="20" y1="300" x2="130" y2="262" stroke-width="2.5"/>
+  <line x1="600" y1="250" x2="490" y2="214" stroke-width="2"/>
+  <line x1="625" y1="300" x2="515" y2="262" stroke-width="2.5"/>
+  <line x1="70" y1="200" x2="170" y2="190" stroke-width="1.5"/>
+  <line x1="570" y1="200" x2="470" y2="190" stroke-width="1.5"/>
+</g>
+<!-- lorry in the left lane -->
+<g>
+  <rect x="196" y="186" width="62" height="58" rx="3" fill="#e9edf2"/>
+  <rect x="196" y="186" width="62" height="10" fill="#2f6fd6"/>
+  <rect x="200" y="244" width="54" height="8" fill="#262a31"/>
+  <rect x="200" y="240" width="9" height="5" fill="#ff3b3b"/>
+  <rect x="245" y="240" width="9" height="5" fill="#ff3b3b"/>
+  <rect x="200" y="252" width="12" height="10" rx="2" fill="#111"/>
+  <rect x="242" y="252" width="12" height="10" rx="2" fill="#111"/>
+</g>
+<!-- car in the right lane -->
+<g>
+  <path d="M368 208 L396 208 L402 222 L362 222Z" fill="#2fb3a0"/>
+  <rect x="358" y="220" width="48" height="18" rx="4" fill="#2fb3a0"/>
+  <path d="M371 211 L393 211 L397 220 L367 220Z" fill="#0d2a33"/>
+  <rect x="360" y="226" width="8" height="4" fill="#ff4d4d"/>
+  <rect x="396" y="226" width="8" height="4" fill="#ff4d4d"/>
+  <rect x="361" y="237" width="9" height="7" rx="2" fill="#111"/>
+  <rect x="394" y="237" width="9" height="7" rx="2" fill="#111"/>
+</g>
+<!-- the player's coupe, centred -->
+<g>
+  <ellipse cx="320" cy="338" rx="92" ry="10" fill="#000" opacity=".45"/>
+  <rect x="236" y="312" width="26" height="28" rx="5" fill="#111"/>
+  <rect x="378" y="312" width="26" height="28" rx="5" fill="#111"/>
+  <path d="M268 262 L372 262 L392 292 L248 292Z" fill="url(#body)"/>
+  <path d="M276 268 L364 268 L378 290 L262 290Z" fill="#13202b"/>
+  <path d="M282 270 L320 270 L314 286 L270 286Z" fill="#2b4a5e" opacity=".6"/>
+  <rect x="230" y="290" width="180" height="40" rx="9" fill="url(#body)"/>
+  <rect x="226" y="288" width="188" height="7" rx="3" fill="#20262d"/>
+  <rect x="240" y="300" width="40" height="10" rx="3" fill="#ff2e3d"/>
+  <rect x="360" y="300" width="40" height="10" rx="3" fill="#ff2e3d"/>
+  <rect x="296" y="304" width="48" height="12" rx="2" fill="#f4d35e"/>
+  <rect x="244" y="318" width="152" height="8" rx="3" fill="#2a2f36"/>
+  <circle cx="300" cy="328" r="4" fill="#8a8f96"/>
+  <circle cx="340" cy="328" r="4" fill="#8a8f96"/>
+</g>
+</svg>
