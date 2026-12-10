@@ -38,11 +38,16 @@ Done:
 - [x] Hangar between sorties: repairs, wingmen, special weapons, parts, airframe swaps. Reputation unlocks five airframes
 - [x] Manual flight: W/S pitch, no auto-levelling; a throttle that holds (Shift up, B down and airbrake) with an afterburner zone; right click changes target; enemy missiles a well-timed break can beat
 - [x] Mouse roll (captured pointer, sensitivity setting), Q/E keyboard roll, A/D rudder; hard turns bleed speed; enemy missiles turn at half rate within 1 km of a player pulling hard
+- [x] **Mouse-aim flight** replaces mouse roll: the mouse moves an aim circle, the camera looks along it, and a flight assist rolls the jet towards it and pulls (or pushes, just below the nose). W/S are now the throttle (S held at idle airbrakes; Shift and B still work), A/D the rudder (it swings the aim too, for a flat turn), Q/E and the arrows fly by hand and drag the aim with the nose. The assist settles a 30° turn in about 1.2 s and a reversal in under 3 s with no overshoot past 1.3° (checked in `t-contrail`).
+- [x] **Terrain archetypes** matched to the contract: islands, a water basin, coastal cliffs, mountains, river canyons and flatlands, and in about 45% of sorties a blend of two across the map (mountains down to coastal cliffs, say). Anti-shipping and the Bastion only get the watery types (about 40-75% water); strikes never get the islands. The contract card and brief name the terrain. Collisions now follow the drawn triangles exactly, which matters on cliffs.
+- [x] **Forests, roads and villages**: instanced trees in forest patches below the tree line, roads found by A* over the height grid between villages, strike sites and the harbour (they keep to gentle dry ground, so they never cross rivers or the sea), and small villages. Scenery only: none of it collides.
+- [x] **Easier enemies**: lower skill, slower missile locks (1.9 s), longer missile cooldowns and a later first shot, shorter gun bursts, wider flak, slower SAM reloads, and at most two fighters attacking you at once (three in Act III) while the rest circle about 2.6 km out. Half the time a fighter breaks away after firing at you. All in the `FOE` table. On the never-dodging test autopilot over 54 sorties: damage taken per sortie 210 → 82, enemy missiles at the player 13 → 7, most fighters on the player at once 4.5 → 2.3 (up to 7 before). Ship SAMs are now the main source of damage, and were not cut.
 
 To do:
 
-- [ ] **Human balance pass.** Damage, AI skill and pay were tuned with a test autopilot that never dodges, not with people.
-- [ ] Mouse-aim flight (steer towards the pointer) as an alternative scheme. The mouse only rolls for now; mouse-aim would need its own assisted roll.
+- [ ] **Human balance pass.** Damage, AI skill and pay were tuned with a test autopilot that never dodges, not with people. The easier AI and mouse aim in particular need a person to fly them.
+- [ ] Bridges, so roads can cross rivers and canyons: canyon maps get few roads because the rivers split the land.
+- [ ] Trees and villages are scenery only; flying through a forest at 10 m does not hurt.
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
 
 ## Swarmbreak

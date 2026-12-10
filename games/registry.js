@@ -72,12 +72,12 @@ WorkGames.games = [
     id: 'contrail',
     title: 'Contrail',
     description:
-      'Fly mercenary contracts across three island theatres: dogfight, stop bomber raids, sink convoys and bring down a flying fortress. Refit between sorties, and remember you only get one life per run.',
+      'Fly mercenary contracts across three theatres of islands, mountains, river canyons and sea cliffs: dogfight, stop bomber raids, sink convoys and bring down a flying fortress. Refit between sorties, and remember you only get one life per run.',
     genre: 'arcade',
     tags: ['Flight combat', 'Roguelite', '3D'],
     players: '1 Player',
     playtime: '5–45 min',
-    controls: 'Mouse (click to capture) or Q/E roll, W/S pitch, A/D rudder, Shift throttle up, B throttle down and airbrake, Space missile, J or left click gun, right click or T target, R special, F flares',
+    controls: 'Mouse to aim (click to capture): the jet rolls and turns to follow. W/S throttle (hold S at idle to airbrake), A/D rudder, Q/E and arrows fly by hand, Space missile, J or left click gun, right click or T target, R special, F flares',
     isNew: true,
   },
   {

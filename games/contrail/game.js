@@ -24,6 +24,21 @@ WorkGames.registerGame('contrail', {
     const ALLY_MISSILE_TURN = 1.35; // wingmen's missiles keep the old, sharper tracking
     const SAM_MISSILE = { speed: 430, turn: 0.85, dmg: 38, life: 9, range: 4300 };
     const FLARE_RECHARGE = 9;
+    // Enemy pilots, tuned for people rather than the test autopilot: they lock on slowly, wait
+    // between missiles, often break off after firing, and only a few attack you at once.
+    const FOE = {
+      lock: 1.9, // seconds on target before a fighter's missile is away (wingmen: 1.1)
+      missileCd: 1.5, // multiplier on each type's missile cooldown
+      firstShot: 9, // no missiles for 9-15 s after spawning
+      breakOff: 0.5, // chance to break away after firing at you
+      onPlayer: 2, // fighters attacking you at once (one more in Act III); the rest hold off
+      holdOff: 2600, // how far out the others circle
+      burst: 8, // rounds per gun burst, then a 2-4.5 s pause
+      turn: [0.7, 0.3], // turn rate × (a + b × skill)
+      evade: [0.1, 0.6], // chance to break from a missile: a + b × skill
+      samCd: 1.3, // multiplier on SAM reloads
+      flakCd: [1.2, 0.8], // seconds between flak shells: a + up to b
+    };
     const OUT_OF_AREA_TIME = 10;
 
     // ================================================================ data
@@ -77,12 +92,12 @@ WorkGames.registerGame('contrail', {
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
-      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], hemi: 0.9 },
-      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], hemi: 0.65 },
+      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
+      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
+      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
-      sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the islands. Every enemy fighter must go down.' },
+      sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
       intercept: { name: 'Intercept', base: 1100, text: 'Bombers are heading for the harbour. Shoot every one down before it gets there.' },
       strike: { name: 'Strike', base: 1000, text: 'Destroy the marked radar and fuel sites. SAMs and flak defend them.' },
       escort: { name: 'Escort', base: 1200, text: 'A courier plane is crossing the area. Keep it alive until it reaches the far side.' },
@@ -117,6 +132,7 @@ WorkGames.registerGame('contrail', {
 
     // ================================================================ state
     let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', ...storage.get('prefs', {}) };
+    if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     let run = storage.get('run', null); // the run in progress, saved between sorties
     let state = 'menu'; // menu | base | brief | flying | paused | over
@@ -266,13 +282,20 @@ WorkGames.registerGame('contrail', {
     }
 
     // ---------------------------------------------------------------- terrain
-    // Islands rise out of the sea from a seeded height grid. heightAt() reads the same grid
-    // the mesh is built from, so collisions match what you see.
-    const T_HALF = 12000;
-    let T_SEGS = 160;
+    // The ground is a seeded height grid. groundAt() interpolates the same triangles the mesh
+    // is built from, so collisions match what you see. Each sortie's terrain is one of six
+    // archetypes, picked to suit the contract (naval work gets more water), and sometimes
+    // runs into a second one across the map: mountains down to coastal cliffs, say.
+    const T_HALF = 14000;
+    let T_SEGS = 190;
     let heights = null;
     let terrain = null;
-    let islands = [];
+    let terrainSpec = null; // { type, mix } of the terrain on show
+    let forestAt = null; // forest cover (0..1) for the terrain on show
+    const SEA_FLOOR = -70;
+    const smooth01 = (t) => t * t * (3 - 2 * t);
+    const sstep = (a, b, x) => smooth01(clamp((x - a) / (b - a), 0, 1));
+    const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     function valueNoise(seed) {
       const r = rng(seed);
       const perm = new Uint8Array(512);
@@ -287,14 +310,14 @@ WorkGames.registerGame('contrail', {
       }
       for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
       const at = (x, y) => vals[perm[(x & 255) + perm[y & 255]]];
-      const smooth = (t) => t * t * (3 - 2 * t);
       const noise = (x, y) => {
         const xi = Math.floor(x);
         const yi = Math.floor(y);
-        const tx = smooth(x - xi);
-        const ty = smooth(y - yi);
+        const tx = smooth01(x - xi);
+        const ty = smooth01(y - yi);
         return lerp(lerp(at(xi, yi), at(xi + 1, yi), tx), lerp(at(xi, yi + 1), at(xi + 1, yi + 1), tx), ty);
       };
+      // Four octaves: about 0.47 on average, between 0 and 0.94.
       return (x, y) => {
         let sum = 0;
         let amp = 0.5;
@@ -307,17 +330,251 @@ WorkGames.registerGame('contrail', {
         return sum;
       };
     }
-    function buildTerrain(seed, theatre, extraIslands = []) {
+    /** A rounded island rising from the sea floor (the Saltglass shape). -Infinity outside it. */
+    function islandBump(is, x, z, noise) {
+      const d = Math.hypot(x - is.x, z - is.z) / is.rad;
+      if (d >= 1.25) return -Infinity;
+      const fall = 1 - clamp((d - 0.15) / 1.1, 0, 1);
+      return smooth01(fall) * is.peak * (0.45 + 0.75 * noise) - 40 * (1 - fall);
+    }
+
+    // Each archetype's make(c) returns a height function h(x, z) in metres (sea level 0).
+    // c.r is its own random stream, c.noise(k) a noise field, c.dir a unit direction shared
+    // with the blend (the coast's sea lies that way) and c.coastAt where the coastline runs.
+    // water: rough share of the operation area under water, used to match terrain to contracts.
+    const TERRAINS = {
+      islands: {
+        name: 'Islands',
+        water: 0.75,
+        snow: 520,
+        make(c) {
+          // Same draws as the original generator, so old seeds keep their islands.
+          const fbm = c.noise(11);
+          const list = [];
+          const n = 7 + Math.floor(c.r() * 4);
+          for (let i = 0; i < n; i++) list.push({ x: (c.r() * 2 - 1) * 8500, z: (c.r() * 2 - 1) * 8500, rad: 900 + c.r() * 1700, peak: 180 + c.r() * 700 });
+          return (x, z) => {
+            const noise = fbm(x / 1400, z / 1400);
+            let h = SEA_FLOOR;
+            for (const is of list) h = Math.max(h, islandBump(is, x, z, noise));
+            return h;
+          };
+        },
+      },
+      basin: {
+        name: 'Water basin',
+        water: 0.5,
+        snow: 520,
+        make(c) {
+          const r = c.r;
+          const wob = c.noise(21);
+          const hills = c.noise(22);
+          const fine = c.noise(23);
+          const cx = (r() * 2 - 1) * 1200;
+          const cz = (r() * 2 - 1) * 1200;
+          const R = 6200 + r() * 1300;
+          const rim = 220 + r() * 320;
+          const isles = [];
+          for (let i = 2 + Math.floor(r() * 3); i > 0; i--) {
+            const a = r() * Math.PI * 2;
+            const d = R * (0.2 + r() * 0.45);
+            isles.push({ x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, rad: 280 + r() * 420, peak: 50 + r() * 170 });
+          }
+          return (x, z) => {
+            const d = Math.hypot(x - cx, z - cz) / R + (wob(x / 3200, z / 3200) - 0.47) * 0.5;
+            let h = d < 1 ? lerp(-6, SEA_FLOOR, sstep(1, 0.88, d)) : 3 + sstep(1, 1.55, d) * rim * (0.45 + 0.9 * hills(x / 1700, z / 1700)) + (fine(x / 450, z / 450) - 0.47) * 24;
+            if (d < 1) {
+              const noise = fine(x / 1400, z / 1400);
+              for (const is of isles) h = Math.max(h, islandBump(is, x, z, noise));
+            }
+            return h;
+          };
+        },
+      },
+      coast: {
+        name: 'Coastal cliffs',
+        water: 0.45,
+        snow: 520,
+        make(c) {
+          const r = c.r;
+          const wob = c.noise(31);
+          const wob2 = c.noise(32);
+          const cove = c.noise(33);
+          const hills = c.noise(34);
+          const rough = c.noise(35);
+          const cliffH = 110 + r() * 150;
+          const hillH = 160 + r() * 220;
+          // A few rocky islets off the cliffs.
+          const isles = [];
+          for (let i = 3 + Math.floor(r() * 3); i > 0; i--) {
+            const along = (r() * 2 - 1) * 8000;
+            const out = c.coastAt + 900 + r() * 2200;
+            isles.push({ x: c.dir.x * out - c.dir.z * along, z: c.dir.z * out + c.dir.x * along, rad: 260 + r() * 380, peak: 70 + r() * 110 });
+          }
+          return (x, z) => {
+            // s: how far out to sea (negative inland), with a ragged coastline.
+            const s = x * c.dir.x + z * c.dir.z - c.coastAt + (wob(x / 2600, z / 2600) - 0.47) * 2600 + (wob2(x / 700, z / 700) - 0.47) * 500;
+            if (s > 0) {
+              let h = lerp(-18, SEA_FLOOR, sstep(0, 700, s));
+              const noise = rough(x / 500, z / 500);
+              for (const is of isles) h = Math.max(h, islandBump(is, x, z, noise));
+              return h;
+            }
+            const d = -s;
+            const cliff = cliffH * (0.2 + 0.8 * sstep(0.32, 0.58, cove(x / 2400, z / 2400))); // coves drop to beaches
+            return 4 + cliff * sstep(0, 170, d) + hillH * hills(x / 1900, z / 1900) * sstep(400, 4200, d);
+          };
+        },
+      },
+      mountains: {
+        name: 'Mountains',
+        water: 0.03,
+        snow: 1000,
+        make(c) {
+          const r = c.r;
+          const ridge = c.noise(41);
+          const mask = c.noise(42);
+          const fine = c.noise(43);
+          const warp = c.noise(44);
+          const peak = 1050 + r() * 300;
+          const sc = 3400 + r() * 900;
+          return (x, z) => {
+            const wx = x + (warp(x / 5000, z / 5000) - 0.47) * 2600;
+            const wz = z + (warp(z / 5000 + 9.3, x / 5000 + 4.1) - 0.47) * 2600;
+            // Ridged noise: sharp crests where the field crosses its middle, broad valleys elsewhere.
+            const rd = sstep(0.45, 1, 1 - Math.abs(2 * ridge(wx / sc, wz / sc) / 0.94 - 1));
+            const m = 0.3 + 0.7 * sstep(0.28, 0.62, mask(x / 7000, z / 7000));
+            return 45 + peak * rd * rd * m + 120 * fine(x / 700, z / 700) * (0.25 + rd);
+          };
+        },
+      },
+      canyon: {
+        name: 'River canyons',
+        water: 0.06,
+        snow: 600,
+        bands: true,
+        make(c) {
+          const r = c.r;
+          const top = c.noise(51);
+          const jag = c.noise(52);
+          const mesa = c.noise(53);
+          const wid = c.noise(54);
+          const plateau = 240 + r() * 140;
+          const wall = 230 + r() * 120;
+          // Two meandering rivers cross the map and meet; their canyons cut into a plateau.
+          const a0 = r() * Math.PI;
+          const rivers = [0, 1].map((i) => {
+            const a = a0 + i * (0.7 + r() * 0.9);
+            return { dx: Math.sin(a), dz: Math.cos(a), off: (r() * 2 - 1) * (i ? 4000 : 1500), a1: 900 + r() * 700, l1: 2600 + r() * 1400, p1: r() * 6.3, a2: 250 + r() * 300, l2: 800 + r() * 500, p2: r() * 6.3 };
+          });
+          return (x, z) => {
+            const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 140 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 80;
+            const j = (jag(x / 380, z / 380) - 0.47) * 170;
+            let h = rim;
+            for (const rv of rivers) {
+              const t = x * rv.dx + z * rv.dz;
+              const l = -x * rv.dz + z * rv.dx;
+              const cl = rv.off + rv.a1 * Math.sin(t / rv.l1 + rv.p1) + rv.a2 * Math.sin(t / rv.l2 + rv.p2);
+              const slope = (rv.a1 / rv.l1) * Math.cos(t / rv.l1 + rv.p1) + (rv.a2 / rv.l2) * Math.cos(t / rv.l2 + rv.p2);
+              const d = Math.abs(l - cl) / Math.sqrt(1 + slope * slope) + j;
+              const floor = 170 + 120 * wid(t / 3000, rv.off / 1000);
+              if (d < floor) h = Math.min(h, -14); // the river: below sea level, so the water shows
+              else if (d < floor + wall) h = Math.min(h, lerp(-14, rim, Math.pow((d - floor) / wall, 0.8)));
+            }
+            return h;
+          };
+        },
+      },
+      flatlands: {
+        name: 'Flatlands',
+        water: 0.06,
+        snow: 520,
+        make(c) {
+          const roll = c.noise(61);
+          const fine = c.noise(62);
+          const lake = c.noise(63);
+          return (x, z) => {
+            const h = 22 + 70 * roll(x / 4200, z / 4200) + 26 * (fine(x / 900, z / 900) - 0.47);
+            const lk = lake(x / 2300, z / 2300);
+            return lk < 0.3 ? lerp(h, -14, sstep(0.3, 0.22, lk)) : h;
+          };
+        },
+      },
+    };
+    // Which archetypes suit each contract (weights), and which can run into which.
+    // Islands are high-water, low-ground: right for naval work, wrong for ground strikes.
+    const TERRAIN_FOR = {
+      sweep: { mountains: 2, canyon: 2, flatlands: 2, coast: 1, islands: 1 },
+      intercept: { coast: 3, islands: 2, basin: 2 },
+      strike: { flatlands: 3, mountains: 2, canyon: 2, coast: 1 },
+      escort: { flatlands: 2, canyon: 2, mountains: 1, coast: 1, islands: 1 },
+      shipping: { islands: 3, basin: 3, coast: 2 },
+      bounty: { mountains: 3, canyon: 2, coast: 1, flatlands: 1 },
+      leviathan: { coast: 2, flatlands: 1, basin: 1, islands: 1 },
+      bastion: { islands: 2, basin: 2, coast: 2 },
+      wraith: { mountains: 2, canyon: 2, coast: 1 },
+    };
+    const TERRAIN_MIX = {
+      islands: ['basin', 'coast'],
+      basin: ['islands', 'mountains', 'flatlands'],
+      coast: ['mountains', 'flatlands', 'canyon'],
+      mountains: ['coast', 'canyon', 'flatlands'],
+      canyon: ['mountains', 'flatlands'],
+      flatlands: ['mountains', 'canyon', 'coast'],
+    };
+    const NAVAL = new Set(['shipping', 'bastion']); // need a long stretch of open water
+    function pickTerrain(type, seed) {
+      const r = rng((seed ^ 0x5bd1e995) >>> 0);
+      const table = Object.entries(TERRAIN_FOR[type] || { islands: 1 });
+      let x = r() * table.reduce((a, [, w]) => a + w, 0);
+      let primary = table[0][0];
+      for (const [id, w] of table) {
+        primary = id;
+        if ((x -= w) < 0) break;
+      }
+      let mix = null;
+      if (r() < 0.45) mix = pick(r, TERRAIN_MIX[primary]);
+      return { type: primary, mix };
+    }
+    const terrainName = (spec) => (spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name);
+
+    /** The height function for a terrain spec, before pads and the map edge. */
+    function terrainField(seed, spec, pads) {
+      const shared = rng(seed + 202);
+      const a = shared() * Math.PI * 2;
+      const dir = { x: Math.sin(a), z: Math.cos(a) };
+      const mixAt = 1200 + shared() * 2200;
+      // The coast's sea lies along +dir. As the main terrain the coastline runs near the middle
+      // (through the harbour, if there is one) and anything blended in sits inland, on the -dir
+      // side; blended in, the coast sits beyond the boundary with its sea at the far edge.
+      let coastAt;
+      if (spec.type !== 'coast') coastAt = mixAt + 2200 + shared() * 1200;
+      else if (pads.length) coastAt = pads[0].x * dir.x + pads[0].z * dir.z + 400;
+      else coastAt = (shared() * 2 - 1) * 1500;
+      const ctx = (k) => ({ r: rng(seed + k), noise: (j) => valueNoise(seed + j + k), dir, coastAt });
+      const A = TERRAINS[spec.type].make(ctx(0));
+      if (!spec.mix) return A;
+      const B = TERRAINS[spec.mix].make(ctx(101));
+      const sign = spec.type === 'coast' ? -1 : 1;
+      const warp = valueNoise(seed + 303);
+      return (x, z) => {
+        const w = sstep(-1800, 1800, sign * (x * dir.x + z * dir.z) - mixAt + (warp(x / 3000, z / 3000) - 0.47) * 2400);
+        return w <= 0 ? A(x, z) : w >= 1 ? B(x, z) : lerp(A(x, z), B(x, z), w);
+      };
+    }
+
+    /**
+     * Build the ground for a seed, theatre and terrain spec ({ type, mix }). Pads ({ x, z, rad,
+     * flat }) are flattened to a height, such as the harbour city.
+     */
+    function buildTerrain(seed, theatre, spec = { type: 'islands', mix: null }, pads = []) {
       if (terrain) {
         scene.remove(terrain);
         terrain.geometry.dispose();
       }
-      T_SEGS = prefs.quality === 'low' ? 100 : 160;
-      const r = rng(seed);
-      const fbm = valueNoise(seed + 11);
-      islands = [...extraIslands];
-      const n = 7 + Math.floor(r() * 4);
-      for (let i = 0; i < n; i++) islands.push({ x: (r() * 2 - 1) * 8500, z: (r() * 2 - 1) * 8500, rad: 900 + r() * 1700, peak: 180 + r() * 700 });
+      terrainSpec = spec;
+      T_SEGS = prefs.quality === 'low' ? 128 : 190;
+      const field = terrainField(seed, spec, pads);
       const N = T_SEGS + 1;
       heights = new Float32Array(N * N);
       const cell = (T_HALF * 2) / T_SEGS;
@@ -325,39 +582,56 @@ WorkGames.registerGame('contrail', {
         for (let i = 0; i < N; i++) {
           const x = -T_HALF + i * cell;
           const z = -T_HALF + j * cell;
-          const noise = fbm(x / 1400, z / 1400);
-          let hgt = -70;
-          for (const is of islands) {
-            const d = Math.hypot(x - is.x, z - is.z) / is.rad;
-            if (d >= 1.25) continue;
-            const fall = 1 - clamp((d - 0.15) / 1.1, 0, 1);
-            const v = (fall * fall * (3 - 2 * fall)) * is.peak * (0.45 + 0.75 * noise) - 40 * (1 - fall);
-            if (is.flat) hgt = Math.max(hgt, d < 0.8 ? is.flat : lerp(is.flat, -70, (d - 0.8) / 0.45));
-            else hgt = Math.max(hgt, v);
+          let hgt = field(x, z);
+          for (const p of pads) {
+            const d = Math.hypot(x - p.x, z - p.z) / p.rad;
+            if (d < 1.25) hgt = d < 0.8 ? p.flat : lerp(p.flat, hgt, sstep(0.8, 1.25, d));
           }
+          // Everything runs down to the sea well beyond the operation area.
+          const e = Math.max(Math.abs(x), Math.abs(z));
+          if (e > 11200) hgt = lerp(hgt, SEA_FLOOR, sstep(11200, 13600, e));
           heights[j * N + i] = hgt;
         }
       }
+      const forest = valueNoise(seed + 404);
+      const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow));
+      const treeLine = Math.min(snow - 140, 640);
+      // Forest cover: patches of woodland on gentle, low ground. Trees use the same test.
+      forestAt = (x, z, y, steep) => (y > 6 && y < treeLine && steep < 0.6 ? sstep(0.52, 0.58, forest(x / 1700, z / 1700)) : 0);
       const geo = new THREE.PlaneGeometry(T_HALF * 2, T_HALF * 2, T_SEGS, T_SEGS);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
       const pal = theatre.land.map((c) => new THREE.Color(c));
+      const seaCol = new THREE.Color(theatre.sea);
+      const treeCol = new THREE.Color(theatre.tree).multiplyScalar(0.9);
+      const bandCol = new THREE.Color(0xa0583a);
+      const bands = TERRAINS[spec.type].bands || (spec.mix && TERRAINS[spec.mix].bands);
       const tmp = new THREE.Color();
+      const H = (i, j) => heights[clamp(j, 0, T_SEGS) * N + clamp(i, 0, T_SEGS)];
       for (let k = 0; k < pos.count; k++) {
-        // PlaneGeometry rows run from +z to -z after the rotation; map back to the grid.
+        // PlaneGeometry rows run from -z to +z after the rotation; map back to the grid.
         const x = pos.getX(k);
         const z = pos.getZ(k);
         const i = Math.round((x + T_HALF) / cell);
         const j = Math.round((z + T_HALF) / cell);
         const y = heights[j * N + i];
         pos.setY(k, y);
-        const jitter = (fbm(x / 300, z / 300) - 0.5) * 0.25;
+        const steep = Math.hypot(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * cell);
+        const jitter = (forest(x / 300, z / 300) - 0.47) * 0.25;
         if (y < 12) tmp.copy(pal[0]);
         else if (y < 160) tmp.copy(pal[1]).lerp(pal[2], clamp(y / 160 + jitter, 0, 1));
-        else if (y < 520) tmp.copy(pal[2]).lerp(pal[3], clamp((y - 160) / 360 + jitter, 0, 1));
-        else tmp.copy(pal[3]).lerp(pal[4], clamp((y - 520) / 200 + jitter, 0, 1));
-        if (y < 0) tmp.lerp(new THREE.Color(theatre.sea), clamp(-y / 50, 0, 1));
+        else if (y < snow) tmp.copy(pal[2]).lerp(pal[3], clamp((y - 160) / (snow - 160) + jitter, 0, 1));
+        else tmp.copy(pal[3]).lerp(pal[4], clamp((y - snow) / 200 + jitter, 0, 1));
+        if (y > 0) {
+          // Cliffs and canyon walls are bare rock, banded in canyon country.
+          const rock = sstep(0.45, 0.9, steep);
+          if (rock > 0 && y < snow) tmp.lerp(pal[3], rock * 0.85);
+          if (bands && rock > 0) tmp.lerp(bandCol, rock * 0.45 * (0.5 + 0.5 * Math.sin(y / 22)));
+          const f = forestAt(x, z, y, steep);
+          if (f > 0) tmp.lerp(treeCol, f * 0.6);
+        }
+        if (y < 0) tmp.lerp(seaCol, clamp(-y / 50, 0, 1));
         colors[k * 3] = tmp.r;
         colors[k * 3 + 1] = tmp.g;
         colors[k * 3 + 2] = tmp.b;
@@ -368,9 +642,9 @@ WorkGames.registerGame('contrail', {
       scene.add(terrain);
     }
     const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true }));
-    /** Ground or sea height under a point (the sea is at 0). */
-    function groundAt(x, z) {
-      if (!heights) return 0;
+    /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
+    function heightAt(x, z) {
+      if (!heights) return SEA_FLOOR;
       const N = T_SEGS + 1;
       const cell = (T_HALF * 2) / T_SEGS;
       const fx = clamp((x + T_HALF) / cell, 0, T_SEGS - 0.001);
@@ -379,20 +653,35 @@ WorkGames.registerGame('contrail', {
       const j = Math.floor(fz);
       const tx = fx - i;
       const tz = fz - j;
-      const a = heights[j * N + i];
-      const b = heights[j * N + i + 1];
-      const c = heights[(j + 1) * N + i];
-      const d = heights[(j + 1) * N + i + 1];
-      return Math.max(0, lerp(lerp(a, b, tx), lerp(c, d, tx), tz));
+      const h00 = heights[j * N + i];
+      const h10 = heights[j * N + i + 1];
+      const h01 = heights[(j + 1) * N + i];
+      const h11 = heights[(j + 1) * N + i + 1];
+      // PlaneGeometry splits each cell along its (i, j+1)-(i+1, j) diagonal.
+      return tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
+    /** Ground or sea height under a point (the sea is at 0). */
+    const groundAt = (x, z) => Math.max(0, heightAt(x, z));
     const landAt = (x, z) => {
-      if (!heights) return -70;
+      if (!heights) return SEA_FLOOR;
       const N = T_SEGS + 1;
       const cell = (T_HALF * 2) / T_SEGS;
       const i = clamp(Math.round((x + T_HALF) / cell), 0, T_SEGS);
       const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
       return heights[j * N + i];
     };
+    /** Share of the operation area under water. */
+    function waterShare() {
+      let wet = 0;
+      let all = 0;
+      for (let z = -ARENA; z <= ARENA; z += 250) {
+        for (let x = -ARENA; x <= ARENA; x += 250) {
+          all += 1;
+          if (landAt(x, z) < 0) wet += 1;
+        }
+      }
+      return wet / all;
+    }
 
     function applyTheatre(th, storm) {
       skyUniforms.top.value.set(th.sky[0]);
@@ -680,6 +969,300 @@ WorkGames.registerGame('contrail', {
         g.add(m);
       }
       return g;
+    }
+
+    // ---------------------------------------------------------------- forests, roads, villages
+    // Scenery only: nothing here collides. Roads are found with A* over the height grid, so they
+    // wind along valleys and never cross water; trees are instanced cones in the forest patches.
+    const detailGroup = new THREE.Group();
+    scene.add(detailGroup);
+    const ownGeos = []; // geometry built per sortie, freed on the next build
+    const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x5a5852, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    const coneGeo = G('tree', () => {
+      const g = new THREE.ConeGeometry(1, 1, 6, 1, true);
+      g.translate(0, 0.5, 0);
+      return g;
+    });
+    const crownGeo = G('crown', () => {
+      const g = new THREE.IcosahedronGeometry(1, 0);
+      g.scale(1, 0.85, 1);
+      g.translate(0, 0.9, 0);
+      return g;
+    });
+    function clearDetails() {
+      for (const o of detailGroup.children) if (o.isInstancedMesh) o.dispose();
+      detailGroup.clear();
+      for (const g of ownGeos) g.dispose();
+      ownGeos.length = 0;
+    }
+
+    /** Min-heap of [cost, index] pairs for A*. */
+    function heap() {
+      const a = [];
+      return {
+        get size() {
+          return a.length;
+        },
+        push(c, i) {
+          a.push([c, i]);
+          let k = a.length - 1;
+          while (k > 0) {
+            const p = (k - 1) >> 1;
+            if (a[p][0] <= a[k][0]) break;
+            [a[p], a[k]] = [a[k], a[p]];
+            k = p;
+          }
+        },
+        pop() {
+          const top = a[0];
+          const last = a.pop();
+          if (a.length) {
+            a[0] = last;
+            let k = 0;
+            for (;;) {
+              const l = k * 2 + 1;
+              const r = l + 1;
+              let m = k;
+              if (l < a.length && a[l][0] < a[m][0]) m = l;
+              if (r < a.length && a[r][0] < a[m][0]) m = r;
+              if (m === k) break;
+              [a[m], a[k]] = [a[k], a[m]];
+              k = m;
+            }
+          }
+          return top;
+        },
+      };
+    }
+    /** Grid cells of the cheapest road between two cells: gentle slopes, no water. Or null. */
+    function roadPath(from, to) {
+      const N = T_SEGS + 1;
+      const cell = (T_HALF * 2) / T_SEGS;
+      const dry = (k) => heights[k] >= 4;
+      if (!dry(from) || !dry(to)) return null;
+      const cost = new Float32Array(N * N).fill(Infinity);
+      const prev = new Int32Array(N * N).fill(-1);
+      const tx = to % N;
+      const tz = (to / N) | 0;
+      const est = (k) => Math.hypot((k % N) - tx, ((k / N) | 0) - tz) * cell;
+      const open = heap();
+      cost[from] = 0;
+      open.push(est(from), from);
+      const lo = Math.round((T_HALF - 10500) / cell); // stay inside the scenery area
+      const hi = T_SEGS - lo;
+      while (open.size) {
+        const [f, k] = open.pop();
+        if (k === to) break;
+        if (f > cost[k] + est(k) + 1e-3) continue; // a stale entry
+        const kx = k % N;
+        const kz = (k / N) | 0;
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const nx = kx + dx;
+            const nz = kz + dz;
+            if (nx < lo || nz < lo || nx > hi || nz > hi) continue;
+            const n = nz * N + nx;
+            if (!dry(n)) continue;
+            const len = dx && dz ? cell * Math.SQRT2 : cell;
+            const grade = Math.abs(heights[n] - heights[k]) / len;
+            if (grade > 0.3) continue;
+            const c = cost[k] + len * (1 + 60 * grade * grade);
+            if (c < cost[n]) {
+              cost[n] = c;
+              prev[n] = k;
+              open.push(c + est(n), n);
+            }
+          }
+        }
+      }
+      if (prev[to] < 0) return null;
+      const path = [];
+      for (let k = to; k >= 0; k = prev[k]) path.push(k);
+      return path.reverse();
+    }
+    /** Land within reach of a point, as a grid index (or -1). */
+    function gridIndex(x, z) {
+      const cell = (T_HALF * 2) / T_SEGS;
+      const i = clamp(Math.round((x + T_HALF) / cell), 0, T_SEGS);
+      const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
+      return j * (T_SEGS + 1) + i;
+    }
+    /** A ribbon of road along grid cells, smoothed, laid on the ground. Returns its samples. */
+    function roadRibbon(path, pos, idx) {
+      const N = T_SEGS + 1;
+      const cell = (T_HALF * 2) / T_SEGS;
+      let pts = path.map((k) => [-T_HALF + (k % N) * cell, -T_HALF + ((k / N) | 0) * cell]);
+      for (let pass = 0; pass < 3; pass++) {
+        // Chaikin corner cutting rounds off the grid's 45° turns.
+        const out = [pts[0]];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [ax, az] = pts[i];
+          const [bx, bz] = pts[i + 1];
+          out.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
+        }
+        out.push(pts[pts.length - 1]);
+        pts = out;
+      }
+      // Resample every 25 m so the ribbon follows the ground's folds.
+      const samples = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i];
+        const [bx, bz] = pts[i + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 25));
+        for (let s = 0; s < n; s++) samples.push([lerp(ax, bx, s / n), lerp(az, bz, s / n)]);
+      }
+      samples.push(pts[pts.length - 1]);
+      const half = 9;
+      const base = pos.length / 3;
+      samples.forEach(([x, z], i) => {
+        const [px, pz] = samples[Math.max(0, i - 1)];
+        const [nx, nz] = samples[Math.min(samples.length - 1, i + 1)];
+        const len = Math.hypot(nx - px, nz - pz) || 1;
+        const sx = (-(nz - pz) / len) * half;
+        const sz = ((nx - px) / len) * half;
+        pos.push(x + sx, groundAt(x + sx, z + sz) + 2.2, z + sz, x - sx, groundAt(x - sx, z - sz) + 2.2, z - sz);
+        if (i) {
+          const a = base + (i - 1) * 2;
+          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      });
+      return samples;
+    }
+    function villageMesh(r, x, z) {
+      const mats = [P(0xd8d2c4), P(0xbfa58a), P(0xe3ddd0), P(0x9c6b55)];
+      const n = 7 + Math.floor(r() * 8);
+      for (let i = 0; i < n; i++) {
+        const a = r() * Math.PI * 2;
+        const d = Math.sqrt(r()) * 150;
+        const bx = x + Math.cos(a) * d;
+        const bz = z + Math.sin(a) * d;
+        const m = new THREE.Mesh(G('bld', () => {
+          const b = new THREE.BoxGeometry(1, 1, 1);
+          b.translate(0, 0.5, 0);
+          return b;
+        }), pick(r, mats));
+        const w = 12 + r() * 16;
+        m.scale.set(w, 7 + r() * 12, w * (0.6 + r() * 0.6));
+        m.rotation.y = r() * Math.PI;
+        m.position.set(bx, groundAt(bx, bz) - 2, bz);
+        detailGroup.add(m);
+      }
+    }
+    /**
+     * Forests, roads and villages for the terrain on show. sites: places roads should reach
+     * ([x, z], such as strike targets and the harbour city) and keep clear of trees.
+     */
+    function buildDetails(seed, theatre, sites = []) {
+      clearDetails();
+      const r = rng(seed + 505);
+      const low = prefs.quality === 'low';
+      const N = T_SEGS + 1;
+      // Villages on gentle dry ground, well apart; the roads run between them and the sites.
+      const nodes = sites.map(([x, z]) => ({ x, z }));
+      const villages = [];
+      for (let tries = 0; tries < 400 && villages.length < 5; tries++) {
+        const x = (r() * 2 - 1) * 8800;
+        const z = (r() * 2 - 1) * 8800;
+        const y = landAt(x, z);
+        if (y < 8 || y > 700) continue;
+        if (Math.abs(landAt(x + 150, z) - y) + Math.abs(landAt(x, z + 150) - y) > 40) continue;
+        if (nodes.concat(villages).some((n) => Math.hypot(n.x - x, n.z - z) < 2600)) continue;
+        villages.push({ x, z });
+      }
+      for (const v of villages) villageMesh(r, v.x, v.z);
+      const all = nodes.concat(villages);
+      // Connect them cheapest-first (Kruskal), skipping pairs no road can join.
+      const group = all.map((_, i) => i);
+      const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
+      const pairs = [];
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z), i, j]);
+      pairs.sort((a, b) => a[0] - b[0]);
+      const pos = [];
+      const idx = [];
+      const roadPts = [];
+      let roads = 0;
+      for (const [d, i, j] of pairs) {
+        if (roads >= 9 || d > 12000 || find(i) === find(j)) continue;
+        const path = roadPath(gridIndex(all[i].x, all[i].z), gridIndex(all[j].x, all[j].z));
+        if (!path) continue;
+        group[find(i)] = find(j);
+        roadPts.push(...roadRibbon(path, pos, idx));
+        roads += 1;
+      }
+      if (pos.length) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        ownGeos.push(geo);
+        const mesh = new THREE.Mesh(geo, roadMat);
+        mesh.renderOrder = 1;
+        detailGroup.add(mesh);
+      }
+      // A coarse hash of road samples, so trees keep off the roads.
+      const bucket = (x, z) => `${Math.floor(x / 100)},${Math.floor(z / 100)}`;
+      const roadHash = new Map();
+      for (const [x, z] of roadPts) {
+        const k = bucket(x, z);
+        if (!roadHash.has(k)) roadHash.set(k, []);
+        roadHash.get(k).push(x, z);
+      }
+      const nearRoad = (x, z) => {
+        for (let a = -1; a <= 1; a++) {
+          for (let b = -1; b <= 1; b++) {
+            const list = roadHash.get(`${Math.floor(x / 100) + a},${Math.floor(z / 100) + b}`);
+            if (list) for (let k = 0; k < list.length; k += 2) if (Math.hypot(list[k] - x, list[k + 1] - z) < 24) return true;
+          }
+        }
+        return false;
+      };
+      const clear = all.map((n) => ({ ...n, rad: villages.includes(n) ? 200 : 300 }));
+      // Trees: cones up high, round crowns lower down.
+      const spacing = low ? 150 : 100;
+      const cap = low ? 5000 : 15000;
+      const cones = [];
+      const crowns = [];
+      for (let gz = -10400; gz <= 10400 && cones.length + crowns.length < cap; gz += spacing) {
+        for (let gx = -10400; gx <= 10400; gx += spacing) {
+          const x = gx + (r() - 0.5) * spacing * 0.9;
+          const z = gz + (r() - 0.5) * spacing * 0.9;
+          const y = heightAt(x, z);
+          const steep = (Math.abs(heightAt(x + 40, z) - y) + Math.abs(heightAt(x, z + 40) - y)) / 40;
+          const f = forestAt(x, z, y, steep);
+          if (f <= 0 || r() > f) continue;
+          if (clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad) || nearRoad(x, z)) continue;
+          for (let k = 1 + Math.floor(r() * 3); k > 0; k--) {
+            const tx = x + (r() - 0.5) * 50;
+            const tz = z + (r() - 0.5) * 50;
+            const ty = heightAt(tx, tz);
+            if (ty < 4) continue;
+            (ty > 260 || r() < 0.3 ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
+          }
+        }
+      }
+      const base = new THREE.Color(theatre.tree);
+      const plant = (list, geo, w, hgt) => {
+        if (!list.length) return;
+        const mesh = new THREE.InstancedMesh(geo, P(0xffffff), list.length);
+        const m = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const s = V();
+        const c = new THREE.Color();
+        list.forEach(([x, y, z, k], i) => {
+          q.setFromAxisAngle(UP, (x * 0.37 + z * 0.11) % 6.28);
+          s.set(w * k, hgt * k, w * k);
+          m.compose(tmpV.set(x, y, z), q, s);
+          mesh.setMatrixAt(i, m);
+          mesh.setColorAt(i, c.copy(base).multiplyScalar(0.8 + ((x * 13.7 + z * 7.3) % 1 + 1) % 1 * 0.4));
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
+        detailGroup.add(mesh);
+      };
+      plant(cones, coneGeo, 6, 24);
+      plant(crowns, crownGeo, 9, 13);
+      return { villages: villages.length, roads, trees: cones.length + crowns.length, roadLength: roadPts.length * 25 };
     }
 
     // ================================================================ effects
@@ -979,7 +1562,7 @@ WorkGames.registerGame('contrail', {
         flares: opts.flares ?? t.flares ?? 0,
         isTarget: !!opts.isTarget,
         mesh,
-        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: 3 + Math.random() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
+        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: team === 'red' ? FOE.firstShot + Math.random() * 6 : 3 + Math.random() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
         pitchRate: 0,
         rollRate: 0,
         trail: 0,
@@ -1016,7 +1599,7 @@ WorkGames.registerGame('contrail', {
         ship: !!t.ship,
         shipSpeed: opts.speed || 0,
         mesh,
-        cd: 3 + Math.random() * 4,
+        cd: 6 + Math.random() * 5,
         aaCd: 1 + Math.random(),
       };
       return addUnit(u);
@@ -1205,14 +1788,26 @@ WorkGames.registerGame('contrail', {
     }
 
     const keysDown = (...codes) => keys.isDown(...codes);
-    const mouse = { gun: false, dx: 0, rate: 0, lockSortie: null };
-    // Mouse roll: with the pointer captured, sideways mouse movement rolls the jet, faster
-    // movement rolling faster. MOUSE_FULL is the mouse speed (px/s) for a full-rate roll.
-    const MOUSE_FULL = { low: 1000, med: 600, high: 350 };
+    const mouse = { gun: false, dx: 0, dy: 0, lockSortie: null };
+    // Mouse aim: with the pointer captured, the mouse swings an aim point around the jet and the
+    // camera looks along it. The flight assist rolls the jet towards the aim point and pulls
+    // its nose onto it. AIM_SENS is radians of aim per pixel of mouse movement.
+    const AIM_SENS = { low: 0.0012, med: 0.002, high: 0.0032 };
+    const AIM_PITCH = 1.35; // the aim stays within about 77° of level
+    const aim = { yaw: 0, pitch: 0, dir: V(0, 0, 1) };
+    function setAimDir() {
+      const c = Math.cos(aim.pitch);
+      aim.dir.set(Math.sin(aim.yaw) * c, Math.sin(aim.pitch), Math.cos(aim.yaw) * c);
+    }
+    function aimAtNose() {
+      aim.yaw = Math.atan2(player.fwd.x, player.fwd.z);
+      aim.pitch = clamp(Math.asin(clamp(player.fwd.y, -1, 1)), -AIM_PITCH, AIM_PITCH);
+      setAimDir();
+    }
     const pointerLocked = () => document.pointerLockElement === canvas;
     let lockLostAt = -1e9;
     function captureMouse() {
-      if (prefs.mouse === 'off' || pointerLocked() || !canvas.requestPointerLock) return;
+      if (pointerLocked() || !canvas.requestPointerLock) return;
       try {
         const r = canvas.requestPointerLock();
         if (r && r.catch) r.catch(() => {}); // refused (no click yet, or just released): click the view
@@ -1225,8 +1820,8 @@ WorkGames.registerGame('contrail', {
     }
     let autopilot = false; // debug/test: the player flies itself
     let debugStick = null; // debug/test: { pitch, roll, yaw } in -1..1 instead of the keyboard
-    // Throttle: it stays where you leave it. Shift opens it, B closes it and airbrakes.
-    // Above AB_ZONE is afterburner, which burns the boost gauge.
+    // Throttle: it stays where you leave it. W opens it, S closes it, and S held at idle
+    // airbrakes. Above AB_ZONE is afterburner, which burns the boost gauge.
     const AB_ZONE = 0.85;
     const CRUISE_THROTTLE = 0.7;
     const TURN_DRAG = 0.233;
@@ -1241,24 +1836,59 @@ WorkGames.registerGame('contrail', {
       syncAxes(u);
     }
 
+    /**
+     * The mouse-aim flight assist: stick commands (-1..1) that put the nose on the aim point.
+     * Near it, it flies the nose straight there with wings close to level; further off, it
+     * rolls until the aim point is over the canopy and pulls. Just below the nose it pushes
+     * rather than rolling inverted. Rates go through the same flight model as the keys.
+     */
+    function flightAssist(u, man) {
+      const v = tmpV.copy(aim.dir).applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
+      const right = -v.x;
+      const off = Math.acos(clamp(v.z, -1, 1));
+      const rightWing = tmpV2.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
+      const bank = Math.atan2(-rightWing.y, u.up.y); // positive when banked right
+      const side = Math.atan2(right, v.z);
+      const fine = wrapAngle(clamp(side * 2.5, -0.6, 0.6) - bank);
+      let big = Math.atan2(right, v.y);
+      if (Math.abs(big) > 2.3 && off < 0.45) big -= Math.PI * Math.sign(big);
+      const w = sstep(0.05, 0.3, off);
+      const rollRate = 4.5 * lerp(fine, big, w);
+      // Pitch on the aim point's height above the nose, but only once rolled towards it.
+      const align = Math.max(0, Math.cos(big));
+      const pitchRate = 3.2 * Math.atan2(v.y, v.z) * lerp(1, align * align, w);
+      return {
+        roll: clamp(rollRate / (2.6 * (0.6 + 0.4 * stats.turn)), -1, 1),
+        pitch: clamp(pitchRate / (1.35 * man), -0.6, 1),
+        yaw: clamp((3 * side * (1 - w)) / 0.55, -1, 1),
+      };
+    }
+
     function flyPlayer(dt) {
       const u = player;
       if (u.gone) return;
       if (u.dying) return fallDown(u, dt);
       const st = stats;
-      const up = keysDown('KeyW', 'ArrowUp');
-      const down = keysDown('KeyS', 'ArrowDown');
+      // Throttle: W (or Shift) opens it, S (or B) closes it; held at idle, S airbrakes.
+      const thrDown = keysDown('KeyS', 'KeyB');
+      if (keysDown('KeyW', 'ShiftLeft', 'ShiftRight')) u.throttle = Math.min(1, u.throttle + dt * 0.7);
+      if (thrDown) u.throttle = Math.max(0, u.throttle - dt * 0.9);
+      let brake = thrDown && u.throttle <= 0;
+      // Flying by hand: arrows pitch, Q/E roll. A/D are the rudder either way.
+      const up = keysDown('ArrowUp');
+      const down = keysDown('ArrowDown');
       let pitch = prefs.pitch === 'flight' ? (down ? 1 : 0) - (up ? 1 : 0) : (up ? 1 : 0) - (down ? 1 : 0);
       let roll = (keysDown('KeyE') ? 1 : 0) - (keysDown('KeyQ') ? 1 : 0);
       let yaw = (keysDown('KeyD', 'ArrowRight') ? 1 : 0) - (keysDown('KeyA', 'ArrowLeft') ? 1 : 0);
-      // Mouse roll, smoothed over a few steps (mouse events and sim steps don't line up).
-      mouse.rate += (mouse.dx / dt - mouse.rate) * 0.3;
-      mouse.dx = 0;
-      if (prefs.mouse !== 'off' && pointerLocked()) roll = clamp(roll + mouse.rate / MOUSE_FULL[prefs.mouse], -1, 1);
-      let brake = keysDown('KeyB');
+      if (pointerLocked()) {
+        const k = AIM_SENS[prefs.mouse] || AIM_SENS.med;
+        aim.yaw -= mouse.dx * k;
+        aim.pitch = clamp(aim.pitch - mouse.dy * k, -AIM_PITCH, AIM_PITCH);
+        setAimDir();
+      }
+      mouse.dx = mouse.dy = 0;
+      const byHand = !!debugStick || pitch !== 0 || roll !== 0;
       if (debugStick) ({ pitch = 0, roll = 0, yaw = 0 } = debugStick);
-      if (keysDown('ShiftLeft', 'ShiftRight')) u.throttle = Math.min(1, u.throttle + dt * 0.7);
-      if (brake) u.throttle = Math.max(0, u.throttle - dt * 0.9);
       if (autopilot) {
         const a = autopilotSteer(dt);
         u.throttle = a.boost ? 1 : CRUISE_THROTTLE;
@@ -1271,9 +1901,16 @@ WorkGames.registerGame('contrail', {
       u.boosting = burner && !brake && u.boost > 0;
       u.braking = brake;
       const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.6, 1.1);
+      if (!autopilot && !byHand) {
+        const a = flightAssist(u, man);
+        pitch = a.pitch;
+        roll = a.roll;
+        if (yaw) aim.yaw -= u.yawRate * dt; // the rudder swings the aim with the nose: a flat turn
+        else yaw = a.yaw;
+        setAimDir();
+      }
       if (!autopilot) {
-        // Fully manual: pitch about the wings, roll about the nose, rudder about the roof.
-        // Nothing levels the wings for you: to turn, roll towards the turn and pull.
+        // The flight model: pitch about the wings, roll about the nose, rudder about the roof.
         u.pitchRate += (pitch * 1.35 * man - u.pitchRate) * Math.min(1, dt * 7);
         u.rollRate += (roll * 2.6 * (0.6 + 0.4 * st.turn) - u.rollRate) * Math.min(1, dt * 8);
         u.yawRate += (yaw * 0.55 - u.yawRate) * Math.min(1, dt * 6);
@@ -1286,6 +1923,8 @@ WorkGames.registerGame('contrail', {
         u.quat.normalize();
         syncAxes(u);
       }
+      // Flown by hand (or by the test pilot), the aim point follows the nose.
+      if (byHand || autopilot) aimAtNose();
       // Ceiling: push the nose down.
       if (u.pos.y > CEILING && u.fwd.y > 0) nudgeNose(u, tmpV.set(u.fwd.x, 0, u.fwd.z).normalize(), 0.8, dt);
       // Speed follows the throttle; diving speeds you up, climbing slows you down.
@@ -1368,14 +2007,19 @@ WorkGames.registerGame('contrail', {
       }
       return best;
     }
+    /** Enemy fighters other than u currently attacking the player. */
+    const onPlayer = (u) => units.filter((f) => f !== u && f.kind === 'air' && f.team === 'red' && f.alive && !f.dying && f.ai.target === player && f.ai.state !== 'route').length;
     function chooseTarget(u) {
       const foes = airEnemiesOf(u.team);
       if (sortie.escortee && sortie.escortee.alive && u.team === 'red' && Math.random() < 0.55) return sortie.escortee;
+      // Only a few enemies press home an attack on the player at once (aces always may).
+      const full = u.team === 'red' && u.type !== 'ace' && onPlayer(u) >= FOE.onPlayer + (run.act >= 2 ? 1 : 0);
       let best = null;
       let bd = Infinity;
       for (const f of foes) {
+        if (f === player && full) continue;
         let d = f.pos.distanceTo(u.pos);
-        if (f === player) d *= u.team === 'red' ? 0.6 : 1;
+        if (f === player) d *= u.team === 'red' ? 0.8 : 1;
         if (d < bd) {
           bd = d;
           best = f;
@@ -1396,7 +2040,8 @@ WorkGames.registerGame('contrail', {
       ai.gunCd -= dt;
       ai.retarget -= dt;
       let desired = tmpV3;
-      let rate = u.turn * (0.75 + 0.35 * u.skill);
+      const red = u.team === 'red';
+      let rate = u.turn * (red ? FOE.turn[0] + FOE.turn[1] * u.skill : 0.75 + 0.35 * u.skill);
       let speedWant = u.cruise;
       if (ai.state === 'route') {
         const wp = ai.route[0];
@@ -1420,7 +2065,7 @@ WorkGames.registerGame('contrail', {
         const threat = nearestMissileAt(u, 1300 + u.skill * 1200);
         if (threat && !threat.seen.has(u.id)) {
           threat.seen.add(u.id);
-          if (Math.random() < 0.15 + u.skill * 0.75) {
+          if (Math.random() < (red ? FOE.evade[0] + FOE.evade[1] * u.skill : 0.15 + u.skill * 0.75)) {
             ai.state = 'evade';
             ai.t = 1.4 + Math.random() * 1.2;
             const away = V().subVectors(u.pos, threat.pos).normalize();
@@ -1449,6 +2094,15 @@ WorkGames.registerGame('contrail', {
             ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
           }
           weaponsAI(u, tg, dist, off, dt);
+        } else if (red && player && player.alive) {
+          // Waiting its turn: circle the fight a few kilometres out, at about the player's height.
+          tmpV.subVectors(u.pos, player.pos).setY(0);
+          const d = tmpV.length() || 1;
+          tmpV.divideScalar(d);
+          desired.set(-tmpV.z, 0, tmpV.x).multiplyScalar(u.id % 2 ? 1 : -1).addScaledVector(tmpV, clamp((FOE.holdOff - d) / 1500, -1, 1));
+          desired.y = clamp((player.pos.y + 300 - u.pos.y) / 1500, -0.3, 0.3);
+          desired.normalize();
+          speedWant *= 0.9;
         } else {
           // Nothing to fight: orbit home.
           tmpV.subVectors(ai.home, u.pos);
@@ -1475,7 +2129,8 @@ WorkGames.registerGame('contrail', {
     }
 
     function avoidGround(u, desired) {
-      const ahead = Math.max(groundAt(u.pos.x, u.pos.z), groundAt(u.pos.x + u.fwd.x * 900, u.pos.z + u.fwd.z * 900));
+      // Mountains rise fast: look 900 m and 1.8 km ahead.
+      const ahead = Math.max(groundAt(u.pos.x, u.pos.z), groundAt(u.pos.x + u.fwd.x * 900, u.pos.z + u.fwd.z * 900), groundAt(u.pos.x + u.fwd.x * 1800, u.pos.z + u.fwd.z * 1800) - 150);
       const margin = u.kind === 'air' && AIR[u.type] && AIR[u.type].bomber ? 250 : 380;
       const sinking = Math.min(0, u.fwd.y) * (u.speed || 250) * 2.5; // where we'll be in 2.5 s
       if (u.pos.y + sinking < ahead + margin) {
@@ -1501,22 +2156,28 @@ WorkGames.registerGame('contrail', {
       if (tg.kind === 'air' && dist < 850 && off < 0.08 && ai_ready(u.ai, 'gunCd')) {
         u.ai.gunCd = 0.1;
         u.ai.burst = (u.ai.burst || 0) + 1;
-        if (u.ai.burst >= 12) {
+        if (u.ai.burst >= (red ? FOE.burst : 12)) {
           u.ai.burst = 0;
-          u.ai.gunCd = 1.4 + Math.random() * 2.2;
+          u.ai.gunCd = red ? 2 + Math.random() * 2.5 : 1.4 + Math.random() * 2.2;
         }
-        const spread = (1 - u.skill) * 0.05 + 0.01;
+        const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
         fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? 1.3 : 6);
       }
       // Missiles need a lock first. The player's stealth and jammer slow enemy locks.
       if (dist < ENEMY_MISSILE.range && off < 0.4 && u.ai.missileCd <= 0) {
         const slow = tg === player ? stats.stealth * stats.jam : 1;
         u.ai.lock += dt / slow;
-        if (u.ai.lock > 1.1) {
+        if (u.ai.lock > (red ? FOE.lock : 1.1)) {
           launchMissile(u, tg, { speed: ENEMY_MISSILE.speed, turn: (red ? ENEMY_MISSILE.turn : ALLY_MISSILE_TURN) * (0.85 + u.skill * 0.25), dmg: red ? ENEMY_MISSILE.dmg : 90, life: ENEMY_MISSILE.life, kind: red ? 'enemy' : 'ally' });
           u.ai.lock = 0;
-          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? 1 : 1 / wingBoost) + Math.random() * 3;
+          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? FOE.missileCd : 1 / wingBoost) + Math.random() * 3;
           if (!red && Math.random() < 0.35) radio(u.name, 'Fox two!');
+          if (red && tg === player && Math.random() < FOE.breakOff) {
+            // Shot taken: break away for a few seconds before coming round again.
+            u.ai.state = 'extend';
+            u.ai.t = 2.5 + Math.random() * 2;
+            u.ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
+          }
         }
       } else u.ai.lock = Math.max(0, u.ai.lock - dt);
     }
@@ -1529,10 +2190,10 @@ WorkGames.registerGame('contrail', {
       if (dist > 750) return;
       d.normalize();
       if (d.dot(u.fwd) > -0.6) return; // only covers the rear
-      u.ai.gunCd = 0.16;
+      u.ai.gunCd = 0.24;
       const from = u.pos.clone().addScaledVector(u.fwd, -12 * AIR[u.type].scale);
-      const aim = tmpV2.copy(player.pos).addScaledVector(player.vel, dist / BULLET_SPEED).sub(from).normalize();
-      fireBullet(u, from, aim, 0.06, 1.2);
+      const lead = tmpV2.copy(player.pos).addScaledVector(player.vel, dist / BULLET_SPEED).sub(from).normalize();
+      fireBullet(u, from, lead, 0.08, 1.2);
     }
 
     // ---------------------------------------------------------------- ground and ship defences
@@ -1576,16 +2237,16 @@ WorkGames.registerGame('contrail', {
       if (samLike) {
         u.cd -= dt;
         if (u.cd <= 0 && dist < SAM_MISSILE.range && tg.pos.y > groundAt(tg.pos.x, tg.pos.z) + 60) {
-          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) + Math.random() * 3;
+          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) * FOE.samCd + Math.random() * 3;
           launchMissile(u, tg, { speed: SAM_MISSILE.speed, turn: SAM_MISSILE.turn, dmg: SAM_MISSILE.dmg, life: SAM_MISSILE.life, kind: 'sam', from: u.pos.clone().add(V(0, 10, 0)), dir: V(0, 1, 0) });
         }
       }
       if (aaLike) {
         u.aaCd -= dt;
         if (u.aaCd <= 0 && dist < 1900) {
-          u.aaCd = 0.9 + Math.random() * 0.6;
+          u.aaCd = FOE.flakCd[0] + Math.random() * FOE.flakCd[1];
           const flight = dist / 900;
-          const err = (1.1 - u.skill) * 90 + 25;
+          const err = (1.2 - u.skill) * 110 + 35;
           const p = tg.pos.clone().addScaledVector(tg.vel, flight).add(V((Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2));
           sortie.flak.push({ p, t: flight * 0.35 });
         }
@@ -1698,7 +2359,7 @@ WorkGames.registerGame('contrail', {
             const fuse = u.radius + (u === m.target ? m.fuse : 6);
             if (segDist(prev, m.pos, u.pos) < fuse) {
               // Aces usually jink out of missiles that come at them from the front.
-              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && Math.random() < 0.35 + 0.5 * u.skill) {
+              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && Math.random() < 0.25 + 0.45 * u.skill) {
                 m.dodgedBy = u;
                 m.target = null;
                 if (m.owner === player) say(`${u.name} dodged — get on their tail`, '#ffd166', 1.6);
@@ -1781,7 +2442,7 @@ WorkGames.registerGame('contrail', {
             break;
           }
         }
-        if (hit || b.life <= 0 || b.y < 0) continue;
+        if (hit || b.life <= 0 || b.y < groundAt(b.x, b.z)) continue;
         bullets[n++] = b;
       }
       bullets.length = n;
@@ -2099,15 +2760,23 @@ WorkGames.registerGame('contrail', {
 
     // ================================================================ sortie building
     function findLand(r, near = null, spread = 8000) {
-      for (let i = 0; i < 200; i++) {
+      // Low, gentle ground first; in mountain country, anything not too steep.
+      for (let i = 0; i < 400; i++) {
+        const rough = i >= 200;
         const x = near ? near.x + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const z = near ? near.z + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const y = landAt(x, z);
-        if (y < 15 || y > 420 || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
+        if (y < 15 || y > (rough ? 900 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
         const slope = Math.abs(landAt(x + 60, z) - y) + Math.abs(landAt(x, z + 60) - y);
-        if (slope < 60) return { x, z };
+        if (slope < (rough ? 110 : 60)) return { x, z };
       }
       return null;
+    }
+    /** The lowest safe altitude along a line: base, or 450 m over the highest ground on it. */
+    function clearAlt(a, b, base) {
+      let top = 0;
+      for (let i = 0; i <= 32; i++) top = Math.max(top, groundAt(lerp(a.x, b.x, i / 32), lerp(a.z, b.z, i / 32)));
+      return Math.max(base, top + 450);
     }
     /** A straight stretch of open water for ships to steam along. */
     function findSeaLane(r, length) {
@@ -2127,7 +2796,7 @@ WorkGames.registerGame('contrail', {
         }
         if (bad < bestBad) {
           bestBad = bad;
-          best = { x, z, dir, heading: a };
+          best = { x, z, dir, heading: a, bad };
           if (!bad) break;
         }
       }
@@ -2135,7 +2804,7 @@ WorkGames.registerGame('contrail', {
     }
 
     function enemySkill(extra = 0) {
-      return clamp(0.25 + run.act * 0.17 + sortie.threat * 0.07 + extra, 0, 1);
+      return clamp(0.15 + run.act * 0.14 + sortie.threat * 0.05 + extra, 0, 1);
     }
     /** A group of fighters some way off, heading in. */
     function spawnFlight(type, n, center, opts = {}) {
@@ -2175,19 +2844,30 @@ WorkGames.registerGame('contrail', {
       const th = THEATRES[run.act];
       const r = rng(card.seed);
       const storm = card.mod === 'storm';
-      const extra = [];
+      const pads = [];
       let cityAt = null;
       if (card.type === 'intercept') {
         cityAt = { x: (r() * 2 - 1) * 2500, z: -4200 };
-        extra.push({ x: cityAt.x, z: cityAt.z, rad: 1100, peak: 0, flat: 22 });
+        pads.push({ x: cityAt.x, z: cityAt.z, rad: 1100, flat: 22 });
       }
-      buildTerrain(card.seed, th, extra);
+      let spec = card.terrain || pickTerrain(card.type, card.seed);
+      buildTerrain(card.seed, th, spec, pads);
+      if (NAVAL.has(card.type) && spec.mix) {
+        // The convoy needs a long stretch of open water; if the blend took it, drop the blend.
+        const lane = findSeaLane(rng(card.seed + 7), 5000);
+        if (!lane || lane.bad > 3) {
+          spec = { type: spec.type, mix: null };
+          buildTerrain(card.seed, th, spec, pads);
+        }
+      }
+      card.terrain = spec;
       applyTheatre(th, storm);
       buildClouds(card.seed + 1, storm ? 90 : 55, storm ? 0x9aa4ae : 0xffffff);
       const contract = CONTRACTS[card.type];
       sortie = {
         card,
         type: card.type,
+        terrain: spec,
         contract,
         threat: card.threat,
         storm,
@@ -2217,6 +2897,7 @@ WorkGames.registerGame('contrail', {
       };
       // The player and any wingmen start at the south edge, heading north.
       const start = V(0, 1600, -7600);
+      start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
       Object.assign(player, { boost: 1, missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
@@ -2230,6 +2911,9 @@ WorkGames.registerGame('contrail', {
       const reinforce = card.mod === 'reinforced' ? 1.5 : 1;
       radio('Lantern', contract.text);
       BUILDERS[card.type](r, reinforce, cityAt);
+      const sites = units.filter((u) => u.kind === 'ground' && !u.ship && u.isTarget).map((u) => [u.pos.x, u.pos.z]);
+      if (cityAt) sites.push([cityAt.x, cityAt.z]);
+      sortie.details = buildDetails(card.seed, th, sites);
       if (card.mod === 'ace') {
         let spawned = false;
         const base = sortie.update;
@@ -2280,11 +2964,13 @@ WorkGames.registerGame('contrail', {
         const bombers = [];
         const launch = (n, angle) => {
           const c = edgePoint(angle, 7800, 1300 + r() * 500);
+          c.y = clearAlt(c, city, c.y);
           const dir = V().subVectors(city, c).setY(0).normalize();
           const side = V().crossVectors(UP, dir).normalize();
           for (let i = 0; i < n; i++) {
             const pos = c.clone().addScaledVector(side, (i - (n - 1) / 2) * 220).addScaledVector(dir, -Math.abs(i - (n - 1) / 2) * 150);
-            const b = spawnAir('whale', 'red', pos, dir, { skill: enemySkill(), isTarget: true, route: [city.clone().addScaledVector(side, (i - (n - 1) / 2) * 120)] });
+            const wp = city.clone().addScaledVector(side, (i - (n - 1) / 2) * 120).setY(clearAlt(c, city, 900));
+            const b = spawnAir('whale', 'red', pos, dir, { skill: enemySkill(), isTarget: true, route: [wp] });
             bombers.push(b);
           }
           const esc = 1 + Math.floor(sortie.threat / 2) + run.act;
@@ -2349,7 +3035,11 @@ WorkGames.registerGame('contrail', {
         const route = [];
         const x0 = (r() * 2 - 1) * 1500;
         route.push(V(x0 + (r() - 0.5) * 4000, 1300, -2500), V(x0 + (r() - 0.5) * 4000, 1300, 2500), V(x0, 1300, 7600));
-        const courier = spawnAir('courier', 'blue', V(x0, 1300, -6900), V(0, 0, 1), { route, name: 'Courier' });
+        const from = V(x0, 1300, -6900);
+        // Fly the legs high enough to clear any mountains on them.
+        route.forEach((wp, i) => (wp.y = clearAlt(i ? route[i - 1] : from, wp, 1300)));
+        from.y = route[0].y;
+        const courier = spawnAir('courier', 'blue', from, V(0, 0, 1), { route, name: 'Courier' });
         sortie.escortee = courier;
         let next = 8;
         let waves = 0;
@@ -2449,9 +3139,10 @@ WorkGames.registerGame('contrail', {
           if (fall) {
             boss.sink += dt * 70;
             if (Math.random() < dt * 6) explosion(V(mesh.position.x + (Math.random() - 0.5) * 140, mesh.position.y, mesh.position.z + (Math.random() - 0.5) * 140), 2.2);
-            if (mesh.position.y < 5 && !boss.down) {
+            const under = groundAt(mesh.position.x, mesh.position.z);
+            if (mesh.position.y < under + 5 && !boss.down) {
               boss.down = true;
-              splash(mesh.position, 6);
+              if (under < 1) splash(mesh.position, 6);
               explosion(mesh.position, 4);
               mesh.visible = false;
             }
@@ -2799,6 +3490,20 @@ WorkGames.registerGame('contrail', {
         }
       }
 
+      // Aim point: the mouse puts it where you want to go, and the nose marker follows it.
+      if (p.alive) {
+        const at = toScreen(tmpV.copy(p.pos).addScaledVector(aim.dir, 1500), w, hh);
+        if (at) {
+          hg.strokeStyle = 'rgba(255,255,255,0.85)';
+          hg.lineWidth = 1.5;
+          hg.beginPath();
+          hg.arc(at.x, at.y, 10, 0, Math.PI * 2);
+          hg.stroke();
+          hg.fillStyle = 'rgba(255,255,255,0.85)';
+          hg.fillRect(at.x - 1, at.y - 1, 2, 2);
+        }
+      }
+
       // Speed and altitude.
       const alt = Math.round(p.pos.y);
       const spd = Math.round(p.speed * 3.6);
@@ -2923,8 +3628,8 @@ WorkGames.registerGame('contrail', {
       by += 24;
       bar(bx, by, small ? 130 : 170, 6, p.boost, '#7cc8ff', 'BOOST');
 
-      if (state === 'flying' && prefs.mouse !== 'off' && !pointerLocked() && canvas.requestPointerLock) {
-        hudText('Click the view to roll with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
+      if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
+        hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
       }
 
       // Objectives (top left) and score readouts.
@@ -3098,7 +3803,6 @@ WorkGames.registerGame('contrail', {
     function updateCamera(dt) {
       const p = player;
       if (!p) return;
-      const k1 = 1 - Math.exp(-dt * 7);
       const k2 = 1 - Math.exp(-dt * 5);
       if (camMode === 'nose' && p.alive) {
         p.mesh.visible = false;
@@ -3110,8 +3814,9 @@ WorkGames.registerGame('contrail', {
       } else {
         p.mesh.visible = !p.gone;
         if (p.alive) {
-          camFwd.lerp(p.fwd, k1).normalize();
-          camUp.lerp(p.up, k2).normalize();
+          // The camera looks along the aim, not the nose, and keeps the horizon level.
+          camFwd.lerp(aim.dir, 1 - Math.exp(-dt * 14)).normalize();
+          camUp.lerp(UP, k2).normalize();
           camera.position.copy(p.pos).addScaledVector(camFwd, -36).addScaledVector(camUp, 9);
           camera.up.copy(camUp);
           camera.lookAt(tmpV.copy(p.pos).addScaledVector(camFwd, 50).addScaledVector(camUp, 3));
@@ -3142,7 +3847,9 @@ WorkGames.registerGame('contrail', {
       const act = run ? Math.min(run.act, 2) : 0;
       const th = THEATRES[act];
       const seed = (run ? run.seed : 4242) + act * 7919;
-      buildTerrain(seed, th);
+      // Behind the menus: only terrain the circling jet clears.
+      buildTerrain(seed, th, { type: ['islands', 'coast', 'basin', 'flatlands'][seed % 4], mix: null });
+      buildDetails(seed, th);
       applyTheatre(th, false);
       buildClouds(seed + 1, 55, 0xffffff);
       const id = run ? run.airframe : 'wren';
@@ -3260,7 +3967,15 @@ WorkGames.registerGame('contrail', {
       },
       { signal },
     );
-    canvas.addEventListener('mousemove', (e) => state === 'flying' && pointerLocked() && (mouse.dx += clamp(e.movementX || 0, -150, 150)), { signal });
+    canvas.addEventListener(
+      'mousemove',
+      (e) => {
+        if (state !== 'flying' || !pointerLocked()) return;
+        mouse.dx += clamp(e.movementX || 0, -150, 150);
+        mouse.dy += clamp(e.movementY || 0, -150, 150);
+      },
+      { signal },
+    );
     document.addEventListener(
       'pointerlockchange',
       () => {
@@ -3299,8 +4014,8 @@ WorkGames.registerGame('contrail', {
       if (qualityChanged) applyQuality();
     }
     const prefOptions = () => [
-      { id: 'pitch', label: 'Pitch', value: prefs.pitch, choices: [{ value: 'flight', label: 'S pulls up' }, { value: 'arcade', label: 'W pulls up' }] },
-      { id: 'mouse', label: 'Mouse roll', value: prefs.mouse, choices: [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'med', label: 'Medium' }, { value: 'high', label: 'High' }] },
+      { id: 'mouse', label: 'Mouse speed', value: prefs.mouse, choices: [{ value: 'low', label: 'Low' }, { value: 'med', label: 'Medium' }, { value: 'high', label: 'High' }] },
+      { id: 'pitch', label: 'Arrow keys', value: prefs.pitch, choices: [{ value: 'flight', label: '↓ pulls up' }, { value: 'arcade', label: '↑ pulls up' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
     ];
@@ -3309,7 +4024,7 @@ WorkGames.registerGame('contrail', {
       if (state !== 'flying') return;
       state = 'paused';
       mouse.gun = false;
-      mouse.dx = mouse.rate = 0;
+      mouse.dx = mouse.dy = 0;
       keys.held.clear();
       releaseMouse();
       pauseMenu();
@@ -3355,7 +4070,8 @@ WorkGames.registerGame('contrail', {
       const seed = () => Math.floor(r() * 1e9);
       if (run.step >= STEPS_PER_ACT - 1) {
         const type = BOSS_OF[run.act];
-        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: seed() }];
+        const s = seed();
+        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: s, terrain: pickTerrain(type, s) }];
       }
       const types = ['sweep', 'intercept', 'strike', 'escort', 'shipping', 'bounty'];
       for (let i = types.length - 1; i > 0; i--) {
@@ -3366,7 +4082,8 @@ WorkGames.registerGame('contrail', {
         const threat = 1 + Math.floor(r() * 3);
         const mod = r() < 0.4 ? pick(r, ['storm', 'reinforced', 'ace']) : null;
         const modPay = mod === 'reinforced' ? 1.3 : mod === 'storm' ? 1.15 : 1;
-        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: seed() };
+        const s = seed();
+        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: s, terrain: pickTerrain(type, s) };
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
@@ -3437,6 +4154,7 @@ WorkGames.registerGame('contrail', {
             { class: `ct-card${c.boss ? ' ct-card--boss' : ''}`, type: 'button', 'data-type': card.type, onclick: () => brief(card) },
             h('span', { class: 'ct-card__top' }, h('strong', {}, c.name), h('span', { class: 'ct-threat', title: `Threat ${card.threat} of 3` }, '▲'.repeat(card.threat) + '△'.repeat(3 - card.threat))),
             h('span', { class: 'ct-card__text' }, c.text),
+            h('span', { class: 'ct-card__terrain' }, terrainName(card.terrain || pickTerrain(card.type, card.seed))),
             card.mod ? h('span', { class: `ct-tag ct-tag--${card.mod}` }, MOD_TEXT[card.mod]) : null,
             h('span', { class: 'ct-card__pay' }, `${fmt(card.pay * computeStats().credits)} cr`),
           );
@@ -3580,6 +4298,7 @@ WorkGames.registerGame('contrail', {
       const lines = [
         ['Pay', `${fmt(card.pay * st.credits)} cr plus bounties`],
         ['Threat', ['Low', 'Medium', 'High'][card.threat - 1]],
+        ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed))],
         ['Hull', `${run.hp}/${st.maxHp}`],
         ['Loadout', `${st.missiles} missiles · ${st.specialAmmo} ${SPECIALS[run.special].name}`],
       ];
@@ -3610,12 +4329,13 @@ WorkGames.registerGame('contrail', {
       pendingFire = false;
       mouse.gun = false;
       camFwd.copy(player.fwd);
-      camUp.copy(player.up);
+      camUp.copy(UP);
       camera.fov = 68;
       camera.updateProjectionMatrix();
       audio.start();
       root.focus({ preventScroll: true });
-      mouse.dx = mouse.rate = 0;
+      mouse.dx = mouse.dy = 0;
+      aimAtNose();
       captureMouse();
     }
 
@@ -3738,12 +4458,11 @@ WorkGames.registerGame('contrail', {
 
     function showHelp(back) {
       const rows = [
-        ['W / S or ↑ / ↓', prefs.pitch === 'flight' ? 'Nose down / pull up' : 'Pull up / nose down'],
-        ['Mouse left / right', 'Roll: move faster to roll faster. Click the view to capture the mouse; Esc frees it'],
-        ['Q / E', 'Roll left / right with the keyboard'],
+        ['Mouse', 'Aim: move the circle and the jet rolls and turns to follow it. Click the view to capture the mouse; Esc frees it'],
+        ['W (hold)', 'Open the throttle. It stays put; the top is afterburner'],
+        ['S (hold)', 'Close the throttle. Keep holding at idle to airbrake'],
         ['A / D or ← / →', 'Rudder: yaw left / right'],
-        ['Shift (hold)', 'Open the throttle. It stays put; the top is afterburner'],
-        ['B (hold)', 'Close the throttle and airbrake'],
+        ['Q / E, ↑ / ↓', `Fly by hand: roll, and ${prefs.pitch === 'flight' ? '↓ pulls up' : '↑ pulls up'}. The aim follows the nose`],
         ['Space', 'Fire missile or special'],
         ['J or left click (hold)', 'Gun'],
         ['R', 'Switch missiles / special'],
@@ -3860,10 +4579,15 @@ WorkGames.registerGame('contrail', {
         renderer,
         newRun,
         enterBase,
-        /** Fly a contract straight away: type, threat 1-3, optional modifier. */
-        fly(type, threat = 1, mod = null) {
+        /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
+         *  terrain is an archetype id, 'mountains>coast' for a blend, or omitted to pick one. */
+        fly(type, threat = 1, mod = null, terrain = null, seed = 12345 + threat) {
           if (!run) newRun('wren');
-          const card = { type, threat, mod, pay: CONTRACTS[type].base, seed: 12345 + threat };
+          const card = { type, threat, mod, pay: CONTRACTS[type].base, seed };
+          if (terrain) {
+            const [t, mix] = terrain.split('>');
+            card.terrain = { type: t, mix: mix || null };
+          }
           launch(card);
           return card;
         },
@@ -3890,6 +4614,27 @@ WorkGames.registerGame('contrail', {
         set autopilot(v) {
           autopilot = v;
         },
+        /** Put the aim point `right` and `up` radians off the nose (null: on the nose). */
+        aimOff(right = 0, up = 0) {
+          aimAtNose();
+          aim.yaw -= right;
+          aim.pitch = clamp(aim.pitch + up, -AIM_PITCH, AIM_PITCH);
+          setAimDir();
+        },
+        get aim() {
+          return aim.dir.clone();
+        },
+        terrainInfo() {
+          return { ...terrainSpec, name: terrainName(terrainSpec), water: waterShare(), details: sortie && sortie.details };
+        },
+        heightAt: (x, z) => heightAt(x, z),
+        get terrainMesh() {
+          return terrain;
+        },
+        get detailGroup() {
+          return detailGroup;
+        },
+        pickTerrain,
         /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
         set stick(v) {
           debugStick = v;
@@ -3920,6 +4665,7 @@ WorkGames.registerGame('contrail', {
       observer.disconnect();
       audio.stop();
       clearWorld();
+      clearDetails();
       for (const c of cloudGroup.children) c.material.dispose();
       if (terrain) terrain.geometry.dispose();
       for (const g of geoCache.values()) g.dispose();

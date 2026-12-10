@@ -1,5 +1,6 @@
-// Contrail: menus, the base screen, flight controls, every contract type and boss on the
-// debug autopilot, death and reputation, and the mid-sortie quit rule.
+// Contrail: menus, the base screen, mouse-aim flight and the other controls, every contract
+// type and boss on the debug autopilot, the enemy attack limit, death and reputation, and the
+// mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -33,6 +34,7 @@ run(
     await sleep(400);
     await shot('base');
     assert((await page.locator('.ct-card').count()) === 3, 'three contracts on the board');
+    assert((await page.locator('.ct-card__terrain').count()) === 3, 'each contract says what terrain it is over');
     assert(await page.getByRole('button', { name: /Hire/ }).isDisabled(), 'cannot afford a wingman with 500 cr');
 
     // Buy a part: credits go down and the part shows as owned.
@@ -44,6 +46,9 @@ run(
 
     // Brief and launch a contract.
     await page.locator('.ct-card').first().click();
+    const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
+    const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
+    assert(briefTerrain.toLowerCase() === cardTerrain.toLowerCase(), `the brief names the card's terrain (${briefTerrain} / ${cardTerrain})`);
     await page.getByRole('button', { name: 'Launch' }).click();
     await page.waitForFunction(() => window.__contrail.state === 'flying');
     await sleep(1200);
@@ -51,72 +56,135 @@ run(
     const saved = await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:run')).inSortie);
     assert(saved === true, 'the run is marked as mid-sortie while flying');
 
-    // Controls: S pulls up by default, Q/E and the mouse roll (and stay rolled), A/D yaw,
-    // Shift/B move a throttle that holds.
+    // Controls. The mouse aims and the flight assist flies the jet there; W/S move a throttle
+    // that holds; A/D are the rudder; arrows and Q/E fly by hand (↓ pulls up by default).
     const level = () =>
       C(page, () => {
-        const P = window.__contrail.player;
+        const A = window.__contrail;
+        const P = A.player;
         P.quat.set(0, 0, 0, 1);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0);
         P.pitchRate = P.rollRate = P.yawRate = 0;
         P.pos.y = Math.max(P.pos.y, 1500);
+        A.aimOff(0, 0);
       });
     const rightWingY = () => C(page, () => { const P = window.__contrail.player; return P.fwd.clone().cross(P.up).y; });
-    const y0 = await C(page, () => window.__contrail.player.pos.y);
-    await page.keyboard.down('KeyS');
-    await sleep(1200);
-    await page.keyboard.up('KeyS');
-    const y1 = await C(page, () => window.__contrail.player.pos.y);
-    assert(y1 > y0 + 20, `S climbs (${y0.toFixed(0)} → ${y1.toFixed(0)})`);
-    await level();
-    // (Headless software rendering runs slower than real time, so check direction, not angle.)
-    await page.keyboard.down('KeyE');
-    await sleep(900);
-    await page.keyboard.up('KeyE');
-    const bank1 = await rightWingY();
-    assert(bank1 < -0.2, `E rolls right (right wing y ${bank1.toFixed(2)})`);
-    await sleep(1000);
-    const bank2 = await rightWingY();
-    assert(bank2 < bank1 + 0.05, `nothing levels the wings (right wing y ${bank1.toFixed(2)} → ${bank2.toFixed(2)})`);
-    await level();
-    // D is the rudder: the nose swings right (towards -x) and the wings stay level.
-    await page.keyboard.down('KeyD');
-    await sleep(900);
-    await page.keyboard.up('KeyD');
-    const yawed = await C(page, () => { const P = window.__contrail.player; return { x: P.fwd.x, wing: P.fwd.clone().cross(P.up).y }; });
-    assert(yawed.x < -0.05 && Math.abs(yawed.wing) < 0.1, `D yaws right with level wings (${JSON.stringify(yawed)})`);
-    await level();
-    // Mouse: clicking the view captures the pointer, and moving it right rolls right.
-    // (Headless Chromium's own mouse moves arrive as cancelling pairs, so send the movement directly.)
-    const view = await page.locator('.ct-canvas').boundingBox();
-    await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
-    await page.waitForFunction(() => document.pointerLockElement === document.querySelector('.ct-canvas'));
-    await level();
-    await C(page, async () => {
-      const c = document.querySelector('.ct-canvas');
-      for (let i = 0; i < 45; i++) {
-        c.dispatchEvent(new MouseEvent('mousemove', { movementX: 12, bubbles: true }));
-        await new Promise((r) => setTimeout(r, 16));
-      }
-    });
-    const bank3 = await rightWingY();
-    assert(bank3 < -0.2, `moving the mouse right rolls right (right wing y ${bank3.toFixed(2)})`);
-    await level();
-    const t0 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
     // Hold the real key but step the simulation a fixed time, so a slow headless frame rate can't matter.
     const hold = async (code, seconds) => {
       await page.keyboard.down(code);
       await C(page, (s) => window.__contrail.simulate(s, { auto: false, god: true }), seconds);
       await page.keyboard.up(code);
     };
-    await hold('ShiftLeft', 1.5);
+    await level();
+    const y0 = await C(page, () => window.__contrail.player.pos.y);
+    await hold('ArrowDown', 1.2);
+    const y1 = await C(page, () => window.__contrail.player.pos.y);
+    assert(y1 > y0 + 20, `↓ climbs (${y0.toFixed(0)} → ${y1.toFixed(0)})`);
+    await level();
+    await hold('KeyE', 0.9);
+    const bank1 = await rightWingY();
+    assert(bank1 < -0.2, `E rolls right (right wing y ${bank1.toFixed(2)})`);
+    // Let go and the assist holds the heading you had, wings level.
+    await C(page, () => window.__contrail.simulate(2.5, { auto: false, god: true }));
+    const bank2 = await rightWingY();
+    assert(Math.abs(bank2) < 0.08, `letting go levels the wings (right wing y ${bank1.toFixed(2)} → ${bank2.toFixed(2)})`);
+    await level();
+    // D is the rudder: the nose swings right (towards -x) and the wings stay level.
+    await hold('KeyD', 0.9);
+    const yawed = await C(page, () => { const P = window.__contrail.player; return { x: P.fwd.x, wing: P.fwd.clone().cross(P.up).y }; });
+    assert(yawed.x < -0.05 && Math.abs(yawed.wing) < 0.1, `D yaws right with level wings (${JSON.stringify(yawed)})`);
+    await level();
+    // Mouse: clicking the view captures the pointer; moving it right swings the aim right, and
+    // the jet rolls right and turns until its nose is on the aim.
+    // (Headless Chromium's own mouse moves arrive as cancelling pairs, so send the movement directly.)
+    const view = await page.locator('.ct-canvas').boundingBox();
+    await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+    await page.waitForFunction(() => document.pointerLockElement === document.querySelector('.ct-canvas'));
+    await level();
+    const move = (dx, dy, n) =>
+      C(
+        page,
+        async ({ dx, dy, n }) => {
+          const c = document.querySelector('.ct-canvas');
+          for (let i = 0; i < n; i++) {
+            c.dispatchEvent(new MouseEvent('mousemove', { movementX: dx, movementY: dy, bubbles: true }));
+            await new Promise((r) => setTimeout(r, 16));
+          }
+        },
+        { dx, dy, n },
+      );
+    await move(12, 0, 30);
+    const turn = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const aim = A.aim;
+      const out = { aimX: aim.x, wing: P.fwd.clone().cross(P.up).y };
+      A.simulate(4, { auto: false, god: true });
+      out.off = (Math.acos(Math.max(-1, Math.min(1, P.fwd.dot(aim)))) * 180) / Math.PI;
+      out.x = P.fwd.x;
+      return out;
+    });
+    assert(turn.aimX < -0.3, `moving the mouse right swings the aim right (${JSON.stringify(turn)})`);
+    assert(turn.wing < -0.2, `the jet rolls right into the turn (${JSON.stringify(turn)})`);
+    assert(turn.off < 4 && turn.x < -0.3, `and its nose comes round onto the aim (${JSON.stringify(turn)})`);
+    await shot('mouse-aim');
+    await level();
+    await move(0, -12, 20);
+    const climb = await C(page, () => {
+      const A = window.__contrail;
+      const y = A.player.pos.y;
+      A.simulate(2, { auto: false, god: true });
+      return { dy: A.player.pos.y - y, fy: A.player.fwd.y };
+    });
+    assert(climb.dy > 150 && climb.fy > 0.2, `moving the mouse up climbs (${JSON.stringify(climb)})`);
+    // The assist puts the nose on aim points all round, rolling to pull rather than skidding.
+    const conv = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const deg = Math.PI / 180;
+      return [[30, 0], [-90, 0], [0, -20], [0, -50], [150, 0], [-175, 0], [120, -30]].map(([r, u]) => {
+        P.pos.set(0, 2500, 0);
+        P.quat.set(0, 0, 0, 1);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0);
+        P.speed = 250;
+        P.throttle = 0.7;
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        A.aimOff(r * deg, u * deg);
+        const aim = A.aim;
+        let t = null;
+        let worst = 0;
+        for (let i = 0; i < 360; i++) {
+          A.simulate(1 / 60, { auto: false, god: true });
+          const off = Math.acos(Math.max(-1, Math.min(1, P.fwd.dot(aim)))) / deg;
+          if (t === null && off < 3) t = (i + 1) / 60;
+          else if (t !== null && i / 60 > t + 0.5) worst = Math.max(worst, off);
+        }
+        return { aim: [r, u], t, worst: +worst.toFixed(1) };
+      });
+    });
+    for (const c of conv) assert(c.t !== null && c.t < 3.5 && c.worst < 3, `the assist settles on an aim point ${c.aim} (${JSON.stringify(c)})`);
+    await level();
+    const t0 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
+    await hold('KeyW', 1.5);
     await C(page, () => window.__contrail.simulate(0.5, { auto: false, god: true }));
     const t1 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed, boosting: window.__contrail.player.boosting }));
-    assert(t1.throttle > t0.throttle + 0.2, `Shift opens the throttle (${t0.throttle.toFixed(2)} → ${t1.throttle.toFixed(2)})`);
+    assert(t1.throttle > t0.throttle + 0.2, `W opens the throttle (${t0.throttle.toFixed(2)} → ${t1.throttle.toFixed(2)})`);
     assert(t1.speed > t0.speed + 20 && t1.boosting, `afterburner holds after letting go (${t0.speed.toFixed(0)} → ${t1.speed.toFixed(0)}, boosting ${t1.boosting})`);
     await shot('afterburner');
-    await hold('KeyB', 1.2);
+    await hold('KeyS', 1.2);
     const t2 = await C(page, () => ({ throttle: window.__contrail.player.throttle, speed: window.__contrail.player.speed }));
-    assert(t2.throttle < t1.throttle - 0.4 && t2.speed < t1.speed - 30, `B closes the throttle and brakes (${t1.throttle.toFixed(2)} → ${t2.throttle.toFixed(2)}, ${t1.speed.toFixed(0)} → ${t2.speed.toFixed(0)})`);
+    assert(t2.throttle < t1.throttle - 0.4 && t2.speed < t1.speed - 30, `S closes the throttle (${t1.throttle.toFixed(2)} → ${t2.throttle.toFixed(2)}, ${t1.speed.toFixed(0)} → ${t2.speed.toFixed(0)})`);
+    await page.keyboard.down('KeyS');
+    const t3 = await C(page, () => {
+      const A = window.__contrail;
+      const v = A.player.speed;
+      A.simulate(1, { auto: false, god: true });
+      return { braking: A.player.braking, drop: v - A.player.speed };
+    });
+    await page.keyboard.up('KeyS');
+    assert(t3.braking && t3.drop > 60, `S held at idle airbrakes (${JSON.stringify(t3)})`);
     await level();
     await page.keyboard.press('KeyR');
     assert((await C(page, () => window.__contrail.player.weapon)) === 'sp', 'R selects the special');
@@ -270,6 +338,30 @@ run(
         await page.getByRole('button', { name: 'Abort contract' }).click();
       }
     }
+
+    // Enemies take turns: however many are up, only a few attack the player at once (two, or
+    // three in Act III); the rest circle out of the way. Aces are exempt, so use a sweep.
+    for (const act of [0, 2]) {
+      const most = await C(page, (act) => {
+        const A = window.__contrail;
+        if (!A.run) A.newRun('wren');
+        A.run.act = act;
+        A.fly('sweep', 3, 'reinforced');
+        let most = 0;
+        let up = 0;
+        for (let i = 0; i < 240 && A.sortie.status === 'active'; i++) {
+          A.simulate(0.25, { auto: true, god: true });
+          const red = A.units.filter((u) => u.kind === 'air' && u.team === 'red' && u.alive && !u.dying);
+          up = Math.max(up, red.length);
+          most = Math.max(most, red.filter((u) => u.ai.target === A.player).length);
+        }
+        return { most, up };
+      }, act);
+      const cap = act >= 2 ? 3 : 2;
+      assert(most.up > cap + 1 && most.most <= cap, `act ${act + 1}: at most ${cap} of ${most.up} fighters attack the player at once (${most.most})`);
+    }
+    await C(page, () => window.__contrail.press('Escape'));
+    await page.getByRole('button', { name: 'Abort contract' }).click();
 
     // Death ends the run and pays reputation.
     const rep0 = await C(page, () => window.__contrail.meta.rep);
