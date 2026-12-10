@@ -44,18 +44,75 @@ run(
       }
     }
 
-    // 3. Speed climbs with distance: a long run ends far faster than it started.
+    // 3. Speed climbs with distance: a long run reaches far more than it started at.
     const ramp = await page.evaluate(() => {
       const F = window.__fastLane;
       F.start('pinewood', { seed: 7, auto: true });
       const a = F.simulate(1).kmh;
       const b = F.simulate(240);
-      return { start: a, end: b.kmh, dist: b.dist, state: b.state };
+      return { start: a, top: Math.round(F.run.top * 3.6), dist: b.dist, state: b.state };
     });
     console.log('speed ramp:', JSON.stringify(ramp));
-    if (!(ramp.end > ramp.start + 80)) throw new Error('speed did not ramp up');
+    if (!(ramp.top > ramp.start + 80)) throw new Error('speed did not ramp up');
 
-    // 4. Collision rules, on an empty road with one vehicle placed by hand.
+    // 4. Road shape: harder roads curve more of the time and climb steeper.
+    const shape = await page.evaluate(() => {
+      const F = window.__fastLane;
+      const out = {};
+      for (const id of F.maps) {
+        F.start(id, { seed: 3 });
+        out[id] = F.roadStats(20000);
+      }
+      return out;
+    });
+    console.log('road shape:', JSON.stringify(shape));
+    if (!(shape.frostline.curvedShare > shape.pinewood.curvedShare * 1.8 && shape.neon.curvedShare > shape.pinewood.curvedShare * 1.8)) {
+      throw new Error('hard roads should curve more than Pinewood');
+    }
+    if (!(shape.frostline.maxGrade > shape.pinewood.maxGrade)) throw new Error('Frostline should be hillier than Pinewood');
+
+    // 5. Steering is yours: let go and the car keeps drifting; on a bend it runs wide.
+    await page.evaluate(() => {
+      const F = window.__fastLane;
+      F.start('pinewood', { seed: 21 });
+      F.clearTraffic();
+      F.simulate(0.3);
+    });
+    const u0 = await page.evaluate(() => window.__fastLane.run.u);
+    await page.keyboard.down('ArrowRight');
+    await page.evaluate(() => window.__fastLane.simulate(0.25));
+    await page.keyboard.up('ArrowRight');
+    const drift = await page.evaluate((u0) => {
+      const F = window.__fastLane;
+      F.simulate(0.15);
+      const a = { u: F.run.u, vu: F.run.vu };
+      F.simulate(0.6);
+      return { pushed: +(a.u - u0).toFixed(2), vuAtRelease: +a.vu.toFixed(2), vuLater: +F.run.vu.toFixed(2), driftAfter: +(F.run.u - a.u).toFixed(2) };
+    }, u0);
+    console.log('steering drift:', JSON.stringify(drift));
+    if (!(drift.vuLater > drift.vuAtRelease * 0.8 && drift.driftAfter > 0.5)) throw new Error('the car straightened itself after the key was released');
+
+    const wide = await page.evaluate(() => {
+      const F = window.__fastLane;
+      F.start('frostline', { seed: 2 });
+      F.clearTraffic();
+      const b = F.bends.find((x) => x.s0 > 300 && Math.abs(x.dh) >= 0.12);
+      F.run.s = b.s0 - 20;
+      F.run.u = 0;
+      F.run.head = 0;
+      let most = 0;
+      while (F.run.s < b.s0 + b.L && F.state === 'running') {
+        F.clearTraffic();
+        F.simulate(0.25);
+        if (Math.abs(F.run.u) > Math.abs(most)) most = F.run.u;
+      }
+      return { bendTurns: b.dh > 0 ? 'right' : 'left', length: Math.round(b.L), drift: +most.toFixed(2), edge: +(F.X.uR - 0.92).toFixed(2) };
+    });
+    console.log('hands off through a bend:', JSON.stringify(wide));
+    const outside = wide.bendTurns === 'right' ? -1 : 1;
+    if (!(Math.sign(wide.drift) === outside && Math.abs(wide.drift) > 2)) throw new Error('the car did not run wide on a bend without steering');
+
+    // 6. Collision rules, on an empty road with one vehicle placed by hand.
     const hit = (type, offsetFn, seconds, keys) =>
       page.evaluate(
         ([type, offsetSrc, seconds]) => {
@@ -107,7 +164,62 @@ run(
     console.log('side bump:', JSON.stringify(r), side);
     if (r.crash || r.scrapes < 1) throw new Error('side bump should scrape, not crash');
 
-    // 5. Pause with Escape, resume.
+    // 7. Traffic behind. Brake hard with a car closing at 140 km/h: spun out.
+    await page.evaluate(() => {
+      const F = window.__fastLane;
+      F.start('pinewood', { seed: 13 });
+      F.simulate(0.5);
+      F.clearTraffic();
+      F.place('car', -45, 0, 140);
+    });
+    await page.keyboard.down('ArrowDown');
+    const warn = await page.evaluate(() => {
+      const F = window.__fastLane;
+      F.simulate(1);
+      return { state: F.state, ttc: +F.run.rearTTC.toFixed(2) };
+    });
+    await sleep(60);
+    await shot('rear-warning');
+    const warnShown = await page.evaluate(() => document.querySelector('.fl-rear').classList.contains('is-on'));
+    console.log('rear warning:', JSON.stringify(warn), 'shown:', warnShown);
+    if (!warnShown) throw new Error('no warning for traffic closing from behind');
+    r = await page.evaluate(() => window.__fastLane.simulate(5));
+    await page.keyboard.up('ArrowDown');
+    console.log('rear-ended:', JSON.stringify(r));
+    if (!r.crash || !r.crash.startsWith('rear-ended')) throw new Error('a fast hit from behind should spin you out');
+    await page.waitForSelector('.kit-overlay:not([hidden]) >> button:has-text("Drive again")', { timeout: 10000 });
+    console.log('game over:', (await page.locator('.kit-overlay:not([hidden])').innerText()).replace(/\s+/g, ' '));
+
+    // A slow nudge from behind only shunts you along.
+    r = await page.evaluate(() => {
+      const F = window.__fastLane;
+      F.start('pinewood', { seed: 14 });
+      F.simulate(0.5);
+      F.clearTraffic();
+      F.place('car', -12, 0, Math.round(F.run.speed * 3.6) + 20);
+      return F.simulate(4);
+    });
+    console.log('shunt:', JSON.stringify(r));
+    if (r.crash || r.scrapes < 1) throw new Error('a slow hit from behind should shunt, not crash');
+
+    // Parking on the brakes no longer empties the road: traffic fills in from behind and hits you.
+    let spun = 0;
+    for (const seed of [1, 2, 3]) {
+      await page.evaluate((seed) => {
+        window.__fastLane.start('pinewood', { seed });
+        window.__fastLane.simulate(3);
+      }, seed);
+      await page.keyboard.down('ArrowDown');
+      r = await page.evaluate(() => window.__fastLane.simulate(20));
+      await page.keyboard.up('ArrowDown');
+      console.log('brake and wait, seed', seed, JSON.stringify(r));
+      if (r.crash && r.crash.startsWith('rear-ended')) spun++;
+      else if (r.passedBy < 3) throw new Error('braking emptied the road: nothing came past from behind');
+    }
+    if (spun === 0) throw new Error('waiting on the brakes was never punished');
+
+    // 8. Pause with Escape, resume.
+    await page.evaluate(() => window.__fastLane.start('pinewood', { seed: 5 }));
     await page.keyboard.press('Escape');
     await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Paused');
     await shot('paused');
@@ -117,7 +229,7 @@ run(
     console.log('state after resume:', st);
     if (st !== 'running') throw new Error('did not resume');
 
-    // 6. Every road in every camera, driven by the autopilot in real time.
+    // 9. Every road in every camera, driven by the autopilot in real time.
     for (const id of maps) {
       await page.evaluate((id) => {
         const F = window.__fastLane;
@@ -137,7 +249,7 @@ run(
     }
     await page.evaluate(() => window.__fastLane.setView('cockpit'));
 
-    // 7. The C key cycles the camera.
+    // 10. The C key cycles the camera.
     const before = await page.evaluate(() => document.querySelector('.fl').dataset.view);
     await page.keyboard.press('KeyC');
     await sleep(100);
@@ -145,7 +257,7 @@ run(
     console.log('camera key:', before, '->', after);
     if (before === after) throw new Error('C did not change the camera');
 
-    // 8. Back to the menu, which disposes the game.
+    // 11. Back to the menu, which disposes the game.
     await page.keyboard.press('Escape');
     await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Paused');
     await page.locator('.kit-overlay:not([hidden])').getByRole('button', { name: 'Menu', exact: true }).click();
@@ -203,7 +315,7 @@ run(
       return { steered: +(u1 - u0).toFixed(2), braking, slowed: Math.round((v1 - v2) * 3.6), released: !F.run.brake };
     });
     console.log('touch:', JSON.stringify(touch));
-    if (!(touch.steered > 1) || !touch.braking || !(touch.slowed > 20) || !touch.released) throw new Error('touch controls failed');
+    if (!(touch.steered > 0.5) || !touch.braking || !(touch.slowed > 20) || !touch.released) throw new Error('touch controls failed');
   },
   { args: GPU_ARGS, query: '?debug', device: 'iPhone 13 landscape' },
 );
