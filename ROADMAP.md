@@ -202,14 +202,14 @@ Done:
 - [x] Six weapons (Pick, Rivet pistol, Scattergun, Spinner, Thumper, Sunlamp) and pickups for ammo, medkits, armour and the satchel
 - [x] Five regular enemies (Hollowed, Foreman, Slagger, Rockjaw, Gloamer) and the Mother Lode boss, 1800 hp, at the end of Deepest Shaft
 - [x] Four skills, with Veteran and Nightmare adding extra monsters; textures and sprites drawn in code (no image files in the game itself) and synthesised sound
-- [x] Browser tests for the controls, weapons, doors, death, exit and end panel, and Node tests for level structure, reachability, ammo budget and a bot that finishes every level
+- [x] Browser tests for the controls, weapons, doors, death, exit and end panel, and Node tests for level structure, reachability, ammo budget and a bot that finishes every level in god mode and most Rookie runs without it
 
 To do:
 
 - [ ] **Human playtest.** Difficulty, the boss fight and weapon feel have only been checked with the bot. Nobody has played it by hand yet.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
 - [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
-- [ ] **Fire key.** Ctrl-to-fire was dropped because Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is click or F only.
+- [ ] **Weakness: Ctrl does not fire.** Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is a click or F.
 - [ ] **Touch and more levels.** There are no touch controls, and only four levels are built.
 
 ## New games
