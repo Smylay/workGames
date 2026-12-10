@@ -1242,6 +1242,237 @@
   color: #e3f6fb;
 }
 
+/* The research screen's two tabs, and the tree tab: columns of nodes, lines behind them, scrolling sideways. */
+.bh-overlay .kit-panel:has(.bh-tree.is-graph) {
+  width: min(1180px, 100%);
+}
+
+.bh-overlay .kit-content:has(.bh-tree.is-graph) {
+  max-height: 72vh;
+}
+
+.bh-tree__list {
+  display: grid;
+  gap: 12px;
+}
+
+.bh-tree__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.bh-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.bh-tab {
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa5b5;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.bh-tab[aria-selected='true'] {
+  background: rgba(111, 216, 255, 0.16);
+  color: #fff;
+}
+
+.bh-tab:focus-visible {
+  outline: 2px solid #6fd8ff;
+  outline-offset: 1px;
+}
+
+.bh-tree__list[hidden],
+.bh-tree__graph[hidden] {
+  display: none;
+}
+
+.bh-tree__graph {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bh-graph__key[hidden] {
+  display: none;
+}
+
+.bh-graph__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #9aa5b5;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.bh-graph__key span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--bc);
+}
+
+/* A fixed height, so the tree below never moves as the pointer goes from node to node. */
+.bh-graph__detail {
+  display: -webkit-box;
+  height: 2.7em;
+  margin: 0;
+  overflow: hidden;
+  color: #c4ccd6;
+  font-size: 12.5px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 600px) {
+  .bh-overlay .kit-panel:has(.bh-tree.is-graph) {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .bh-tree.is-graph .bh-graph__key {
+    display: none;
+  }
+
+  .bh-graph__detail {
+    height: 5.4em;
+    -webkit-line-clamp: 4;
+  }
+}
+
+.bh-graph {
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  overscroll-behavior-x: contain;
+}
+
+.bh-graph.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.bh-graph__field {
+  position: relative;
+}
+
+.bh-graph__lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bh-graph__lines path {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1.5;
+}
+
+.bh-graph__lines path.is-met {
+  stroke: rgba(126, 224, 160, 0.5);
+}
+
+.bh-graph__lines path.is-path {
+  stroke: #ffcf4a;
+  stroke-width: 2.5;
+}
+
+.bh-gnode {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: 3px 8px 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 3px solid var(--bc);
+  border-radius: 6px;
+  background: #151b23;
+  color: #9aa5b5;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bh-gnode__name {
+  overflow: hidden;
+  color: #fff;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bh-gnode__state {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bh-gnode .bh-node__bar {
+  height: 3px;
+}
+
+.bh-gnode.is-locked {
+  background: #10141a;
+  cursor: not-allowed;
+}
+
+.bh-gnode.is-locked .bh-gnode__name {
+  color: #8b95a3;
+}
+
+.bh-gnode.is-done {
+  border-color: rgba(126, 224, 160, 0.45);
+  border-left-color: var(--bc);
+  cursor: default;
+}
+
+.bh-gnode.is-done .bh-node__bar i {
+  background: #7ee0a0;
+}
+
+.bh-gnode.is-open .bh-gnode__state,
+.bh-gnode.is-active .bh-gnode__state {
+  color: #e3f6fb;
+}
+
+.bh-gnode.is-active {
+  background: #1d2632;
+  box-shadow: 0 0 0 1px var(--bc);
+}
+
+.bh-gnode.is-path {
+  box-shadow: 0 0 0 2px #ffcf4a;
+}
+
+.bh-gnode.is-focus {
+  border-color: #fff;
+  border-left-color: var(--bc);
+}
+
+.bh-gnode:focus-visible {
+  outline: 2px solid #6fd8ff;
+  outline-offset: 2px;
+}
+
 .bh-vignette {
   position: absolute;
   inset: 0;
