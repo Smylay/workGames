@@ -34,11 +34,6 @@
     <stop offset=".55" stop-color="#0b0a0f" stop-opacity="0"/>
     <stop offset="1" stop-color="#0b0a0f" stop-opacity=".9"/>
   </radialGradient>
-  <linearGradient id="title" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#ffb23e"/>
-    <stop offset=".55" stop-color="#ff7a1a"/>
-    <stop offset="1" stop-color="#ff3b2e"/>
-  </linearGradient>
 </defs>
 <rect width="640" height="360" fill="url(#bg)"/>
 <!-- tunnel shell, converging on the vanishing point (320,165) -->
@@ -141,9 +136,7 @@
 <circle cx="332" cy="125" r="6" fill="#ff3b2e" opacity=".35"/>
 <circle cx="324" cy="124" r="2.2" fill="#ff3b2e"/>
 <circle cx="332" cy="125" r="2.2" fill="#ff3b2e"/>
-<!-- foreground fade, vignette and title -->
+<!-- foreground fade and vignette (no title: the site draws it) -->
 <rect x="0" y="236" width="640" height="124" fill="url(#fade)"/>
 <rect width="640" height="360" fill="url(#vignette)"/>
-<text x="320" y="316" text-anchor="middle" font-family="Impact, 'Arial Black', Arial, sans-serif" font-weight="900" font-size="64" letter-spacing="4" fill="url(#title)" stroke="#0b0a0f" stroke-width="7" stroke-linejoin="round" paint-order="stroke">BLACKSEAM</text>
-<text x="320" y="344" text-anchor="middle" font-family="Impact, 'Arial Black', Arial, sans-serif" font-size="16" letter-spacing="6" fill="#ffb23e">DESCEND.</text>
 </svg>
