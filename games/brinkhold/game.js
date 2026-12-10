@@ -19,6 +19,7 @@ WorkGames.registerGame('brinkhold', {
     const DT = 1 / 30; // simulation step (s)
 
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
     const lerp = (a, b, k) => a + (b - a) * k;
     const fmtTime = kit.formatTime;
     const fmt1 = (v) => String(Math.round(v * 10) / 10);
@@ -3661,6 +3662,10 @@ WorkGames.registerGame('brinkhold', {
         g.strokeStyle = '#ffd34a';
         g.lineWidth = 2.5 * Math.min(k, 2.2);
         g.strokeRect(p.c * C - 2, p.r * C - 2, s.w * C + 4, s.h * C + 4);
+      } else if (selected && selected.fix != null) {
+        g.strokeStyle = '#ffd34a';
+        g.lineWidth = 2.5 * Math.min(k, 2.2);
+        g.strokeRect((selected.fix % GW) * C - 2, ((selected.fix / GW) | 0) * C - 2, C + 4, C + 4);
       }
       // Hover
       if (hover && (mode === 'select' || mode === 'target')) {
@@ -3674,6 +3679,10 @@ WorkGames.registerGame('brinkhold', {
             g.lineWidth = 1.5 * Math.min(k, 2.2);
             g.strokeRect(rc.x - 1, rc.y - 1, rc.w + 2, rc.h + 2);
           }
+        } else if (hit && hit.fix != null && mode === 'select' && !(selected && selected.fix === hit.fix)) {
+          g.strokeStyle = 'rgba(255,255,255,0.45)';
+          g.lineWidth = 1.5 * Math.min(k, 2.2);
+          g.strokeRect((hit.fix % GW) * C - 1, ((hit.fix / GW) | 0) * C - 1, C + 2, C + 2);
         } else if (mode === 'target' && !hit) {
           const { c, r } = B.cellAt(F1, hover.x, hover.y);
           if (B.inGrid(c, r) && F1.kind[B.idx(c, r)] === STONE) {
@@ -3808,7 +3817,7 @@ WorkGames.registerGame('brinkhold', {
     // ================================================================ rules helpers for the UI
     const F0 = () => M.sides[0];
     function selectedRoom() {
-      if (!selected || selected.plan || !M) return null;
+      if (!selected || selected.plan || selected.fix != null || !M) return null;
       return M.sides[selected.side].byId.get(selected.id) || null;
     }
     function roomState(F, room) {
@@ -4040,6 +4049,7 @@ WorkGames.registerGame('brinkhold', {
       else if (mode === 'dig') parts = ctxDig();
       else if (mode === 'target') parts = ctxTarget();
       else if (selected && selected.plan) parts = ctxPlan(selected.plan);
+      else if (selected && selected.fix != null) parts = ctxFix(selected.fix);
       else if (selectedRoom()) parts = selected.side === 0 ? ctxRoom(F0(), selectedRoom()) : ctxFoe(selectedRoom());
       else parts = ctxAdvice();
       ctxEl.replaceChildren(...parts.filter(Boolean));
@@ -4092,20 +4102,97 @@ WorkGames.registerGame('brinkhold', {
     function ctxPlan(plan) {
       const F = F0();
       const s = ROOMS[plan.type];
-      return [
+      const parts = [
         head(plan.type, 'Blueprint'),
         h('p', { class: 'bh-text' }, s.text),
         row('Status', liveText(() => {
           const left = plan.cells.filter((i) => F.kind[i] === STONE).length;
           if (left) return `Digging, ${left} cell${left > 1 ? 's' : ''} to go`;
-          return canAfford(F, plan.type) ? 'Building' : `Waiting for ${missingRes(F, plan.type)}`;
+          if (plan.status === 'queued') {
+            const q = B.planQueue(F, plan);
+            // What it still lacks, not what the core lacks: the core may hold enough for this one alone.
+            const need = B.planNeeds(plan);
+            const short = Object.keys(need).filter((k) => need[k] - (plan.inc[k] || 0) > 0).join(' and ') || 'supplies';
+            return `Queued: ${q.ahead} blueprint${q.ahead === 1 ? '' : 's'} ahead take${q.ahead === 1 ? 's' : ''} the ${short} first`;
+          }
+          return plan.status === 'building' || canAfford(F, plan.type) ? 'Building' : `Waiting for ${missingRes(F, plan.type)}`;
         })),
         row('Cost', h('span', {}, costNodes(s.cost))),
-        h('div', { class: 'bh-actions' }, btn('Cancel blueprint', () => {
-          B.cancelPlan(F, plan);
-          select(null);
-        }, { danger: true })),
       ];
+      // Rooms are supplied in the order they were laid; these change it. Ladders, beams and plates always go first.
+      if (!isFixType(plan.type)) {
+        parts.push(row('Queue', liveText(() => {
+          const q = B.planQueue(F, plan);
+          return q.of > 1 ? `${ordinal(q.ahead + 1)} of ${q.of} room blueprints` : 'The only room blueprint';
+        })));
+      }
+      const acts = [];
+      if (!isFixType(plan.type) && F.plans.filter((p) => !isFixType(p.type)).length > 1) {
+        acts.push(btn('Build next', () => (B.movePlan(F, plan, true), renderCtx()), { title: 'Supply and build this before the other room blueprints' }));
+        acts.push(btn('Move to back', () => (B.movePlan(F, plan, false), renderCtx()), { title: 'Let the other room blueprints go first' }));
+      }
+      acts.push(btn('Cancel blueprint', () => {
+        B.cancelPlan(F, plan);
+        select(null);
+      }, { danger: true }));
+      parts.push(h('div', { class: 'bh-actions' }, acts));
+      return parts;
+    }
+    /** The run of ladder cells above and below cell i, top to bottom. */
+    function ladderRun(F, i) {
+      let top = i;
+      while (top - GW >= 0 && F.fix[top - GW] === LADDER) top -= GW;
+      const run = [];
+      for (let j = top; j < GW * GH && F.fix[j] === LADDER; j += GW) run.push(j);
+      return run;
+    }
+    /** A built ladder, beam or reinforcement: what it is, how it stands, and pulling it out for half its alloy. */
+    function ctxFix(i) {
+      const F = F0();
+      const type = B.fixType(F, i);
+      if (!type) return [];
+      const s = ROOMS[type];
+      const back = Math.floor(s.cost.alloy / 2);
+      const hp = () => (type === 'reinforce' ? F.reinf[i] / B.reinfMax(F) : F.fixHp[i] / s.hp);
+      const parts = [head(type, 'Structure'), h('p', { class: 'bh-text' }, s.text)];
+      parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => clamp(hp(), 0, 1)), liveText(() => `${Math.round(clamp(hp(), 0, 1) * 100)}%`))));
+      const holds = type === 'ladder' ? 0 : B.fixHolds(F, i);
+      if (type !== 'ladder') parts.push(row('Holds up', h('span', {}, holds ? `${holds} cell${holds > 1 ? 's' : ''} of ceiling` : 'Nothing: safe to remove')));
+      const gone = (n) => {
+        select(null);
+        toast(`Pulled out: +${n * back} alloy back in the core's stores.`, 2200);
+      };
+      const busy = () => toast('Someone is on that ladder. Try again in a moment.', 2400);
+      const acts = [];
+      // A beam or plate holding a ceiling up asks twice: the ceiling cracks, then caves in a minute later.
+      let armed = false;
+      const one = btn(`Remove (+${back} alloy)`, () => {
+        if (holds && !armed) {
+          armed = true;
+          one.textContent = `Confirm: ${holds} cell${holds > 1 ? 's' : ''} of ceiling will crack`;
+          setTimeout(() => {
+            armed = false;
+            if (one.isConnected) one.textContent = `Remove (+${back} alloy)`;
+          }, 3000);
+          return;
+        }
+        if (B.removeFix(M, F, i)) gone(1);
+        else busy();
+      }, { danger: true, title: 'Pull it out: half its alloy comes back' });
+      acts.push(one);
+      if (type === 'ladder') {
+        const run = ladderRun(F, i);
+        if (run.length > 1) {
+          acts.push(btn(`Remove all ${run.length} (+${run.length * back} alloy)`, () => {
+            if (run.some((j) => B.crewOnLadder(F, j))) return busy();
+            let n = 0;
+            for (const j of run) if (B.removeFix(M, F, j)) n++;
+            gone(n);
+          }, { danger: true, title: 'Pull out the whole ladder, top to bottom' }));
+        }
+      }
+      parts.push(h('div', { class: 'bh-actions' }, acts));
+      return parts;
     }
     function ctxRoom(F, room) {
       const s = ROOMS[room.type];
@@ -4481,6 +4568,8 @@ WorkGames.registerGame('brinkhold', {
         if (s === 0) {
           const plan = F.plans.find((pl) => c >= pl.c && c < pl.c + ROOMS[pl.type].w && r >= pl.r && r < pl.r + ROOMS[pl.type].h);
           if (plan) return { side: 0, plan };
+          // A built ladder, beam or reinforcement: select it to see it or pull it out.
+          if (B.fixType(F, B.idx(c, r))) return { side: 0, fix: B.idx(c, r) };
         }
       }
       return null;
@@ -5493,7 +5582,8 @@ WorkGames.registerGame('brinkhold', {
         renderStocks();
         renderHud();
         if (selected && selected.plan && !F0().plans.includes(selected.plan)) select(null);
-        if (selected && !selected.plan && !selectedRoom()) select(null);
+        if (selected && selected.fix != null && !B.fixType(F0(), selected.fix)) select(null);
+        if (selected && !selected.plan && selected.fix == null && !selectedRoom()) select(null);
         for (const f of live) f();
         updateGhost();
       }
