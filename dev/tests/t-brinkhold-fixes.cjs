@@ -47,8 +47,14 @@ const openWeak = (F) => {
   // How much ceiling a beam holds is what actually cracks once it is out; asking changes nothing.
   const before = JSON.stringify(B.serialise(M));
   const weak0 = Array.from(F.weak).join('');
-  const holds = of.beam.map((i) => B.fixHolds(F, i));
-  check(JSON.stringify(B.serialise(M)) === before && Array.from(F.weak).join('') === weak0, 'asking what a beam holds must leave the hold exactly as it was');
+  const ground0 = Array.from(F.ground).join('');
+  const holds = of.beam.map((i) => {
+    const n = B.fixHolds(F, i);
+    // after every call, not just the last: a beam holding nothing would hide one that left the hold changed
+    check(Array.from(F.weak).join('') === weak0 && Array.from(F.ground).join('') === ground0, `asking what beam ${i} holds must leave the weak and grounded cells as they were`);
+    return n;
+  });
+  check(JSON.stringify(B.serialise(M)) === before, 'asking what a beam holds must leave the hold exactly as it was');
   check(holds.some((n) => n > 0) && holds.some((n) => n === 0), `some beams should hold ceiling up and some not: ${holds}`);
   for (const [k, i] of of.beam.entries()) {
     const W = clone(M).sides[0];
@@ -95,6 +101,22 @@ const openWeak = (F) => {
 // ================================================================ the grapple hand sees the piece home
 // A save does not keep what each crew member is doing (they pick a job afresh), so each case replays the match
 // to the same moment rather than restoring a copy: the sim is deterministic.
+/** A free stretch of open floor for a room of this type: open, unbuilt, no ladder, rock or a room under it. */
+function freeSpot(F, type) {
+  const s = B.ROOMS[type];
+  for (let r = B.SKY; r + s.h < B.GH; r++) {
+    for (let c = 0; c + s.w <= B.GW; c++) {
+      let ok = true;
+      for (let y = r; y < r + s.h && ok; y++) for (let x = c; x < c + s.w && ok; x++) {
+        const i = B.idx(x, y);
+        if (F.kind[i] !== B.OPEN || F.roomAt[i] || F.fix[i] === B.LADDER) ok = false;
+      }
+      for (let x = c; x < c + s.w && ok; x++) if (F.kind[B.idx(x, r + s.h)] === B.OPEN && !F.roomAt[B.idx(x, r + s.h)]) ok = false;
+      if (ok) return { c, r };
+    }
+  }
+  return null;
+}
 const snagMatch = () => B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
 /** The step at which one of side 0's arms has just started to reel a piece in, its hand at work. */
 function midSnag() {
@@ -122,18 +144,19 @@ function replay() {
   return M;
 }
 /** Run a replay until the piece is in (or 30 s), noting whether the hand stayed on the arm while it was out. */
-function reel(set) {
+function reel(set, after) {
   const M = replay();
   const F = M.sides[0];
   const room = F.byId.get(start.room);
   const hand = F.crew.find((c) => c.id === start.hand);
-  set(M, F, room, hand);
+  const ctx = set(M, F, room, hand);
   let stayed = true;
   let left = -1;
   let got = false;
   for (let k = 0; k < 300; k++) {
     const was = room.snag;
     B.step(M, 0.1);
+    if (k === 0 && after) after(ctx);
     for (const e of M.events) if (e.t === 'salvage' && e.side === 0 && e.id === room.id) got = true;
     M.events.length = 0;
     const onIt = hand.post === room.id && hand.job && hand.job.k === 'op';
@@ -169,11 +192,44 @@ function reel(set) {
   });
   check(c.stayed && c.got, `a hand reeling a piece in should keep the post until it is in (stayed ${c.stayed}, got ${c.got})`);
   check(c.left >= 0, 'and then give the post up');
-  // ...and the drafting sergeant waits for it too.
-  const d = reel((M, F, room, hand) => {
-    F.garrison = 99;
-  });
+  // Tired, but not worn out: they see it in, then sleep. Worn out: they go.
+  const e = reel((M, F, room, hand) => (hand.rest = 0.15));
+  check(e.stayed && e.got, 'a tired grapple hand should stay until the piece is in');
+  const g = reel((M, F, room, hand) => (hand.rest = 0.03));
+  check(!g.stayed, 'a worn-out grapple hand should leave even mid-haul');
+  // ...and the drafting sergeant waits for it too: a barracks, a big garrison, and every other hand busy carrying for
+  // the moment the draft looks, so the hand at the arm is the only one it could take.
+  const d = reel(
+    (M, F, room, hand) => {
+      const at = freeSpot(F, 'barracks');
+      check(at, 'the hold should have room for a barracks');
+      B.addRoom(F, 'barracks', at.c, at.r);
+      F.garrison = 99;
+      F.taskT = 0;
+      const lent = [];
+      for (const o of F.crew) if (o !== hand && !o.sol && !o.carry) (o.carry = { k: 'ore', n: 1 }), lent.push(o);
+      return lent;
+    },
+    (lent) => {
+      for (const o of lent) if (o.carry && o.carry.k === 'ore' && o.carry.n === 1) o.carry = null;
+    },
+  );
   check(d.stayed && d.got, 'a hand reeling a piece in should not be drafted mid-haul');
+  // A hurt hand with a sickbay to go to sees the piece in first, then goes.
+  const w = reel((M, F, room, hand) => {
+    const at = freeSpot(F, 'sickbay');
+    check(at, 'the hold should have room for a sickbay');
+    B.addRoom(F, 'sickbay', at.c, at.r);
+    hand.hp = B.maxHp(hand) * 0.5;
+  });
+  check(w.stayed && w.got, 'a hurt grapple hand should see the piece in before going to the sickbay');
+  check(w.left >= 0, 'and then go');
+  // Switched off mid-haul, the arm lets its hand go (the piece drops after a while, as before).
+  const o = reel((M, F, room, hand) => {
+    room.enabled = false;
+    hand.water = 0.2;
+  });
+  check(!o.stayed, 'a hand on an arm switched off mid-haul should be free to leave');
   console.log(`[brinkhold-fixes] grapple: a thirsty hand left ${a.left.toFixed(1)} s in, after the piece was home`);
 }
 
@@ -191,6 +247,24 @@ function spot(F, type, taken) {
     }
   }
   return null;
+}
+/** A human's hold two minutes in with no alloy anywhere, and blueprints of these types laid in this order (no digging). */
+function settled(Bm, types) {
+  const M = Bm.createMatch({ seed: 1, diff: 'normal', ai: [1], ceasefire: 99999 });
+  const F = M.sides[0];
+  for (let k = 0; k < 1200; k++) {
+    Bm.step(M, 0.1);
+    M.events.length = 0;
+  }
+  for (const r of F.rooms) if (r.inv) r.inv.alloy = 0;
+  for (const cr of F.crew) if (cr.carry && cr.carry.k === 'alloy') cr.carry = null;
+  const taken = new Set();
+  const out = { M, F, core: F.byId.get(F.coreId) };
+  for (const t of types) {
+    const at = spot(F, t, taken);
+    out[t] = Bm.placePlan(M, F, t, at.c, at.r).plan;
+  }
+  return out;
 }
 /** A human's hold with no alloy anywhere, a dear room laid before a cheap one, and 12 alloy every 10 s. */
 function laid(Bm, opts = {}) {
@@ -214,7 +288,7 @@ function laid(Bm, opts = {}) {
   let labCovered = -1; // when the lab's whole cost was on site or on its way
   let queuedSeen = false;
   for (let k = 0; k < 6000 && !(done.lab && done.depot); k++) {
-    if (k % 100 === 0) core.inv.alloy = (core.inv.alloy || 0) + 12;
+    if (k % 100 === 0) core.inv.alloy = (core.inv.alloy || 0) + (opts.drip || 12);
     Bm.step(M, 0.1);
     for (const e of M.events) if (e.t === 'built' && e.side === 0) done[e.type] = done[e.type] || k / 10;
     M.events.length = 0;
@@ -230,6 +304,33 @@ function laid(Bm, opts = {}) {
   check(r.done.lab < r.done.depot, `the Research Lab was laid first, so it should be built first: lab ${r.done.lab} s, depot ${r.done.depot} s`);
   check(r.queuedSeen, 'the depot should say it is queued while the lab takes the alloy');
   check(r.labCovered >= 0 && r.depotFed >= r.labCovered, `no alloy should set off for the depot before the lab's whole cost has (depot from ${r.depotFed} s, lab covered at ${r.labCovered} s)`);
+  // A foundry's alloy comes in fractions: a hair over a whole unit must not let the depot take a unit the lab needs.
+  const q = laid(B, { drip: 12 + 3e-7 });
+  check(q.done.lab < q.done.depot, `with alloy in fractions the lab should still be built first: lab ${q.done.lab} s, depot ${q.done.depot} s`);
+  check(q.labCovered >= 0 && q.depotFed >= q.labCovered, `with alloy in fractions, no alloy should set off for the depot before the lab's whole cost has (depot from ${q.depotFed} s, lab covered at ${q.labCovered} s)`);
+  // What each blueprint asks the haulers for, read straight after one pass of the task list.
+  // A hauler who takes a request in the same step draws it down, so the alloy already on its way counts too.
+  const asks = (F, plan) =>
+    F.tasks.requests.filter((t) => t.plan === plan.id && t.item === 'alloy').reduce((a, t) => a + t.need, 0) +
+    F.crew.filter((c) => c.job && c.job.k === 'haul' && c.job.plan === plan.id && c.job.item === 'alloy').reduce((a, c) => a + c.job.n, 0);
+  {
+    // Fractions: the lab is 8 short and the stores hold a hair over 12. The depot behind it may ask for 4, not 5.
+    const { M, F, core, lab, depot } = settled(B, ['lab', 'depot']);
+    lab.have.alloy = B.ROOMS.lab.cost.alloy - 8;
+    core.inv.alloy = 12 + 3e-7;
+    F.taskT = 0;
+    B.step(M, 0.1);
+    check(asks(F, lab) === 8 && asks(F, depot) === 4, `with 12.0000003 alloy and the lab 8 short, the lab should ask for 8 and the depot for 4 (asked ${asks(F, lab)} and ${asks(F, depot)})`);
+  }
+  {
+    // A ladder blueprint goes first: a room blueprint does not ask for the ladder's alloy.
+    const { M, F, core, lab, ladder } = settled(B, ['lab', 'ladder']);
+    core.inv.alloy = 20;
+    F.taskT = 0;
+    B.step(M, 0.1);
+    const cost = B.FIX.ladder.cost.alloy;
+    check(asks(F, ladder) === cost && asks(F, lab) === 20 - cost, `with 20 alloy, the ladder should ask for ${cost} and the lab for the other ${20 - cost} (asked ${asks(F, ladder)} and ${asks(F, lab)})`);
+  }
   const f = laid(B, { front: true });
   check(f.done.depot < f.done.lab, `"Build next" on the depot should put it first: depot ${f.done.depot} s, lab ${f.done.lab} s`);
   check(!f.queuedSeen, 'a blueprint at the front is never queued');

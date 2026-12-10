@@ -130,7 +130,18 @@ await run(
 
     // ---- beams: one holding a ceiling asks twice, one holding nothing goes at once
     const holding = info.beams.find((b) => b[2] > 0);
-    const loose = info.beams.find((b) => b[2] === 0);
+    // A beam holding nothing: put one up on open floor if the hold has none.
+    const loose = info.beams.find((b) => b[2] === 0) || (await T(() => {
+      const { B, M } = window.__brinkhold;
+      const F = M.sides[0];
+      for (let i = B.N - B.GW - 1; i >= 0; i--) {
+        if (F.kind[i] !== B.OPEN || F.roomAt[i] || F.fix[i] || F.kind[i + B.GW] === B.OPEN) continue;
+        B.setFix(F, i, B.BEAM);
+        if (B.fixHolds(F, i) === 0) return [B.colOf(i), B.rowOf(i), 0];
+        B.setFix(F, i, 0);
+      }
+      return null;
+    }));
     if (holding) {
       await clickCell(page, T, holding[0], holding[1]);
       check((await title(page)) === 'Support Beam', 'a click on a beam should select it');
@@ -149,14 +160,32 @@ await run(
       await sleep(100);
       check(await T(([c, r]) => window.__brinkhold.M.sides[0].fix[r * window.__brinkhold.B.GW + c] === 0, holding), 'the second click should pull the beam out');
     }
-    if (loose) {
-      await clickCell(page, T, loose[0], loose[1]);
-      check((await ctxText(page)).includes('Nothing: safe to remove'), 'a beam holding nothing should say so');
-      await page.locator('.bh-ctx button', { hasText: /^Remove/ }).click();
-      await sleep(100);
-      check(await T(([c, r]) => window.__brinkhold.M.sides[0].fix[r * window.__brinkhold.B.GW + c] === 0, loose), 'a beam holding nothing should come out at the first click');
-    }
-    check(holding || loose, 'there should be a beam to try');
+    check(holding && loose, `there should be a beam holding ceiling and one holding nothing (${JSON.stringify(info.beams)})`);
+    await clickCell(page, T, loose[0], loose[1]);
+    check((await ctxText(page)).includes('Nothing: safe to remove'), `a beam holding nothing should say so: ${await ctxText(page)}`);
+    await page.locator('.bh-ctx .bh-actions button').first().click();
+    await sleep(100);
+    check(await T(([c, r]) => window.__brinkhold.M.sides[0].fix[r * window.__brinkhold.B.GW + c] === 0, loose), 'a beam holding nothing should come out at the first click');
+    // A selected piece lost another way (shot off, caved in) drops the selection and its panel.
+    const gone = await T(() => {
+      const { B, M } = window.__brinkhold;
+      const F = M.sides[0];
+      for (let i = B.N - B.GW - 1; i >= 0; i--) {
+        if (F.kind[i] !== B.OPEN || F.roomAt[i] || F.fix[i] || F.kind[i + B.GW] === B.OPEN) continue;
+        B.setFix(F, i, B.BEAM);
+        return [B.colOf(i), B.rowOf(i)];
+      }
+      return null;
+    });
+    check(gone, 'there should be open floor for another beam');
+    await clickCell(page, T, gone[0], gone[1]);
+    check((await title(page)) === 'Support Beam', 'the new beam should select');
+    await T(([c, r]) => {
+      const { B, M } = window.__brinkhold;
+      M.sides[0].fix[B.idx(c, r)] = 0; // as if shot away: not through the panel
+    }, gone);
+    await sleep(500);
+    check(!(await T(() => window.__brinkhold.selected)) && (await title(page)) !== 'Support Beam', 'a piece lost another way should drop out of the selection');
 
     // ---- the blueprint queue: a Research Lab laid first takes the alloy; the depot behind it says so
     const laid = await T(() => {
