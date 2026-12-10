@@ -41,7 +41,7 @@ WorkGames.registerGame('blackseam', {
     let entryCarry = null; // what you walked into the level with, for Retry
     let acc = 0;
     let showMap = false;
-    let msg = { text: '', t: 0 };
+    let msg = { text: '', lines: [], t: 0 };
     let lockLostAt = -1e9;
     let faceLook = { mode: 'calm', t: 0 };
     let pendingSlot = -1;
@@ -64,7 +64,7 @@ WorkGames.registerGame('blackseam', {
       mouse.dx = 0;
       pendingSlot = -1;
       latch.fire = latch.use = false;
-      msg = { text: '', t: 0 };
+      msg = { text: '', lines: [], t: 0 };
       state = 'playing';
       root.classList.add('bs--play');
       overlay.hide();
@@ -93,7 +93,7 @@ WorkGames.registerGame('blackseam', {
 
     // ================================================================ messages, face
     function addMsg(text, tics = 105) {
-      msg = { text, t: tics };
+      msg = { text, lines: wrapMessage(text), t: tics };
     }
     function faceKey() {
       const p = sim.player;
@@ -203,12 +203,23 @@ WorkGames.registerGame('blackseam', {
       },
       { signal },
     );
+    // A mouse notch is one event of about 100 px; a trackpad or a free-spinning wheel sends dozens of small ones.
+    // Add them up and take one step per 60 px, then ignore the wheel for a moment, so a swipe is a step or two, not a blur.
+    let wheelSum = 0;
+    let wheelAt = 0;
     canvas.addEventListener(
       'wheel',
       (e) => {
         if (state !== 'playing') return;
         e.preventDefault();
-        cycleWeapon(e.deltaY > 0 ? 1 : -1);
+        const now = performance.now();
+        if (now - wheelAt < 150) return;
+        const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1); // lines and pages to pixels
+        wheelSum = Math.sign(wheelSum) === Math.sign(dy) ? wheelSum + dy : dy;
+        if (Math.abs(wheelSum) < 60) return;
+        cycleWeapon(wheelSum > 0 ? 1 : -1);
+        wheelSum = 0;
+        wheelAt = now;
       },
       { passive: false, signal },
     );
@@ -536,9 +547,25 @@ WorkGames.registerGame('blackseam', {
       const cy = VH >> 1;
       for (const [dx, dy] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -2], [0, 2], [0, -3], [0, 3]]) renderer.plot(cx + dx, cy + dy, col);
     }
+    // The message line wraps at the screen edge (at most three lines) instead of running off it.
+    function wrapMessage(text) {
+      const room = Math.floor((W - 8 + 1) / 6);
+      const lines = [];
+      let line = '';
+      for (const word of text.split(' ')) {
+        const next = line ? `${line} ${word}` : word;
+        if (next.length <= room || !line) line = next;
+        else {
+          lines.push(line);
+          line = word;
+        }
+      }
+      if (line) lines.push(line);
+      return lines.slice(0, 3).map((l) => l.slice(0, room));
+    }
     function drawMessage() {
       if (msg.t <= 0 || !msg.text) return;
-      renderer.text(msg.text, 4, showMap ? 16 : 4, c(R.gold, 13), 1);
+      msg.lines.forEach((line, i) => renderer.text(line, 4, (showMap ? 16 : 4) + i * 9, c(R.gold, 13), 1));
     }
     function drawMap() {
       const L = sim.L;
@@ -676,6 +703,9 @@ WorkGames.registerGame('blackseam', {
         get message() {
           return msg.t > 0 ? msg.text : '';
         },
+        get messageLines() {
+          return msg.t > 0 ? msg.lines : [];
+        },
         start(index = 0, skill = 1, seed = 1, carry = null) {
           startLevel(index, skill, carry, seed);
         },
@@ -692,6 +722,7 @@ WorkGames.registerGame('blackseam', {
         },
         draw: () => draw(0),
         toggleMap: () => (showMap = !showMap),
+        canvasWheel: (deltaY) => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true, bubbles: true })),
       };
     }
 

@@ -85,6 +85,35 @@ run(
     await until(page, () => __blackseam.sim.player.weapon === 0 && __blackseam.sim.player.ws.state === 'ready');
     ok(true, '1 selects the pick');
 
+    // ---- the mouse: look (movementX), one wheel notch is one weapon step, a trackpad burst is not a blur, a click fires
+    await until(page, () => document.pointerLockElement === document.querySelector('canvas'));
+    ok(true, 'the click on Descend captured the mouse');
+    const turn0 = await page.evaluate(() => __blackseam.sim.player.angle);
+    await page.evaluate(() => document.querySelector('canvas').dispatchEvent(new MouseEvent('mousemove', { movementX: 100, bubbles: true })));
+    await until(page, (a) => Math.abs(__blackseam.BS.normAngle(__blackseam.sim.player.angle - a)) > 0.2, turn0);
+    ok(__blackseam_turnedRight(turn0, await page.evaluate(() => __blackseam.sim.player.angle)), 'moving the mouse right turns right');
+    await page.keyboard.press('Digit2');
+    await until(page, () => __blackseam.sim.player.weapon === 1 && __blackseam.sim.player.ws.state === 'ready');
+    await page.evaluate(() => __blackseam.canvasWheel(100));
+    await until(page, () => __blackseam.sim.player.weapon === 2 && __blackseam.sim.player.ws.state === 'ready');
+    ok(true, 'one wheel notch (100 px) steps from the pistol to the scattergun');
+    await sleep(300);
+    await page.evaluate(() => {
+      for (let i = 0; i < 40; i++) __blackseam.canvasWheel(8); // a trackpad swipe: 40 small events, 320 px in all
+    });
+    await sleep(400);
+    const swiped = await page.evaluate(() => __blackseam.sim.player.weapon);
+    ok(swiped === 3, `a 40-event trackpad swipe moves one step, not a blur (scattergun to ${swiped === 3 ? 'spinner' : 'slot ' + (swiped + 1)})`);
+    await page.keyboard.press('Digit2');
+    await until(page, () => __blackseam.sim.player.weapon === 1 && __blackseam.sim.player.ws.state === 'ready');
+    const bullets0 = await page.evaluate(() => __blackseam.sim.player.ammo.bullets);
+    const cv = await page.evaluate(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.click(cv.x, cv.y);
+    await until(page, (b) => __blackseam.sim.player.ammo.bullets < b, bullets0);
+    ok(true, 'a left click fires');
+    await page.keyboard.press('Digit1');
+    await until(page, () => __blackseam.sim.player.weapon === 0 && __blackseam.sim.player.ws.state === 'ready');
+
     // ---- the automap and the message line
     await page.keyboard.press('Tab');
     await until(page, () => __blackseam.showMap === true);
@@ -166,7 +195,77 @@ run(
     const outro = await page.evaluate(() => ({ state: __blackseam.state, text: document.querySelector('.kit-panel').textContent, saved: JSON.stringify(Object.keys(localStorage).filter((k) => /blackseam/.test(k))) }));
     console.log('end panel:', JSON.stringify(outro.text.slice(0, 160)), outro.saved);
     ok(outro.state === 'done' && /Kills/.test(outro.text) && /Secrets/.test(outro.text) && /Par/.test(outro.text), 'the end panel lists kills, items, secrets, time and par');
+    await sleep(700);
     await shot('end');
+
+    // ---- every level's opening line fits on the screen (it wraps instead of running off the edge)
+    for (let i = 0; i < 4; i++) {
+      const fit = await page.evaluate((i) => {
+        const B = __blackseam;
+        B.start(i, 1, 1);
+        return { name: B.levels[i].name, lines: B.messageLines.slice(), widths: B.messageLines.map((l) => B.BS.art.textWidth(l)) };
+      }, i);
+      ok(fit.lines.length >= 1 && fit.lines.length <= 3 && fit.widths.every((w) => w + 4 <= 320), `${fit.name}: the opening line fits (${fit.lines.length} line${fit.lines.length > 1 ? 's' : ''}, widest ${Math.max(...fit.widths)} px)`);
+    }
+
+    // ---- the last level: the Mother Lode is there, it throws boulders, it dies to gunfire, and the game ends on "Out alive"
+    await page.evaluate(() => {
+      const B = __blackseam;
+      B.start(3, 1, 1, B.BS.startKit(3));
+    });
+    await until(page, () => __blackseam.state === 'playing' && __blackseam.sim.L.id === 'deepest-shaft');
+    const boss = await page.evaluate(() => {
+      const B = __blackseam;
+      const sim = B.sim;
+      const m = sim.monsters.find((m) => m.type === 'motherlode');
+      sim.god = true;
+      const p = sim.player;
+      p.x = p.px = m.x + 5;
+      p.y = p.py = m.y;
+      p.angle = p.pAngle = Math.PI;
+      m.alerted = true;
+      m.state = 'chase';
+      m.reaction = 0;
+      const sheet = B.BS.sprites.build().monsters.motherlode;
+      return { hp: m.hp, boss: !!m.def.boss, size: sheet.walk[0].w, bosses: sim.monsters.filter((q) => q.def.boss).length };
+    });
+    ok(boss.bosses === 1 && boss.hp === 1800 && boss.boss, 'Deepest Shaft has one Mother Lode with 1800 hit points');
+    ok(boss.size === 128, 'the Mother Lode has its own 128 px sprite (not the rockjaw one)');
+    await page.evaluate(() => {
+      const B = __blackseam;
+      let thrown = false;
+      for (let i = 0; i < 160 && !thrown; i++) {
+        B.advance(1, {});
+        thrown = B.sim.projectiles.some((q) => q.kind === 'boulder');
+      }
+      window.__bossThrew = thrown;
+    });
+    ok(await page.evaluate(() => window.__bossThrew), 'the awake Mother Lode throws a boulder at the player');
+    await page.keyboard.press('Digit2');
+    await until(page, () => __blackseam.sim.player.weapon === 1 && __blackseam.sim.player.ws.state === 'ready');
+    await shot('boss');
+    const killed = await page.evaluate(() => {
+      const B = __blackseam;
+      const sim = B.sim;
+      const m = sim.monsters.find((m) => m.type === 'motherlode');
+      m.hp = 12; // two pistol hits; the 1800 are not what is being tested here
+      for (let i = 0; i < 400 && !m.dead; i++) {
+        const p = sim.player;
+        p.angle = p.pAngle = Math.atan2(m.y - p.y, m.x - p.x);
+        p.ammo.bullets = Math.max(p.ammo.bullets, 10);
+        B.advance(1, { fire: true });
+      }
+      return { dead: m.dead, bossDead: sim.bossDead, state: sim.state };
+    });
+    ok(killed.dead && killed.bossDead, 'gunfire kills the Mother Lode');
+    await page.evaluate(() => __blackseam.advance(160, {}));
+    await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Out alive', { timeout: 20000 });
+    const finale = await page.evaluate(() => ({ state: __blackseam.state, text: document.querySelector('.kit-panel').textContent, buttons: [...document.querySelectorAll('.kit-overlay button')].map((b) => b.textContent), cleared: localStorage.getItem('workgames:game:blackseam:cleared') }));
+    ok(finale.state === 'done' && /Out alive/.test(finale.text), 'killing the boss ends the game on "Out alive"');
+    ok(finale.buttons.includes('Play again') && !finale.buttons.includes('Next level'), 'the last panel offers Play again, not Next level');
+    ok(finale.cleared !== null, 'finishing the game is remembered');
+    await sleep(700);
+    await shot('out-alive');
 
     // ---- leave and come back: nothing leaks and the game mounts again
     await page.evaluate(() => (location.hash = '/'));
