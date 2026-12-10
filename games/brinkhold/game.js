@@ -5382,6 +5382,8 @@ WorkGames.registerGame('brinkhold', {
         for (const e of edges) e.path.classList.toggle('is-path', chain.has(e.to) && chain.has(e.from) && !F.tech[e.from]);
         explain(id);
       }
+      // Listeners on this scroller go with it when the screen is closed and rebuilt, so they take no signal: the
+      // game's signal would keep every closed tree alive until the game itself closes.
       const scroller = h('div', { class: 'bh-graph', tabindex: '-1' }, field);
       // A mouse wheel turned over the tree scrolls it sideways, unless the tree or the panel round it has to scroll
       // up or down (then the wheel does that, and Shift+wheel, a trackpad or a drag goes sideways).
@@ -5395,7 +5397,7 @@ WorkGames.registerGame('brinkhold', {
           scroller.scrollLeft += e.deltaY;
           e.preventDefault();
         },
-        { passive: false, signal },
+        { passive: false },
       );
       // Drag the tree with the mouse to move about it (a finger already scrolls it).
       let drag = null;
@@ -5407,7 +5409,6 @@ WorkGames.registerGame('brinkhold', {
           scroller.setPointerCapture(e.pointerId);
           scroller.classList.add('is-dragging');
         },
-        { signal },
       );
       scroller.addEventListener(
         'pointermove',
@@ -5416,15 +5417,14 @@ WorkGames.registerGame('brinkhold', {
           scroller.scrollLeft = drag.l - (e.clientX - drag.x);
           scroller.scrollTop = drag.t - (e.clientY - drag.y);
         },
-        { signal },
       );
       const endDrag = (e) => {
         if (!drag || e.pointerId !== drag.id) return;
         drag = null;
         scroller.classList.remove('is-dragging');
       };
-      scroller.addEventListener('pointerup', endDrag, { signal });
-      scroller.addEventListener('pointercancel', endDrag, { signal });
+      scroller.addEventListener('pointerup', endDrag);
+      scroller.addEventListener('pointercancel', endDrag);
       return {
         scroller,
         nodes,
