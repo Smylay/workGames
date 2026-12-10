@@ -52,17 +52,7 @@ WorkGames.registerGame('blackseam', {
 
     // ================================================================ levels, progress
     const unlockedLevels = () => clamp(storage.get('unlocked', 1) | 0, 1, LEVELS.length);
-    function startKit(index) {
-      const def = LEVELS[index];
-      if (index === 0 || !def.start) return null;
-      const owned = [true, true, false, false, false, false];
-      for (const i of def.start.weapons || []) owned[i] = true;
-      return {
-        health: 100, armor: def.start.armor || 0, armorType: def.start.armorType || 0, owned,
-        ammo: { bullets: 50, shells: 0, charges: 0, cells: 0, ...(def.start.ammo || {}) },
-        maxAmmo: { ...BS.MAX_AMMO }, weapon: def.start.weapon === undefined ? 1 : def.start.weapon,
-      };
-    }
+    const startKit = (index) => BS.startKit(index);
     function startLevel(index, skill, carry, seed) {
       levelIndex = index;
       settings.skill = skill;

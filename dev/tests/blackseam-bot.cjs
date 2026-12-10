@@ -150,16 +150,56 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     return null;
   }
 
-  // the cell to stand on to press the exit switch, and the switch to face
+  // only walk to what the player can actually take: a full pack refuses ammo, full health refuses a medkit
+  const full = (a) => p.ammo[a] >= p.maxAmmo[a];
+  function wants(it) {
+    if (it.def.key) return !p.keys[it.def.key];
+    if (it.def.weapon !== undefined) return !p.owned[it.def.weapon] || !full(BS.WEAPONS[it.def.weapon].ammo);
+    switch (it.type) {
+      case 'tonic':
+      case 'medkit':
+        return p.health < 100;
+      case 'vest':
+        return p.armor < 100 || p.armorType < 1;
+      case 'plate':
+        return p.armor < 200 || p.armorType < 2;
+      case 'bullets':
+      case 'clip':
+        return !full('bullets');
+      case 'shells':
+        return !full('shells');
+      case 'charges':
+        return !full('charges');
+      case 'cells':
+        return !full('cells');
+      default:
+        return true;
+    }
+  }
+
+  // the cell to stand on to press the exit switch, and the switch to face. A level with no switch (the boss level)
+  // ends when the boss dies, so there the bot walks toward the boss instead.
   const sw = L.switches[0];
-  const stand = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([ox, oy]) => [sw.x + ox, sw.y + oy]).find(([x, y]) => x >= 0 && y >= 0 && x < w && y < h && L.solid[y * w + x] === 0);
-  const exitCell = stand[1] * w + stand[0];
+  const bossLevel = !sw;
+  let exitCell = -1;
+  if (sw) {
+    const stand = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([ox, oy]) => [sw.x + ox, sw.y + oy]).find(([x, y]) => x >= 0 && y >= 0 && x < w && y < h && L.solid[y * w + x] === 0);
+    exitCell = stand[1] * w + stand[0];
+  }
+  const boss = () => sim.monsters.find((m) => m.def && m.def.boss && !m.dead);
+  const goalCell = () => {
+    if (!bossLevel) return exitCell;
+    const b = boss();
+    return b ? cellOf(b.x, b.y) : cellOf(p.x, p.y);
+  };
 
   let plan = null;
   let lastPos = [p.x, p.y];
   let stuckFor = 0;
   let wiggle = 0;
   let wiggleDir = 1;
+  let rs = (seed * 2654435761) >>> 0; // a tiny seeded generator, so a run is the same every time
+  const rng = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   let foeTime = 0;
   let lastFoe = null;
   const ignore = new Set();
@@ -172,10 +212,11 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     const pc = cellOf(p.x, p.y);
     if (!plan || t % 10 === 0 || (plan && plan.D[pc] === Infinity)) {
       openCell = pc;
-      plan = resolve(exitCell);
+      plan = resolve(goalCell());
     }
     if (!plan) {
-      why = 'no route to the exit';
+      if (log) log(`no plan from ${pc % w},${(pc / w) | 0} to ${goalCell() % w},${(goalCell() / w) | 0}`);
+      why = bossLevel ? 'no route to the boss' : 'no route to the exit';
       break;
     }
 
@@ -201,7 +242,8 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     // weapon choice
     const have = (i, ammo, n) => p.owned[i] && p.ammo[ammo] >= n;
     let want = 0;
-    if (have(5, 'cells', 10)) want = 5;
+    if (foe && foe.def && foe.def.boss && have(4, 'charges', 1) && fd > 5) want = 4;
+    else if (have(5, 'cells', 10)) want = 5;
     else if (have(3, 'bullets', 20)) want = 3;
     else if (have(2, 'shells', 2) && (!foe || fd < 6)) want = 2;
     else if (have(1, 'bullets', 1)) want = 1;
@@ -223,7 +265,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
       for (const it of sim.items) {
         const d = Math.hypot(it.x - p.x, it.y - p.y);
         if (d > 5 || d >= id || !sim.sees(p.x, p.y, it.x, it.y)) continue;
-        const useful = it.def.key || it.def.weapon !== undefined || ['medkit', 'tonic'].includes(it.type) ? p.health < 100 || it.def.key || it.def.weapon !== undefined : true;
+        const useful = wants(it);
         const hz = L.hazard[cellOf(it.x, it.y)];
         if (useful && !hz && !decorBlock[cellOf(it.x, it.y)]) {
           item = it;
@@ -244,7 +286,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
         const c = path[Math.max(1, k)] === undefined ? pc : path[Math.max(1, k)];
         tx = (c % w) + 0.5;
         ty = ((c / w) | 0) + 0.5;
-        if (pc === plan.goal && plan.goal === exitCell) {
+        if (sw && pc === plan.goal && plan.goal === exitCell) {
           tx = sw.x + 0.5;
           ty = sw.y + 0.5;
         }
@@ -253,7 +295,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
           const dc = cellOf(p.x + Math.cos(p.angle) * s, p.y + Math.sin(p.angle) * s);
           if (L.solid[dc] === 2 && L.doors[L.doorAt[dc] - 1].open < 0.8 && passable(dc, false)) cmd.use = t % 8 < 4;
         }
-        if (pc === exitCell) cmd.use = t % 8 < 4;
+        if (sw && pc === exitCell) cmd.use = t % 8 < 4;
       }
     }
     const ang = Math.atan2(ty - p.y, tx - p.x);
@@ -271,7 +313,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
       stuckFor = !foe && moved < 0.2 && pc !== exitCell ? stuckFor + 1 : 0;
       if (stuckFor >= 2) {
         wiggle = 25;
-        wiggleDir = Math.random() < 0.5 ? 1 : -1;
+        wiggleDir = rng() < 0.5 ? 1 : -1;
         stuckFor = 0;
         if (log) log(`stuck at ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
       }
@@ -281,6 +323,21 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
       cmd.side = wiggleDir;
       cmd.fwd = wiggle > 12 ? -1 : 1;
       cmd.fire = true;
+    }
+    // sidestep a slow hostile shot that is flying at us (people do; without it the bot just stands in the way)
+    if (!wiggle) {
+      for (const pr of sim.projectiles) {
+        if (pr.def.fromPlayer) continue;
+        const sp = Math.hypot(pr.vx, pr.vy);
+        const rx = pr.x - p.x;
+        const ry = pr.y - p.y;
+        if (sp === 0 || Math.hypot(rx, ry) > 6 || rx * pr.vx + ry * pr.vy >= 0) continue;
+        const off = ((p.x - pr.x) * -pr.vy + (p.y - pr.y) * pr.vx) / sp; // how far we are from the shot's line, and on which side
+        if (Math.abs(off) > 0.9) continue;
+        const sgn = off >= 0 ? 1 : -1;
+        cmd.side = clamp(((-pr.vy / sp) * sgn * -Math.sin(p.angle) + (pr.vx / sp) * sgn * Math.cos(p.angle)) * 2, -1, 1);
+        break;
+      }
     }
     sim.tic(cmd);
     sim.events.length = 0;

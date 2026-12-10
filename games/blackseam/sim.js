@@ -544,14 +544,14 @@
     sim.addProjectile = addProjectile;
     function projectileImpact(pr, thing) {
       const def = pr.def;
-      if (def.hit === 'boom') explode(pr.x, pr.y, def.splash, def.radius, def.fromPlayer, 'a blast');
+      if (def.hit === 'boom') explode(pr.x, pr.y, def.splash, def.radius, def.fromPlayer, pr.kind === 'boulder' ? 'the Mother Lode' : 'a blast');
       else {
         addFx('puff', pr.x, pr.y, { z: 0.35, size: 0.35, tpf: 4, frames: 3 });
         snd('proj-hit', pr.x, pr.y, pr.kind);
       }
       if (thing) {
         const dmg = def.dmg(rnd);
-        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a gloamer' : 'a slagger');
+        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a gloamer' : pr.kind === 'boulder' ? 'the Mother Lode' : 'a slagger');
         else damageThing(thing, dmg, pr.x - pr.vx, pr.y - pr.vy, pr.owner === p);
       }
     }
