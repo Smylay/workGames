@@ -1000,9 +1000,7 @@ WorkGames.registerGame('fast-lane', {
     // runs along -z; x(s) bends it sideways and y(s) lifts it. Bends are straights joined by smooth
     // curves: each curve eases the heading h = dx/ds from one value to the next, so the curvature
     // is zero on the straights and rises and falls smoothly through a curve. Hills are sines.
-    // Bends are sized against a modest 18 m/s² so they stay sweeping; the car itself grips far
-    // harder (GRIP, below), which leaves room to dodge while holding a bend.
-    const ROAD_GRIP = 18;
+    const GRIP = 18; // m/s² of sideways acceleration at full lock
     let bends = [];
     let bendEnd = 0;
     let bendH = 0;
@@ -1014,7 +1012,7 @@ WorkGames.registerGame('fast-lane', {
       const c = map.bends;
       const vmax = ms(map.maxKmh);
       // The tightest curvature, so that holding the line at top speed takes `grip` of full lock.
-      const kMax = (c.grip * ROAD_GRIP) / (vmax * vmax);
+      const kMax = (c.grip * GRIP) / (vmax * vmax);
       while (bendEnd < s) {
         const straight = bends.length ? c.straight[0] + rngRoad() * (c.straight[1] - c.straight[0]) : 350 + rngRoad() * 250;
         const s0 = bendEnd + straight;
@@ -2155,12 +2153,8 @@ WorkGames.registerGame('fast-lane', {
     let clock = 0;
     let thinkAcc = 0;
     const baseSpeed = (s) => ms(map.startKmh + (map.maxKmh - map.startKmh) * (1 - Math.exp(-Math.max(0, s) / map.ramp)));
-    /** Sideways acceleration at full lock, m/s². Arcade-high: a lane change takes about 0.6 s. */
-    const GRIP = 40;
-    /** Extra turn rate when steering against the current slide, so catching a drift is quick. */
-    const COUNTER = 1.6;
     /** Turn rate at full lock: limited by grip at speed, and by the steering at a crawl. */
-    const yawMax = (v) => Math.min(2, GRIP / Math.max(1, v));
+    const yawMax = (v) => Math.min(1.2, GRIP / Math.max(1, v));
     /** Set the sideways speed by turning the car relative to the road. */
     function setVu(vu) {
       const r = run;
@@ -2358,13 +2352,10 @@ WorkGames.registerGame('fast-lane', {
       else r.speed = Math.min(want, r.speed + 7 * dt);
       // Steering turns the car; nothing straightens it but you. Let go and the wheel centres, but
       // the car keeps its heading, and on a bend the road turns away underneath it.
-      // The wheel reaches full lock in 0.07 s and swings across in 0.1 s, so a tap is a small
-      // nudge and a reversal bites at once.
-      const rate = input === 0 || input * r.steer < 0 ? 20 : 14;
+      const rate = input === 0 ? 8 : 5;
       r.steer += clamp(input - r.steer, -rate * dt, rate * dt);
       const v = r.speed;
-      const counter = 1 + (COUNTER - 1) * clamp((-Math.sign(r.steer) * r.head) / 0.03, 0, 1);
-      r.head = clamp(r.head + (r.steer * counter * yawMax(v) - turnRate(r.s) * v) * dt, -0.5, 0.5);
+      r.head = clamp(r.head + (r.steer * yawMax(v) - turnRate(r.s) * v) * dt, -0.5, 0.5);
       r.vu = v * Math.sin(r.head);
       r.u += r.vu * dt;
       barriers(dt);
@@ -3124,7 +3115,7 @@ WorkGames.registerGame('fast-lane', {
       const c = r.crash;
       placeVehicle(player.group, r.s, r.u, -r.head + (c ? c.yaw : 0), false);
       player.group.position.y += c ? c.y : 0;
-      player.body.rotation.z = c ? c.roll : -r.steer * 0.03;
+      player.body.rotation.z = c ? c.roll : -r.steer * GRIP * 0.0012;
       // Cones.
       let n = 0;
       for (const cn of cones) {
@@ -3159,7 +3150,7 @@ WorkGames.registerGame('fast-lane', {
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
       camU += (r.u - camU) * (1 - Math.exp(-6 * dt || 0));
-      camHead += (r.head - camHead) * (1 - Math.exp(-12 * dt || 0));
+      camHead += (r.head - camHead) * (1 - Math.exp(-5 * dt || 0));
       // A fast, fine road buzz on top of the impact shake.
       const buzz = sr * 0.006 * Math.sin(clock * 53) + sr * 0.004 * Math.sin(clock * 31 + 1);
       let fov = 64;
