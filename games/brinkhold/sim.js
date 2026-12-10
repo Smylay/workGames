@@ -922,6 +922,27 @@
     F.claims.delete(`b${plan.id}`);
     return true;
   }
+  /** Move a blueprint to the front of the queue (it is supplied and built next) or to the back. */
+  function movePlan(F, plan, front) {
+    const k = F.plans.indexOf(plan);
+    if (k < 0) return false;
+    F.plans.splice(k, 1);
+    if (front) F.plans.unshift(plan);
+    else F.plans.push(plan);
+    F.taskT = 0;
+    return true;
+  }
+  /** Where a room blueprint stands among the player's: { ahead, of }, counting only room blueprints still to be supplied or built. */
+  function planQueue(F, plan) {
+    let ahead = 0;
+    let of = 0;
+    for (const p of F.plans) {
+      if (isFix(p.type)) continue;
+      of++;
+      if (p === plan) ahead = of - 1;
+    }
+    return { ahead, of };
+  }
   /** Cancel a blueprint. Whatever was carried to it goes back to the core's stores. */
   function cancelPlan(F, plan) {
     const core = F.byId.get(F.coreId);
@@ -968,14 +989,42 @@
     removeRoom(F, room);
     return true;
   }
-  /** Pull out a ladder or beam, or strip reinforcement. Half the alloy comes back. */
+  /** The structure piece in cell i: 'ladder', 'beam', 'reinforce' or ''. */
+  function fixType(F, i) {
+    if (F.fix[i] === LADDER) return 'ladder';
+    if (F.fix[i] === BEAM) return 'beam';
+    return F.reinf[i] > 0 ? 'reinforce' : '';
+  }
+  /** Is a crew member standing on the ladder in cell i? Pulling it out would drop them. */
+  function crewOnLadder(F, i) {
+    return F.fix[i] === LADDER && F.crew.some((cr) => cr.at === i);
+  }
+  /** How many open cells would lose their ceiling if the beam or reinforcement in cell i came out (0 for a ladder). */
+  function fixHolds(F, i) {
+    const type = fixType(F, i);
+    if (type !== 'beam' && type !== 'reinforce') return 0;
+    const unheld = () => {
+      F.structDirty = true;
+      structure(F);
+      let n = 0;
+      for (let j = 0; j < N; j++) if (F.weak[j] && F.kind[j] === OPEN) n++;
+      return n;
+    };
+    const before = unheld();
+    const was = type === 'beam' ? F.fix[i] : F.reinf[i];
+    if (type === 'beam') F.fix[i] = 0;
+    else F.reinf[i] = 0;
+    const after = unheld();
+    if (type === 'beam') F.fix[i] = was;
+    else F.reinf[i] = was;
+    unheld(); // put the ground and the weak cells back as they were
+    return Math.max(0, after - before);
+  }
+  /** Pull out a ladder or beam, or strip reinforcement. Half the alloy comes back. Not a ladder with someone on it. */
   function removeFix(M, F, i) {
     const core = F.byId.get(F.coreId);
-    let type = '';
-    if (F.fix[i] === LADDER) type = 'ladder';
-    else if (F.fix[i] === BEAM) type = 'beam';
-    else if (F.reinf[i] > 0) type = 'reinforce';
-    if (!type) return false;
+    const type = fixType(F, i);
+    if (!type || crewOnLadder(F, i)) return false;
     if (type === 'reinforce') F.reinf[i] = 0;
     else setFix(F, i, 0);
     touch(F);
@@ -1120,6 +1169,7 @@
     for (const cr of F.crew) {
       if (cr.sol || cr.carry || inWard(F, cr)) continue; // a patient is not drafted
       if (cr.job && cr.job.k !== 'op' && cr.job.k !== 'rest') continue; // not mid-build, mid-dig or mid-haul
+      if (reeling(F, cr)) continue; // nor with a grapple's piece half reeled in
       const d = fl.dist[cr.at];
       if (d < 0) continue;
       if (!best || d < best.d || (d === best.d && cr.id < best.cr.id)) best = { cr, d };
@@ -1710,6 +1760,19 @@
     // Blueprints: dig, supply, build.
     const builds = [];
     const requests = [];
+    // The player's blueprints take what is in store in the order they were laid, so a cheap one laid later does not
+    // jump the queue by soaking up the alloy as it comes in. Ladders, beams and reinforcement come first, out of turn.
+    // A blueprint still being dug claims nothing yet. The AI plans one or two rooms at a time and keeps the old way.
+    let pool = null;
+    if (!F.ai) {
+      pool = {};
+      for (const it of RES) pool[it] = totals[it] || 0;
+      for (const p of F.plans) {
+        if (!isFix(p.type)) continue;
+        const need = planNeeds(p);
+        for (const it in need) pool[it] -= Math.max(0, need[it] - (p.inc[it] || 0));
+      }
+    }
     for (let k = 0; k < F.plans.length; k++) {
       const p = F.plans[k];
       let left = 0;
@@ -1753,13 +1816,20 @@
       const base = urgent ? 900 : p.type === 'beam' ? 700 : p.type === 'ladder' ? 660 : p.rebuild ? 640 : 600 - Math.min(60, k * 2);
       const need = planNeeds(p);
       let missing = false;
+      let queued = false;
       const at = idx(p.c, p.r);
       for (const it in need) {
         missing = true;
-        const want = need[it] - (p.inc[it] || 0);
+        let want = need[it] - (p.inc[it] || 0);
+        if (pool && !isFix(p.type) && want > 0) {
+          const free = Math.max(0, Math.floor(pool[it] + 1e-6)); // whole units: a fraction rounded up would take from the one in front
+          if (want > free && free < Math.floor((totals[it] || 0) + 1e-6)) queued = true; // short, and an earlier blueprint has a claim on what there is
+          pool[it] -= want;
+          want = Math.min(want, free);
+        }
         if (want >= 0.5) requests.push({ plan: p.id, item: it, need: Math.ceil(want), prio: base - 30, at });
       }
-      p.status = missing ? 'supplies' : waiting ? 'waiting' : 'building';
+      p.status = missing ? (queued ? 'queued' : 'supplies') : waiting ? 'waiting' : 'building';
       if (!missing && !waiting) builds.push({ plan: p, stands: planStands(F, p), prio: base });
     }
     // Rooms: feed them, empty them, mend them.
@@ -1895,7 +1965,7 @@
       }
       const k = open.get(cr.post) || 0;
       const f = filled.get(cr.post) || 0;
-      if (f < k) filled.set(cr.post, f + 1);
+      if (f < k || reeling(F, cr)) filled.set(cr.post, f + 1);
       else {
         cr.post = 0;
         if (cr.job && cr.job.k === 'op') endJob(F, cr);
@@ -2306,10 +2376,13 @@
           return;
         }
         // Leave the post to drink, eat, sleep or heal, but only if there is anything to drink or eat:
-        // a condenser hand who walks off in a drought only makes it worse.
-        if ((cr.water < 0.28 && canGet(F, 'water', cr.at)) || (cr.food < 0.28 && canGet(F, 'food', cr.at)) || cr.rest < 0.2) endJob(F, cr);
+        // a condenser hand who walks off in a drought only makes it worse. A grapple hand reeling a piece in
+        // finishes first (a few seconds) unless the need is pressing: an arm left mid-haul holds its piece in the air.
+        const hold = reeling(F, cr);
+        const dry = hold ? 0.12 : 0.28;
+        if ((cr.water < dry && canGet(F, 'water', cr.at)) || (cr.food < dry && canGet(F, 'food', cr.at)) || cr.rest < (hold ? 0.08 : 0.2)) endJob(F, cr);
         // Hurt, and a cot is free: they leave the post, which another hand then takes
-        else if (wantsWard(F, cr) && freeCot(F, field(F, cr.at))) endJob(F, cr);
+        else if (!hold && wantsWard(F, cr) && freeCot(F, field(F, cr.at))) endJob(F, cr);
         return;
       }
       case 'dig': {
@@ -2768,6 +2841,13 @@
    * another arm can take it. Only continuous idleness counts, and an arm that is switched off or unpowered is judged
    * sooner than one whose operator has just gone for a drink: that one is back well inside SNAG_BREAK.
    */
+  /** Is this crew member at work on a grapple arm that has a piece on its hook? They see it in before leaving. */
+  function reeling(F, cr) {
+    const j = cr.job;
+    if (!j || j.k !== 'op' || cr.act !== 'work') return false;
+    const room = F.byId.get(j.room);
+    return !!room && room.type === 'grapple' && room.snag > 0 && room.enabled && cr.post === room.id;
+  }
   function stallSnag(M, F, room, dt) {
     if (room.eff >= 0.05) {
       room.snagStall = 0;
@@ -5173,6 +5253,7 @@
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, aiRaid, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
+    fixType, fixHolds, crewOnLadder, movePlan, planQueue,
     autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
