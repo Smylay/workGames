@@ -186,10 +186,12 @@ Done:
 - [x] Braking has a price: faster traffic arrives from behind, a big closing-speed hit from behind spins you out, and crawling loses the near-miss chain
 - [x] Roads are straights joined by eased curves (more and tighter on harder roads, capped by grip at top speed) with bigger hills
 - [x] Sense of speed: ground grit, shorter lane dashes, road studs, overpasses, lower cameras, road buzz and a radial speed blur on High graphics
+- [x] Nimbler handling: 40 m/s² grip, a quicker wheel and extra bite when countersteering a slide; a lane change takes about 0.6 s
+- [x] Fixed the flat haze wall on Red Mesa (and Neon Sprawl) downhills: the floor plane now sits under the lowest road in sight
 
 To do:
 
-- [ ] **Human balance pass.** Traffic density, speed ramps, steering grip (18 m/s²) and the rear-end threshold (35 km/h closing) were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
+- [ ] **Human balance pass.** Traffic density, speed ramps, steering grip (40 m/s²) and the rear-end threshold (35 km/h closing) were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
 - [ ] Performance check on a slow office PC. High graphics adds the mirror and a full-screen blur pass; Low drops both, halves the scenery and lowers the resolution. Neither has been measured on real hardware.
 
 ## New games

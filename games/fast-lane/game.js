@@ -1000,7 +1000,9 @@ WorkGames.registerGame('fast-lane', {
     // runs along -z; x(s) bends it sideways and y(s) lifts it. Bends are straights joined by smooth
     // curves: each curve eases the heading h = dx/ds from one value to the next, so the curvature
     // is zero on the straights and rises and falls smoothly through a curve. Hills are sines.
-    const GRIP = 18; // m/s² of sideways acceleration at full lock
+    // Bends are sized against a modest 18 m/s² so they stay sweeping; the car itself grips far
+    // harder (GRIP, below), which leaves room to dodge while holding a bend.
+    const ROAD_GRIP = 18;
     let bends = [];
     let bendEnd = 0;
     let bendH = 0;
@@ -1012,7 +1014,7 @@ WorkGames.registerGame('fast-lane', {
       const c = map.bends;
       const vmax = ms(map.maxKmh);
       // The tightest curvature, so that holding the line at top speed takes `grip` of full lock.
-      const kMax = (c.grip * GRIP) / (vmax * vmax);
+      const kMax = (c.grip * ROAD_GRIP) / (vmax * vmax);
       while (bendEnd < s) {
         const straight = bends.length ? c.straight[0] + rngRoad() * (c.straight[1] - c.straight[0]) : 350 + rngRoad() * 250;
         const s0 = bendEnd + straight;
@@ -1828,11 +1830,11 @@ WorkGames.registerGame('fast-lane', {
         ring(34, 1400, 2200, (x, z, f) => {
           const w = 120 + rnd() * 280;
           const H = 60 + rnd() * 120;
-          addGeo(B, 'solid', T.box, x, H / 2 - 20, z, w, H, w * 0.7, rnd() * 3, mix(C(0xa0503a), hz, 0.35 + f * 0.3));
+          addGeo(B, 'solid', T.box, x, H / 2 - 60, z, w, H + 80, w * 0.7, rnd() * 3, mix(C(0xa0503a), hz, 0.35 + f * 0.3));
           addGeo(B, 'solid', T.box, x, H - 18, z, w * 0.92, 6, w * 0.64, rnd() * 3, mix(C(0x7e3a2a), hz, 0.35 + f * 0.3));
         });
         const ground2 = new THREE.Mesh(keepMap(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2)), keepMap(new THREE.MeshLambertMaterial({ color: 0xcf8a52 })));
-        ground2.userData.follow = -1.6;
+        ground2.userData.follow = -2.5;
         sea = ground2;
         scene.add(sea);
       } else if (m.theme === 'alpine') {
@@ -1858,7 +1860,7 @@ WorkGames.registerGame('fast-lane', {
           for (let i = 0; i < 4; i++) {
             const a = pts[i];
             const b = pts[(i + 1) % 4];
-            quad(W2, 'win', [a[0], -40, a[1]], [b[0], -40, b[1]], [b[0], H, b[1]], [a[0], H, a[1]], [t, t, t * 1.1], [0, 0], [w / 40, 0], [w / 40, H / 40], [0, H / 40]);
+            quad(W2, 'win', [a[0], -90, a[1]], [b[0], -90, b[1]], [b[0], H, b[1]], [a[0], H, a[1]], [t, t, t * 1.1], [0, 0], [w / 40, 0], [w / 40, (H + 50) / 40], [0, (H + 50) / 40]);
           }
           if (H > 300) box(B, 'glow', x, H + 4, z, 4, 4, 4, C(0xff2a2a));
         });
@@ -2153,8 +2155,12 @@ WorkGames.registerGame('fast-lane', {
     let clock = 0;
     let thinkAcc = 0;
     const baseSpeed = (s) => ms(map.startKmh + (map.maxKmh - map.startKmh) * (1 - Math.exp(-Math.max(0, s) / map.ramp)));
+    /** Sideways acceleration at full lock, m/s². Arcade-high: a lane change takes about 0.6 s. */
+    const GRIP = 40;
+    /** Extra turn rate when steering against the current slide, so catching a drift is quick. */
+    const COUNTER = 1.6;
     /** Turn rate at full lock: limited by grip at speed, and by the steering at a crawl. */
-    const yawMax = (v) => Math.min(1.2, GRIP / Math.max(1, v));
+    const yawMax = (v) => Math.min(2, GRIP / Math.max(1, v));
     /** Set the sideways speed by turning the car relative to the road. */
     function setVu(vu) {
       const r = run;
@@ -2352,10 +2358,13 @@ WorkGames.registerGame('fast-lane', {
       else r.speed = Math.min(want, r.speed + 7 * dt);
       // Steering turns the car; nothing straightens it but you. Let go and the wheel centres, but
       // the car keeps its heading, and on a bend the road turns away underneath it.
-      const rate = input === 0 ? 8 : 5;
+      // The wheel reaches full lock in 0.07 s and swings across in 0.1 s, so a tap is a small
+      // nudge and a reversal bites at once.
+      const rate = input === 0 || input * r.steer < 0 ? 20 : 14;
       r.steer += clamp(input - r.steer, -rate * dt, rate * dt);
       const v = r.speed;
-      r.head = clamp(r.head + (r.steer * yawMax(v) - turnRate(r.s) * v) * dt, -0.5, 0.5);
+      const counter = 1 + (COUNTER - 1) * clamp((-Math.sign(r.steer) * r.head) / 0.03, 0, 1);
+      r.head = clamp(r.head + (r.steer * counter * yawMax(v) - turnRate(r.s) * v) * dt, -0.5, 0.5);
       r.vu = v * Math.sin(r.head);
       r.u += r.vu * dt;
       barriers(dt);
@@ -3115,7 +3124,7 @@ WorkGames.registerGame('fast-lane', {
       const c = r.crash;
       placeVehicle(player.group, r.s, r.u, -r.head + (c ? c.yaw : 0), false);
       player.group.position.y += c ? c.y : 0;
-      player.body.rotation.z = c ? c.roll : -r.steer * GRIP * 0.0012;
+      player.body.rotation.z = c ? c.roll : -r.steer * 0.03;
       // Cones.
       let n = 0;
       for (const cn of cones) {
@@ -3150,7 +3159,7 @@ WorkGames.registerGame('fast-lane', {
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
       camU += (r.u - camU) * (1 - Math.exp(-6 * dt || 0));
-      camHead += (r.head - camHead) * (1 - Math.exp(-5 * dt || 0));
+      camHead += (r.head - camHead) * (1 - Math.exp(-12 * dt || 0));
       // A fast, fine road buzz on top of the impact shake.
       const buzz = sr * 0.006 * Math.sin(clock * 53) + sr * 0.004 * Math.sin(clock * 31 + 1);
       let fov = 64;
@@ -3315,7 +3324,7 @@ WorkGames.registerGame('fast-lane', {
       const view = placeCamera(dt);
       // Things that follow the camera.
       if (backdrop) backdrop.position.set(camera.position.x, 0, camera.position.z);
-      if (sea) sea.position.set(camera.position.x, sea.userData.follow != null ? ry(r.s) + sea.userData.follow : SEA_Y, camera.position.z);
+      if (sea) sea.position.set(camera.position.x, sea.userData.follow != null ? floorY(r.s) : SEA_Y, camera.position.z);
       if (sunSprite) sunSprite.position.copy(camera.position).addScaledVector(sunSprite.userData.dir, 2000);
       // Tunnels dim the daylight; night roads and tunnels switch the headlights on.
       const tun = inTunnel(r.s, 10) ? 1 : 0;
@@ -3358,6 +3367,18 @@ WorkGames.registerGame('fast-lane', {
     }
     let lastPillTop = -1;
     let tunnelFade = 0;
+
+    /**
+     * Height of the flat floor that fills in past the terrain. It sits under the lowest stretch of
+     * road in sight, not under the car: tied to the car, a downhill ran the road ahead beneath it
+     * and the floor showed as a flat wall of haze.
+     */
+    function floorY(s) {
+      const far = map.look.fogFar + 80;
+      let lo = Infinity;
+      for (let k = s - 120; k <= s + far; k += 20) lo = Math.min(lo, ry(k));
+      return lo + sea.userData.follow;
+    }
 
     function applyQuality() {
       renderer.setPixelRatio(prefs.quality === 'low' ? 0.7 : Math.min(window.devicePixelRatio || 1, 1.5));
@@ -3420,7 +3441,12 @@ WorkGames.registerGame('fast-lane', {
         get map() {
           return map && map.id;
         },
+        get fogFar() {
+          return map && map.look.fogFar;
+        },
         laneU: (i) => laneU(i),
+        roadY: (s) => ry(s),
+        floorY: (s) => (sea && sea.userData.follow != null ? floorY(s) : null),
         get bends() {
           return bends;
         },
