@@ -7,7 +7,8 @@
 //  - Easy's AI no longer dies of thirst in its opening (it did in 6 of 8 seeds), on its lower income of 0.65;
 //  - repairs leave REPAIR_KEEP alloy for building, except the core's, and rooms that make things are mended before guns;
 //  - farBehind, and on Easy only an AI whose foe is far behind loads its guns at half speed;
-//  - the alloy-made average survives a save.
+//  - the alloy-made average survives a save;
+//  - spending passes over a store that never held the item without making its count NaN.
 // Fails with a non-zero exit code on the first broken rule.
 require('../../games/brinkhold/sim.js');
 const B = globalThis.WorkGames.brinkhold;
@@ -523,5 +524,25 @@ console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the ope
   // The alloy-made average survives a save.
   const R = clone(M);
   check(Math.abs(R.sides[0].made - Math.round(A.made * 10) / 10) < 0.11 && R.sides[1].made > 0, `made survives a save: ${A.made} -> ${R.sides[0].made}`);
+}
+// ================================================================ spending from the stores never makes a NaN count
+// A store that never held an item has no count for it. spend() once took 0 from it anyway (undefined - 0 is NaN), when a draft's kit
+// or a blimp passed over it to a store further on; the NaN made the room's capacity NaN, every haul into it left its hauler
+// holding NaN for good, and those crew never stopped to drink (2 of 18 AI matches on main, ending in mass thirst).
+{
+  const M = B.createMatch({ seed: 3, diff: 'normal', ai: [], ceasefire: 0 });
+  const F = M.sides[0];
+  const core = F.byId.get(F.coreId);
+  const empty = placeAnywhere(F, 'depot');
+  const full = placeAnywhere(F, 'depot');
+  check(empty && full && F.rooms.indexOf(empty) < F.rooms.indexOf(full), 'two depots, the empty one first');
+  check(!('shells' in empty.inv), 'the new depot has no shells count');
+  core.inv.shells = 2;
+  full.inv.shells = 10;
+  check(B.spend(F, { shells: 4 }) === true, 'four shells can be spent');
+  check(!('shells' in empty.inv) || Number.isFinite(empty.inv.shells), `the empty depot's shells stay a number: ${empty.inv.shells}`);
+  check(Number.isFinite(B.invTotal(empty)), 'its stock total stays a number');
+  check(core.inv.shells === 0 && full.inv.shells === 8, `two from the core, two from the full depot: ${core.inv.shells}, ${full.inv.shells}`);
+  console.log('[brinkhold-recover] spending passes over a store that never held the item without making a NaN');
 }
 console.log('[brinkhold-recover] all passed');
