@@ -3414,7 +3414,11 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   function newWx(M) {
-    const w = { rs: (Math.imul(M.seed, 0x85ebca6b) ^ 0x2c1b3c6d) >>> 0, open: '', kind: '', phase: '', start: 0, end: 0, last: '', long: 0, n: 0, check: 0, boon: '', boonEnd: 0, boonAt: 0, nb: 0 };
+    let h = (M.seed ^ 0x2c1b3c6d) >>> 0; // mixed hard, so neighbouring seeds do not open alike
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    h = (h ^ (h >>> 16)) >>> 0;
+    const w = { rs: h, open: '', kind: '', phase: '', start: 0, end: 0, last: '', long: 0, n: 0, check: 0, boon: '', boonEnd: 0, boonAt: 0, nb: 0 };
     M.wx = w;
     w.open = WX_KINDS[Math.floor(randWx(M) * WX_KINDS.length)];
     w.check = M.warAt + WX_FROM;
