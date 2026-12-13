@@ -34,6 +34,20 @@ const PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed',
 const THE = { gale: 'the gale', eclipse: 'the eclipse', ion: 'the ion storm', fog: 'the fog' };
 const EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
 const KINDS = ['gale', 'eclipse', 'ion', 'fog'];
+// What a sample under each weather looks like, and the weather's own colour (game.js WX_VEIL).
+const LOOKS = {
+  gale: (s) => s.r > s.b + 10 && s.r < 140 && s.r > 40,
+  eclipse: (s) => s.l < 20,
+  ion: (s) => s.b > s.r + 12 && s.l < 120,
+  fog: (s) => s.l > 120 && Math.abs(s.r - s.b) < 40,
+};
+const VEIL = { gale: { r: 74, g: 54, b: 34 }, eclipse: { r: 3, g: 3, b: 7 }, ion: { r: 6, g: 13, b: 40 }, fog: { r: 152, g: 158, b: 164 } };
+const cdist = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+/** How far a sample has gone from its look with no weather towards the weather's colour: 0 untouched, 1 fully under it. */
+const toward = (s, base, veil) => {
+  const v = [veil.r - base.r, veil.g - base.g, veil.b - base.b];
+  return ((s.r - base.r) * v[0] + (s.g - base.g) * v[1] + (s.b - base.b) * v[2]) / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+};
 
 // ---- page-side helpers, passed to evaluate
 /** Orange reticle pixels (the auto-fire marks, '#ff9a6a' at 45%) in a square around world point (x, y). */
@@ -99,6 +113,84 @@ const SAMPLE = ([wx, wy, half]) => {
   const mb = sb / m;
   const ml = (mr + mg + mb) / 3;
   return { r: mr, g: mg, b: mb, l: ml, sd: Math.sqrt(Math.max(0, s2 / m - ml * ml)) };
+};
+
+/**
+ * Where to look (world points): rock beside your dug cells (near), rock at least four cells from any dug cell or room (far),
+ * the chasm, your clifftop over the core (top), your Flak Point on the clifftop, and their lamp nearest their core.
+ */
+const SPOTS = (flakId) => {
+  const W = window.__brinkhold;
+  const B = W.B;
+  const F = W.M.sides[0];
+  const F1 = W.M.sides[1];
+  const C = B.C;
+  const GW = B.GW;
+  const core = F.byId.get(F.coreId);
+  const cc = core.c + core.w / 2;
+  const cr = core.r + core.h / 2;
+  const dug = (c, r) => {
+    if (c < 0 || c >= GW || r < 0 || r >= B.GH) return false;
+    const i = r * GW + c;
+    return F.kind[i] === B.OPEN || F.kind[i] === B.RUBBLE || F.roomAt[i] > 0;
+  };
+  let near = null;
+  let far = null;
+  for (let r = B.SKY + 1; r < B.GH - 1; r++) {
+    for (let c = 0; c < GW; c++) {
+      if (F.kind[r * GW + c] !== B.STONE) continue;
+      const d = Math.hypot(c - cc, r - cr);
+      if (dug(c - 1, r) || dug(c + 1, r) || dug(c, r - 1) || dug(c, r + 1)) {
+        if (!near || d < near.d) near = { c, r, d };
+        continue;
+      }
+      let any = false;
+      for (let dr = -4; dr <= 4 && !any; dr++) for (let dc = -4; dc <= 4 && !any; dc++) if (dug(c + dc, r + dr)) any = true;
+      if (!any && (!far || d < far.d)) far = { c, r, d };
+    }
+  }
+  const pt = (o) => o && { x: B.cellX(F, o.c) + C / 2, y: o.r * C + C / 2 };
+  const rc0 = B.roomRect(F, core);
+  const rc1 = B.roomRect(F1, F1.byId.get(F1.coreId));
+  let lamp = null;
+  for (const l of W.lamps(1)) {
+    const d = Math.hypot(l.x - rc1.x, l.y - rc1.y);
+    if (!lamp || d < lamp.d) lamp = { x: l.x, y: l.y, d };
+  }
+  const fl = F.byId.get(flakId);
+  const rf = fl && B.roomRect(F, fl);
+  return {
+    near: pt(near),
+    far: pt(far),
+    chasm: { x: B.WORLD_W / 2, y: B.GROUND_Y + 8 * C },
+    top: { x: rc0.x + rc0.w / 2, y: B.GROUND_Y - 1.6 * C },
+    flak: rf && { x: rf.x + rf.w / 2, y: rf.y + rf.h / 2 },
+    lamp,
+    mine: { x: rc0.x + rc0.w / 2, y: rc0.y + rc0.h / 2 },
+    foe: { x: rc1.x + rc1.w / 2, y: rc1.y + rc1.h / 2 },
+  };
+};
+/** The minimap's mean colour over 3 by 3 pixels at world point (x, y). */
+const MINI = ([x, y]) => {
+  const W = window.__brinkhold;
+  const m = document.querySelector('.bh-mini');
+  const k = m.width / (W.B.WORLD_W + 400);
+  const px = Math.round((x + 200) * k);
+  const py = Math.round(y * k + 6);
+  const sc = window.__wxMini || (window.__wxMini = Object.assign(document.createElement('canvas'), { width: 3, height: 3 }));
+  const t = sc.getContext('2d', { willReadFrequently: true });
+  t.clearRect(0, 0, 3, 3);
+  t.drawImage(m, px - 1, py - 1, 3, 3, 0, 0, 3, 3);
+  const d = t.getImageData(0, 0, 3, 3).data;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    r += d[i];
+    g += d[i + 1];
+    b += d[i + 2];
+  }
+  return { r: r / 9, g: g / 9, b: b / 9 };
 };
 
 async function suite(page, shot, phone) {
@@ -194,6 +286,16 @@ async function suite(page, shot, phone) {
   }, open.open);
   const foe = await core(1);
   const hidden0 = await until(foe, (s) => s && s.sd < 8, 'their core should be hidden in the opening ceasefire');
+  // the whole world is under it, the chasm too, not only their hold
+  const chasm0 = await T(() => {
+    const W = window.__brinkhold;
+    const p = { x: W.B.WORLD_W / 2, y: W.B.GROUND_Y + 8 * W.B.C };
+    W.look(p.x, p.y, 1.2);
+    return p;
+  });
+  await sleep(250);
+  await until(() => T(SAMPLE, [chasm0.x, chasm0.y, 14]), (s) => s && LOOKS[open.open](s), `the chasm should be under the ${open.open} in the opening`);
+  await core(1); // look back at their core
   await shot(`${tag}opening`);
   // Take the ceasefire away: the veil fades out over about two seconds and their hold shows.
   await T(() => {
@@ -258,16 +360,37 @@ async function suite(page, shot, phone) {
         }
       }
     }
+    // a Flak Point on the clifftop, nearest the shaft, built
+    let spot = null;
+    for (let c = 0; c < B.GW; c++) if (B.checkPlace(F, 'flak', c, B.SKY - 1).ok && (spot == null || Math.abs(c - F.shaft) < Math.abs(spot - F.shaft))) spot = c;
+    const flak = spot == null ? null : B.addRoom(F, 'flak', spot, B.SKY - 1);
+    if (flak) {
+      flak.build = 0;
+      flak.built = true;
+    }
     W.fast(5);
     W.setPaused(true);
-    return { gun: gun ? gun.id : 0 };
+    return { gun: gun ? gun.id : 0, flak: flak ? flak.id : 0 };
   });
   check(rig.gun, 'setup: a gun should have found a place');
+  check(rig.flak, 'setup: a Flak Point should fit on your clifftop');
   await T(() => window.__brinkhold.setPaused(true));
   const foe1 = await core(1);
   const foeBase = await until(foe1, (s) => s && s.sd > 14, 'setup: their core should show with no weather');
   const mine1 = await core(0);
   const mineB = await until(mine1, (s) => s && s.sd > 8, 'setup: yours should show');
+  // the spots the weather is judged at, with no weather
+  const SP = await T(SPOTS, rig.flak);
+  check(SP.near && SP.far && SP.flak, `setup: spots to sample: ${JSON.stringify(SP)}`);
+  const spot = (p, half = 14) => async () => {
+    await T(([x, y]) => window.__brinkhold.look(x, y, 1.2), [p.x, p.y]);
+    await sleep(200);
+    return T(SAMPLE, [p.x, p.y, half]);
+  };
+  const baseOf = {};
+  for (const k of ['near', 'far', 'chasm', 'top', 'flak']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
+  check(!LOOKS.fog(baseOf.chasm) && cdist(baseOf.chasm, VEIL.gale) > 20, `setup: the chasm is plain with no weather: ${JSON.stringify(baseOf.chasm)}`);
+  const miniB = phone ? null : { chasm: await T(MINI, [SP.chasm.x, SP.chasm.y]), mine: await T(MINI, [SP.mine.x, SP.mine.y]) };
 
   // The auto-fire reticle on their room: drawn while the guns may fire, not while they are held (it would show where their rooms are)
   const aimAt = () =>
@@ -306,12 +429,7 @@ async function suite(page, shot, phone) {
   const reticleOpen = await until(() => T(RETICLE, [aim.x, aim.y, aim.half]), (n) => n > 15, 'setup: the auto-fire reticle should show on their room while the guns may fire');
 
   // ---- each kind of lull
-  const looks = {
-    gale: (s) => s.r > s.b + 10 && s.r < 140 && s.r > 40,
-    eclipse: (s) => s.l < 20,
-    ion: (s) => s.b > s.r + 12 && s.l < 120,
-    fog: (s) => s.l > 120 && Math.abs(s.r - s.b) < 40,
-  };
+  const looks = LOOKS;
   for (const kind of KINDS) {
     const clear = async () => {
       // end whatever runs, let the veil go and the toasts and banner clear
@@ -368,13 +486,70 @@ async function suite(page, shot, phone) {
     await core(1);
     const hid = await until(foe1, (s) => s && s.sd < 8 && looks[kind](s), `${kind}: their core should be under a ${kind} veil`);
     check(hid.sd < foeBase.sd * 0.4, `${kind}: their hold should be hidden (spread ${hid.sd.toFixed(1)} against ${foeBase.sd.toFixed(1)})`);
+    if (kind === 'ion') await T(() => {
+      // a moment between flashes, so their hold is dark while it is judged
+      const W = window.__brinkhold;
+      let t = 100;
+      while (W.wxFlash(t) > 0) t += 0.01;
+      W.wxClock = t;
+    });
     await core(0);
     const my = await until(mine1, (s) => !!s, `${kind}: your core in view`);
-    check(my.sd > mineB.sd * 0.5 && my.l > mineB.l * 0.6 && my.l < mineB.l * 1.5, `${kind}: your own core should look as before (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
+    if (kind === 'eclipse') check(my.l < mineB.l * 0.8 && my.l > mineB.l * 0.2 && my.sd > mineB.sd * 0.2, `eclipse: your hold should be dimmer but still readable (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
+    else check(my.sd > mineB.sd * 0.5 && my.l > mineB.l * 0.6 && my.l < mineB.l * 1.5, `${kind}: your own core should look as before (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
+    // the whole world is under it but your hold: the chasm and rock far from your hold in its colour, rock beside your dug cells only partly
+    const ch = await until(spot(SP.chasm), (s) => s && looks[kind](s), `${kind}: the chasm should be under the weather`);
+    const far = await until(spot(SP.far), (s) => s && looks[kind](s), `${kind}: rock far from your hold should be under the weather`);
+    const near = await until(spot(SP.near), (s) => !!s, `${kind}: rock beside your hold in view`);
+    const dN = cdist(near, baseOf.near);
+    const dF = cdist(far, baseOf.far);
+    check(dN < dF * 0.7, `${kind}: rock beside your dug cells should be only partly under it, a soft edge (moved ${dN.toFixed(1)} against ${dF.toFixed(1)} far off)`);
+    // your clifftop is thinned, and your Flak Point up there shows through more
+    const top = await until(spot(SP.top), (s) => !!s, `${kind}: your clifftop in view`);
+    const fTop = toward(top, baseOf.top, ch);
+    check(fTop > 0.45 && fTop < 0.9, `${kind}: your clifftop should show faintly (${fTop.toFixed(2)} of the way under it)`);
+    const fl = await until(spot(SP.flak), (s) => !!s, `${kind}: your Flak Point in view`);
+    const fFl = toward(fl, baseOf.flak, ch);
+    check(fFl < fTop - 0.15 && fFl > 0.05, `${kind}: your Flak Point on the clifftop should show through (${fFl.toFixed(2)} of the way under it, the clifftop ${fTop.toFixed(2)})`);
+    // what shows of their hold: dark shapes through a gale; nothing through fog, an eclipse (but their lamps) or an ion storm between flashes
+    const foeNow = await core(1);
+    // (their core is blue-green: through the dust it pulls the colour towards blue, which the gale's own orange streaks never do)
+    if (kind === 'gale') await until(foeNow, (s) => s && s.b - s.r > VEIL.gale.b - VEIL.gale.r + 5, 'gale: their hold should show as dark shapes through the dust', 12000); // the gusts come and go over about 8 s
+    else await until(foeNow, (s) => s && s.sd < 8 && looks[kind](s), `${kind}: nothing of their hold should show`);
+    if (kind === 'eclipse' && SP.lamp) await until(spot(SP.lamp, 6), (s) => s && s.sd > 15 && s.l > 20, 'eclipse: their lamps should show as points of light');
+    if (kind === 'fog' && SP.lamp) await until(spot(SP.lamp, 6), (s) => s && s.sd < 6 && looks.fog(s), 'fog: not even their lamps show');
+    if (kind === 'ion') {
+      await T(() => {
+        const W = window.__brinkhold;
+        let t = 100;
+        while (W.wxFlash(t) < 1) t += 0.01;
+        W.wxClock = t;
+      });
+      const flash = await until(await core(1), (s) => s && s.sd > 12 && cdist(s, VEIL.ion) > 20, 'ion: a lightning flash should light up their hold');
+      check(flash.sd > 12, 'flash');
+    }
+    // the minimap matches: the weather over it all, your hold showing through it, theirs as much as the kind allows
+    if (!phone) {
+      const mc = await T(MINI, [SP.chasm.x, SP.chasm.y]);
+      // (with no weather the minimap's chasm is already nearly the eclipse's black)
+      check(cdist(mc, VEIL[kind]) < 12 && (kind === 'eclipse' || cdist(miniB.chasm, VEIL[kind]) > 20), `${kind}: the minimap's chasm should be under the weather (${JSON.stringify(mc)}, ${JSON.stringify(miniB.chasm)} before)`);
+      const mm = await T(MINI, [SP.mine.x, SP.mine.y]);
+      check(mm.b > mm.r + 40 && cdist(mm, VEIL[kind]) > 60, `${kind}: your core should show on the minimap (${JSON.stringify(mm)})`);
+      const mf = await T(MINI, [SP.foe.x, SP.foe.y]);
+      if (kind === 'ion') check(mf.b > mf.r + 40 && cdist(mf, VEIL.ion) > 40, `ion: their core should flash on the minimap (${JSON.stringify(mf)})`);
+      else if (kind === 'gale') check(cdist(mf, VEIL.gale) > 8 && cdist(mf, VEIL.gale) < 120, `gale: their core should show dimly on the minimap (${JSON.stringify(mf)})`);
+      else check(cdist(mf, VEIL[kind]) < 12, `${kind}: their core should not show on the minimap (${JSON.stringify(mf)})`);
+    }
+    await T(() => {
+      window.__brinkhold.wxClock = null;
+    });
     if (!phone) {
       await T(() => window.__brinkhold.look(3420, 760, 0.62));
       await sleep(500);
       await shot(`${kind}`);
+      await T(([x, y]) => window.__brinkhold.look(x, y + 120, 0.8), [SP.mine.x, SP.mine.y]); // your own hold under it
+      await sleep(500);
+      await shot(`${kind}-yours`);
     }
     if (kind === 'eclipse') {
       const a2 = await aimAt();
@@ -535,6 +710,7 @@ async function suite(page, shot, phone) {
   await sleep(300);
   const help = await page.locator(`${overlay} .bh-help`).innerText();
   check(/Weather:/.test(help) && /silences the guns of both sides/.test(help), `the help should have a line on weather: ${help.slice(0, 200)}`);
+  check(/covers everything but your own dug-out hold/.test(help), `and say what the weather covers: ${help.slice(0, 400)}`);
   await T(() => document.querySelector('.kit-overlay:not([hidden]) button') && document.querySelector('.kit-overlay:not([hidden]) button').click());
 
   // ---- a save from before weather: no weather text, no errors

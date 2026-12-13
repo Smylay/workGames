@@ -82,8 +82,12 @@ WorkGames.registerGame('brinkhold', {
     const WX_RISING = { gale: 'A gale is rising', eclipse: 'An eclipse is coming', ion: 'An ion storm is rising', fog: 'A fog bank is rolling in' };
     const WX_PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed', ion: 'The ion storm has passed', fog: 'The fog has lifted' };
     const WX_EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
-    // The haze over the enemy hold: [r, g, b, alpha at full cover]. Near opaque, so no room shows through.
+    // The weather over the world: [r, g, b, alpha at full cover]. Near opaque, so nothing shows through but what is cleared of it.
     const WX_VEIL = { gale: [74, 54, 34, 0.97], eclipse: [3, 3, 7, 0.985], ion: [6, 13, 40, 0.97], fog: [152, 158, 164, 0.97] };
+    // How much of the weather stays inside your own dug-out hold: a light touch, the eclipse darkest (your lamps light it).
+    const WX_INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
+    const WX_TOP = 0.3; // how much of the weather lifts off your clifftop, so the surface shows faintly
+    const WX_BUILT = 0.62; // and how much more off your own rooms and blueprints up there
     const STATUS_TEXT = {
       ceasefire: 'Ready, holding fire for the ceasefire',
       firing: 'Firing',
@@ -2614,12 +2618,20 @@ WorkGames.registerGame('brinkhold', {
       return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
-    // The weather veil over the enemy hold: hides their rooms in the opening ceasefire and in a lull, fading in over the warning and out over 2 s.
+    // The weather: in the opening ceasefire and in a lull it covers the whole world but your own dug-out hold, fading in over the
+    // warning and out over 2 s.
     let wxVis = 0;
     let wxKind = '';
     let wxWarnLen = 20;
-    const wxGrads = {};
     const WX_X0 = WORLD_W - GW * C - 12; // where their hold begins, with a little air in front of the cliff face
+    let wxLayer = null; // the weather is drawn here at the canvas's size, your hold cut out of it, then laid over the canvas
+    let wxL = null;
+    let wxMask = null; // where the weather lifts off your hold: your dug cells and rooms, feathered about a cell into the rock
+    let wxMaskKey = '';
+    let wxDisc = null;
+    let wxTopMask = null; // your clifftop, feathered at its ends and above and below: where the weather thins
+    let wxClock = null; // ?debug: a fixed time for the weather's animation, so a test can catch a lightning flash
+    const wxNow = () => (wxClock != null ? wxClock : performance.now() / 1000);
     let lastCondToast = -99; // a stun or fire toast at most every few seconds, so a busy fight does not bury the others
     /** A projector's field on the canvas: a dome that fills with charge, flares when struck, and shows a broken ring while it is down. */
     function drawField(F, room, sh, cx, cy, R) {
@@ -3795,56 +3807,219 @@ WorkGames.registerGame('brinkhold', {
       }
       wxVis = target >= wxVis ? target : Math.max(target, wxVis - dt / 2);
     }
-    function wxGradient(kind) {
-      let gr = wxGrads[kind];
-      if (!gr) {
-        const [r, gg, b, a] = WX_VEIL[kind];
-        gr = wxGrads[kind] = g.createLinearGradient(WX_X0 - 110, 0, WX_X0, 0); // clear at the left, full cover from their cliff on
-        gr.addColorStop(0, `rgba(${r},${gg},${b},0)`);
-        gr.addColorStop(1, `rgba(${r},${gg},${b},${a})`);
-      }
-      return gr;
+    /** A soft white disc: the weather lifts fully over its middle and not at all at its rim. */
+    function wxDiscSprite() {
+      if (wxDisc) return wxDisc;
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const t = c.getContext('2d');
+      const gr = t.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.4, 'rgba(255,255,255,1)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 64, 64);
+      return (wxDisc = c);
     }
-    /** The weather over the enemy hold (world transform): one gradient fill, then a few streaks, flickers or drifts by kind. No allocation. */
+    const WX_MASK_K = 0.25; // mask pixels per world pixel: it is only ever a soft edge
+    /**
+     * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell and every room below
+     * the lip, fading out about a cell into the rock around them, like a fog of war. Remade only when the hold changes.
+     */
+    function wxClearMask(F) {
+      const key = `${F.ver}:${F.rooms.length}`;
+      if (wxMask && wxMaskKey === key) return wxMask;
+      if (!wxMask) wxMask = document.createElement('canvas');
+      wxMask.width = Math.ceil(GW * C * WX_MASK_K);
+      wxMask.height = Math.ceil(GH * C * WX_MASK_K);
+      const t = wxMask.getContext('2d');
+      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, 0, 0);
+      const cells = [];
+      for (let r = SKY; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const k = F.kind[B.idx(c, r)];
+          if (k === OPEN || k === RUBBLE) cells.push(c, r);
+        }
+      }
+      for (const room of F.rooms) {
+        for (let r = Math.max(SKY, room.r); r < room.r + room.h; r++) for (let c = room.c; c < room.c + room.w; c++) cells.push(c, r);
+      }
+      const disc = wxDiscSprite();
+      const R = C * 1.5; // the soft edge reaches about a cell past the hole
+      for (let n = 0; n < cells.length; n += 2) t.drawImage(disc, (cells[n] + 0.5) * C - R, (cells[n + 1] + 0.5) * C - R, R * 2, R * 2);
+      t.fillStyle = '#fff';
+      for (let n = 0; n < cells.length; n += 2) t.fillRect(cells[n] * C, cells[n + 1] * C, C, C);
+      wxMaskKey = key;
+      return wxMask;
+    }
+    const WX_TOP_X0 = -3 * C; // the clifftop mask's corner, in your hold's frame
+    const WX_TOP_Y0 = GROUND_Y - 6 * C;
+    /** Your clifftop, where the weather thins (your hold's frame at WX_MASK_K, from WX_TOP_X0, WX_TOP_Y0): a soft band along the lip. It never changes. */
+    function wxTopSprite() {
+      if (wxTopMask) return wxTopMask;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil((GW + 6) * C * WX_MASK_K);
+      c.height = Math.ceil(8 * C * WX_MASK_K);
+      const t = c.getContext('2d');
+      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, -WX_TOP_X0 * WX_MASK_K, -WX_TOP_Y0 * WX_MASK_K);
+      const disc = wxDiscSprite();
+      const R = C * 2.2;
+      for (let col = 0; col < GW; col++) t.drawImage(disc, (col + 0.5) * C - R, GROUND_Y - 1.6 * C - R, R * 2, R * 2);
+      return (wxTopMask = c);
+    }
+    /** An ion storm's lightning at this moment: 1 in a flash, a little between the two flickers of one, else 0. About one flash in three seconds. */
+    function wxFlash(now) {
+      const slot = Math.floor(now / 1.6);
+      if (hash(slot, 9157) < 0.45) return 0;
+      const t = now - slot * 1.6 - hash(slot, 31) * 1.3;
+      if (t < 0 || t > 0.18) return 0;
+      return t < 0.06 || t > 0.11 ? 1 : 0.35;
+    }
+    /** How much of the enemy hold shows through the weather, 0 to 1: nothing through fog or an eclipse (their lamps are drawn on top), dark shapes through a gale's dust, all of it dimly in a lightning flash. */
+    function wxGlimpse(kind, now) {
+      if (kind === 'gale') return 0.1 + 0.04 * Math.sin(now * 0.8);
+      if (kind === 'ion') return 0.5 * wxFlash(now);
+      return 0;
+    }
+    /**
+     * The weather (world transform). It is drawn over the whole view on a layer the canvas's size; your dug-out hold is cut out of
+     * it with a light touch left inside, your clifftop is thinned and your buildings up there show, and the enemy's hold shows as
+     * much as the kind allows; then the layer goes over the canvas. Last, by kind: your lamps and their lit windows in an eclipse,
+     * a lightning tint over them and flickers on your powered rooms in an ion storm.
+     */
     function drawWeatherVeil(now) {
-      const x0 = Math.max(cull.x0, WX_X0 - 110);
-      const x1 = Math.min(cull.x1, WORLD_W + 400);
-      if (x1 <= x0) return;
+      const cv = g.canvas;
+      if (!wxLayer) wxLayer = document.createElement('canvas');
+      if (wxLayer.width !== cv.width || wxLayer.height !== cv.height) {
+        wxLayer.width = cv.width;
+        wxLayer.height = cv.height;
+        wxL = null;
+      }
+      const L = wxL || (wxL = wxLayer.getContext('2d'));
+      const kind = wxKind;
+      const F = M.sides[0];
+      const [vr, vg, vb, va] = WX_VEIL[kind];
+      const x0 = cull.x0;
+      const x1 = cull.x1;
       const y0 = cull.y0;
       const y1 = cull.y1;
-      const kind = wxKind;
-      g.globalAlpha = wxVis;
-      g.fillStyle = wxGradient(kind);
-      g.fillRect(x0, y0, x1 - x0, y1 - y0);
-      const sx0 = Math.max(x0, WX_X0);
-      const sw = x1 - sx0;
-      if (sw <= 0) return;
+      const sw = x1 - x0;
       const sh = y1 - y0;
+      if (sw <= 0 || sh <= 0) return;
+      L.setTransform(1, 0, 0, 1, 0, 0);
+      L.globalCompositeOperation = 'source-over';
+      L.globalAlpha = 1;
+      L.clearRect(0, 0, wxLayer.width, wxLayer.height);
+      L.setTransform(g.getTransform());
+      L.fillStyle = `rgba(${vr},${vg},${vb},${va})`;
+      L.fillRect(x0, y0, sw, sh);
       if (kind === 'gale') {
-        g.fillStyle = 'rgba(214,176,118,0.4)';
-        for (let i = 0; i < 22; i++) {
+        L.fillStyle = 'rgba(214,176,118,0.4)';
+        for (let i = 0; i < 30; i++) {
           const len = 140 + (i % 4) * 60;
-          const x = sx0 + ((((i * 313.7 + now * (900 + (i % 5) * 260)) % (sw + len)) + sw + len) % (sw + len)) - len;
-          g.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
+          const x = x0 + ((((i * 313.7 + now * (900 + (i % 5) * 260)) % (sw + len)) + sw + len) % (sw + len)) - len;
+          L.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
         }
       } else if (kind === 'ion') {
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 20; i++) {
           const on = Math.sin(now * (9 + (i % 5)) + i * 7.3);
           if (on < 0.35) continue;
-          g.fillStyle = `rgba(130,180,255,${(on - 0.35) * 0.7})`;
+          L.fillStyle = `rgba(130,180,255,${(on - 0.35) * 0.7})`;
           const y = y0 + ((i * 0.7548776) % 1) * sh;
-          g.fillRect(sx0, y, sw, i % 3 === 0 ? 3 : 1.5);
-          g.fillRect(sx0 + ((i * 211) % sw), y - 14, 30 + (i % 4) * 20, 2);
+          L.fillRect(x0, y, sw, i % 3 === 0 ? 3 : 1.5);
+          L.fillRect(x0 + ((i * 211) % sw), y - 14, 30 + (i % 4) * 20, 2);
         }
       } else if (kind === 'fog') {
-        g.globalAlpha = wxVis * 0.55;
-        for (let i = 0; i < 7; i++) {
+        L.globalAlpha = 0.55;
+        for (let i = 0; i < 9; i++) {
           const r = 260 + (i % 3) * 80;
-          const x = sx0 + ((((i * 497 + now * (20 + i * 6)) % (sw + r * 3)) + sw + r * 3) % (sw + r * 3)) - r * 1.6;
-          g.drawImage(fogSprite, x, y0 + ((i * 0.6180339) % 1) * sh - r * 0.5, r * 3.2, r);
+          const x = x0 + ((((i * 497 + now * (20 + i * 6)) % (sw + r * 3)) + sw + r * 3) % (sw + r * 3)) - r * 1.6;
+          L.drawImage(fogSprite, x, y0 + ((i * 0.6180339) % 1) * sh - r * 0.5, r * 3.2, r);
+        }
+        L.globalAlpha = 1;
+      }
+      // Lift it off what is yours.
+      L.globalCompositeOperation = 'destination-out';
+      L.globalAlpha = WX_TOP;
+      const tm = wxTopSprite();
+      L.drawImage(tm, WX_TOP_X0, WX_TOP_Y0, tm.width / WX_MASK_K, tm.height / WX_MASK_K);
+      L.globalAlpha = WX_BUILT;
+      L.fillStyle = '#000';
+      const up = (c, r, w, h) => {
+        if (r < SKY) L.fillRect(c * C - 6, r * C - 6, w * C + 12, Math.min(h, SKY - r) * C + 12);
+      };
+      for (const room of F.rooms) up(room.c, room.r, room.w, room.h);
+      for (const p of F.plans) if (ROOMS[p.type]) up(p.c, p.r, ROOMS[p.type].w, ROOMS[p.type].h);
+      L.globalAlpha = 1 - WX_INSIDE[kind];
+      L.drawImage(wxClearMask(F), 0, 0, GW * C, GH * C);
+      const see = wxGlimpse(kind, now);
+      if (see > 0 && x1 > WX_X0 - 160) {
+        // over their hold, fading in across the chasm in front of it
+        const edge = L.createLinearGradient(WX_X0 - 160, 0, WX_X0, 0);
+        edge.addColorStop(0, 'rgba(0,0,0,0)');
+        edge.addColorStop(1, 'rgba(0,0,0,1)');
+        L.globalAlpha = see;
+        L.fillStyle = edge;
+        L.fillRect(WX_X0 - 160, y0, x1 - WX_X0 + 160, sh);
+      }
+      // The light touch inside your hold: fog creeping down the tops of your shafts, the gale's dust blowing in under the lip.
+      L.globalCompositeOperation = 'source-over';
+      if (kind === 'fog') {
+        L.globalAlpha = 0.3;
+        for (let i = 0; i < 6; i++) {
+          const r = 110 + (i % 3) * 40;
+          const span = GW * C + r * 3;
+          const x = ((((i * 263 + now * (12 + i * 4)) % span) + span) % span) - r * 1.6;
+          L.drawImage(fogSprite, x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
+        }
+      } else if (kind === 'gale') {
+        L.globalAlpha = 0.5;
+        L.fillStyle = 'rgb(214,176,118)';
+        const span = GW * C + 40;
+        for (let i = 0; i < 28; i++) {
+          const x = ((((i * 97.3 + now * (260 + (i % 5) * 90)) % span) + span) % span) - 20;
+          L.fillRect(x, GROUND_Y + hash(i, 5) * C * 3 + Math.sin(now * 3 + i) * 6, 6 + (i % 3) * 4, 1.5);
         }
       }
-      g.globalAlpha = 1;
+      L.globalAlpha = 1;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = wxVis;
+      g.drawImage(wxLayer, 0, 0);
+      g.restore();
+      const inView = (x, y, m) => x + m >= x0 && x - m <= x1 && y + m >= y0 && y - m <= y1;
+      if (kind === 'eclipse') {
+        // Your lamps light your rooms; theirs show only as points of light.
+        const k0 = bakes[0];
+        if (k0) for (const l of k0.lamps) if (inView(l.x, l.y, 40)) glow(g, l.x, l.y + 4, 30, '#ffb547', 0.32 * wxVis);
+        const k1 = bakes[1];
+        if (k1) {
+          for (const l of k1.lamps) {
+            const x = WORLD_W - l.x;
+            if (!inView(x, l.y, 20)) continue;
+            g.globalAlpha = wxVis * 0.9;
+            g.fillStyle = '#ffcf7a';
+            g.fillRect(x - 1.5, l.y - 1, 3, 2);
+            g.globalAlpha = 1;
+            glow(g, x, l.y + 1, 8, '#ffb547', 0.45 * wxVis);
+          }
+        }
+      } else if (kind === 'ion') {
+        const fl = wxFlash(now);
+        if (fl > 0) {
+          g.fillStyle = `rgba(170,200,255,${0.08 * fl * wxVis})`; // lightning lights the whole sky
+          g.fillRect(x0, y0, sw, sh);
+        }
+        // Flickers on your powered rooms.
+        g.lineWidth = 2;
+        for (const room of F.rooms) {
+          if (room.built === 0 || room.built === false || !ROOMS[room.type].power) continue;
+          const on = Math.sin(now * (11 + (room.id % 5)) + room.id * 2.7);
+          if (on < 0.9 || !inView(room.c * C, room.r * C, room.w * C + 40)) continue;
+          g.strokeStyle = `rgba(140,190,255,${Math.min(1, (on - 0.9) * 6) * wxVis})`;
+          g.strokeRect(room.c * C + 2, room.r * C + 2, room.w * C - 4, room.h * C - 4);
+        }
+      }
     }
     function draw() {
       frameNo++;
@@ -3864,13 +4039,36 @@ WorkGames.registerGame('brinkhold', {
       drawShots();
       drawParts();
       updateWx(frameDt);
-      if (wxVis > 0.003 && wxKind) drawWeatherVeil(performance.now() / 1000);
+      if (wxVis > 0.003 && wxKind) drawWeatherVeil(wxNow());
       drawFog(true);
       drawDepth(v);
       drawMarkers();
       drawScreenFx();
     }
 
+    /** One hold on the minimap (its own frame, mirrored for the far side): its rock and dug cells, then its rooms. With dug set, only what is dug out and built: the part the weather lifts off. */
+    function miniHold(F, dug) {
+      gm.save();
+      if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
+      if (!dug) {
+        gm.fillStyle = '#3a302a';
+        gm.fillRect(-200, GROUND_Y, 200, BOTTOM_Y);
+      }
+      for (let r = 0; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const kd = F.kind[B.idx(c, r)];
+          if (kd === STONE && !dug) gm.fillStyle = '#3a302a';
+          else if (kd === OPEN) gm.fillStyle = '#121014';
+          else continue;
+          gm.fillRect(c * C, r * C, C + 1, C + 1);
+        }
+      }
+      for (const room of F.rooms) {
+        gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
+        gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
+      }
+      gm.restore();
+    }
     function drawMini() {
       const W = mini.width;
       const H = mini.height;
@@ -3880,31 +4078,26 @@ WorkGames.registerGame('brinkhold', {
       gm.fillStyle = '#07070a';
       gm.fillRect(0, 0, W, H);
       gm.setTransform(k, 0, 0, k, 200 * k, oy);
-      for (const F of M.sides) {
-        gm.save();
-        if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
-        gm.fillStyle = '#3a302a';
-        gm.fillRect(-200, GROUND_Y, 200, BOTTOM_Y);
-        for (let r = 0; r < GH; r++) {
-          for (let c = 0; c < GW; c++) {
-            const kd = F.kind[B.idx(c, r)];
-            if (kd === STONE) gm.fillStyle = '#3a302a';
-            else if (kd === OPEN) gm.fillStyle = '#121014';
-            else continue;
-            gm.fillRect(c * C, r * C, C + 1, C + 1);
-          }
-        }
-        for (const room of F.rooms) {
-          gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
-          gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
-        }
-        gm.restore();
-      }
+      for (const F of M.sides) miniHold(F, false);
       if (wxVis > 0.01 && wxKind) {
+        // The weather over the whole map, as in the main view: your hold shows through it, theirs only as much as the kind allows.
         const v = WX_VEIL[wxKind];
         gm.globalAlpha = wxVis;
         gm.fillStyle = `rgb(${v[0]},${v[1]},${v[2]})`;
-        gm.fillRect(WX_X0, 0, WORLD_W + 200 - WX_X0, BOTTOM_Y + 200);
+        gm.fillRect(-200, 0, WORLD_W + 400, BOTTOM_Y + 200);
+        gm.globalAlpha = wxVis * (1 - WX_INSIDE[wxKind]);
+        miniHold(M.sides[0], true);
+        const see = wxGlimpse(wxKind, wxNow());
+        if (see > 0) {
+          gm.globalAlpha = wxVis * see;
+          miniHold(M.sides[1], true);
+        }
+        if (wxKind === 'eclipse' && bakes[1]) {
+          // their lamps, as in the main view: points of light, not their rooms
+          gm.globalAlpha = wxVis;
+          gm.fillStyle = '#ffcf7a';
+          for (const l of bakes[1].lamps) gm.fillRect(WORLD_W - l.x - 16, l.y - 16, 32, 32);
+        }
         gm.globalAlpha = 1;
       }
       gm.fillStyle = '#ffd27a';
@@ -5953,7 +6146,7 @@ WorkGames.registerGame('brinkhold', {
         'ul',
         { class: 'bh-help' },
         h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
-        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. The enemy hold is hidden in the opening ceasefire and in every lull.'),
+        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. In the opening ceasefire and in every lull the weather covers everything but your own dug-out hold: you cannot see across, and only a gale’s dust, an eclipse’s lamps or an ion storm’s lightning lets anything of theirs show.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
@@ -6177,6 +6370,15 @@ WorkGames.registerGame('brinkhold', {
         get M() {
           return M;
         },
+        get wxClock() {
+          return wxClock;
+        },
+        set wxClock(v) {
+          wxClock = v;
+        },
+        wxFlash,
+        wxGlimpse,
+        lamps: (side) => (bakes[side] ? bakes[side].lamps.map((l) => ({ x: side ? WORLD_W - l.x : l.x, y: l.y })) : []),
         get cam() {
           return cam;
         },
