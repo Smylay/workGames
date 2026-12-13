@@ -199,6 +199,7 @@ To do:
   - **Weakness: lulls help the side ahead as much as the side behind,** apart from coming more often and lasting longer. Free repairs mend damage; they do not rebuild what is gone.
   - **Weakness: the veil only hides.** In a lull you can still click their rooms to aim, target marks draw over the veil, and their core's bar stays in the top bar.
   - **Weakness: some touches are untested.** The fog in your shafts, the gale's dust under the lip, the ion flickers on your rooms and your lamps' glow in an eclipse are drawn, but no test pins them. Your own blimp in the air is under the weather like everything else.
+  - **Weakness: veins are hidden in the opening.** The opening ceasefire is under the weather too, so for its whole 12 minutes you can't see the ore and crystal veins in your own rock, though the Dig panel tells you to dig toward them. Undecided: thinner cover until the war starts, or veins showing through.
   - **Weakness: the orders list shows five lines,** so with several urgent ones the weather and boon lines drop off it; the banners, toasts and top bar still say them.
   - **Weakness: a lull every 10 to 12 minutes while a side is far behind** (24% of the time silent) may feel too often for the side ahead. `WX_CHANCE` and `WX_GAP` tune it.
 - [ ] Sound: guns, impacts, digging.
