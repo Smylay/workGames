@@ -94,6 +94,7 @@ WorkGames.registerGame('brinkhold', {
     let targeting = null; // ids of your guns being aimed
     let hover = null; // { x, y, sx, sy }
     let ghost = null;
+    let bridgeHint = null; // cells the 'Lay ladders' button would lay, lit while the pointer is on it
     let ghostKey = '';
     let hints = null;
     let view = 'home';
@@ -3692,6 +3693,19 @@ WorkGames.registerGame('brinkhold', {
           }
         }
       }
+      // The ladders the 'Lay ladders to reach it' button would lay, while the pointer is on it
+      if (bridgeHint && bridgeHint.length) {
+        const F0_ = M.sides[0];
+        for (const i of bridgeHint) {
+          const x = B.cellX(F0_, i % GW);
+          const y = ((i / GW) | 0) * C;
+          g.fillStyle = 'rgba(255,181,71,0.35)';
+          g.fillRect(x, y, C, C);
+          g.strokeStyle = '#ffb547';
+          g.lineWidth = 2 * Math.min(k, 2.2);
+          g.strokeRect(x + 1, y + 1, C - 2, C - 2);
+        }
+      }
       // Where the chosen room fits, and the ghost under the pointer
       if (mode === 'build' && buildType) {
         const s = ROOMS[buildType];
@@ -3828,7 +3842,7 @@ WorkGames.registerGame('brinkhold', {
       if (room.stun > 0) return { text: `Stopped by a pulse, back in ${Math.ceil(room.stun)} s: no power, no work, no fire`, lvl: 'bad', icon: 'stun' };
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
-      if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it. A shell has probably broken the floor of its walkway. Lay a Ladder in the gap to join it up again.`, lvl: 'bad', icon: 'blocked' };
+      if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it from the core. A shell has probably broken the floor of a walkway. Use the button below to lay ladders across the gap.`, lvl: 'bad', icon: 'blocked' };
       if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
@@ -4214,9 +4228,62 @@ WorkGames.registerGame('brinkhold', {
       parts.push(h('div', { class: 'bh-actions' }, acts));
       return parts;
     }
+    /** For a cut-off room: a button that lays the fewest ladders to walk to it again, or says why it cannot. */
+    function bridgeBlock(F, room) {
+      const s = ROOMS[room.type];
+      const wrap = h('div', { class: 'bh-bridge' });
+      const note = h('p', { class: 'bh-small' });
+      const cost = B.FIX.ladder.cost.alloy;
+      let cells = null;
+      const lay = btn('', () => {
+        const now = B.bridgeCells(F, room);
+        if (!now || !now.length) return refreshLive();
+        let n = 0;
+        for (const i of now) if (B.placePlan(M, F, 'ladder', i % GW, (i / GW) | 0, { first: true, bridge: true }).ok) n++;
+        bridgeHint = null;
+        if (n) toast(`${n} ${n === 1 ? 'ladder' : 'ladders'} laid to reach the ${s.name}: builders go there first.`, 3500);
+        refreshLive();
+      }, { primary: true });
+      lay.addEventListener('pointerenter', () => (bridgeHint = cells), { signal });
+      lay.addEventListener('pointerleave', () => (bridgeHint = null), { signal });
+      lay.addEventListener('focus', () => (bridgeHint = cells), { signal });
+      lay.addEventListener('blur', () => (bridgeHint = null), { signal });
+      const upd = () => {
+        const cut = room.built && room.cut && (s.crew || s.store);
+        wrap.hidden = !cut;
+        if (!cut) {
+          cells = null;
+          return;
+        }
+        cells = B.bridgeCells(F, room);
+        let label = '';
+        let msg = '';
+        if (cells === null) {
+          label = `No way across within ${B.BRIDGE_MAX} ladders`;
+          msg = 'Lay ladders or dig a path yourself.';
+        } else if (!cells.length) {
+          label = 'Ladders to reach it are planned';
+          msg = '';
+        } else {
+          label = `Lay ${cells.length} ${cells.length === 1 ? 'ladder' : 'ladders'} to reach it (${cells.length * cost} alloy)`;
+          msg = 'Builders supply and build them before mending the core.';
+        }
+        if (lay.textContent !== label) lay.textContent = label;
+        lay.title = msg ? `${label}. ${msg}` : label;
+        lay.disabled = !cells || !cells.length;
+        if (note.textContent !== msg) note.textContent = msg;
+        note.hidden = !msg;
+        wrap.dataset.bridge = cells === null ? 'none' : cells.length ? 'lay' : 'planned';
+      };
+      upd();
+      live.push(upd);
+      wrap.append(h('div', { class: 'bh-actions' }, lay), note);
+      return wrap;
+    }
     function ctxRoom(F, room) {
       const s = ROOMS[room.type];
       const parts = [head(room.type, room.type === 'core' ? 'Your heart' : null), liveState(F, room)];
+      if (room.type !== 'core') parts.push(bridgeBlock(F, room));
       parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))));
       if (s.crew) parts.push(row('Crew', liveText(() => `${room.here || 0} of ${s.crew} at work`)));
       parts.push(row(s.store ? 'Stored' : 'Holding', liveText(() => {
@@ -4988,6 +5055,7 @@ WorkGames.registerGame('brinkhold', {
       if (!M) return;
       const ev = M.events;
       M.events = [];
+      const cutOffs = []; // rooms of ours cut off in this batch: one toast for all of them
       for (const e of ev) {
         const F = e.side != null ? M.sides[e.side] : null;
         switch (e.t) {
@@ -5245,7 +5313,7 @@ WorkGames.registerGame('brinkhold', {
             if (e.side === 0) toast(`Blueprint dropped (${ROOMS[e.type].name}): ${e.why}.`, 3500);
             break;
           case 'cutOff':
-            if (e.side === 0) toast(`${ROOMS[e.type].name} cut off: nobody can walk to it. Lay a Ladder in the gap in its walkway.`, 4500);
+            if (e.side === 0) cutOffs.push(e);
             break;
           case 'easing':
             if (e.side === 1 && e.on) toast('You are far behind: on Easy the enemy eases off until you catch up.', 4000);
@@ -5258,6 +5326,8 @@ WorkGames.registerGame('brinkhold', {
             break;
         }
       }
+      if (cutOffs.length === 1) toast(`${ROOMS[cutOffs[0].type].name} cut off: nobody can walk to it. Open it to lay ladders across the gap.`, 4500);
+      else if (cutOffs.length > 1) toast(`${cutOffs.length} rooms cut off from the core: a shell broke a walkway. Open one to lay ladders across the gap.`, 4500);
       if (M.ceasefire > 0 && M.ceasefire <= 60 && !warned60) {
         warned60 = true;
         showBanner('One minute of ceasefire left', 'warn');

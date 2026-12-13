@@ -81,7 +81,7 @@ async function body(page, { shot: rawShot }, tap) {
   });
   const cutNow = () => T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, w.id);
   check(!(await cutNow()), 'a condenser at the end of an unbroken walkway must not be cut off');
-  const cutLine = (ls) => ls.find((t) => /cut off/.test(t) && /Ladder/.test(t));
+  const cutLine = (ls) => ls.find((t) => /cut off/.test(t) && /Ladder/i.test(t));
 
   // ---- a shell breaks the walkway floor (through the sim's own damage), well short of the condenser
   const gapC = w.c0 + 1;
@@ -109,7 +109,7 @@ async function body(page, { shot: rawShot }, tap) {
   // The panel of the condenser.
   await clickCell(page, T, w.end, w.r, tap);
   const st = await stateText(page);
-  check(/Cut off/.test(st) && /Ladder/.test(st) && /walkway/.test(st), `the condenser panel should say it is cut off and to lay a Ladder: ${st}`);
+  check(/Cut off/.test(st) && /ladders/.test(st) && /walkway/.test(st), `the condenser panel should say it is cut off and to lay a Ladder: ${st}`);
   check(!/No crew at it yet/.test(st), 'a cut-off room must not say "No crew at it yet"');
   check((await page.locator('.bh-ctx .bh-state').getAttribute('data-lvl')) === 'bad', 'the cut-off state is a bad one');
   await shot('cut-panel');
@@ -164,7 +164,114 @@ async function body(page, { shot: rawShot }, tap) {
 
   // ---- the toast when it happened
   const toasts = await page.locator('.kit-toast').allInnerTexts();
-  check(toasts.some((t) => /Mist Condenser cut off/.test(t) && /Ladder/.test(t)), `a cut-off toast should have shown: ${JSON.stringify(toasts)}`);
+  check(toasts.some((t) => /Mist Condenser cut off/.test(t) && /lay ladders/.test(t)), `a cut-off toast should have shown: ${JSON.stringify(toasts)}`);
+
+  // ---- the "Lay ladders" button on a cut-off room's panel
+  const ladderPlans = () => T(() => window.__brinkhold.M.sides[0].plans.filter((p) => p.type === 'ladder').map((p) => ({ i: p.r * 30 + p.c, bridge: p.bridge })));
+  const bridgeBtn = page.locator('.bh-ctx .bh-bridge button');
+  const clearToasts = () => T(() => document.querySelectorAll('.kit-toast').forEach((e) => e.remove()));
+  // The ladder comes out again: the condenser is cut off again, and the panel offers to lay it.
+  await T(
+    ([c, r]) => {
+      const { B, M } = window.__brinkhold;
+      B.setFix(M.sides[0], B.idx(c, r), 0);
+      window.__brinkhold.fast(1);
+    },
+    [gapC, w.r],
+  );
+  check(await cutNow(), 'with its ladder gone the condenser should be cut off again');
+  await clickCell(page, T, w.end, w.r, tap);
+  const want = await T((id) => {
+    const { B, M } = window.__brinkhold;
+    return B.bridgeCells(M.sides[0], M.sides[0].byId.get(id));
+  }, w.id);
+  check(want && want.length >= 1, `the sim should know a way across: ${JSON.stringify(want)}`);
+  const lab = await bridgeBtn.innerText();
+  const alloy = await T(() => window.__brinkhold.B.FIX.ladder.cost.alloy);
+  check(lab === `Lay ${want.length} ${want.length === 1 ? 'ladder' : 'ladders'} to reach it (${want.length * alloy} alloy)`, `the button should show the count and cost from bridgeCells (${want.length}): "${lab}"`);
+  check(!(await bridgeBtn.isDisabled()), 'the button should be enabled');
+  await shot('bridge-button');
+  if (!tap) {
+    await bridgeBtn.hover();
+    await sleep(200);
+    await rawShot('bridge-hover'); // the cells it would lay are lit on the canvas
+  }
+  await clearToasts();
+  await bridgeBtn.click();
+  await sleep(150);
+  let plans = await ladderPlans();
+  check(plans.length === want.length && want.every((i) => plans.some((p) => p.i === i && p.bridge === true)), `ladder plans with bridge: true should sit at exactly ${JSON.stringify(want)}: ${JSON.stringify(plans)}`);
+  let tx = await page.locator('.kit-toast').allInnerTexts();
+  check(tx.some((t) => new RegExp(`^${want.length} ${want.length === 1 ? 'ladder' : 'ladders'} laid to reach the Mist Condenser`).test(t) && /first/.test(t)), `a toast should say the ladders were laid: ${JSON.stringify(tx)}`);
+  check(/planned/.test(await bridgeBtn.innerText()) && (await bridgeBtn.isDisabled()), `with the ladders planned the button should say so and be disabled: "${await bridgeBtn.innerText()}"`);
+  // The builders go there and the condenser rejoins.
+  await T(() => {
+    const F = window.__brinkhold.M.sides[0];
+    F.byId.get(F.coreId).inv.alloy = 300;
+  });
+  let rejoined = false;
+  for (let k = 0; k < 60 && !rejoined; k++) {
+    await T(() => window.__brinkhold.fast(2));
+    rejoined = !(await cutNow());
+  }
+  check(rejoined, 'the laid ladders should be built and the condenser rejoin the core');
+  check((await ladderPlans()).length === 0, 'the ladder plans should be done');
+  await sleep(100);
+  check(!(await page.locator('.bh-ctx .bh-bridge').isVisible()), 'the button should go once the room is reachable');
+
+  // Two rooms cut by one shell: a second walkway out to the left, both floors broken in one step.
+  const left = await T(() => {
+    const { B, M } = window.__brinkhold;
+    const F = M.sides[0];
+    const core = F.byId.get(F.coreId);
+    const r = core.r + core.h - 1;
+    const end = core.c - 4;
+    for (let c = end; c < core.c; c++) F.kind[B.idx(c, r)] = B.OPEN;
+    const room = B.addRoom(F, 'condenser', end, r);
+    F.structDirty = F.walkDirty = true;
+    // a second room further out along the same walkway
+    const far = end - 5;
+    for (let c = far; c < end; c++) F.kind[B.idx(c, r)] = B.OPEN;
+    const second = B.addRoom(F, 'condenser', far, r);
+    F.structDirty = F.walkDirty = true;
+    return { r, end, id: room.id, far, second: second.id };
+  });
+  await T(() => window.__brinkhold.fast(1));
+  check(!(await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.id)), 'the left condenser should be reachable at first');
+  check(!(await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.second)), 'the far left condenser should be reachable at first');
+  await clearToasts();
+  await T(
+    ([c, r]) => {
+      const { B, M } = window.__brinkhold;
+      const F = M.sides[0];
+      for (let k = 0; k < 40 && F.kind[B.idx(c, r + 1)] !== B.OPEN; k++) B.damageCell(M, M.sides[1], F, c, r + 1, 200, 1);
+    },
+    [left.end + 1, left.r],
+  );
+  await T(() => window.__brinkhold.fast(1));
+  tx = await page.locator('.kit-toast').allInnerTexts();
+  check((await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.id)) && (await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.second)), 'both left condensers should now be cut off');
+  const multi = tx.filter((t) => /cut off/.test(t));
+  check(multi.length === 1 && /^\d+ rooms cut off from the core/.test(multi[0]) && /lay ladders/.test(multi[0]), `two or more rooms cut off in one step should give one toast saying "rooms cut off": ${JSON.stringify(tx)}`);
+  // A pocket behind rock: no way across within the limit.
+  const lone = await T(
+    ([far, r]) => {
+      const { B, M } = window.__brinkhold;
+      const F = M.sides[0];
+      const c0 = far - 3;
+      for (let c = c0 - 1; c <= c0; c++) F.kind[B.idx(c, r)] = B.OPEN;
+      const room = B.addRoom(F, 'condenser', c0, r);
+      F.structDirty = F.walkDirty = true;
+      window.__brinkhold.fast(1);
+      return { c: c0, id: room.id, cut: room.cut, bc: B.bridgeCells(F, room) };
+    },
+    [left.far, left.r],
+  );
+  check(lone.c > 0 && lone.cut && lone.bc === null, `the pocket should be cut off with no way across: ${JSON.stringify(lone)}`);
+  await clickCell(page, T, lone.c, left.r, tap);
+  check(/No way across within 6 ladders/.test(await bridgeBtn.innerText()) && (await bridgeBtn.isDisabled()), `a room behind rock should say there is no way across: "${await bridgeBtn.innerText()}"`);
+  check(/dig a path yourself/.test(await page.locator('.bh-ctx .bh-bridge').innerText()), 'and say to dig a path');
+  await shot('bridge-none');
 
   // ---- Easy easing off
   await T(() => {
