@@ -2010,7 +2010,8 @@
         if (s.mag) {
           for (const it in s.mag) {
             const want = s.mag[it] - (room.inv[it] || 0) - (room.inc[it] || 0);
-            if (want >= s.ammo[it] && !fedBy(mags, room, it)) requests.push({ room: room.id, item: it, need: Math.ceil(want), prio: M.ceasefire < 90 ? 700 : 430, at });
+            const left = (room.inv[it] || 0) + (room.inc[it] || 0);
+            if (want >= s.ammo[it] && (want >= s.mag[it] / 2 || left < s.ammo[it] * 2) && !fedBy(mags, room, it)) requests.push({ room: room.id, item: it, need: Math.ceil(want), prio: M.ceasefire < 90 ? 700 : 430, at, load: 1 });
           }
         }
         if (s.feed) {
@@ -2166,7 +2167,8 @@
     cr.act = 'idle';
     cr.think = Math.min(cr.think, 0.1);
   }
-  function bestSource(F, f, item, not) {
+  const TRIP = 8; // a trip's picking up and putting down, in cells of walking
+  function bestSource(F, f, item, not, load = 0, at = -1) {
     let best = null;
     for (const room of F.tasks.sources) {
       if (room.id === not || !offered(room, item)) continue;
@@ -2175,6 +2177,12 @@
       if (avail < 1) continue;
       const st = nearest(f, room.stands);
       if (!st) continue;
+      if (load) {
+        // A gun's refill: the least walking per shell carried, so a full load from the store beats one off the works' shelf.
+        const cost = (st.d + manhattan(st.cell, at) + TRIP) / Math.min(CARRY, load, avail);
+        if (!best || cost < best.cost) best = { room, cell: st.cell, d: st.d, avail, cost };
+        continue;
+      }
       // Draw from the works' shelves before the stores, so the works keep running.
       const d = st.d + (ROOMS[room.type].store ? 4 : 0);
       if (!best || d < best.d) best = { room, cell: st.cell, d, avail };
@@ -2365,7 +2373,7 @@
     }
     for (const t of T.requests) {
       if (t.need < 1) continue;
-      const src = bestSource(F, f, t.item, t.room);
+      const src = bestSource(F, f, t.item, t.room, t.load ? t.need : 0, t.at);
       if (!src) continue;
       const dest = t.plan ? planById(F, t.plan) : F.byId.get(t.room);
       const dst = !dest ? [] : t.plan ? planStands(F, dest) : dest.stands || [];
