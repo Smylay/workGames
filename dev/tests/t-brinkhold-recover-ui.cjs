@@ -204,6 +204,21 @@ async function body(page, { shot: rawShot }, tap) {
   let tx = await page.locator('.kit-toast').allInnerTexts();
   check(tx.some((t) => new RegExp(`^${want.length} ${want.length === 1 ? 'ladder' : 'ladders'} laid to reach the Mist Condenser`).test(t) && /first/.test(t)), `a toast should say the ladders were laid: ${JSON.stringify(tx)}`);
   check(/planned/.test(await bridgeBtn.innerText()) && (await bridgeBtn.isDisabled()), `with the ladders planned the button should say so and be disabled: "${await bridgeBtn.innerText()}"`);
+  // Ordinary ladders the player planned in the gap wait their turn: the button offers to put them first.
+  await T(() => {
+    for (const p of window.__brinkhold.M.sides[0].plans) if (p.type === 'ladder') p.bridge = false;
+  });
+  await sleep(600);
+  const slowLab = await bridgeBtn.innerText();
+  check(/^Build the planned ladders? first$/.test(slowLab) && !(await bridgeBtn.isDisabled()), `with ordinary ladders planned in the gap the button should offer to put them first: "${slowLab}"`);
+  await clearToasts();
+  await bridgeBtn.click();
+  await sleep(150);
+  plans = await ladderPlans();
+  check(plans.length === want.length && plans.every((p) => p.bridge === true), `the planned ladders should now go first: ${JSON.stringify(plans)}`);
+  tx = await page.locator('.kit-toast').allInnerTexts();
+  check(tx.some((t) => /go first now/.test(t)), `a toast should say so: ${JSON.stringify(tx)}`);
+  check(/planned/.test(await bridgeBtn.innerText()) && (await bridgeBtn.isDisabled()), `then the button is done: "${await bridgeBtn.innerText()}"`);
   // The builders go there and the condenser rejoins.
   await T(() => {
     const F = window.__brinkhold.M.sides[0];

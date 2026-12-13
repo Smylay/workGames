@@ -4235,13 +4235,21 @@ WorkGames.registerGame('brinkhold', {
       const note = h('p', { class: 'bh-small' });
       const cost = B.FIX.ladder.cost.alloy;
       let cells = null;
+      // Ladders already planned on the way that wait their turn like any other: the button puts them first.
+      const slowPlans = () => (B.bridgeCells(F, room, true) || []).map((i) => F.planAt[i] && B.planById(F, F.planAt[i])).filter((p) => p && p.type === 'ladder' && !p.bridge);
       const lay = btn('', () => {
         const now = B.bridgeCells(F, room);
-        if (!now || !now.length) return refreshLive();
+        if (!now) return refreshLive();
         let n = 0;
         for (const i of now) if (B.placePlan(M, F, 'ladder', i % GW, (i / GW) | 0, { first: true, bridge: true }).ok) n++;
+        const slow = slowPlans();
+        for (const p of slow) {
+          p.bridge = true;
+          B.movePlan(F, p, true);
+        }
         bridgeHint = null;
         if (n) toast(`${n} ${n === 1 ? 'ladder' : 'ladders'} laid to reach the ${s.name}: builders go there first.`, 3500);
+        else if (slow.length) toast(`The planned ${slow.length === 1 ? 'ladder' : 'ladders'} to the ${s.name} go first now.`, 3500);
         refreshLive();
       }, { primary: true });
       lay.addEventListener('pointerenter', () => (bridgeHint = cells), { signal });
@@ -4262,15 +4270,16 @@ WorkGames.registerGame('brinkhold', {
           label = `No way across within ${B.BRIDGE_MAX} ladders`;
           msg = 'Lay ladders or dig a path yourself.';
         } else if (!cells.length) {
-          label = 'Ladders to reach it are planned';
-          msg = '';
+          const slow = slowPlans().length;
+          label = slow ? `Build the planned ${slow === 1 ? 'ladder' : 'ladders'} first` : 'Ladders to reach it are planned';
+          msg = slow ? 'They wait their turn now: this puts them ahead of mending the core.' : '';
         } else {
           label = `Lay ${cells.length} ${cells.length === 1 ? 'ladder' : 'ladders'} to reach it (${cells.length * cost} alloy)`;
           msg = 'Builders supply and build them before mending the core.';
         }
         if (lay.textContent !== label) lay.textContent = label;
         lay.title = msg ? `${label}. ${msg}` : label;
-        lay.disabled = !cells || !cells.length;
+        lay.disabled = !cells || (!cells.length && !slowPlans().length);
         if (note.textContent !== msg) note.textContent = msg;
         note.hidden = !msg;
         wrap.dataset.bridge = cells === null ? 'none' : cells.length ? 'lay' : 'planned';
