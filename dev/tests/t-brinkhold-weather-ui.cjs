@@ -501,6 +501,41 @@ async function suite(page, shot, phone) {
     const ch = await until(spot(SP.chasm), (s) => s && looks[kind](s), `${kind}: the chasm should be under the weather`);
     const far = await until(spot(SP.far), (s) => s && looks[kind](s), `${kind}: rock far from your hold should be under the weather`);
     if (kind === 'fog') {
+      // mark the far rock to dig, then plan a Bunkhouse out there: the weather lifts off both, so you can see what you have planned
+      await T((p) => {
+        const W = window.__brinkhold;
+        W.B.setMark(W.M.sides[0], p.c, p.r, true);
+      }, SP.far);
+      await until(spot(SP.far), (s) => s && !looks.fog(s), 'fog: a cell you mark to dig should come out from under the weather');
+      await T((p) => {
+        const W = window.__brinkhold;
+        W.B.setMark(W.M.sides[0], p.c, p.r, false);
+      }, SP.far);
+      await until(spot(SP.far), (s) => s && looks.fog(s), 'fog: unmarked, it goes back under');
+      const bp = await T((p) => {
+        const W = window.__brinkhold;
+        const B = W.B;
+        const F = W.M.sides[0];
+        for (let d = 0; d < 4; d++) {
+          for (const [dc, dr] of [[0, 0], [-d, 0], [d, 0], [0, d], [0, -d], [-d, d], [d, d]]) {
+            const r = B.placePlan(W.M, F, 'quarters', p.c + dc, p.r + dr);
+            if (r.ok) {
+              const pl = F.plans[F.plans.length - 1];
+              const rc = { x: B.cellX(F, pl.c) + B.ROOMS.quarters.w * B.C / 2, y: (pl.r + B.ROOMS.quarters.h / 2) * B.C };
+              return { id: pl.id, ...rc };
+            }
+          }
+        }
+        return null;
+      }, SP.far);
+      check(bp, 'fog: setup: a Bunkhouse blueprint should fit out in the rock');
+      await until(spot(bp), (s) => s && !looks.fog(s), 'fog: a blueprint should come out from under the weather');
+      await T((id) => {
+        const W = window.__brinkhold;
+        const F = W.M.sides[0];
+        const pl = F.plans.find((q) => q.id === id);
+        if (pl) W.B.cancelPlan(F, pl);
+      }, bp.id);
       // dig the far rock out: the weather lifts off it as your hold grows
       await T((p) => {
         const W = window.__brinkhold;

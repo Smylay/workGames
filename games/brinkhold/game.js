@@ -2626,6 +2626,7 @@ WorkGames.registerGame('brinkhold', {
     const WX_X0 = WORLD_W - GW * C - 12; // where their hold begins, with a little air in front of the cliff face
     let wxLayer = null; // the weather is drawn here at the canvas's size, your hold cut out of it, then laid over the canvas
     let wxL = null;
+    let wxEdge = null; // the glimpse's soft edge in front of their cliff, a gradient of wxL's (world coordinates, so it is made once)
     let wxMask = null; // where the weather lifts off your hold: your dug cells and rooms, feathered about a cell into the rock
     let wxMaskKey = '';
     let wxDisc = null;
@@ -3823,11 +3824,14 @@ WorkGames.registerGame('brinkhold', {
     }
     const WX_MASK_K = 0.25; // mask pixels per world pixel: it is only ever a soft edge
     /**
-     * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell and every room below
-     * the lip, fading out about a cell into the rock around them, like a fog of war. Remade only when the hold changes.
+     * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell, every room below the
+     * lip, and every cell you have marked to dig or planned to build on, fading out about a cell into the rock around them, like
+     * a fog of war. Remade only when the hold, the marks or the blueprints change (marking does not bump F.ver).
      */
     function wxClearMask(F) {
-      const key = `${F.ver}:${F.rooms.length}`;
+      let mk = 0;
+      for (const i of F.marks || []) mk += i + 1; // F.marks is rebuilt every frame: its sum tells one set of marks from another
+      const key = `${F.ver}:${F.rooms.length}:${F.plans.length}:${(F.marks || []).length}:${mk}`;
       if (wxMask && wxMaskKey === key) return wxMask;
       if (!wxMask) wxMask = document.createElement('canvas');
       wxMask.width = Math.ceil(GW * C * WX_MASK_K);
@@ -3844,6 +3848,8 @@ WorkGames.registerGame('brinkhold', {
       for (const room of F.rooms) {
         for (let r = Math.max(SKY, room.r); r < room.r + room.h; r++) for (let c = room.c; c < room.c + room.w; c++) cells.push(c, r);
       }
+      for (const i of F.marks || []) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
+      for (const p of F.plans) for (const i of p.cells) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
       const disc = wxDiscSprite();
       const R = C * 1.5; // the soft edge reaches about a cell past the hole
       for (let n = 0; n < cells.length; n += 2) t.drawImage(disc, (cells[n] + 0.5) * C - R, (cells[n + 1] + 0.5) * C - R, R * 2, R * 2);
@@ -3894,6 +3900,7 @@ WorkGames.registerGame('brinkhold', {
         wxLayer.width = cv.width;
         wxLayer.height = cv.height;
         wxL = null;
+        wxEdge = null;
       }
       const L = wxL || (wxL = wxLayer.getContext('2d'));
       const kind = wxKind;
@@ -3955,11 +3962,13 @@ WorkGames.registerGame('brinkhold', {
       const see = wxGlimpse(kind, now);
       if (see > 0 && x1 > WX_X0 - 160) {
         // over their hold, fading in across the chasm in front of it
-        const edge = L.createLinearGradient(WX_X0 - 160, 0, WX_X0, 0);
-        edge.addColorStop(0, 'rgba(0,0,0,0)');
-        edge.addColorStop(1, 'rgba(0,0,0,1)');
+        if (!wxEdge) {
+          wxEdge = L.createLinearGradient(WX_X0 - 160, 0, WX_X0, 0);
+          wxEdge.addColorStop(0, 'rgba(0,0,0,0)');
+          wxEdge.addColorStop(1, 'rgba(0,0,0,1)');
+        }
         L.globalAlpha = see;
-        L.fillStyle = edge;
+        L.fillStyle = wxEdge;
         L.fillRect(WX_X0 - 160, y0, x1 - WX_X0 + 160, sh);
       }
       // The light touch inside your hold: fog creeping down the tops of your shafts, the gale's dust blowing in under the lip.
