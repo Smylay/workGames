@@ -1716,8 +1716,8 @@
           const there = F.fix[j] === LADDER || F.rope[j] > 0 || ladderPlanned(j);
           if (F.node[j] && (hasLadder || there)) tries.push([j, 0, -1]);
           else {
-            const add = ladder(j);
-            if (add >= 0 && (hasLadder || add >= 0)) tries.push([j, add, j]);
+            const add = ladder(j); // a ladder laid in j makes the climb, whatever stands in i
+            if (add >= 0) tries.push([j, add, j]);
           }
         }
         for (const [j, add, at] of tries) {

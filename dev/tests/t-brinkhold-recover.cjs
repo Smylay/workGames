@@ -284,6 +284,18 @@ const placeAnywhere = (F, type, near) => {
     const lost = cutRoom(shaft, S, sc, null, false, true);
     const cutN = S.rooms.filter((r) => r.cut).length;
     check(sc.cut && cutN >= 4, `shooting ${lost.length} shaft ladder(s) away should cut most of the hold off: ${cutN} rooms`);
+    // Exactly the ladders bridgeCells gives are enough: a climb needs a ladder at one end.
+    {
+      const L = clone(shaft);
+      const LF = L.sides[1];
+      LF.ai = null;
+      stepFor(L, 0.6);
+      const br = B.bridgeCells(LF, LF.byId.get(cond.id));
+      check(Array.isArray(br) && br.length >= 1, `bridgeCells should find the shaft: ${JSON.stringify(br)}`);
+      for (const i of br) B.setFix(LF, i, B.LADDER);
+      stepFor(L, 0.6);
+      check(!LF.byId.get(cond.id).cut, `a ladder in each cell bridgeCells gives for the shaft (${br}) should join the condenser up`);
+    }
     S.ai.t = 0;
     let t = 0;
     for (; t < 300 && S.rooms.some((r) => r.cut); t += 1) stepFor(shaft, 1);
