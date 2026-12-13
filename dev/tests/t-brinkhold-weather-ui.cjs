@@ -159,6 +159,7 @@ const SAMPLE = ([wx, wy, half]) => {
 
 /**
  * Where to look (world points): rock beside your dug cells (near), about 1.5, 3.5 and at least 7.5 cells from any dug cell or room (fade1, mid, far),
+ * each at least two cells from any of your veins (whose soft glow spreads into the rock beside them),
  * a vein of yours and one of theirs far from any hold (vein, foeVein), the plain chasm beside their cliff (foeRef),
  * the chasm, your clifftop over the core (top), your Flak Point on the clifftop, and their lamp nearest their core.
  */
@@ -189,14 +190,26 @@ const SPOTS = (flakId) => {
           dist = Math.min(dist, Math.hypot(Math.max(Math.abs(dc) - 0.5, 0), Math.max(Math.abs(dr) - 0.5, 0)));
         }
       }
-      rock.push({ c, r, dist, vein: F.vein[r * GW + c], d: Math.hypot(c - cc, r - cr) });
+      // a vein's glow through the weather is soft, so it spreads about a cell into the rock round it: the fade is sampled clear of that
+      let byVein = false;
+      for (let dr = -2; dr <= 2 && !byVein; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const cc2 = c + dc;
+          const rr2 = r + dr;
+          if (cc2 >= 0 && cc2 < GW && rr2 >= B.SKY && rr2 < B.GH && F.kind[rr2 * GW + cc2] === B.STONE && F.vein[rr2 * GW + cc2]) {
+            byVein = true;
+            break;
+          }
+        }
+      }
+      rock.push({ c, r, dist, vein: F.vein[r * GW + c], byVein, d: Math.hypot(c - cc, r - cr) });
     }
   }
   const pick = (ok) => rock.filter(ok).sort((a, b) => a.d - b.d)[0] || null;
-  const near = pick((o) => o.dist < 0.6 && !o.vein);
-  const fade1 = pick((o) => Math.abs(o.dist - 1.5) < 0.3 && !o.vein);
-  const mid = pick((o) => Math.abs(o.dist - 3.5) < 0.3 && !o.vein);
-  const far = pick((o) => o.dist >= 7.5 && !o.vein);
+  const near = pick((o) => o.dist < 0.6 && !o.byVein);
+  const fade1 = pick((o) => Math.abs(o.dist - 1.5) < 0.3 && !o.byVein);
+  const mid = pick((o) => Math.abs(o.dist - 3.5) < 0.3 && !o.byVein);
+  const far = pick((o) => o.dist >= 7.5 && !o.byVein);
   const vein = pick((o) => o.dist >= 7.5 && o.vein);
   // their rock well away from their dug cells and rooms: nothing of it may show through the weather
   const dug1 = (c, r) => c >= 0 && c < GW && r >= B.SKY && r < B.GH && (F1.kind[r * GW + c] === B.OPEN || F1.kind[r * GW + c] === B.RUBBLE || F1.roomAt[r * GW + c] > 0);
@@ -686,8 +699,7 @@ async function suite(page, shot, phone) {
     const vBaseGap = cdist(baseOf.vein, VEIL[kind]);
     const vGap = cdist(vS, VEIL[kind]);
     check(vGap > Math.max(14, vBaseGap * 0.5), `${kind}: your vein far from your hold should show through (${vGap.toFixed(0)} from the weather's colour; ${vBaseGap.toFixed(0)} with no weather; ${JSON.stringify(vS)})`);
-    // (a gust's streak may cross the sample, so look until a moment it does not)
-    // (with the clouds off the weather is its plain colour, so even a few per cent of their real rock or vein showing is measurable;
+    // (with the clouds off, and the gale's streaks with them, the weather is its plain colour, so even a few per cent of their real rock or vein showing is measurable;
     // an ion storm's flash is the one thing that lets it, and its bolts always colour the dust, so it gets a looser bound)
     await until(spot(SP.foeVein), (s) => s && cdist(s, VEIL[kind]) < (kind === 'ion' ? 9 : 5) && s.sd < (kind === 'ion' ? 9 : 3), `${kind}: their veins must stay hidden`);
     await until(spot(SP.foeRock), (s) => s && cdist(s, VEIL[kind]) < (kind === 'ion' ? 9 : 2.5) && s.sd < (kind === 'ion' ? 9 : 3), `${kind}: their rock must stay hidden, with none of it showing through`);

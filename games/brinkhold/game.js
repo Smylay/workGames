@@ -2646,7 +2646,7 @@ WorkGames.registerGame('brinkhold', {
     const wxClouds = {}; // per kind: the light and dark cloud canvases
     const wxPuffs = {}; // per kind: a soft tinted puff
     let wxStreak = null;
-    let wxNoClouds = false; // ?debug: a test can switch the clouds and wisps off to measure the fade against the plain weather colour
+    let wxNoClouds = false; // ?debug: a test can switch the clouds, wisps and gale streaks off to measure against the plain weather colour
     let wxDisc = null;
     let wxTopMask = null; // your clifftop, feathered at its ends and above and below: where the weather thins
     let wxClock = null; // ?debug: a fixed time for the weather's animation, so a test can catch a lightning flash
@@ -4158,7 +4158,7 @@ WorkGames.registerGame('brinkhold', {
         tile(cl.dark, now * wc.v * 0.6 + 900, 700 + now * 3);
         L.globalAlpha = 1;
       }
-      if (kind === 'gale') {
+      if (kind === 'gale' && !wxNoClouds) {
         const st = wxStreakSprite();
         L.globalAlpha = 0.3;
         for (let i = 0; i < 30; i++) {
