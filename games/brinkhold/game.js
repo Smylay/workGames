@@ -3825,13 +3825,13 @@ WorkGames.registerGame('brinkhold', {
     const WX_MASK_K = 0.25; // mask pixels per world pixel: it is only ever a soft edge
     /**
      * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell, every room below the
-     * lip, and every cell you have marked to dig or planned to build on, fading out about a cell into the rock around them, like
-     * a fog of war. Remade only when the hold, the marks or the blueprints change (marking does not bump F.ver).
+     * lip, and every cell marked to dig (a blueprint in rock marks its cells), fading out about a cell into the rock around them,
+     * like a fog of war. Remade only when the hold or the marks change (marking does not bump F.ver).
      */
     function wxClearMask(F) {
       let mk = 0;
       for (const i of F.marks || []) mk += i + 1; // F.marks is rebuilt every frame: its sum tells one set of marks from another
-      const key = `${F.ver}:${F.rooms.length}:${F.plans.length}:${(F.marks || []).length}:${mk}`;
+      const key = `${F.ver}:${F.rooms.length}:${(F.marks || []).length}:${mk}`;
       if (wxMask && wxMaskKey === key) return wxMask;
       if (!wxMask) wxMask = document.createElement('canvas');
       wxMask.width = Math.ceil(GW * C * WX_MASK_K);
@@ -3849,7 +3849,6 @@ WorkGames.registerGame('brinkhold', {
         for (let r = Math.max(SKY, room.r); r < room.r + room.h; r++) for (let c = room.c; c < room.c + room.w; c++) cells.push(c, r);
       }
       for (const i of F.marks || []) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
-      for (const p of F.plans) for (const i of p.cells) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
       const disc = wxDiscSprite();
       const R = C * 1.5; // the soft edge reaches about a cell past the hole
       for (let n = 0; n < cells.length; n += 2) t.drawImage(disc, (cells[n] + 0.5) * C - R, (cells[n + 1] + 0.5) * C - R, R * 2, R * 2);
