@@ -307,8 +307,21 @@ async function suite(page, shot, phone) {
     const p = await T(() => window.__brinkhold.M.wreck.find((q) => q.id === 9101));
     return p && T(SAMPLE, [p.x, p.y, 12]);
   };
+  await T(() => {
+    // a moment between lightning flashes, which would light the spot up whatever is drawn there
+    const W = window.__brinkhold;
+    let t = 100;
+    while (W.wxFlash(t) > 0) t += 0.01;
+    W.wxClock = t;
+  });
   await T(POD, [chasm0.x - 120, chasm0.y]);
-  await until(podSeen, (s) => s && (cdist(s, VEIL[open.open]) > 30 || s.sd > 12), `a rare pod should show above the ${open.open} in the opening`);
+  await sleep(200);
+  // a pod in plain view reads a spread of 40 to 80; under the weather, under 3
+  const podS = await podSeen();
+  check(podS && podS.sd > 25 && cdist(podS, VEIL[open.open]) > 60, `a rare pod should show above the ${open.open} in the opening: ${JSON.stringify(podS)}`);
+  await T(() => {
+    window.__brinkhold.wxClock = null;
+  });
   await T(POD, [null]);
   await core(1); // look back at their core
   await shot(`${tag}opening`);
