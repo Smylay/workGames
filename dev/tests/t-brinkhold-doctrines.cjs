@@ -605,11 +605,11 @@ const built = (r) => {
   // [seed, minute, the column a raider would dig down, where the mesh goes, where a room the same size goes (null: not asked)]. Each is a hold where the choice
   // turns on a different part of the scoring: how far a slot is off the column (either side of it), how deep it is, and that it replaces the ordinary score.
   const table = [
-    [1, 10, 16, '15,16', null], // beside the column
-    [1, 12, 16, '17,16', '12,16'],
+    [1, 11, 16, '17,16', '12,16'], // beside the column (one off), where the plain room goes five columns left
+    [1, 14, 16, '5,10', null], // eleven columns off to the left in a shallow hall, edging out a deeper one five columns right (24 to 24.2)
+    [1, 17, 16, '21,16', '15,19'], // five columns off, level with the column's hall, over a deeper hall nearer
+    [1, 31, 17, '17,19', null], // the deep hall under the column (30.3) over a shallow one well off to the left (33.1); the first of three equal slots in it
     [2, 16, 17, '20,16', '16,19'], // the shallower hall three columns off over the deeper one on the column
-    [3, 25, 16, '21,16', null], // five columns off, level with the column's hall, over a deeper hall nearer
-    [6, 18, 17, '10,13', null], // seven columns off to the left, shallow, over one three columns right and deeper
   ];
   const seeds = [...new Set(table.map((t) => t[0]))];
   const got = {};

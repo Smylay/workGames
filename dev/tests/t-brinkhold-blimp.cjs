@@ -333,8 +333,8 @@ function armed(M, F, n) {
   check(raids(0, 2) === 0, 'the AI should not raid a hold with two flak guns');
 }
 // ---- a raided AI with no Barracks builds one, ahead of the rest of its growth
-// Not every seed: with under two guns each of the AI's five wishes a think is a different gun, and while a dig on the cliff face
-// is pending none of them has a slot, so the Barracks never gets a turn (seed 3 before the cut-off-room changes, seed 2 after).
+// Not every seed: on seed 2 the Barracks (its second wish, after a howitzer) has no slot, and the digs already under way do not
+// open one within six minutes. Seed 3 failed this check before the cut-off-room changes.
 for (const seed of [1, 4]) {
   const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], ceasefire: 0 });
   run(M, 25 * 60);
@@ -363,7 +363,8 @@ for (const seed of [1, 4]) {
 }
 // The guns leave the floor in the stores. (This was a replay of seed 1, where side 1 was raided at 39 minutes with no Barracks
 // and its guns spent every shell before one was built, so it drilled nobody and lost its crew and then its core. Since the AI
-// rejoins cut-off rooms that match goes another way: side 1 has soldiers before 39 minutes. So the floor is checked directly.)
+// rejoins cut-off rooms that match goes another way: side 0 never raids by 52 minutes, and side 1 has its first soldier at 34.
+// So the floor is checked directly, and the raid below is dropped in by hand.)
 {
   const feed = (floor) => {
     const M = B.createMatch({ seed: 5, diff: 'normal', ai: [], ceasefire: 0 });
@@ -416,5 +417,34 @@ for (const seed of [1, 4]) {
   check(!free.cut && free.got === B.ROOMS.autocannon.mag.shells, `setup: with no floor the haulers should fill the gun (${JSON.stringify(free)})`);
   const kept = feed(16);
   check(kept.low >= 16 && kept.got === 4, `with a floor of 16 the guns should take only the 4 shells above it (${JSON.stringify(kept)})`);
+}
+// A raid dropped on seed 1's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
+// and the hold keeps its crew.
+{
+  const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1] });
+  // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
+  while (!M.over && M.time < 39 * 60) {
+    B.step(M, 0.05);
+    M.events.length = 0;
+  }
+  const F = M.sides[1];
+  const site = B.raidSite(F);
+  check(site && B.soldierCount(F) >= 1, `setup: seed 1's side 1 should have a way in from the top and a soldier at 39 minutes (${site && site.c}, ${B.soldierCount(F)})`);
+  for (let k = 0; k < 4; k++) {
+    const rd = B.spawnRaider(M, F, 0, idx(site.c, SKY - 1));
+    rd.mode = 'dig';
+    rd.col = site.c;
+  }
+  F.stats.raided++;
+  const crew0 = F.crew.length;
+  let left = 0;
+  while (!M.over && M.time < 52 * 60) {
+    B.step(M, 0.05);
+    M.events.length = 0;
+    left = F.raid.length;
+  }
+  check(!M.over, 'the raided hold should still stand at 52 minutes');
+  check(left === 0, `its soldiers should have cleared the raiders (${left} left)`);
+  check(F.crew.length >= crew0 - 4, `and it should have kept its crew (${crew0} before, ${F.crew.length} after)`);
 }
 console.log('[brinkhold-blimp] ok');
