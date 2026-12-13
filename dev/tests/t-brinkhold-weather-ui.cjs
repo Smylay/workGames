@@ -74,6 +74,13 @@ const RETICLE = ([wx, wy, half]) => {
   return c;
 };
 
+/** Put a rare crystal pod at world point (x, y), held still, or take it away (x null). */
+const POD = ([x, y]) => {
+  const W = window.__brinkhold;
+  W.M.wreck = W.M.wreck.filter((q) => q.id !== 9101);
+  if (x != null) W.M.wreck.push({ id: 9101, side: 0, kind: 'crystal', rare: true, x, y, vy: 0, drift: 0, phase: 0, loot: { crystal: 6 }, snag: 0, by: -1, age: 0 });
+};
+
 /** Mean colour and brightness spread of a square around world point (x, y), read from the canvas itself. */
 const SAMPLE = ([wx, wy, half]) => {
   const W = window.__brinkhold;
@@ -295,6 +302,14 @@ async function suite(page, shot, phone) {
   });
   await sleep(250);
   await until(() => T(SAMPLE, [chasm0.x, chasm0.y, 14]), (s) => s && LOOKS[open.open](s), `the chasm should be under the ${open.open} in the opening`);
+  // a rare pod rising in the chasm shows above the opening's weather: the grapples can still go for it, and a toast says it is there
+  const podSeen = async () => {
+    const p = await T(() => window.__brinkhold.M.wreck.find((q) => q.id === 9101));
+    return p && T(SAMPLE, [p.x, p.y, 12]);
+  };
+  await T(POD, [chasm0.x - 120, chasm0.y]);
+  await until(podSeen, (s) => s && (cdist(s, VEIL[open.open]) > 30 || s.sd > 12), `a rare pod should show above the ${open.open} in the opening`);
+  await T(POD, [null]);
   await core(1); // look back at their core
   await shot(`${tag}opening`);
   // Take the ceasefire away: the veil fades out over about two seconds and their hold shows.
@@ -500,6 +515,11 @@ async function suite(page, shot, phone) {
     // the whole world is under it but your hold: the chasm and rock far from your hold in its colour, rock beside your dug cells only partly
     const ch = await until(spot(SP.chasm), (s) => s && looks[kind](s), `${kind}: the chasm should be under the weather`);
     const far = await until(spot(SP.far), (s) => s && looks[kind](s), `${kind}: rock far from your hold should be under the weather`);
+    // in a lull the grapples are reeled in, and wreckage is under the weather with the rest
+    await T(([x, y]) => window.__brinkhold.look(x, y, 1.2), [SP.chasm.x, SP.chasm.y]);
+    await T(POD, [SP.chasm.x - 120, SP.chasm.y]);
+    await until(podSeen, (s) => s && looks[kind](s) && s.sd < 10, `${kind}: wreckage should be under the weather in a lull`);
+    await T(POD, [null]);
     if (kind === 'fog') {
       // mark the far rock to dig, then plan a Bunkhouse out there: the weather lifts off both, so you can see what you have planned
       await T((p) => {

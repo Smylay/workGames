@@ -4042,12 +4042,16 @@ WorkGames.registerGame('brinkhold', {
       cull = v;
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
-      drawWreck();
+      // Wreckage rides above the weather while the grapples can still go for it (the opening ceasefire, a lull's warning): a pod
+      // the player is told about must be seen. In a lull the grapples are reeled in, and it stays under the weather with the rest.
+      const wreckOver = !!(wxKind && M.wx && !B.lullOn(M));
+      if (!wreckOver) drawWreck();
       drawBlimps();
       drawShots();
       drawParts();
       updateWx(frameDt);
       if (wxVis > 0.003 && wxKind) drawWeatherVeil(wxNow());
+      if (wreckOver) drawWreck();
       drawFog(true);
       drawDepth(v);
       drawMarkers();
@@ -5633,7 +5637,7 @@ WorkGames.registerGame('brinkhold', {
             if (e.side === 0 && e.ordered) toast('A grapple let go of its piece: the arm has been left without crew or power. Switch it on or crew it to try again.', 4200);
             break;
           case 'wreck':
-            if (e.side === 0 && e.rare && wreckTips < 3) {
+            if (e.side === 0 && e.rare && wreckTips < 3 && !B.lullOn(M)) {
               wreckTips++;
               toast(F.rooms.some((r) => r.type === 'grapple') ? 'Something rare is rising out of the valley. Click it to send a grapple.' : 'Something rare is rising out of the valley. A Grapple Arm could catch it.');
             }
