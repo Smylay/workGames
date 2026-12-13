@@ -3828,6 +3828,7 @@ WorkGames.registerGame('brinkhold', {
       if (room.stun > 0) return { text: `Stopped by a pulse, back in ${Math.ceil(room.stun)} s: no power, no work, no fire`, lvl: 'bad', icon: 'stun' };
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
+      if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it. A shell has probably broken the floor of its walkway. Lay a Ladder in the gap to join it up again.`, lvl: 'bad', icon: 'blocked' };
       if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
@@ -3851,6 +3852,7 @@ WorkGames.registerGame('brinkhold', {
       if (s.drone) {
         const o = room.mend && F.byId.get(room.mend);
         if (o) return { text: `Mending ${ROOMS[o.type].name}: ${fmt1(s.drone.rate * room.eff)} HP a second`, lvl: 'ok' };
+        if (room.mendWhy === 'keep') return { text: `Holding back: repairs leave ${B.REPAIR_KEEP} alloy in the stores for building`, lvl: 'warn' };
         if (room.mendWhy === 'alloy') return { text: 'Short of alloy: the stores cannot pay for repairs', lvl: 'warn' };
         return { text: `Nothing to mend within ${s.drone.range} cells`, lvl: 'ok' };
       }
@@ -3961,6 +3963,26 @@ WorkGames.registerGame('brinkhold', {
       const out = [];
       const n = (t) => F.rooms.filter((r) => r.type === t).length;
       const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
+      // First, so the five-line cut never drops it: the crew cannot reach a source of water or food.
+      const cutSource = F.rooms.find((r) => r.built && r.cut && ROOMS[r.type].out && (ROOMS[r.type].out.water || ROOMS[r.type].out.food));
+      if (cutSource) {
+        const item = ROOMS[cutSource.type].out.water ? 'water' : 'food';
+        out.push({ lvl: 'bad', text: `Your ${ROOMS[cutSource.type].name} is cut off: its ${item} is stranded. Lay a Ladder in the gap in its walkway.` });
+      }
+      // Then thirst and hunger: what the crew can reach: stock in cut-off rooms and output of cut-off rooms do not count, and the crew drink and eat too.
+      const runsDry = (k, hint) => {
+        const stock = F.stock[k] - ((F.stranded && F.stranded[k]) || 0);
+        const net = ((F.prodOk && F.prodOk[k]) || 0) - F.use[k] - F.crew.length * (k === 'water' ? B.THIRST : B.HUNGER);
+        if (net < -0.001 && stock / -net < 240) {
+          const left = stock / -net;
+          return { lvl: left < 90 || stock < 20 ? 'bad' : 'warn', text: `${k === 'water' ? 'Water runs dry' : 'Food runs out'} in ${fmtTime(left)}. ${hint}` };
+        }
+        return null;
+      };
+      const dryW = runsDry('water', 'Build a Mist Condenser on the cliff face.');
+      if (dryW) out.push(dryW);
+      const dryF = runsDry('food', 'Build a Fungus Vat.');
+      if (dryF) out.push(dryF);
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
       if (F.raid.length) out.push({ lvl: 'bad', text: `${F.raid.length} raider${F.raid.length > 1 ? 's' : ''} in your hold${F.soldiers ? `: ${F.soldiers} soldier${F.soldiers > 1 ? 's' : ''} on the way` : ' and no soldiers. Drill some at a Barracks.'}` });
       for (const b of M.blimps) {
@@ -3974,7 +3996,9 @@ WorkGames.registerGame('brinkhold', {
       if (digging) out.push({ lvl: 'info', text: `${digging} of your raider${digging > 1 ? 's are' : ' is'} in their hold. No orders: they dig down and go for crew and the most valuable rooms.` });
       const hurtCrew = F.crew.filter((cr) => cr.hp < B.maxHp(cr) * B.WARD_BELOW).length;
       if (hurtCrew >= 2 && B.unlocked(F, 'sickbay') && !n('sickbay')) out.push({ lvl: 'info', text: `${hurtCrew} crew are badly hurt and mending half a point a second. A Sickbay (Life) mends them ${fmt1((ROOMS.sickbay.ward.rate + 0.5) / 0.5)} times as fast.` });
-      if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed and crew start to leave.' });
+      if (F.starving) out.push({ lvl: 'bad', text: 'Your crew are out of food or water. Everything runs at half speed, and crew lose health and die if water or food does not come.' });
+      if (M.sides[1].easing) out.push({ lvl: 'info', text: `You are far behind, so on Easy the enemy eases off until you catch up: its guns load at half speed and it sends no blimps.` });
+      if (B.repairFree(F) < 1 && F.rooms.some((r) => r.built && r.type !== 'core' && r.hp < ROOMS[r.type].hp * 0.85)) out.push({ lvl: 'info', text: `Repairs are waiting: they leave ${B.REPAIR_KEEP} alloy in the stores for building. The core is always mended.` });
       if (F.power.demand > F.power.supply + 0.01 && F.power.flow < -0.05 && F.power.ratio >= 0.999) {
         out.push({ lvl: 'warn', text: `Running on batteries: ${Math.round(F.power.stored)} left, about ${Math.ceil(F.power.stored / -F.power.flow)} s at this draw. Build more power.` });
       } else if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
@@ -3987,10 +4011,6 @@ WorkGames.registerGame('brinkhold', {
       if (F.marks.some((i) => F.unsafe && F.unsafe[i])) out.push({ lvl: 'warn', text: 'Some marked rock is too wide to dig safely. Add Support Beams: rock ceilings only hold two cells from a beam or wall.' });
       if (!n('foundry')) out.push({ lvl: 'warn', text: 'Build a Foundry (Industry). It turns ore into alloy, and alloy builds everything.' });
       if (!n('mine') && !n('grapple')) out.push({ lvl: 'warn', text: 'No steady ore: build a Mine Shaft in the rock, or a Grapple Arm on the cliff face.' });
-      const water = F.prod.water - F.use.water;
-      if (water < -0.001 && F.stock.water / -water < 240) out.push({ lvl: F.stock.water < 20 ? 'bad' : 'warn', text: `Water runs dry in ${fmtTime(F.stock.water / -water)}. Build a Mist Condenser on the cliff face.` });
-      const food = F.prod.food - F.use.food;
-      if (food < -0.001 && F.stock.food / -food < 240) out.push({ lvl: F.stock.food < 20 ? 'bad' : 'warn', text: `Food runs out in ${fmtTime(F.stock.food / -food)}. Build a Fungus Vat.` });
       const idle = F.rooms.filter((r) => r.build === 0 && r.enabled && !r.staffed && ROOMS[r.type].crew).length;
       if (idle && F.crew.length >= F.beds) out.push({ lvl: 'warn', text: `${idle} room${idle > 1 ? 's have' : ' has'} no crew. Build a Bunkhouse: new crew arrive while there are spare bunks.` });
       if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
@@ -4259,7 +4279,7 @@ WorkGames.registerGame('brinkhold', {
       }
       if (s.drone) parts.push(row('Mending', liveText(() => {
         const o = room.mend && F.byId.get(room.mend);
-        return o ? `${ROOMS[o.type].name} (${Math.round((o.hp / ROOMS[o.type].hp) * 100)}%)` : room.mendWhy === 'alloy' ? 'Short of alloy' : 'Nothing in reach';
+        return o ? `${ROOMS[o.type].name} (${Math.round((o.hp / ROOMS[o.type].hp) * 100)}%)` : room.mendWhy === 'keep' ? 'Holding back' : room.mendWhy === 'alloy' ? 'Short of alloy' : 'Nothing in reach';
       })));
       if (s.ward) parts.push(row('Patients', liveText(() => `${room.sleepers || 0} of ${s.ward.beds} cots`)));
       if (s.yard) parts.push(row('Drill', liveText(() => `${Math.round(B.DRILL_TIME / (1 + (s.yard.rate - 1) * room.eff))} s a recruit (barracks ${B.DRILL_TIME} s)`)));
@@ -5207,7 +5227,7 @@ WorkGames.registerGame('brinkhold', {
             }
             break;
           case 'starving':
-            if (e.side === 0) toast('Your crew are out of food or water. Everything slows, and they will start to leave.', 4000);
+            if (e.side === 0) toast('Your crew are out of food or water. Everything slows, and crew will lose health and die if water or food does not come.', 4000);
             break;
           case 'crewLeft':
             if (e.side === 0) toast('A hungry crew member walked out.');
@@ -5223,6 +5243,12 @@ WorkGames.registerGame('brinkhold', {
             break;
           case 'planFailed':
             if (e.side === 0) toast(`Blueprint dropped (${ROOMS[e.type].name}): ${e.why}.`, 3500);
+            break;
+          case 'cutOff':
+            if (e.side === 0) toast(`${ROOMS[e.type].name} cut off: nobody can walk to it. Lay a Ladder in the gap in its walkway.`, 4500);
+            break;
+          case 'easing':
+            if (e.side === 1 && e.on) toast('You are far behind: on Easy the enemy eases off until you catch up.', 4000);
             break;
           case 'ceasefireOver':
             showBanner('The ceasefire is over', 'war');
