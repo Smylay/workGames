@@ -4993,8 +4993,8 @@
       }
       // A face room waits on its own dig, not behind the halls being stretched inland.
       const face = s.mount === 'face';
-      // Digging costs no alloy: a hold short of power, water or food digs for it however little it holds.
-      if ((face ? ai.exps.some((e) => e.face) : dug) || (alloy < 30 && !NEEDS.has(want))) continue;
+      // Digging costs no alloy: a hold about to run dry digs for its water however little it holds.
+      if ((face ? ai.exps.some((e) => e.face) : dug) || (alloy < 30 && !(ai.thirst && WATER.has(want)))) continue;
       const wantCrystal = (needCrystal(F) && (F.totals.crystal || 0) < 12) || !!s.cost.crystal;
       const cells = aiExpand(M, F, face, wantCrystal);
       if (cells) {
