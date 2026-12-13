@@ -3842,11 +3842,14 @@ WorkGames.registerGame('brinkhold', {
     }
     const WX_MASK_K = 0.25; // pixels per world pixel for the clifftop and silhouette masks: they are only ever soft
     const WX_FPX = 4; // pixels per cell in the fade field
+    const WX_PAD = WX_FADE + 1; // cells of fade field past the left and bottom of the map, so the fade does not stop dead at its edge (the right is the cliff face: a real edge)
     /**
      * Where the weather lifts off your hold, in your hold's frame at WX_FPX pixels per cell, as alpha: 1 over every dug cell, every
      * room below the lip and every cell marked to dig (a blueprint in rock marks its cells), and about a cell around them; then
      * a smooth fall (a smoothstep of the distance to the nearest of those cells, so no rings or diamonds) to nothing WX_FADE cells
-     * out. Remade only when the hold or the marks change (marking does not bump F.ver).
+     * out. The field runs WX_PAD cells past the map's left and bottom edges (its pixel 0 is column -WX_PAD), so a hold dug to the
+     * map's edge fades on past it instead of ending in a straight line. It stops at the cliff face, where the chasm stays weathered. Remade only when the hold or the marks change (marking does
+     * not bump F.ver).
      */
     function wxClearMask(F) {
       let mk = 0;
@@ -3854,8 +3857,8 @@ WorkGames.registerGame('brinkhold', {
       const key = `${F.ver}:${F.rooms.length}:${(F.marks || []).length}:${mk}`;
       if (wxMask && wxMaskKey === key) return wxMask;
       if (!wxMask) wxMask = document.createElement('canvas');
-      const W = GW * WX_FPX;
-      const H = GH * WX_FPX;
+      const W = (GW + WX_PAD) * WX_FPX;
+      const H = (GH + WX_PAD) * WX_FPX;
       wxMask.width = W;
       wxMask.height = H;
       const clear = new Uint8Array(GW * GH);
@@ -3897,11 +3900,13 @@ WorkGames.registerGame('brinkhold', {
         const cy = (py + 0.5) / WX_FPX;
         const r0 = Math.floor(cy);
         for (let px = 0; px < W; px++) {
-          const cx = (px + 0.5) / WX_FPX;
+          const cx = (px + 0.5) / WX_FPX - WX_PAD;
           const c0 = Math.floor(cx);
-          const i0 = r0 * GW + c0;
+          const inside = c0 >= 0 && r0 < GH;
+          // past the map's edge: weathered, unless the nearest cell on the map is near your hold
+          const i0 = inside ? r0 * GW + c0 : Math.min(GH - 1, r0) * GW + Math.max(0, c0);
           let a = 0;
-          if (clear[i0]) a = 1;
+          if (inside && clear[i0]) a = 1;
           else if (near[i0]) {
             let best = 1e9;
             for (let rr = Math.max(SKY, r0 - reach); rr <= Math.min(GH - 1, r0 + reach); rr++) {
@@ -3923,19 +3928,19 @@ WorkGames.registerGame('brinkhold', {
       wxWisps = [];
       for (let r = SKY; r < GH; r++) {
         for (let c = 0; c < GW; c++) {
-          const a = d8[((r * WX_FPX + 2) * W + c * WX_FPX + 2) * 4 + 3] / 255;
+          const a = d8[((r * WX_FPX + 2) * W + (c + WX_PAD) * WX_FPX + 2) * 4 + 3] / 255;
           if (a > 0.06 && a < 0.45 && hash(c, r + 4000) < 0.16) cand.push({ x: (c + 0.5) * C, y: (r + 0.5) * C, ph: hash(c, r + 77) * 6.283 });
         }
       }
       for (let n = 0; n < cand.length && wxWisps.length < 18; n++) wxWisps.push(cand[Math.floor((n * cand.length) / Math.min(18, cand.length))]);
       // your own veins, which show through the weather wherever they lie in your rock
       if (!wxVeinMask) wxVeinMask = document.createElement('canvas');
-      wxVeinMask.width = W;
-      wxVeinMask.height = H;
+      wxVeinMask.width = GW * WX_FPX;
+      wxVeinMask.height = GH * WX_FPX;
       const v = wxVeinMask.getContext('2d');
-      if ('filter' in v) v.filter = 'blur(0.7px)'; // soft edges: a vein glows through, not a hard rectangle
+      if ('filter' in v) v.filter = 'blur(1.6px)'; // a vein glows through as a soft patch, not a square hole in the weather
       v.fillStyle = '#fff';
-      for (let r = SKY; r < GH; r++) for (let c = 0; c < GW; c++) if (F.kind[B.idx(c, r)] === STONE && F.vein[B.idx(c, r)]) v.fillRect(c * WX_FPX + 0.25, r * WX_FPX + 0.25, WX_FPX - 0.5, WX_FPX - 0.5);
+      for (let r = SKY; r < GH; r++) for (let c = 0; c < GW; c++) if (F.kind[B.idx(c, r)] === STONE && F.vein[B.idx(c, r)]) v.fillRect(c * WX_FPX, r * WX_FPX, WX_FPX, WX_FPX);
       wxMaskKey = key;
       return wxMask;
     }
@@ -4128,10 +4133,14 @@ WorkGames.registerGame('brinkhold', {
         const wc = WX_CLOUD[kind];
         const tw = 2800;
         const th = 1400;
+        // A repeating pattern, not tiles side by side: tiles drawn edge to edge leave (or, overlapped, double) a line of cloud
+        // where they meet, and that seam showed as a dark line across a gale.
         const tile = (img, ox, oy) => {
-          const sx = x0 - ((((x0 - ox) % tw) + tw) % tw);
-          const sy = y0 - ((((y0 - oy) % th) + th) % th);
-          for (let x = sx; x < x1; x += tw) for (let y = sy; y < y1; y += th) L.drawImage(img, x, y, tw + 1, th + 1);
+          if (!img.wxPat) img.wxPat = L.createPattern(img, 'repeat');
+          const pat = img.wxPat;
+          pat.setTransform(new DOMMatrix().translate(ox, oy).scale(tw / img.width, th / img.height));
+          L.fillStyle = pat;
+          L.fillRect(x0, y0, x1 - x0, y1 - y0);
         };
         L.globalAlpha = wc.aL;
         tile(cl.light, now * wc.v, 140);
@@ -4171,7 +4180,7 @@ WorkGames.registerGame('brinkhold', {
       for (const room of F.rooms) up(room.c, room.r, room.w, room.h);
       for (const p of F.plans) if (ROOMS[p.type]) up(p.c, p.r, ROOMS[p.type].w, ROOMS[p.type].h);
       L.globalAlpha = 1 - WX_INSIDE[kind];
-      L.drawImage(wxClearMask(F), 0, 0, GW * C, GH * C);
+      L.drawImage(wxClearMask(F), -WX_PAD * C, 0, (GW + WX_PAD) * C, (GH + WX_PAD) * C);
       // your own veins show through wherever they lie in your rock
       L.globalAlpha = 0.8;
       L.drawImage(wxVeinMask, 0, 0, GW * C, GH * C);

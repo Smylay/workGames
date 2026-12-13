@@ -83,6 +83,39 @@ const POD = ([x, y]) => {
   if (x != null) W.M.wreck.push({ id: 9101, side: 0, kind: 'crystal', rare: true, x, y, vy: 0, drift: 0, phase: 0, loot: { crystal: 6 }, snag: 0, by: -1, age: 0 });
 };
 
+/**
+ * Straight dark lines across the canvas: rows (and columns) where most of the picture is darker than it is a few pixels either
+ * side. Under the weather nothing of theirs is drawn, so any such line is an artefact (a seam where the cloud texture repeats).
+ */
+const SEAMS = () => {
+  const cv = document.querySelector('.bh-canvas');
+  const sc = window.__wxScratch || (window.__wxScratch = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }));
+  sc.width = cv.width;
+  sc.height = cv.height;
+  const sx = sc.getContext('2d', { willReadFrequently: true });
+  sx.drawImage(cv, 0, 0);
+  const W = cv.width;
+  const H = cv.height;
+  const d = sx.getImageData(0, 0, W, H).data;
+  const L = (x, y) => (d[(y * W + x) * 4] + d[(y * W + x) * 4 + 1] + d[(y * W + x) * 4 + 2]) / 3;
+  const g = Math.max(2, Math.round(W / 427)); // a few pixels at any device pixel ratio
+  const rows = [];
+  const cols = [];
+  for (let y = g; y < H - g; y++) {
+    let n = 0;
+    let m = 0;
+    for (let x = 0; x < W; x += 4, m++) if (L(x, y) < Math.min(L(x, y - g), L(x, y + g)) - 5) n++;
+    if (n > m * 0.4) rows.push(y);
+  }
+  for (let x = g; x < W - g; x++) {
+    let n = 0;
+    let m = 0;
+    for (let y = 0; y < H; y += 4, m++) if (L(x, y) < Math.min(L(x - g, y), L(x + g, y)) - 5) n++;
+    if (n > m * 0.4) cols.push(x);
+  }
+  return { rows, cols };
+};
+
 /** Mean colour and brightness spread of a square around world point (x, y), read from the canvas itself. */
 const SAMPLE = ([wx, wy, half]) => {
   const W = window.__brinkhold;
@@ -733,6 +766,9 @@ async function suite(page, shot, phone) {
       await T(([x, y]) => window.__brinkhold.look(x + 250, y + 120, 0.8), [SP.foe.x, SP.foe.y]); // their hold under it
       await sleep(500);
       await shot(`${kind}-theirs`);
+      // the clouds drift with no seams: a line where their texture repeats would cross the whole of their side
+      const seams = await T(SEAMS);
+      check(!seams.rows.length && !seams.cols.length, `${kind}: the weather over their hold should have no straight seams (${JSON.stringify(seams)})`);
     }
     if (kind === 'eclipse') {
       const a2 = await aimAt();
