@@ -42,6 +42,8 @@ const LOOKS = {
   fog: (s) => s.l > 120 && Math.abs(s.r - s.b) < 40,
 };
 const VEIL = { gale: { r: 74, g: 54, b: 34 }, eclipse: { r: 3, g: 3, b: 7 }, ion: { r: 6, g: 13, b: 40 }, fog: { r: 152, g: 158, b: 164 } };
+// How much of the weather stays inside your own hold (game.js WX_INSIDE): the eclipse keeps the most, so nothing of yours is clear of it
+const INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
 const cdist = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 /** How far a sample has gone from its look with no weather towards the weather's colour: 0 untouched, 1 fully under it. */
 const toward = (s, base, veil) => {
@@ -123,7 +125,8 @@ const SAMPLE = ([wx, wy, half]) => {
 };
 
 /**
- * Where to look (world points): rock beside your dug cells (near), rock at least four cells from any dug cell or room (far),
+ * Where to look (world points): rock beside your dug cells (near), about 1.5, 3.5 and at least 7.5 cells from any dug cell or room (fade1, mid, far),
+ * a vein of yours and one of theirs far from any hold (vein, foeVein), the plain chasm beside their cliff (foeRef),
  * the chasm, your clifftop over the core (top), your Flak Point on the clifftop, and their lamp nearest their core.
  */
 const SPOTS = (flakId) => {
@@ -137,26 +140,35 @@ const SPOTS = (flakId) => {
   const cc = core.c + core.w / 2;
   const cr = core.r + core.h / 2;
   const dug = (c, r) => {
-    if (c < 0 || c >= GW || r < 0 || r >= B.GH) return false;
+    if (c < 0 || c >= GW || r < B.SKY || r >= B.GH) return false; // (the weather's fade counts dug rock, not the sky)
     const i = r * GW + c;
     return F.kind[i] === B.OPEN || F.kind[i] === B.RUBBLE || F.roomAt[i] > 0;
   };
-  let near = null;
-  let far = null;
+  // every rock cell of yours, with how far its middle is from the nearest dug cell or room (in cells, to the edge of that cell)
+  const rock = [];
   for (let r = B.SKY + 1; r < B.GH - 1; r++) {
     for (let c = 0; c < GW; c++) {
       if (F.kind[r * GW + c] !== B.STONE) continue;
-      const d = Math.hypot(c - cc, r - cr);
-      if (dug(c - 1, r) || dug(c + 1, r) || dug(c, r - 1) || dug(c, r + 1)) {
-        if (!near || d < near.d) near = { c, r, d };
-        continue;
+      let dist = 99;
+      for (let dr = -9; dr <= 9; dr++) {
+        for (let dc = -9; dc <= 9; dc++) {
+          if (!dug(c + dc, r + dr)) continue;
+          dist = Math.min(dist, Math.hypot(Math.max(Math.abs(dc) - 0.5, 0), Math.max(Math.abs(dr) - 0.5, 0)));
+        }
       }
-      let any = false;
-      for (let dr = -4; dr <= 4 && !any; dr++) for (let dc = -4; dc <= 4 && !any; dc++) if (dug(c + dc, r + dr)) any = true;
-      if (!any && (!far || d < far.d)) far = { c, r, d };
+      rock.push({ c, r, dist, vein: F.vein[r * GW + c], d: Math.hypot(c - cc, r - cr) });
     }
   }
+  const pick = (ok) => rock.filter(ok).sort((a, b) => a.d - b.d)[0] || null;
+  const near = pick((o) => o.dist < 0.6 && !o.vein);
+  const fade1 = pick((o) => Math.abs(o.dist - 1.5) < 0.3 && !o.vein);
+  const mid = pick((o) => Math.abs(o.dist - 3.5) < 0.3 && !o.vein);
+  const far = pick((o) => o.dist >= 7.5 && !o.vein);
+  const vein = pick((o) => o.dist >= 7.5 && o.vein);
+  let foeVein = null;
+  for (let r = B.SKY + 1; r < B.GH - 1; r++) for (let c = 0; c < GW; c++) if (!foeVein && F1.kind[r * GW + c] === B.STONE && F1.vein[r * GW + c] && r > B.SKY + 8) foeVein = { c, r };
   const pt = (o) => o && { x: B.cellX(F, o.c) + C / 2, y: o.r * C + C / 2, c: o.c, r: o.r };
+  const pt1 = (o) => o && { x: B.cellX(F1, o.c) + C / 2, y: o.r * C + C / 2, c: o.c, r: o.r };
   const rc0 = B.roomRect(F, core);
   const rc1 = B.roomRect(F1, F1.byId.get(F1.coreId));
   let lamp = null;
@@ -168,7 +180,13 @@ const SPOTS = (flakId) => {
   const rf = fl && B.roomRect(F, fl);
   return {
     near: pt(near),
+    fade1: pt(fade1),
+    mid: pt(mid),
     far: pt(far),
+    vein: pt(vein),
+    foeVein: pt1(foeVein),
+    skyRef: { x: rc0.x + rc0.w / 2, y: B.GROUND_Y - 5.6 * C },
+    foeRef: { x: B.WORLD_W - B.GW * C - 400, y: rc1.y + rc1.h / 2 },
     chasm: { x: B.WORLD_W / 2, y: B.GROUND_Y + 8 * C },
     top: { x: rc0.x + rc0.w / 2, y: B.GROUND_Y - 1.6 * C },
     flak: rf && { x: rf.x + rf.w / 2, y: rf.y + rf.h / 2 },
@@ -409,14 +427,14 @@ async function suite(page, shot, phone) {
   const mineB = await until(mine1, (s) => s && s.sd > 8, 'setup: yours should show');
   // the spots the weather is judged at, with no weather
   const SP = await T(SPOTS, rig.flak);
-  check(SP.near && SP.far && SP.flak, `setup: spots to sample: ${JSON.stringify(SP)}`);
+  check(SP.near && SP.fade1 && SP.mid && SP.far && SP.vein && SP.foeVein && SP.flak, `setup: spots to sample: ${JSON.stringify(SP)}`);
   const spot = (p, half = 14) => async () => {
     await T(([x, y]) => window.__brinkhold.look(x, y, 1.2), [p.x, p.y]);
     await sleep(200);
     return T(SAMPLE, [p.x, p.y, half]);
   };
   const baseOf = {};
-  for (const k of ['near', 'far', 'chasm', 'top', 'flak']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
+  for (const k of ['near', 'fade1', 'mid', 'far', 'vein', 'foeVein', 'chasm', 'top', 'flak', 'skyRef', 'foeRef']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
   check(!LOOKS.fog(baseOf.chasm) && cdist(baseOf.chasm, VEIL.gale) > 20, `setup: the chasm is plain with no weather: ${JSON.stringify(baseOf.chasm)}`);
   const miniB = phone ? null : { chasm: await T(MINI, [SP.chasm.x, SP.chasm.y]), mine: await T(MINI, [SP.mine.x, SP.mine.y]) };
 
@@ -531,7 +549,7 @@ async function suite(page, shot, phone) {
     // in a lull the grapples are reeled in, and wreckage is under the weather with the rest
     await T(([x, y]) => window.__brinkhold.look(x, y, 1.2), [SP.chasm.x, SP.chasm.y]);
     await T(POD, [SP.chasm.x - 120, SP.chasm.y]);
-    await until(podSeen, (s) => s && looks[kind](s) && s.sd < 10, `${kind}: wreckage should be under the weather in a lull`);
+    await until(podSeen, (s) => s && looks[kind](s) && s.sd < 14, `${kind}: wreckage should be under the weather in a lull`);
     await T(POD, [null]);
     if (kind === 'fog') {
       // mark the far rock to dig, then plan a Bunkhouse out there: the weather lifts off both, so you can see what you have planned
@@ -594,22 +612,75 @@ async function suite(page, shot, phone) {
       });
       await until(spot(SP.far), (s) => s && looks.fog(s), 'fog: filled in again, it goes back under');
     }
+    // the soft fade: rock beside your hold is clear, about 1.5 cells out nearly clear, 3.5 cells out partly covered, 7.5 and more fully
+    // under the weather (measured against the plain weather colour, with the clouds and wisps off; coverage is how far a sample has gone from its look
+    // with no weather towards that colour)
+    await T(() => {
+      window.__brinkhold.wxNoClouds = true;
+    });
+    const cover = async (k) => {
+      const v = [];
+      for (let n = 0; n < 3; n++) {
+        const s = await until(spot(SP[k]), (q) => !!q, `${kind}: ${k} in view`);
+        v.push(toward(s, baseOf[k], VEIL[kind]));
+        await sleep(150);
+      }
+      return v.sort((p, q) => p - q)[1];
+    };
+    const cNear = await cover('near');
+    const c1 = await cover('fade1');
+    const cMid = await cover('mid');
+    const cFar = await cover('far');
+    const fadeMsg = `near ${cNear.toFixed(2)}, 1.5 cells ${c1.toFixed(2)}, 3.5 cells ${cMid.toFixed(2)}, 7.5+ cells ${cFar.toFixed(2)}`;
+    check(cNear < INSIDE[kind] + 0.2 && c1 < INSIDE[kind] + 0.3, `${kind}: rock beside your hold and 1.5 cells out should be nearly clear (${fadeMsg})`);
+    check(cMid > INSIDE[kind] + 0.25 && cMid < 0.85, `${kind}: rock 3.5 cells out should be partly covered (${fadeMsg})`);
+    check(cFar > 0.88, `${kind}: rock 7.5 cells and more out should be fully under the weather (${fadeMsg})`);
+    check(cNear <= c1 + 0.05 && c1 < cMid - 0.1 && cMid < cFar - 0.1, `${kind}: the fade should only thicken with distance (${fadeMsg})`);
+    // your own veins show through it wherever they are; theirs do not
+    const vS = await until(spot(SP.vein), (s) => !!s, `${kind}: your far vein in view`);
+    const vBaseGap = cdist(baseOf.vein, VEIL[kind]);
+    const vGap = cdist(vS, VEIL[kind]);
+    check(vGap > Math.max(14, vBaseGap * 0.5), `${kind}: your vein far from your hold should show through (${vGap.toFixed(0)} from the weather's colour; ${vBaseGap.toFixed(0)} with no weather; ${JSON.stringify(vS)})`);
+    // (a gust's streak may cross the sample, so look until a moment it does not)
+    await until(spot(SP.foeVein), (s) => s && cdist(s, VEIL[kind]) < 12 && s.sd < 8, `${kind}: their veins must stay hidden`);
     const near = await until(spot(SP.near), (s) => !!s, `${kind}: rock beside your hold in view`);
     const dN = cdist(near, baseOf.near);
     const dF = cdist(far, baseOf.far);
     check(dN < dF * 0.7, `${kind}: rock beside your dug cells should be only partly under it, a soft edge (moved ${dN.toFixed(1)} against ${dF.toFixed(1)} far off)`);
     // your clifftop is thinned, and your Flak Point up there shows through more
     const top = await until(spot(SP.top), (s) => !!s, `${kind}: your clifftop in view`);
-    const fTop = toward(top, baseOf.top, ch);
+    const fTop = toward(top, baseOf.top, VEIL[kind]);
     check(fTop > 0.45 && fTop < 0.9, `${kind}: your clifftop should show faintly (${fTop.toFixed(2)} of the way under it)`);
     const fl = await until(spot(SP.flak), (s) => !!s, `${kind}: your Flak Point in view`);
-    const fFl = toward(fl, baseOf.flak, ch);
+    const fFl = toward(fl, baseOf.flak, VEIL[kind]);
     check(fFl < fTop - 0.15 && fFl > 0.05, `${kind}: your Flak Point on the clifftop should show through (${fFl.toFixed(2)} of the way under it, the clifftop ${fTop.toFixed(2)})`);
+    await T(() => {
+      window.__brinkhold.wxNoClouds = false;
+    });
     // what shows of their hold: dark shapes through a gale; nothing through fog, an eclipse (but their lamps) or an ion storm between flashes
     const foeNow = await core(1);
-    // (their core is blue-green: through the dust it pulls the colour towards blue, which the gale's own orange streaks never do)
-    if (kind === 'gale') await until(foeNow, (s) => s && s.b - s.r > VEIL.gale.b - VEIL.gale.r + 5, 'gale: their hold should show as dark shapes through the dust', 12000); // the gusts come and go over about 8 s
-    else await until(foeNow, (s) => s && s.sd < 8 && looks[kind](s), `${kind}: nothing of their hold should show`);
+    if (kind === 'gale') {
+      // only a dark smudge of their hold: no detail through the dust at any moment (sampled over a couple of seconds as the gusts
+      // go by), and darker than the open chasm beside their cliff, which is where the smudge is
+      for (let n = 0; n < 8; n++) {
+        const g = await until(foeNow, (s) => !!s, 'gale: their core in view');
+        check(g.sd < 6 && g.r > g.b + 10, `gale: their hold should show no detail, only a dark shape (${JSON.stringify(g)})`);
+        await sleep(250);
+      }
+      // (the clouds off, so the dust beside it is the plain colour to compare with)
+      await T(() => {
+        window.__brinkhold.wxNoClouds = true;
+      });
+      await sleep(200);
+      const g = await until(foeNow, (s) => !!s, 'gale: their core in view');
+      const ref = await until(spot(SP.foeRef), (s) => !!s, 'gale: the chasm beside their cliff in view');
+      await core(1);
+      await T(() => {
+        window.__brinkhold.wxNoClouds = false;
+      });
+      check(g.l < ref.l - 10, `gale: their hold should be a darker shape than the dust beside it (${g.l.toFixed(1)} against ${ref.l.toFixed(1)})`);
+      check(g.b - g.r - (ref.b - ref.r) < 26, `gale: their core's colour should not come through (${JSON.stringify(g)} against ${JSON.stringify(ref)})`);
+    } else await until(foeNow, (s) => s && s.sd < 8 && looks[kind](s), `${kind}: nothing of their hold should show`);
     if (kind === 'eclipse' && SP.lamp) await until(spot(SP.lamp, 6), (s) => s && s.sd > 15 && s.l > 20, 'eclipse: their lamps should show as points of light');
     if (kind === 'fog' && SP.lamp) await until(spot(SP.lamp, 6), (s) => s && s.sd < 6 && looks.fog(s), 'fog: not even their lamps show');
     if (kind === 'ion') {
@@ -631,7 +702,7 @@ async function suite(page, shot, phone) {
       check(mm.b > mm.r + 40 && cdist(mm, VEIL[kind]) > 60, `${kind}: your core should show on the minimap (${JSON.stringify(mm)})`);
       const mf = await T(MINI, [SP.foe.x, SP.foe.y]);
       if (kind === 'ion') check(mf.b > mf.r + 40 && cdist(mf, VEIL.ion) > 40, `ion: their core should flash on the minimap (${JSON.stringify(mf)})`);
-      else if (kind === 'gale') check(cdist(mf, VEIL.gale) > 8 && cdist(mf, VEIL.gale) < 120, `gale: their core should show dimly on the minimap (${JSON.stringify(mf)})`);
+      else if (kind === 'gale') check(cdist(mf, VEIL.gale) > 8 && (mf.r + mf.g + mf.b) / 3 < (VEIL.gale.r + VEIL.gale.g + VEIL.gale.b) / 3 - 6 && mf.b < mf.r + 3, `gale: their core should show only as a dark shape on the minimap, not its colour (${JSON.stringify(mf)})`);
       else check(cdist(mf, VEIL[kind]) < 12, `${kind}: their core should not show on the minimap (${JSON.stringify(mf)})`);
     }
     await T(() => {
@@ -644,6 +715,9 @@ async function suite(page, shot, phone) {
       await T(([x, y]) => window.__brinkhold.look(x, y + 120, 0.8), [SP.mine.x, SP.mine.y]); // your own hold under it
       await sleep(500);
       await shot(`${kind}-yours`);
+      await T(([x, y]) => window.__brinkhold.look(x + 250, y + 120, 0.8), [SP.foe.x, SP.foe.y]); // their hold under it
+      await sleep(500);
+      await shot(`${kind}-theirs`);
     }
     if (kind === 'eclipse') {
       const a2 = await aimAt();

@@ -83,7 +83,16 @@ WorkGames.registerGame('brinkhold', {
     const WX_PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed', ion: 'The ion storm has passed', fog: 'The fog has lifted' };
     const WX_EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
     // The weather over the world: [r, g, b, alpha at full cover]. Near opaque, so nothing shows through but what is cleared of it.
-    const WX_VEIL = { gale: [74, 54, 34, 0.97], eclipse: [3, 3, 7, 0.985], ion: [6, 13, 40, 0.97], fog: [152, 158, 164, 0.97] };
+    const WX_VEIL = { gale: [74, 54, 34, 1], eclipse: [3, 3, 7, 1], ion: [6, 13, 40, 1], fog: [152, 158, 164, 1] };
+    // The clouds that drift over the weather: patches a little lighter and a little darker than the kind's colour (the weather stays fully opaque far from your hold; only its colour varies).
+    const WX_CLOUD = {
+      gale: { light: [112, 84, 52], dark: [34, 24, 14], aL: 0.55, aD: 0.55, v: 70 },
+      eclipse: { light: [16, 17, 30], dark: [0, 0, 2], aL: 0.6, aD: 0.5, v: 8 },
+      ion: { light: [20, 40, 100], dark: [2, 6, 20], aL: 0.5, aD: 0.5, v: 26 },
+      fog: { light: [198, 204, 210], dark: [118, 124, 132], aL: 0.55, aD: 0.55, v: 14 },
+    };
+    const WX_CLEAR = 1; // cells around your hold that the weather lifts off completely
+    const WX_FADE = 6; // cells from your hold where it is back at full weather
     // How much of the weather stays inside your own dug-out hold: a light touch, the eclipse darkest (your lamps light it).
     const WX_INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
     const WX_TOP = 0.3; // how much of the weather lifts off your clifftop, so the surface shows faintly
@@ -2626,9 +2635,18 @@ WorkGames.registerGame('brinkhold', {
     const WX_X0 = WORLD_W - GW * C - 12; // where their hold begins, with a little air in front of the cliff face
     let wxLayer = null; // the weather is drawn here at the canvas's size, your hold cut out of it, then laid over the canvas
     let wxL = null;
-    let wxEdge = null; // the glimpse's soft edge in front of their cliff, a gradient of wxL's (world coordinates, so it is made once)
-    let wxMask = null; // where the weather lifts off your hold: your dug cells and rooms, feathered about a cell into the rock
+    let wxEdge = null; // the ion glimpse's soft edge in front of their cliff, a gradient of wxL's (world coordinates, so it is made once)
+    let wxMask = null; // where the weather lifts off your hold: your dug cells and rooms, then a wide smooth fade into the rock
     let wxMaskKey = '';
+    let wxWisps = []; // anchors in the fade band, where soft puffs of weather drift
+    let wxVeinMask = null; // your own ore and crystal veins, which show through the weather
+    let wxSil = null; // their hold's dark shape for a gale: blurred, drawn once per change
+    let wxSilKey = '';
+    let wxNoise = null; // the cloud texture's values, made once
+    const wxClouds = {}; // per kind: the light and dark cloud canvases
+    const wxPuffs = {}; // per kind: a soft tinted puff
+    let wxStreak = null;
+    let wxNoClouds = false; // ?debug: a test can switch the clouds and wisps off to measure the fade against the plain weather colour
     let wxDisc = null;
     let wxTopMask = null; // your clifftop, feathered at its ends and above and below: where the weather thins
     let wxClock = null; // ?debug: a fixed time for the weather's animation, so a test can catch a lightning flash
@@ -3822,11 +3840,13 @@ WorkGames.registerGame('brinkhold', {
       t.fillRect(0, 0, 64, 64);
       return (wxDisc = c);
     }
-    const WX_MASK_K = 0.25; // mask pixels per world pixel: it is only ever a soft edge
+    const WX_MASK_K = 0.25; // pixels per world pixel for the clifftop and silhouette masks: they are only ever soft
+    const WX_FPX = 4; // pixels per cell in the fade field
     /**
-     * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell, every room below the
-     * lip, and every cell marked to dig (a blueprint in rock marks its cells), fading out about a cell into the rock around them,
-     * like a fog of war. Remade only when the hold or the marks change (marking does not bump F.ver).
+     * Where the weather lifts off your hold, in your hold's frame at WX_FPX pixels per cell, as alpha: 1 over every dug cell, every
+     * room below the lip and every cell marked to dig (a blueprint in rock marks its cells), and about a cell around them; then
+     * a smooth fall (a smoothstep of the distance to the nearest of those cells, so no rings or diamonds) to nothing WX_FADE cells
+     * out. Remade only when the hold or the marks change (marking does not bump F.ver).
      */
     function wxClearMask(F) {
       let mk = 0;
@@ -3834,28 +3854,211 @@ WorkGames.registerGame('brinkhold', {
       const key = `${F.ver}:${F.rooms.length}:${(F.marks || []).length}:${mk}`;
       if (wxMask && wxMaskKey === key) return wxMask;
       if (!wxMask) wxMask = document.createElement('canvas');
-      wxMask.width = Math.ceil(GW * C * WX_MASK_K);
-      wxMask.height = Math.ceil(GH * C * WX_MASK_K);
-      const t = wxMask.getContext('2d');
-      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, 0, 0);
-      const cells = [];
+      const W = GW * WX_FPX;
+      const H = GH * WX_FPX;
+      wxMask.width = W;
+      wxMask.height = H;
+      const clear = new Uint8Array(GW * GH);
       for (let r = SKY; r < GH; r++) {
         for (let c = 0; c < GW; c++) {
           const k = F.kind[B.idx(c, r)];
-          if (k === OPEN || k === RUBBLE) cells.push(c, r);
+          if (k === OPEN || k === RUBBLE) clear[r * GW + c] = 1;
         }
       }
       for (const room of F.rooms) {
-        for (let r = Math.max(SKY, room.r); r < room.r + room.h; r++) for (let c = room.c; c < room.c + room.w; c++) cells.push(c, r);
+        for (let r = Math.max(SKY, room.r); r < Math.min(GH, room.r + room.h); r++) for (let c = Math.max(0, room.c); c < Math.min(GW, room.c + room.w); c++) clear[r * GW + c] = 1;
       }
-      for (const i of F.marks || []) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
-      const disc = wxDiscSprite();
-      const R = C * 1.5; // the soft edge reaches about a cell past the hole
-      for (let n = 0; n < cells.length; n += 2) t.drawImage(disc, (cells[n] + 0.5) * C - R, (cells[n + 1] + 0.5) * C - R, R * 2, R * 2);
-      t.fillStyle = '#fff';
-      for (let n = 0; n < cells.length; n += 2) t.fillRect(cells[n] * C, cells[n + 1] * C, C, C);
+      for (const i of F.marks || []) if (((i / GW) | 0) >= SKY) clear[i] = 1;
+      // the cleared cells that touch an uncleared one: the nearest cleared point to anything outside is on one of these
+      const edge = new Uint8Array(GW * GH);
+      const reach = Math.ceil(WX_CLEAR + WX_FADE) + 1;
+      const near = new Uint8Array(GW * GH); // cells with an edge cell within reach: the rest are fully weathered
+      for (let r = SKY; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const i = r * GW + c;
+          if (!clear[i]) continue;
+          if ((c > 0 && !clear[i - 1]) || (c < GW - 1 && !clear[i + 1]) || (r > SKY && !clear[i - GW]) || (r < GH - 1 && !clear[i + GW]) || c === 0 || c === GW - 1 || r === GH - 1) {
+            edge[i] = 1;
+            for (let rr = Math.max(SKY, r - reach); rr <= Math.min(GH - 1, r + reach); rr++) for (let cc = Math.max(0, c - reach); cc <= Math.min(GW - 1, c + reach); cc++) near[rr * GW + cc] = 1;
+          }
+        }
+      }
+      const t = wxMask.getContext('2d');
+      const img = t.createImageData(W, H);
+      const d8 = img.data;
+      const fade = (d) => {
+        if (d <= WX_CLEAR) return 1;
+        if (d >= WX_FADE) return 0;
+        const u = (d - WX_CLEAR) / (WX_FADE - WX_CLEAR);
+        return 1 - u * u * (3 - 2 * u);
+      };
+      const cand = [];
+      for (let py = SKY * WX_FPX; py < H; py++) {
+        const cy = (py + 0.5) / WX_FPX;
+        const r0 = Math.floor(cy);
+        for (let px = 0; px < W; px++) {
+          const cx = (px + 0.5) / WX_FPX;
+          const c0 = Math.floor(cx);
+          const i0 = r0 * GW + c0;
+          let a = 0;
+          if (clear[i0]) a = 1;
+          else if (near[i0]) {
+            let best = 1e9;
+            for (let rr = Math.max(SKY, r0 - reach); rr <= Math.min(GH - 1, r0 + reach); rr++) {
+              for (let cc = Math.max(0, c0 - reach); cc <= Math.min(GW - 1, c0 + reach); cc++) {
+                if (!edge[rr * GW + cc]) continue;
+                const dx = Math.max(cc - cx, 0, cx - (cc + 1));
+                const dy = Math.max(rr - cy, 0, cy - (rr + 1));
+                const dd = dx * dx + dy * dy;
+                if (dd < best) best = dd;
+              }
+            }
+            a = fade(Math.sqrt(best));
+          }
+          d8[(py * W + px) * 4 + 3] = Math.round(a * 255);
+        }
+      }
+      t.putImageData(img, 0, 0);
+      // anchors for the drifting wisps: cells about half way through the fade, picked by hash so they spread along the edge
+      wxWisps = [];
+      for (let r = SKY; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const a = d8[((r * WX_FPX + 2) * W + c * WX_FPX + 2) * 4 + 3] / 255;
+          if (a > 0.06 && a < 0.45 && hash(c, r + 4000) < 0.16) cand.push({ x: (c + 0.5) * C, y: (r + 0.5) * C, ph: hash(c, r + 77) * 6.283 });
+        }
+      }
+      for (let n = 0; n < cand.length && wxWisps.length < 18; n++) wxWisps.push(cand[Math.floor((n * cand.length) / Math.min(18, cand.length))]);
+      // your own veins, which show through the weather wherever they lie in your rock
+      if (!wxVeinMask) wxVeinMask = document.createElement('canvas');
+      wxVeinMask.width = W;
+      wxVeinMask.height = H;
+      const v = wxVeinMask.getContext('2d');
+      if ('filter' in v) v.filter = 'blur(0.7px)'; // soft edges: a vein glows through, not a hard rectangle
+      v.fillStyle = '#fff';
+      for (let r = SKY; r < GH; r++) for (let c = 0; c < GW; c++) if (F.kind[B.idx(c, r)] === STONE && F.vein[B.idx(c, r)]) v.fillRect(c * WX_FPX + 0.25, r * WX_FPX + 0.25, WX_FPX - 0.5, WX_FPX - 0.5);
       wxMaskKey = key;
       return wxMask;
+    }
+    /** Their hold as a dark smudge for a gale: dug cells and rooms in their frame (unmirrored), heavily blurred. It has WX_SIL_PAD of margin all round. */
+    const WX_SIL_PAD = 100;
+    function wxSilhouette(F) {
+      const key = `${F.ver}:${F.rooms.length}`;
+      if (wxSil && wxSilKey === key) return wxSil;
+      if (!wxSil) wxSil = document.createElement('canvas');
+      wxSil.width = Math.ceil((GW * C + WX_SIL_PAD * 2) * WX_MASK_K);
+      wxSil.height = Math.ceil((GH * C + WX_SIL_PAD * 2) * WX_MASK_K);
+      const t = wxSil.getContext('2d');
+      t.clearRect(0, 0, wxSil.width, wxSil.height);
+      if ('filter' in t) t.filter = `blur(${(C * 0.8 * WX_MASK_K).toFixed(1)}px)`;
+      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, WX_SIL_PAD * WX_MASK_K, WX_SIL_PAD * WX_MASK_K);
+      t.fillStyle = 'rgb(10,6,3)';
+      for (let r = SKY; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const k = F.kind[B.idx(c, r)];
+          if (k === OPEN || k === RUBBLE) t.fillRect(c * C, r * C, C, C);
+        }
+      }
+      for (const room of F.rooms) t.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
+      wxSilKey = key;
+      return wxSil;
+    }
+    /** The cloud texture: smooth value noise that tiles, 256 by 128, three octaves. */
+    function wxCloudVals() {
+      if (wxNoise) return wxNoise;
+      const W = 256;
+      const H = 128;
+      const vals = new Float32Array(W * H);
+      const sm = (u) => u * u * (3 - 2 * u);
+      let lo = 1e9;
+      let hi = -1e9;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          let n = 0;
+          for (let o = 0; o < 3; o++) {
+            const gx = 4 << o;
+            const gy = 2 << o;
+            const fx = (x / W) * gx;
+            const fy = (y / H) * gy;
+            const xi = Math.floor(fx);
+            const yi = Math.floor(fy);
+            const u = sm(fx - xi);
+            const w = sm(fy - yi);
+            const h = (i, j) => hash((i % gx) + o * 100, (j % gy) + 31 * o);
+            const v = h(xi, yi) * (1 - u) * (1 - w) + h(xi + 1, yi) * u * (1 - w) + h(xi, yi + 1) * (1 - u) * w + h(xi + 1, yi + 1) * u * w;
+            n += v * [0.6, 0.3, 0.1][o];
+          }
+          vals[y * W + x] = n;
+          if (n < lo) lo = n;
+          if (n > hi) hi = n;
+        }
+      }
+      for (let i = 0; i < vals.length; i++) vals[i] = (vals[i] - lo) / (hi - lo);
+      return (wxNoise = vals);
+    }
+    /** The kind's two cloud canvases: lighter patches and darker patches, as alpha in the kind's colours. */
+    function wxCloudsFor(kind) {
+      if (wxClouds[kind]) return wxClouds[kind];
+      const vals = wxCloudVals();
+      const W = 256;
+      const H = 128;
+      const out = {};
+      for (const side of ['light', 'dark']) {
+        const c = document.createElement('canvas');
+        c.width = W;
+        c.height = H;
+        const t = c.getContext('2d');
+        const img = t.createImageData(W, H);
+        const col = WX_CLOUD[kind][side];
+        for (let i = 0; i < vals.length; i++) {
+          const n = side === 'light' ? Math.max(0, vals[i] - 0.45) / 0.55 : Math.max(0, 0.55 - vals[i]) / 0.55;
+          img.data[i * 4] = col[0];
+          img.data[i * 4 + 1] = col[1];
+          img.data[i * 4 + 2] = col[2];
+          img.data[i * 4 + 3] = Math.round(Math.min(1, n * 1.5) * 255);
+        }
+        t.putImageData(img, 0, 0);
+        out[side] = c;
+      }
+      return (wxClouds[kind] = out);
+    }
+    /** A soft puff in the kind's colour, a little lighter: the wisps that drift over the fade. */
+    function wxPuffFor(kind) {
+      if (wxPuffs[kind]) return wxPuffs[kind];
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const t = c.getContext('2d');
+      const lc = WX_CLOUD[kind].light;
+      const v = WX_VEIL[kind];
+      const col = [0, 1, 2].map((i) => Math.round((lc[i] + v[i]) / 2));
+      const gr = t.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, `rgba(${col},1)`);
+      gr.addColorStop(0.5, `rgba(${col},0.45)`);
+      gr.addColorStop(1, `rgba(${col},0)`);
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 64, 64);
+      return (wxPuffs[kind] = c);
+    }
+    /** A streak of blown dust with a soft head and a long tapering tail (the head on the right). */
+    function wxStreakSprite() {
+      if (wxStreak) return wxStreak;
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 8;
+      const t = c.getContext('2d');
+      const gx = t.createLinearGradient(0, 0, 128, 0);
+      gx.addColorStop(0, 'rgba(222,184,126,0)');
+      gx.addColorStop(0.8, 'rgba(222,184,126,1)');
+      gx.addColorStop(1, 'rgba(222,184,126,0)');
+      t.fillStyle = gx;
+      t.fillRect(0, 0, 128, 8);
+      t.globalCompositeOperation = 'destination-in';
+      const gy = t.createLinearGradient(0, 0, 0, 8);
+      gy.addColorStop(0, 'rgba(0,0,0,0)');
+      gy.addColorStop(0.5, 'rgba(0,0,0,1)');
+      gy.addColorStop(1, 'rgba(0,0,0,0)');
+      t.fillStyle = gy;
+      t.fillRect(0, 0, 128, 8);
+      return (wxStreak = c);
     }
     const WX_TOP_X0 = -3 * C; // the clifftop mask's corner, in your hold's frame
     const WX_TOP_Y0 = GROUND_Y - 6 * C;
@@ -3880,9 +4083,8 @@ WorkGames.registerGame('brinkhold', {
       if (t < 0 || t > 0.18) return 0;
       return t < 0.06 || t > 0.11 ? 1 : 0.35;
     }
-    /** How much of the enemy hold shows through the weather, 0 to 1: nothing through fog or an eclipse (their lamps are drawn on top), dark shapes through a gale's dust, all of it dimly in a lightning flash. */
+    /** How much of the enemy hold really shows through the weather, 0 to 1: nothing through fog, an eclipse (their lamps are drawn on top) or a gale (only a dark smudge of it, drawn over the weather), and all of it dimly in an ion storm's lightning flash. */
     function wxGlimpse(kind, now) {
-      if (kind === 'gale') return 0.1 + 0.04 * Math.sin(now * 0.8);
       if (kind === 'ion') return 0.5 * wxFlash(now);
       return 0;
     }
@@ -3919,13 +4121,33 @@ WorkGames.registerGame('brinkhold', {
       L.setTransform(g.getTransform());
       L.fillStyle = `rgba(${vr},${vg},${vb},${va})`;
       L.fillRect(x0, y0, sw, sh);
+      // Clouds: patches a little lighter and darker than the weather's colour, drifting with the wind. Only the colour varies;
+      // the weather stays fully opaque, so nothing of theirs shows through.
+      if (!wxNoClouds) {
+        const cl = wxCloudsFor(kind);
+        const wc = WX_CLOUD[kind];
+        const tw = 2800;
+        const th = 1400;
+        const tile = (img, ox, oy) => {
+          const sx = x0 - ((((x0 - ox) % tw) + tw) % tw);
+          const sy = y0 - ((((y0 - oy) % th) + th) % th);
+          for (let x = sx; x < x1; x += tw) for (let y = sy; y < y1; y += th) L.drawImage(img, x, y, tw + 1, th + 1);
+        };
+        L.globalAlpha = wc.aL;
+        tile(cl.light, now * wc.v, 140);
+        L.globalAlpha = wc.aD;
+        tile(cl.dark, now * wc.v * 0.6 + 900, 700 + now * 3);
+        L.globalAlpha = 1;
+      }
       if (kind === 'gale') {
-        L.fillStyle = 'rgba(214,176,118,0.4)';
+        const st = wxStreakSprite();
+        L.globalAlpha = 0.3;
         for (let i = 0; i < 30; i++) {
-          const len = 140 + (i % 4) * 60;
+          const len = 200 + (i % 4) * 90;
           const x = x0 + ((((i * 313.7 + now * (900 + (i % 5) * 260)) % (sw + len)) + sw + len) % (sw + len)) - len;
-          L.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
+          L.drawImage(st, x, y0 + ((i * 0.6180339) % 1) * sh, len, 4 + (i % 3) * 2);
         }
+        L.globalAlpha = 1;
       } else if (kind === 'ion') {
         for (let i = 0; i < 16; i++) {
           const on = Math.sin(now * (9 + (i % 5)) + i * 7.3);
@@ -3935,14 +4157,6 @@ WorkGames.registerGame('brinkhold', {
           L.fillRect(x0, y, sw, i % 3 === 0 ? 3 : 1.5);
           L.fillRect(x0 + ((i * 211) % sw), y - 14, 30 + (i % 4) * 20, 2);
         }
-      } else if (kind === 'fog') {
-        L.globalAlpha = 0.55;
-        for (let i = 0; i < 9; i++) {
-          const r = 260 + (i % 3) * 80;
-          const x = x0 + ((((i * 497 + now * (20 + i * 6)) % (sw + r * 3)) + sw + r * 3) % (sw + r * 3)) - r * 1.6;
-          L.drawImage(fogSprite, x, y0 + ((i * 0.6180339) % 1) * sh - r * 0.5, r * 3.2, r);
-        }
-        L.globalAlpha = 1;
       }
       // Lift it off what is yours.
       L.globalCompositeOperation = 'destination-out';
@@ -3958,9 +4172,12 @@ WorkGames.registerGame('brinkhold', {
       for (const p of F.plans) if (ROOMS[p.type]) up(p.c, p.r, ROOMS[p.type].w, ROOMS[p.type].h);
       L.globalAlpha = 1 - WX_INSIDE[kind];
       L.drawImage(wxClearMask(F), 0, 0, GW * C, GH * C);
+      // your own veins show through wherever they lie in your rock
+      L.globalAlpha = 0.8;
+      L.drawImage(wxVeinMask, 0, 0, GW * C, GH * C);
       const see = wxGlimpse(kind, now);
       if (see > 0 && x1 > WX_X0 - 160) {
-        // over their hold, fading in across the chasm in front of it
+        // an ion storm's lightning: over their hold, fading in across the chasm in front of it
         if (!wxEdge) {
           wxEdge = L.createLinearGradient(WX_X0 - 160, 0, WX_X0, 0);
           wxEdge.addColorStop(0, 'rgba(0,0,0,0)');
@@ -3969,6 +4186,30 @@ WorkGames.registerGame('brinkhold', {
         L.globalAlpha = see;
         L.fillStyle = wxEdge;
         L.fillRect(WX_X0 - 160, y0, x1 - WX_X0 + 160, sh);
+      }
+      L.globalCompositeOperation = 'source-over';
+      // Soft puffs of weather drifting over the fade, so its edge moves like fog.
+      {
+        const pf = wxPuffFor(kind);
+        const sp = kind === 'eclipse' ? 0.4 : kind === 'gale' ? 1.6 : 1;
+        for (let i = 0; i < (wxNoClouds ? 0 : wxWisps.length); i++) {
+          const w = wxWisps[i];
+          const r = 80 + (i % 3) * 14;
+          const x = w.x + Math.cos(now * 0.11 * sp + w.ph) * 60 + Math.sin(now * 0.05 * sp + w.ph * 2) * 30;
+          const y = w.y + Math.sin(now * 0.09 * sp + w.ph * 1.3) * 36;
+          L.globalAlpha = 0.26 + 0.1 * Math.sin(now * 0.2 + w.ph);
+          L.drawImage(pf, x - r, y - r * 0.8, r * 2, r * 1.6);
+        }
+      }
+      // A gale hides their hold and leaves a dark smudge where it is: no more than a shape in the dust.
+      if (kind === 'gale' && x1 > WORLD_W - GW * C - WX_SIL_PAD - 40) {
+        const sil = wxSilhouette(M.sides[1]);
+        L.save();
+        L.translate(WORLD_W + Math.sin(now * 0.35) * 5, Math.cos(now * 0.27) * 3);
+        L.scale(-1, 1);
+        L.globalAlpha = 0.6 + 0.06 * Math.sin(now * 0.5);
+        L.drawImage(sil, -WX_SIL_PAD, -WX_SIL_PAD, sil.width / WX_MASK_K, sil.height / WX_MASK_K);
+        L.restore();
       }
       // The light touch inside your hold: fog creeping down the tops of your shafts, the gale's dust blowing in under the lip.
       L.globalCompositeOperation = 'source-over';
@@ -4059,7 +4300,7 @@ WorkGames.registerGame('brinkhold', {
     }
 
     /** One hold on the minimap (its own frame, mirrored for the far side): its rock and dug cells, then its rooms. With dug set, only what is dug out and built: the part the weather lifts off. */
-    function miniHold(F, dug) {
+    function miniHold(F, dug, flat) {
       gm.save();
       if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
       if (!dug) {
@@ -4070,13 +4311,13 @@ WorkGames.registerGame('brinkhold', {
         for (let c = 0; c < GW; c++) {
           const kd = F.kind[B.idx(c, r)];
           if (kd === STONE && !dug) gm.fillStyle = '#3a302a';
-          else if (kd === OPEN) gm.fillStyle = '#121014';
+          else if (kd === OPEN) gm.fillStyle = flat || '#121014';
           else continue;
           gm.fillRect(c * C, r * C, C + 1, C + 1);
         }
       }
       for (const room of F.rooms) {
-        gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
+        gm.fillStyle = flat || (room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796');
         gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
       }
       gm.restore();
@@ -4103,6 +4344,11 @@ WorkGames.registerGame('brinkhold', {
         if (see > 0) {
           gm.globalAlpha = wxVis * see;
           miniHold(M.sides[1], true);
+        }
+        if (wxKind === 'gale') {
+          // a gale leaves only the dark shape of their hold, as in the main view
+          gm.globalAlpha = wxVis * 0.55;
+          miniHold(M.sides[1], true, 'rgb(14,9,5)');
         }
         if (wxKind === 'eclipse' && bakes[1]) {
           // their lamps, as in the main view: points of light, not their rooms
@@ -6158,7 +6404,7 @@ WorkGames.registerGame('brinkhold', {
         'ul',
         { class: 'bh-help' },
         h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
-        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. In the opening ceasefire and in every lull the weather covers everything but your own dug-out hold: you cannot see across, and only a gale’s dust, an eclipse’s lamps or an ion storm’s lightning lets anything of theirs show.'),
+        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. In the opening ceasefire and in every lull the weather covers everything but your own dug-out hold, which fades into it gradually, and your own ore and crystal veins show through it: you cannot see across, and only a gale’s dark shapes in the dust, an eclipse’s lamps or an ion storm’s lightning let anything of theirs show.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
@@ -6390,6 +6636,12 @@ WorkGames.registerGame('brinkhold', {
         },
         wxFlash,
         wxGlimpse,
+        get wxNoClouds() {
+          return wxNoClouds;
+        },
+        set wxNoClouds(v) {
+          wxNoClouds = !!v;
+        },
         lamps: (side) => (bakes[side] ? bakes[side].lamps.map((l) => ({ x: side ? WORLD_W - l.x : l.x, y: l.y })) : []),
         get cam() {
           return cam;
