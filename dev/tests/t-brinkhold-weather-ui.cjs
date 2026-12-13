@@ -493,6 +493,12 @@ async function suite(page, shot, phone) {
   check((await toasts()).includes('The rich seam is spent.'), `rich: it ends: ${JSON.stringify(await toasts())}`);
   await until(advice, (a) => !a.some((t) => /rich seam/.test(t)), 'rich: the line goes with the boon');
   await sleep(3000);
+  // their stores are full, ours have room: the toast must give our water (0 for them), not theirs
+  await T(() => {
+    const F1 = window.__brinkhold.M.sides[1];
+    F1.byId.get(F1.coreId).inv = { water: 0, food: 5000, ore: 0, alloy: 0, shells: 0, missiles: 0, crystal: 0 };
+    for (const r of F1.rooms) if (r.inv && r.type !== 'core') r.inv = { food: 5000 };
+  });
   const waterBefore = await T(() => window.__brinkhold.M.sides[0].rooms.reduce((n, r) => n + ((r.inv && r.inv.water) || 0), 0));
   await T(() => {
     const W = window.__brinkhold;
