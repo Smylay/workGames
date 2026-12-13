@@ -318,6 +318,29 @@ async function body(page, { shot: rawShot }, tap) {
   await sleep(150);
   lines = await adviceLines(page);
   check(lines.some((t) => /far behind/.test(t) && /Easy/.test(t) && /half speed/.test(t) && /blimps/.test(t)), `Easy should say the enemy is easing off: ${JSON.stringify(lines)}`);
+  // The toast when the enemy starts easing off.
+  await T(() => document.querySelectorAll('.kit-toast').forEach((e) => e.remove()));
+  await T(() => {
+    const { M } = window.__brinkhold;
+    M.events.push({ t: 'easing', side: 1, on: true });
+    window.__brinkhold.fast(0);
+  });
+  let easeToasts = await page.locator('.kit-toast').allInnerTexts();
+  check(easeToasts.some((t) => /far behind/.test(t) && /Easy/.test(t) && /eases off/.test(t)), `a toast should say the enemy eases off: ${JSON.stringify(easeToasts)}`);
+  // Starving: the advice line and the toast both say crew die without food or water.
+  await T(() => document.querySelectorAll('.kit-toast').forEach((e) => e.remove()));
+  await T(() => {
+    const { M } = window.__brinkhold;
+    M.sides[0].crew[0].water = 0; // the UI works out "starving" from the crew each frame
+    M.events.push({ t: 'starving', side: 0 });
+    window.__brinkhold.fast(0);
+  });
+  await sleep(200);
+  lines = await adviceLines(page);
+  check(lines.some((t) => /out of food or water/.test(t) && /lose health and die/.test(t)), `the starving line should say crew lose health and die: ${JSON.stringify(lines)}`);
+  easeToasts = await page.locator('.kit-toast').allInnerTexts();
+  check(easeToasts.some((t) => /out of food or water/.test(t) && /lose health and die/.test(t)), `the starving toast should say crew lose health and die: ${JSON.stringify(easeToasts)}`);
+  await T(() => (window.__brinkhold.M.sides[0].crew[0].water = 100));
   await T(() => (window.__brinkhold.M.sides[1].easing = false));
   await T(() => window.__brinkhold.fast(0));
   check(!(await adviceLines(page)).some((t) => /far behind/.test(t)), 'the easing line should go when the enemy stops');
