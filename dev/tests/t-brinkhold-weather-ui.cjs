@@ -165,6 +165,17 @@ const SPOTS = (flakId) => {
   const mid = pick((o) => Math.abs(o.dist - 3.5) < 0.3 && !o.vein);
   const far = pick((o) => o.dist >= 7.5 && !o.vein);
   const vein = pick((o) => o.dist >= 7.5 && o.vein);
+  // their rock well away from their dug cells and rooms: nothing of it may show through the weather
+  const dug1 = (c, r) => c >= 0 && c < GW && r >= B.SKY && r < B.GH && (F1.kind[r * GW + c] === B.OPEN || F1.kind[r * GW + c] === B.RUBBLE || F1.roomAt[r * GW + c] > 0);
+  let foeRock = null;
+  for (let r = B.SKY + 10; r < B.GH - 1 && !foeRock; r++) {
+    for (let c = 0; c < GW && !foeRock; c++) {
+      if (F1.kind[r * GW + c] !== B.STONE || F1.vein[r * GW + c]) continue;
+      let any = false;
+      for (let dr = -5; dr <= 5 && !any; dr++) for (let dc = -5; dc <= 5 && !any; dc++) if (dug1(c + dc, r + dr)) any = true;
+      if (!any) foeRock = { c, r };
+    }
+  }
   let foeVein = null;
   for (let r = B.SKY + 1; r < B.GH - 1; r++) for (let c = 0; c < GW; c++) if (!foeVein && F1.kind[r * GW + c] === B.STONE && F1.vein[r * GW + c] && r > B.SKY + 8) foeVein = { c, r };
   const pt = (o) => o && { x: B.cellX(F, o.c) + C / 2, y: o.r * C + C / 2, c: o.c, r: o.r };
@@ -185,6 +196,7 @@ const SPOTS = (flakId) => {
     far: pt(far),
     vein: pt(vein),
     foeVein: pt1(foeVein),
+    foeRock: pt1(foeRock),
     skyRef: { x: rc0.x + rc0.w / 2, y: B.GROUND_Y - 5.6 * C },
     foeRef: { x: B.WORLD_W - B.GW * C - 400, y: rc1.y + rc1.h / 2 },
     chasm: { x: B.WORLD_W / 2, y: B.GROUND_Y + 8 * C },
@@ -427,14 +439,14 @@ async function suite(page, shot, phone) {
   const mineB = await until(mine1, (s) => s && s.sd > 8, 'setup: yours should show');
   // the spots the weather is judged at, with no weather
   const SP = await T(SPOTS, rig.flak);
-  check(SP.near && SP.fade1 && SP.mid && SP.far && SP.vein && SP.foeVein && SP.flak, `setup: spots to sample: ${JSON.stringify(SP)}`);
+  check(SP.near && SP.fade1 && SP.mid && SP.far && SP.vein && SP.foeVein && SP.foeRock && SP.flak, `setup: spots to sample: ${JSON.stringify(SP)}`);
   const spot = (p, half = 14) => async () => {
     await T(([x, y]) => window.__brinkhold.look(x, y, 1.2), [p.x, p.y]);
     await sleep(200);
     return T(SAMPLE, [p.x, p.y, half]);
   };
   const baseOf = {};
-  for (const k of ['near', 'fade1', 'mid', 'far', 'vein', 'foeVein', 'chasm', 'top', 'flak', 'skyRef', 'foeRef']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
+  for (const k of ['near', 'fade1', 'mid', 'far', 'vein', 'foeVein', 'foeRock', 'chasm', 'top', 'flak', 'skyRef', 'foeRef']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
   check(!LOOKS.fog(baseOf.chasm) && cdist(baseOf.chasm, VEIL.gale) > 20, `setup: the chasm is plain with no weather: ${JSON.stringify(baseOf.chasm)}`);
   const miniB = phone ? null : { chasm: await T(MINI, [SP.chasm.x, SP.chasm.y]), mine: await T(MINI, [SP.mine.x, SP.mine.y]) };
 
@@ -642,7 +654,10 @@ async function suite(page, shot, phone) {
     const vGap = cdist(vS, VEIL[kind]);
     check(vGap > Math.max(14, vBaseGap * 0.5), `${kind}: your vein far from your hold should show through (${vGap.toFixed(0)} from the weather's colour; ${vBaseGap.toFixed(0)} with no weather; ${JSON.stringify(vS)})`);
     // (a gust's streak may cross the sample, so look until a moment it does not)
-    await until(spot(SP.foeVein), (s) => s && cdist(s, VEIL[kind]) < 12 && s.sd < 8, `${kind}: their veins must stay hidden`);
+    // (with the clouds off the weather is its plain colour, so even a few per cent of their real rock or vein showing is measurable;
+    // an ion storm's flash is the one thing that lets it, and its bolts always colour the dust, so it gets a looser bound)
+    await until(spot(SP.foeVein), (s) => s && cdist(s, VEIL[kind]) < (kind === 'ion' ? 9 : 5) && s.sd < (kind === 'ion' ? 9 : 3), `${kind}: their veins must stay hidden`);
+    await until(spot(SP.foeRock), (s) => s && cdist(s, VEIL[kind]) < (kind === 'ion' ? 9 : 2.5) && s.sd < (kind === 'ion' ? 9 : 3), `${kind}: their rock must stay hidden, with none of it showing through`);
     const near = await until(spot(SP.near), (s) => !!s, `${kind}: rock beside your hold in view`);
     const dN = cdist(near, baseOf.near);
     const dF = cdist(far, baseOf.far);
