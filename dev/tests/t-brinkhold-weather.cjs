@@ -97,17 +97,22 @@ function hall(seed) {
     for (let t = 0; t < mins * 60; t += 0.5) {
       core.hp = B.ROOMS.core.hp * coreFrac;
       B.step(M, 0.5);
-      for (const e of M.events) if (e.t === 'lull' && e.phase === 'warn') out.push({ at: M.time, len: e.len, long: e.long });
+      for (const e of M.events) if (e.t === 'lull' && e.phase === 'warn') out.push({ at: M.time, len: e.len, long: e.long, kind: e.kind });
       M.events.length = 0;
     }
     return out;
   };
   let even = [];
   let behind = [];
+  let repeats = 0;
   for (let sd = 1; sd <= 8; sd++) {
-    even = even.concat(lulls(sd, 1, 60));
-    behind = behind.concat(lulls(sd, 0.5, 60));
+    const e = lulls(sd, 1, 60);
+    const b = lulls(sd, 0.5, 60);
+    for (const l of [e, b]) for (let k = 1; k < l.length; k++) if (l[k].kind === l[k - 1].kind) repeats++;
+    even = even.concat(e);
+    behind = behind.concat(b);
   }
+  check(repeats === 0, `no lull is the same kind as the one before it (${repeats} repeats)`);
   check(even.length > 0 && behind.length >= even.length * 1.6, `lulls should come far more often with a side far behind (${behind.length} against ${even.length} in 8 hours)`);
   check([...even, ...behind].every((l) => l.at >= WX.FROM - 1), 'no lull before WX.FROM into the war');
   check(even.every((l) => !l.long && l.len >= WX.LEN[0] && l.len <= WX.LEN[1]), `an even match's lulls are short (${even.map((l) => Math.round(l.len))})`);
@@ -281,6 +286,20 @@ if (base.ev) base.ev.at = 1e9;
   }
   check(lab.hp >= B.ROOMS.lab.hp * 0.85 - 1, `during the lull the crew mend it bare-handed (${Math.round(h0)} to ${Math.round(lab.hp)})`);
   check(drop < 1e-6, `and the hold loses no alloy doing it (the most it lost in a step: ${drop})`);
+  const onLab = () => F.crew.filter((cr) => cr.job && cr.job.k === 'repair' && cr.job.free && cr.job.room === lab.id).length;
+  for (let k = 0; k < 30 * 30 && lab.hp < B.ROOMS.lab.hp - 0.01; k++) run(M, 1 / 30);
+  check(B.lullOn(M) && lab.hp >= B.ROOMS.lab.hp - 0.01, `setup: the lab should be whole before the lull ends (${lab.hp})`);
+  run(M, 1);
+  check(onLab() === 0, `once it is whole nobody stays on a free repair of it (${onLab()})`);
+  // A lull that ends with a free repair under way: the mender stops, as alloy is due again.
+  lab.hp = B.ROOMS.lab.hp * 0.3;
+  for (let k = 0; k < 20 * 30 && !(onLab() > 0 && lab.hp > B.ROOMS.lab.hp * 0.32); k++) run(M, 1 / 30);
+  check(onLab() > 0 && B.lullOn(M), 'setup: a free repair should be under way');
+  M.wx.end = M.time + 0.05; // the weather passes now
+  run(M, 0.5);
+  const h2 = lab.hp;
+  run(M, 5);
+  check(!B.lullOn(M) && onLab() === 0 && lab.hp === h2, `a free repair under way stops when the lull ends (${onLab()} still on it, ${Math.round(h2)} to ${Math.round(lab.hp)})`);
   run(M, 15);
   lab.hp = B.ROOMS.lab.hp * 0.3;
   const h1 = lab.hp;
@@ -299,7 +318,14 @@ if (base.ev) base.ev.at = 1e9;
   check(dr.mendWhy === 'keep' && lab2.hp === B.ROOMS.lab.hp * 0.5, `setup: on empty stores a drone bay leaves the lab (${dr.mendWhy})`);
   B.startLull(h.M, 'gale', 30, 0);
   const d0 = lab2.hp;
-  run(h.M, 4);
+  const alloyH = () => h.F.rooms.reduce((n, room) => n + ((room.inv && room.inv.alloy) || 0), 0);
+  let dropH = 0;
+  for (let k = 0; k < 4 * 30; k++) {
+    const a = alloyH();
+    run(h.M, 1 / 30);
+    dropH = Math.max(dropH, a - alloyH());
+  }
+  check(dropH < 1e-6, `and spends no alloy on it (the most it took in a step: ${dropH})`);
   check(near(lab2.hp - d0, 20, 1.5) && dr.mendWhy === '', `in a lull it mends at its full 5 HP a second, free (${lab2.hp - d0} in 4 s, ${dr.mendWhy})`);
 }
 
@@ -308,6 +334,9 @@ if (base.ev) base.ev.at = 1e9;
   // fog: condensers make triple; dew doubles; fog wins when both
   const M = clone(base);
   check(B.wxMul(M, 'condenser') === 1 && B.wxMul(M, 'fogcol') === 1 && B.wxMul(M, 'mine') === 1, 'no weather, no change to output');
+  const W = clone(base);
+  B.startLull(W, 'fog', 60, 20);
+  check(B.lullNear(W) && !B.lullOn(W) && B.wxMul(W, 'condenser') === 1, 'fog that is only coming does nothing yet');
   B.startLull(M, 'fog', 60, 0);
   check(B.wxMul(M, 'condenser') === WX.FOG_MUL && B.wxMul(M, 'fogcol') === WX.FOG_MUL && B.wxMul(M, 'foundry') === 1, 'in fog condensers and fog collectors make WX.FOG_MUL times');
   const F = M.sides.find((s) => s.rooms.some((r) => r.type === 'condenser' && r.built && r.eff > 0 && (r.inv.water || 0) < 10));
@@ -337,6 +366,21 @@ if (base.ev) base.ev.at = 1e9;
   check(I.sentry.eff === 0 && I.proj.eff === 0 && !I.proj.shield, `an ion storm puts sentry guns and shield projectors out (${I.sentry.eff}, ${I.proj.eff})`);
   run(I.M, 30);
   check(I.sentry.eff > 0 && I.proj.eff > 0, 'and back on when it passes');
+  // flak: a manned Flak Point on the clifftop by the ladder says it holds fire during a lull
+  {
+    const h = hall(3);
+    let spot = null;
+    for (let c = 0; c < B.GW; c++) if (B.checkPlace(h.F, 'flak', c, SKY - 1).ok && (!spot || Math.abs(c - h.F.shaft) < Math.abs(spot - h.F.shaft))) spot = c;
+    check(spot != null, 'setup: a Flak Point should fit on the clifftop');
+    const fl = built(B.addRoom(h.F, 'flak', spot, SKY - 1));
+    run(h.M, 25);
+    check(fl.eff > 0 && fl.status === 'watching', `setup: the Flak Point should be manned and watching (${fl.eff}, ${fl.status})`);
+    B.startLull(h.M, 'eclipse', 30, 0);
+    run(h.M, 1);
+    check(fl.status === 'ceasefire', `a Flak Point holds fire during a lull (${fl.status})`);
+    run(h.M, 31);
+    check(fl.status === 'watching', `and watches again after (${fl.status})`);
+  }
   const O = guarded();
   B.startLull(O.M, 'eclipse', 30, 0);
   run(O.M, 2);

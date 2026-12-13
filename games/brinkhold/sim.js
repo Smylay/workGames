@@ -2652,10 +2652,7 @@
         if (j.what === 'room') F.byId.get(j.room).hp += amt;
         else if (j.what === 'fix') F.fixHp[j.cell] += amt;
         else F.reinf[j.cell] += amt;
-        if (j.free) {
-          if (hp + amt >= max - 0.01) endJob(F, cr);
-          return;
-        }
+        if (j.free) return; // nothing in hand to pay with; the check above ends the job once the room is whole
         cr.carry.n -= amt * REPAIR_COST;
         if (cr.carry.n <= 0.01) {
           cr.carry = null;
