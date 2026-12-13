@@ -1,8 +1,10 @@
 // Brinkhold, getting back into a lost siege, headless in Node:
 //  - a room no crew member can walk to from the core is cut off (a shell broke the floor of its walkway): its stock is
 //    stranded, an event says so once, and a Ladder in the gap reconnects it;
-//  - an AI whose condensers are all cut off and whose water is running out plans a new source and buys nothing else first;
-//  - Easy's AI no longer dies of thirst in its opening (it did in 6 of 8 seeds);
+//  - bridgeCells finds the ladders that join a cut-off room up again, under a beam that stands in the gap too;
+//  - an AI lays them, water first, one bridge at a time, ahead of mending the core, and gives up on one nobody builds;
+//  - an AI whose condensers are all cut off and whose water is running out plans a new source or rejoins one;
+//  - Easy's AI no longer dies of thirst in its opening (it did in 6 of 8 seeds), on its lower income of 0.65;
 //  - repairs leave REPAIR_KEEP alloy for building, except the core's, and rooms that make things are mended before guns;
 //  - farBehind, and on Easy only an AI whose foe is far behind loads its guns at half speed;
 //  - the alloy-made average survives a save.
@@ -31,6 +33,61 @@ const coreStand = (F) => {
   for (let i = 0; i < f.dist.length; i++) if (f.dist[i] === 0) return i;
   return -1;
 };
+// Break the rock under the walk from the core to a room until the room is cut off (with `ladders`, shoot the ladders on the
+// walk away instead, as a shell does). Returns the walk cells left floorless or without their ladder.
+const cutRoom = (M, F, room, onEvent, beams, ladders) => {
+  const g = [];
+  const foe = M.sides[1 - F.side];
+  const path = B.pathTo(F, coreStand(F), room.stands[0]);
+  check(path && path.length > 2, `the ${room.type} should be reachable before the cut`);
+  for (let k = path.length - 1; k >= 0 && g.length < 6 && !room.cut; k--) {
+    const i = path[k];
+    const below = i + GW;
+    if (ladders) {
+      if (F.fix[i] !== B.LADDER) continue;
+      B.setFix(F, i, 0);
+      g.push(i);
+      stepFor(M, 0.6, onEvent);
+      continue;
+    }
+    if (F.fix[i] || F.roomAt[i] || F.kind[below] !== B.STONE || F.roomAt[below]) continue;
+    if (beams) B.setFix(F, i, B.BEAM);
+    B.damageCell(M, foe, F, below % GW, Math.floor(below / GW), 1e6, 1, true);
+    if (F.kind[below] === B.STONE) {
+      if (beams) B.setFix(F, i, 0);
+      continue;
+    }
+    g.push(i);
+    stepFor(M, 0.6, onEvent);
+  }
+  return g;
+};
+// The AI's next wishes in order, as far as eight.
+const wishes = (M, F) => {
+  const not = new Set();
+  const out = [];
+  for (let k = 0; k < 8; k++) {
+    const w = B.aiWant(M, F, not);
+    if (!w) break;
+    out.push(w);
+    not.add(w);
+  }
+  return out;
+};
+// A room of this type put down wherever it fits, built.
+const placeAnywhere = (F, type, near) => {
+  for (const id in B.TECH) if ((B.TECH[id].unlocks || []).includes(type)) F.tech[id] = true; // researched, for the test
+  let best = null;
+  for (let r = 0; r < F.kind.length / GW; r++) {
+    for (let c = 0; c < GW; c++) {
+      if (!B.checkPlace(F, type, c, r).ok) continue;
+      const d = near ? Math.abs(c - near.c) + Math.abs(r - near.r) : 0;
+      if (!best || d < best.d) best = { c, r, d };
+    }
+  }
+  return best ? B.addRoom(F, type, best.c, best.r, 1) : null;
+};
+
 // ================================================================ cut off, stranded, and back again
 {
   const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1], ceasefire: 99999 });
@@ -43,23 +100,10 @@ const coreStand = (F) => {
   const cond = F.rooms.find((r) => r.type === 'condenser' && r.built);
   check(cond, 'the AI hold should have a condenser by 11 minutes');
   cond.inv.water = 12;
+  const pre = clone(M); // before the cut: the beam case below starts from here
+  pre.sides[0].ai = null;
   const events = [];
-  const gaps = (() => {
-    const g = [];
-    const foe = M.sides[1];
-    const path = B.pathTo(F, coreStand(F), cond.stands[0]);
-    check(path && path.length > 2, 'the condenser should be reachable before the cut');
-    for (let k = path.length - 1; k >= 0 && g.length < 6 && !cond.cut; k--) {
-      const i = path[k];
-      const below = i + GW;
-      if (F.fix[i] || F.roomAt[i] || F.kind[below] !== B.STONE || F.roomAt[below]) continue;
-      B.damageCell(M, foe, F, below % GW, Math.floor(below / GW), 1e6, 1, true);
-      if (F.kind[below] === B.STONE) continue;
-      g.push(i);
-      stepFor(M, 0.6, (e) => events.push(e));
-    }
-    return g;
-  })();
+  const gaps = cutRoom(M, F, cond, (e) => events.push(e));
   check(cond.cut === true, `breaking the floor of its walkway (${gaps.length} cells) should cut the condenser off`);
   check(F.byId.get(F.coreId).cut === false, 'the core is never cut off');
   const cutEv = events.filter((e) => e.t === 'cutOff' && e.side === 0 && e.id === cond.id);
@@ -76,6 +120,39 @@ const coreStand = (F) => {
   check(!more.some((e) => e.t === 'cutOff' && e.id === cond.id), 'the cutOff event fires once, not every scan');
   // A cut-off condenser makes nothing the crew can count on.
   check((F.prodOk.water || 0) <= (F.prod.water || 0) - (cond.eff > 0 ? 0 : 0) + 1e-9, 'prodOk never exceeds prod');
+  // bridgeCells finds the ladders to lay: no more than the gaps, and laying them joins the condenser up again.
+  {
+    const C = clone(M);
+    const CF = C.sides[0];
+    CF.ai = null;
+    stepFor(C, 0.6);
+    const cc = CF.byId.get(cond.id);
+    check(cc.cut, 'the clone is cut off too');
+    const br = B.bridgeCells(CF, cc);
+    check(Array.isArray(br) && br.length >= 1 && br.length <= gaps.length, `bridgeCells should find 1 to ${gaps.length} ladders: ${JSON.stringify(br)}`);
+    for (const i of br) B.setFix(CF, i, B.LADDER);
+    stepFor(C, 0.6);
+    check(!cc.cut, `a ladder in each cell bridgeCells gives (${br}) should join the condenser up`);
+    check(B.bridgeCells(CF, cc).length === 0, 'nothing left to lay once it is joined');
+    console.log(`[brinkhold-recover] bridgeCells: ${br.length} ladder(s) for ${gaps.length} broken floor cell(s) join it up`);
+  }
+  // A beam standing in each gap: a ladder cannot share its cell, so the bridge goes in the cell under it, which gives the beam's cell a floor.
+  {
+    const PF = pre.sides[0];
+    const pc = PF.byId.get(cond.id);
+    const bg = cutRoom(pre, PF, pc, null, true);
+    check(pc.cut, `breaking the rock under ${bg.length} beam(s) in the walk should cut the condenser off`);
+    const beams = bg.filter((i) => PF.fix[i] === B.BEAM);
+    check(beams.length >= 1, 'a beam should still stand in a gap');
+    const br = B.bridgeCells(PF, pc);
+    check(Array.isArray(br) && br.length >= 1, `bridgeCells should find a way past the beams: ${JSON.stringify(br)}`);
+    check(!br.some((i) => PF.fix[i]), `no ladder goes in a beam's cell: ${br}`);
+    check(beams.some((i) => br.includes(i + GW)), `a ladder goes under a beam: beams ${beams}, ladders ${br}`);
+    for (const i of br) B.setFix(PF, i, B.LADDER);
+    stepFor(pre, 0.6);
+    check(!pc.cut, `ladders under the beams (${br}) should join the condenser up`);
+    console.log(`[brinkhold-recover] a beam in the gap: the ladder goes in the cell under it (${br.length})`);
+  }
   // A Ladder in each gap reconnects it.
   for (const i of gaps) B.setFix(F, i, B.LADDER);
   stepFor(M, 0.6);
@@ -92,17 +169,27 @@ const coreStand = (F) => {
   const conds = F.rooms.filter((r) => WATER.has(r.type) && r.built);
   check(conds.length >= 1, 'the AI hold should have a water source by 11 minutes');
   for (const p of [...F.plans]) if (WATER.has(p.type)) B.cancelPlan(F, p);
+  // With water to spare, a hold whose condensers all stand where the crew can walk wants no more of them.
+  const core = F.byId.get(F.coreId);
+  core.inv.water = (core.inv.water || 0) + 400;
+  stepFor(M, 0.6);
+  // The survival wishes come first (a foundry, then power, then water and food): is the condenser among them?
+  const survival = (w) => {
+    const k = w.indexOf('condenser');
+    return k >= 0 && w.slice(0, k).every((t) => t === 'foundry' || t === 'geo' || t === 'geoplant');
+  };
+  const before = wishes(M, F);
+  check(!survival(before), `a hold with its condensers in reach and water to spare has no survival wish for one: ${before}`);
   for (const room of conds) {
-    const path = B.pathTo(F, coreStand(F), room.stands[0]);
-    for (let k = path.length - 1; k >= 0 && !room.cut; k--) {
-      const i = path[k];
-      const below = i + GW;
-      if (F.fix[i] || F.roomAt[i] || F.kind[below] !== B.STONE || F.roomAt[below]) continue;
-      B.damageCell(M, M.sides[0], F, below % GW, Math.floor(below / GW), 1e6, 1, true);
-      stepFor(M, 0.6);
-    }
+    cutRoom(M, F, room);
     check(room.cut, `AI ${room.type} ${room.id} should be cut off`);
   }
+  // A cut-off condenser makes nothing anyone can drink: the AI wants one, water in the stores or not.
+  const after = wishes(M, F);
+  check(survival(after), `a hold whose condensers are cut off wants a condenser before anything but power: ${after}`);
+  // The cut-off rooms keep their water, but nobody can reach it.
+  for (const room of conds) room.inv.water = 400;
+  core.inv.water = 0;
   // Two minutes of water left in the stores the crew can reach.
   let water = (F.crew.length * B.THIRST * 120) | 0;
   for (const room of F.rooms) if (!room.cut && room.inv.water) {
@@ -124,14 +211,97 @@ const coreStand = (F) => {
   console.log('[brinkhold-recover] an AI with every condenser cut off and two minutes of water plans a new source');
 }
 
+// ================================================================ the AI lays ladders to rejoin a cut-off room
+{
+  const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1], ceasefire: 99999 });
+  stepFor(M, 660);
+  const F = M.sides[1];
+  const core = F.byId.get(F.coreId);
+  core.inv.water = (core.inv.water || 0) + 600; // water to spare: this is the bridge, not the thirst emergency
+  const cond = F.rooms.find((r) => WATER.has(r.type) && r.built);
+  check(cond, 'the AI hold should have a condenser by 11 minutes');
+  F.ai.t = 999; // no thinking while the floor goes
+  const shaft = clone(M); // the main shaft's ladders shot away later, from here
+  cutRoom(M, F, cond);
+  check(cond.cut, 'the condenser is cut off');
+  const want = B.bridgeCells(F, cond);
+  check(want && want.length >= 1, `there is a bridge to the condenser: ${JSON.stringify(want)}`);
+  core.hp = B.ROOMS.core.hp * 0.6; // a core to mend, competing for the same hands
+  F.ai.t = 0;
+  let ids = [];
+  for (let t = 0; t < 30 && !ids.length; t += 0.5) {
+    stepFor(M, 0.5);
+    ids = F.plans.filter((p) => p.bridge).map((p) => p.id);
+  }
+  check(ids.length >= 1, 'the AI should lay a bridge within 30 s of a room being cut off');
+  const cells = F.plans.filter((p) => ids.includes(p.id)).map((p) => p.r * GW + p.c).sort((a, b) => a - b);
+  check(JSON.stringify(cells) === JSON.stringify([...want].sort((a, b) => a - b)), `the bridge is the one bridgeCells gives (${want}): ${cells}`);
+  check(F.plans.filter((p) => ids.includes(p.id)).every((p) => p.type === 'ladder'), 'a bridge is ladders');
+  stepFor(M, 0.6);
+  const corePrio = (F.tasks.repairs.find((t) => t.room === F.coreId) || {}).prio || 0;
+  const bridgePrio = Math.max(0, ...F.tasks.requests.filter((r) => ids.includes(r.plan)).map((r) => r.prio + 30), ...F.tasks.builds.filter((b) => ids.includes(b.plan.id)).map((b) => b.prio));
+  check(corePrio > 0 && bridgePrio > corePrio, `a bridge comes before mending the core: bridge ${bridgePrio}, core ${corePrio}`);
+  check(clone(M).sides[1].plans.filter((p) => p.bridge).length === F.plans.filter((p) => p.bridge).length, 'the bridge flag survives a save');
+  // Give up on a bridge nobody can pay for: every scrap of alloy taken away twice a second, so none reaches it.
+  {
+    const G = clone(M);
+    const GF = G.sides[1];
+    const starve = () => {
+      for (const r of GF.rooms) if (r.inv.alloy) r.inv.alloy = 0;
+      for (const cr of GF.crew) if (cr.carry && cr.carry.k === 'alloy') cr.carry = null;
+      for (const p of GF.plans) if (ids.includes(p.id)) (p.have = {}), (p.inc = {});
+    };
+    const open = () => GF.plans.filter((p) => ids.includes(p.id) && p.prog === 0).length;
+    check(open() >= 1, 'the unpaid bridge is still open');
+    let at100 = 0;
+    for (let t = 0; t < 140; t += 0.5) {
+      starve();
+      stepFor(G, 0.5);
+      if (Math.abs(t - 99.5) < 0.01) at100 = open();
+    }
+    check(at100 >= 1 && open() === 0, `a bridge nobody builds is dropped after two minutes: ${at100} open at 100 s, ${open()} at 140 s`);
+  }
+  // One bridge at a time: nothing more is laid while this one is open.
+  let extra = 0;
+  for (let t = 0; t < 20; t += 0.5) {
+    stepFor(M, 0.5);
+    const open = F.plans.filter((p) => ids.includes(p.id));
+    if (open.length && F.plans.some((p) => p.bridge && !ids.includes(p.id))) extra++;
+  }
+  check(extra === 0, `no second bridge while the first is open (${extra} half-seconds with one)`);
+  let back = false;
+  for (let t = 0; t < 240 && !back; t += 1) {
+    stepFor(M, 1);
+    back = !cond.cut;
+  }
+  check(back, 'the AI should have the condenser joined up again within four minutes');
+  console.log(`[brinkhold-recover] the AI bridges a cut-off condenser (${ids.length} ladder(s)) ahead of mending the core, one bridge at a time, and drops one nobody builds`);
+  // The ladders of the main shaft shot away: most of the hold is cut off from the core at once, as in a real siege.
+  {
+    const S = shaft.sides[1];
+    S.ai.t = 999;
+    const sc = S.byId.get(cond.id);
+    const lost = cutRoom(shaft, S, sc, null, false, true);
+    const cutN = S.rooms.filter((r) => r.cut).length;
+    check(sc.cut && cutN >= 4, `shooting ${lost.length} shaft ladder(s) away should cut most of the hold off: ${cutN} rooms`);
+    S.ai.t = 0;
+    let t = 0;
+    for (; t < 300 && S.rooms.some((r) => r.cut); t += 1) stepFor(shaft, 1);
+    check(!S.rooms.some((r) => r.cut), `the AI should re-lay the shaft within five minutes: still cut ${S.rooms.filter((r) => r.cut).map((r) => r.type)}`);
+    console.log(`[brinkhold-recover] ${lost.length} shaft ladder(s) shot away cut off ${cutN} rooms; the AI joined them all up in ${t} s`);
+  }
+}
+
 // ================================================================ Easy's AI survives its opening
 for (const seed of [1, 4]) {
-  const M = B.createMatch({ seed, diff: 'easy', ai: [0, 1], events: true });
-  let thirst = 0;
+  // Against a stand-in for the player: an AI on side 0 with the player's income, as in a real siege.
+  const M = B.createMatch({ seed, diff: 'easy', ai: [1], events: true });
+  B.autopilot(M, 0);
+  const thirst = [0, 0];
   stepFor(M, 13 * 60, (e) => {
-    if (e.t === 'crewDied' && e.why === 'thirst') thirst++;
+    if (e.t === 'crewDied' && e.why === 'thirst') thirst[e.side]++;
   });
-  check(thirst === 0, `Easy seed ${seed}: ${thirst} crew died of thirst in the first 13 minutes`);
+  check(thirst[1] === 0, `Easy seed ${seed}: ${thirst[1]} of the Easy AI's crew died of thirst in the first 13 minutes`);
   check(M.sides[1].rooms.some((r) => WATER.has(r.type) && r.built), `Easy seed ${seed}: the AI should have a water source by 13 minutes`);
 }
 console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the opening');
@@ -180,6 +350,57 @@ console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the ope
   rich.sides[0].byId.get(F.coreId).inv.alloy = 300;
   stepFor(rich, 60);
   check(hp0(rich, works) > ROOMS[works.type].hp * 0.5 && hp0(rich, other) > ROOMS[other.type].hp * 0.5, 'with alloy to spare the other rooms are mended');
+  // One alloy over the reserve: a mender takes that one, not a full load.
+  {
+    const K = clone(M);
+    const KF = K.sides[0];
+    KF.ai = null;
+    KF.byId.get(F.coreId).hp = ROOMS.core.hp; // the core needs nothing
+    for (const r of KF.rooms) if (ROOMS[r.type].in && ROOMS[r.type].in.alloy) r.enabled = false; // nothing else eats alloy
+    KF.byId.get(F.coreId).inv.alloy = B.REPAIR_KEEP + 1;
+    let low = Infinity;
+    for (let t = 0; t < 40; t += 0.5) {
+      stepFor(K, 0.5);
+      low = Math.min(low, KF.totals.alloy || 0);
+    }
+    check(low >= B.REPAIR_KEEP - 0.01, `repairs never take the stores below ${B.REPAIR_KEEP}: they fell to ${low}`);
+  }
+  // Alloy promised to blueprints is not free for repairs.
+  {
+    const U = clone(M);
+    const UF = U.sides[0];
+    UF.ai = null;
+    UF.byId.get(F.coreId).inv.alloy = 200;
+    stepFor(U, 0.6);
+    const promised = () => UF.rooms.reduce((a, r) => a + ((r.res && r.res.alloy) || 0), 0);
+    const store = UF.byId.get(F.coreId);
+    store.res = store.res || {};
+    store.res.alloy = (store.res.alloy || 0) + 30;
+    const want = Math.floor((UF.totals.alloy || 0) - promised() - B.REPAIR_KEEP);
+    check(B.repairFree(UF) === want, `repairFree leaves out alloy promised to blueprints: ${B.repairFree(UF)}, want ${want}`);
+  }
+  // Drone bays keep the reserve too: at 30 alloy they mend the core alone.
+  {
+    const D = clone(M);
+    const DF = D.sides[0];
+    DF.ai = null;
+    const drone = placeAnywhere(DF, 'drone', DF.byId.get(other.id));
+    check(drone, 'a drone bay should fit somewhere in the hold');
+    stepFor(D, 0.6);
+    const range = ROOMS.drone.drone.range;
+    const near = DF.rooms.filter((o) => o.built && o !== drone && o.type !== 'core' && o.type !== 'drone' && Math.max(Math.max(drone.c - (o.c + o.w - 1), 0, o.c - (drone.c + drone.w - 1)), Math.max(drone.r - (o.r + o.h - 1), 0, o.r - (drone.r + drone.h - 1))) <= range);
+    check(near.length >= 1, 'a room within the drone bay\'s reach');
+    for (const o of near) o.hp = ROOMS[o.type].hp * 0.5;
+    DF.byId.get(F.coreId).hp = ROOMS.core.hp;
+    for (const r of DF.rooms) if (r.inv.alloy) r.inv.alloy = 0;
+    DF.byId.get(F.coreId).inv.alloy = 30;
+    stepFor(D, 20);
+    check(drone.eff > 0, `the drone bay should be working: eff ${drone.eff}`);
+    check(near.every((o) => o.hp === ROOMS[o.type].hp * 0.5) && drone.mendWhy === 'keep', `a drone bay holds back below the reserve: ${near.map((o) => Math.round(o.hp))} ${drone.mendWhy}`);
+    DF.byId.get(F.coreId).inv.alloy = 300;
+    stepFor(D, 20);
+    check(near.some((o) => o.hp > ROOMS[o.type].hp * 0.5), 'with alloy to spare the drone bay mends');
+  }
   console.log(`[brinkhold-recover] repairs: core ${prio(core)} > works ${prio(works)} > gun ${prio(gun)} > other ${prio(other)}; at 30 alloy only the core is mended`);
 }
 
@@ -188,7 +409,14 @@ console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the ope
   const M = B.createMatch({ seed: 3, diff: 'easy', ai: [0, 1], ceasefire: 300 });
   stepFor(M, 300 + 60);
   check(!B.farBehind(M, 0) && !B.farBehind(M, 1), 'nobody is far behind in the first two minutes of the war');
-  stepFor(M, 13 * 60 - M.time); // Easy's AI has a gun firing by now
+  {
+    const c0 = M.sides[0].byId.get(M.sides[0].coreId);
+    const hp = c0.hp;
+    c0.hp = B.ROOMS.core.hp * 0.3;
+    check(!B.farBehind(M, 0), 'not far behind in the first two minutes of the war, however hard the first shots hit');
+    c0.hp = hp;
+  }
+  stepFor(M, 17 * 60 - M.time); // on its income of 0.65, Easy's AI has a gun firing from minute 16 here
   const [A, Z] = M.sides;
   const core = A.byId.get(A.coreId);
   const keep = { hp: core.hp, made: A.made };
@@ -228,6 +456,29 @@ console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the ope
   stepFor(M, 0.6, (e) => evs.push(e));
   check(Z.easing === true && !A.easing, `side 1 eases off while side 0 is far behind: ${Z.easing} ${A.easing}`);
   check(evs.some((e) => e.t === 'easing' && e.side === 1 && e.on === true), 'an easing event says so');
+  // An easing AI sends no blimps: everything else ready for a raid, it holds off only while easing.
+  {
+    const R = clone(M);
+    const RZ = R.sides[1];
+    RZ.tech[B.BLIMP.tech] = true;
+    const bar = placeAnywhere(RZ, 'barracks', RZ.byId.get(RZ.coreId));
+    check(bar, 'a barracks should fit in the AI hold');
+    stepFor(R, 0.6);
+    check(bar.stands && bar.stands.length, 'the barracks has somewhere to stand');
+    for (const cr of RZ.crew.slice(0, 8)) Object.assign(cr, { sol: 1, at: bar.stands[0], job: null, path: null, goal: -1 });
+    check(B.boarders(RZ).length >= 4, `soldiers at the barracks: ${B.boarders(RZ).length}`);
+    for (const r of RZ.rooms) if (r.type === 'core') r.inv.alloy = 9999;
+    RZ.totals.alloy = 9999;
+    RZ.ai.raidAt = 0;
+    const blimps = () => R.blimps.filter((b) => b.side === 1).length;
+    RZ.easing = true;
+    B.aiRaid(R, RZ);
+    const eased = { at: RZ.ai.raidAt, n: blimps() };
+    RZ.easing = false;
+    B.aiRaid(R, RZ);
+    check(eased.at === 0 && eased.n === 0, `an easing AI does not even look at a raid: raidAt ${eased.at}, blimps ${eased.n}`);
+    check(RZ.ai.raidAt > 0 || blimps() > 0, 'the same AI not easing does look at one');
+  }
   // The player's own side never eases off, however far behind the AI falls.
   {
     const P = clone(M);

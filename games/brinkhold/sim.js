@@ -303,7 +303,7 @@
   // `cover` is the rock over YOUR core, `foeCover` the rock over theirs. They run opposite ways on purpose: on Easy you
   // are buried deep and they are nearly in the open, on Hard the other way round.
   const DIFFS = {
-    easy: { name: 'Easy', cover: 5, foeCover: 2, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6, ease: true },
+    easy: { name: 'Easy', cover: 5, foeCover: 2, income: 0.65, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6, ease: true },
     normal: { name: 'Normal', cover: 3, foeCover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
     hard: { name: 'Hard', cover: 2, foeCover: 5, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
   };
@@ -1652,10 +1652,11 @@
   const BRIDGE_MAX = 6;
   /**
    * The fewest ladders that would let crew walk from the core to a cut-off room again, as cells, or null when it takes
-   * more than BRIDGE_MAX or cannot be done. A ladder already planned costs nothing. A shell that breaks the floor of a
-   * walkway leaves a cell nobody can stand in: a ladder in it, or in the cell under it, joins it up.
+   * more than BRIDGE_MAX or cannot be done. A ladder already planned costs nothing, and is left out unless `planned` is set:
+   * then the planned ones on the way are in the list too. A shell that breaks the floor of a walkway leaves a cell nobody
+   * can stand in: a ladder in it, or in the cell under it, joins it up.
    */
-  function bridgeCells(F, room) {
+  function bridgeCells(F, room, planned = false) {
     const home = homeField(F);
     if (!home) return null;
     const goal = new Set(roomStands(F, room));
@@ -1690,7 +1691,11 @@
         if (cost[i] !== b) continue;
         if (goal.has(i)) {
           const out = [];
-          for (let j = i; j >= 0 && cost[j] > 0; j = par[j]) if (lay[j] >= 0 && ladder(lay[j]) === 1) out.push(lay[j]);
+          for (let j = i; j >= 0 && cost[j] >= 0 && par[j] >= 0; j = par[j]) {
+            const at = lay[j];
+            if (at < 0) continue;
+            if (ladder(at) === 1 || (planned && ladderPlanned(at))) out.push(at);
+          }
           return [...new Set(out.reverse())];
         }
         const c = i % GW;
@@ -5103,10 +5108,18 @@
     };
     cut.sort((a, b) => rank(a) - rank(b));
     for (const room of cut) {
-      const cells = bridgeCells(F, room);
-      if (!cells || !cells.length) continue; // no way across, or its ladders are already planned
+      const cells = bridgeCells(F, room, true);
+      if (!cells || !cells.length) continue; // no way across
       const ids = [];
       for (const i of cells) {
+        // A ladder already planned on the way (the AI's own digging plans them too) becomes part of the bridge.
+        const old = F.planAt[i] && planById(F, F.planAt[i]);
+        if (old && old.type === 'ladder') {
+          old.bridge = true;
+          movePlan(F, old, true);
+          ids.push(old.id);
+          continue;
+        }
         const r = placePlan(M, F, 'ladder', colOf(i), rowOf(i), { first: true, bridge: true });
         if (r.ok) ids.push(r.plan.id);
       }
