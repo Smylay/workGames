@@ -3932,9 +3932,10 @@ WorkGames.registerGame('brinkhold', {
       if (room.build > 0) return { text: `Building, ${Math.ceil(room.build)} s left`, lvl: 'info' };
       if (room.burn > 0) return { text: `On fire, ${Math.ceil(room.burn)} s left: it burns through armour, and crew inside put it out twice as fast`, lvl: 'bad', icon: 'fire' };
       if (room.stun > 0) return { text: `Stopped by a pulse, back in ${Math.ceil(room.stun)} s: no power, no work, no fire`, lvl: 'bad', icon: 'stun' };
+      if (room.type === 'core' && room.cut) return { text: 'Cut off: none of the crew can walk to the core. Its stores are out of reach and it cannot be mended. Use the button below to lay ladders back to it.', lvl: 'bad', icon: 'blocked' };
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
-      if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it from the core. A shell has probably broken the floor of a walkway. Use the button below to lay ladders across the gap.`, lvl: 'bad', icon: 'blocked' };
+      if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it from the rest of the hold. A shell has probably broken the floor of a walkway. Use the button below to lay ladders across the gap.`, lvl: 'bad', icon: 'blocked' };
       if (room.status === 'ceasefire' && M.ceasefire <= 0 && M.wx && B.lullOn(M) && (s.cat === 'weapons' || s.intercept || room.type === 'grapple')) {
         // The weather holds the guns and gun crews go to other work: say that, not that nobody has come.
         if (room.type === 'grapple') return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
@@ -4075,7 +4076,9 @@ WorkGames.registerGame('brinkhold', {
       const out = [];
       const n = (t) => F.rooms.filter((r) => r.type === t).length;
       const guns = F.rooms.filter((r) => ROOMS[r.type].cat === 'weapons');
-      // First, so the five-line cut never drops it: the crew cannot reach a source of water or food.
+      // First, so the five-line cut never drops them: the crew cannot reach the core, or a source of water or food.
+      const core0 = F.byId.get(F.coreId);
+      if (core0 && core0.cut) out.push({ lvl: 'bad', text: 'Your Command Core is cut off from the crew: its stores are out of reach and it cannot be mended. Open it to lay ladders back to it.' });
       const cutSource = F.rooms.find((r) => r.built && r.cut && ROOMS[r.type].out && (ROOMS[r.type].out.water || ROOMS[r.type].out.food));
       if (cutSource) {
         const item = ROOMS[cutSource.type].out.water ? 'water' : 'food';
@@ -4413,7 +4416,7 @@ WorkGames.registerGame('brinkhold', {
     function ctxRoom(F, room) {
       const s = ROOMS[room.type];
       const parts = [head(room.type, room.type === 'core' ? 'Your heart' : null), liveState(F, room)];
-      if (room.type !== 'core') parts.push(bridgeBlock(F, room));
+      parts.push(bridgeBlock(F, room)); // hidden unless the room is cut off; the core is too when the crew are all elsewhere
       parts.push(row('Health', h('span', { class: 'bh-row__bar' }, liveBar(() => room.hp / s.hp), liveText(() => `${Math.ceil(room.hp)}/${s.hp}`))));
       if (s.crew) parts.push(row('Crew', liveText(() => `${room.here || 0} of ${s.crew} at work`)));
       parts.push(row(s.store ? 'Stored' : 'Holding', liveText(() => {
@@ -5494,7 +5497,7 @@ WorkGames.registerGame('brinkhold', {
         }
       }
       if (cutOffs.length === 1) toast(`${ROOMS[cutOffs[0].type].name} cut off: nobody can walk to it. Open it to lay ladders across the gap.`, 4500);
-      else if (cutOffs.length > 1) toast(`${cutOffs.length} rooms cut off from the core: a shell broke a walkway. Open one to lay ladders across the gap.`, 4500);
+      else if (cutOffs.length > 1) toast(`${cutOffs.length} rooms cut off from the rest of the hold: a shell broke a walkway. Open one to lay ladders across the gap.`, 4500);
       if (M.ceasefire > 0 && M.ceasefire <= 60 && !warned60) {
         warned60 = true;
         showBanner('One minute of ceasefire left', 'warn');

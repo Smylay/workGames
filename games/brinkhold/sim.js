@@ -1660,11 +1660,41 @@
     return [...out];
   }
   /** Walking distances from the core, or null with no core. */
+  /**
+   * Where the hold is walked from: the core's pocket of the walkways, unless more of the crew are in another one (a shell broke
+   * the way out of the core's). Then it is the pocket with the most crew, so the rest of the hold can still be built, supplied and
+   * mended, and the core is the room that is cut off (the AI, and the panel's ladder button, bridge back to it). A tie goes to
+   * the core's pocket, then to the pocket of the crew member listed first. The pick is kept until the map or the crew count changes.
+   */
   function homeField(F) {
     const core = F.byId.get(F.coreId);
     if (!core) return null;
     const st = roomStands(F, core);
-    return st.length ? field(F, st[0]) : null;
+    const f = st.length ? field(F, st[0]) : null;
+    if (!F.crew.length) return f;
+    const key = `${F.walkVer}:${F.crew.length}`;
+    if (!F.homeAlt || F.homeAlt.key !== key) {
+      const at = f ? F.crew.filter((cr) => f.dist[cr.at] >= 0).length : 0;
+      let from = -1;
+      if (at * 2 <= F.crew.length) {
+        let most = at;
+        const seen = new Set();
+        for (const cr of F.crew) {
+          if (seen.has(cr) || !F.node[cr.at] || (f && f.dist[cr.at] >= 0)) continue;
+          const g = field(F, cr.at);
+          let n = 0;
+          for (const o of F.crew) {
+            if (g.dist[o.at] >= 0) {
+              seen.add(o);
+              n++;
+            }
+          }
+          if (n > most) (most = n), (from = cr.at);
+        }
+      }
+      F.homeAlt = { key, from };
+    }
+    return F.homeAlt.from >= 0 ? field(F, F.homeAlt.from) : f;
   }
   const BRIDGE_MAX = 6;
   /**
@@ -1954,7 +1984,7 @@
       const s = ROOMS[room.type];
       room.stands = roomStands(F, room);
       const was = !!room.cut;
-      room.cut = !!home && room.type !== 'core' && !room.stands.some((c) => home.dist[c] >= 0);
+      room.cut = !!home && !room.stands.some((c) => home.dist[c] >= 0); // the core too, when the crew are all outside its pocket
       if (room.cut) {
         for (const k in room.inv) if (offered(room, k)) stranded[k] += room.inv[k];
         if (!was && (s.crew || s.store)) M.events.push({ t: 'cutOff', side: F.side, id: room.id, type: room.type });
@@ -5359,7 +5389,7 @@
     if (!cut.length) return;
     const rank = (r) => {
       const s = ROOMS[r.type];
-      return WATER.has(r.type) ? 0 : s.out && s.out.food ? 1 : s.out || s.gen ? 2 : 3;
+      return r.type === 'core' ? -1 : WATER.has(r.type) ? 0 : s.out && s.out.food ? 1 : s.out || s.gen ? 2 : 3; // the core and its stores first
     };
     cut.sort((a, b) => rank(a) - rank(b));
     for (const room of cut) {
