@@ -69,6 +69,21 @@ WorkGames.registerGame('brinkhold', {
       clad: 'Bolts onto rock or any room',
       fix: 'Drag to lay a run of them',
     };
+    // Weather: names and words for the opening ceasefire's cause and for the lulls (B.WX.KINDS: gale, eclipse, ion, fog).
+    const WX_NAME = { gale: 'Gale', eclipse: 'Eclipse', ion: 'Ion storm', fog: 'Fog' };
+    const WX_SHORT = { gale: 'Gale', eclipse: 'Eclipse', ion: 'Ion', fog: 'Fog' };
+    const WX_THE = { gale: 'the gale', eclipse: 'the eclipse', ion: 'the ion storm', fog: 'the fog' };
+    const WX_OPEN = {
+      gale: 'A gale is howling down the chasm: no shell would fly true.',
+      eclipse: 'The long eclipse: it is too dark to aim across the chasm.',
+      ion: 'An ion storm has blinded every gunsight.',
+      fog: 'A fog bank fills the chasm: nobody can see across.',
+    };
+    const WX_RISING = { gale: 'A gale is rising', eclipse: 'An eclipse is coming', ion: 'An ion storm is rising', fog: 'A fog bank is rolling in' };
+    const WX_PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed', ion: 'The ion storm has passed', fog: 'The fog has lifted' };
+    const WX_EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
+    // The haze over the enemy hold: [r, g, b, alpha at full cover]. Near opaque, so no room shows through.
+    const WX_VEIL = { gale: [74, 54, 34, 0.97], eclipse: [3, 3, 7, 0.985], ion: [6, 13, 40, 0.97], fog: [152, 158, 164, 0.97] };
     const STATUS_TEXT = {
       ceasefire: 'Ready, holding fire for the ceasefire',
       firing: 'Firing',
@@ -2599,6 +2614,12 @@ WorkGames.registerGame('brinkhold', {
       return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
+    // The weather veil over the enemy hold: hides their rooms in the opening ceasefire and in a lull, fading in over the warning and out over 2 s.
+    let wxVis = 0;
+    let wxKind = '';
+    let wxWarnLen = 20;
+    const wxGrads = {};
+    const WX_X0 = WORLD_W - GW * C - 12; // where their hold begins, with a little air in front of the cliff face
     let lastCondToast = -99; // a stun or fire toast at most every few seconds, so a busy fight does not bury the others
     /** A projector's field on the canvas: a dome that fills with charge, flares when struck, and shows a broken ring while it is down. */
     function drawField(F, room, sh, cx, cy, R) {
@@ -3606,7 +3627,7 @@ WorkGames.registerGame('brinkhold', {
         g.stroke();
       };
       const anyAuto = F0.rooms.some((r) => ROOMS[r.type].cat === 'weapons' && !r.target && r.build === 0);
-      if (anyAuto && M.ceasefire <= 0) {
+      if (anyAuto && !B.gunsSilent(M)) {
         if (F0.autoCell >= 0) {
           // Auto fire is breaching the rock over their buried core.
           reticle(B.cellX(F1, F0.autoCell % GW) - 2, ((F0.autoCell / GW) | 0) * C - 2, C + 4, C + 4, '#ff9a6a', 0.45);
@@ -3763,6 +3784,68 @@ WorkGames.registerGame('brinkhold', {
         }
       }
     }
+    /** How hidden the enemy hold is: 1 in the opening ceasefire and while a lull is on, rising over the warning, and falling over 2 s afterwards. */
+    function updateWx(dt) {
+      const w = M.wx;
+      let target = 0;
+      if (w) {
+        if (M.ceasefire > 0) (wxKind = w.open), (target = 1);
+        else if (w.phase === 'on') (wxKind = w.kind), (target = 1);
+        else if (w.phase === 'warn') (wxKind = w.kind), (target = clamp(1 - (w.start - M.time) / wxWarnLen, 0, 1));
+      }
+      wxVis = target >= wxVis ? target : Math.max(target, wxVis - dt / 2);
+    }
+    function wxGradient(kind) {
+      let gr = wxGrads[kind];
+      if (!gr) {
+        const [r, gg, b, a] = WX_VEIL[kind];
+        gr = wxGrads[kind] = g.createLinearGradient(WX_X0 - 110, 0, WX_X0, 0); // clear at the left, full cover from their cliff on
+        gr.addColorStop(0, `rgba(${r},${gg},${b},0)`);
+        gr.addColorStop(1, `rgba(${r},${gg},${b},${a})`);
+      }
+      return gr;
+    }
+    /** The weather over the enemy hold (world transform): one gradient fill, then a few streaks, flickers or drifts by kind. No allocation. */
+    function drawWeatherVeil(now) {
+      const x0 = Math.max(cull.x0, WX_X0 - 110);
+      const x1 = Math.min(cull.x1, WORLD_W + 400);
+      if (x1 <= x0) return;
+      const y0 = cull.y0;
+      const y1 = cull.y1;
+      const kind = wxKind;
+      g.globalAlpha = wxVis;
+      g.fillStyle = wxGradient(kind);
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      const sx0 = Math.max(x0, WX_X0);
+      const sw = x1 - sx0;
+      if (sw <= 0) return;
+      const sh = y1 - y0;
+      if (kind === 'gale') {
+        g.fillStyle = 'rgba(214,176,118,0.4)';
+        for (let i = 0; i < 22; i++) {
+          const len = 140 + (i % 4) * 60;
+          const x = sx0 + ((((i * 313.7 + now * (900 + (i % 5) * 260)) % (sw + len)) + sw + len) % (sw + len)) - len;
+          g.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
+        }
+      } else if (kind === 'ion') {
+        for (let i = 0; i < 16; i++) {
+          const on = Math.sin(now * (9 + (i % 5)) + i * 7.3);
+          if (on < 0.35) continue;
+          g.fillStyle = `rgba(130,180,255,${(on - 0.35) * 0.7})`;
+          const y = y0 + ((i * 0.7548776) % 1) * sh;
+          g.fillRect(sx0, y, sw, i % 3 === 0 ? 3 : 1.5);
+          g.fillRect(sx0 + ((i * 211) % sw), y - 14, 30 + (i % 4) * 20, 2);
+        }
+      } else if (kind === 'fog') {
+        g.globalAlpha = wxVis * 0.55;
+        for (let i = 0; i < 7; i++) {
+          const r = 260 + (i % 3) * 80;
+          const x = sx0 + ((((i * 497 + now * (20 + i * 6)) % (sw + r * 3)) + sw + r * 3) % (sw + r * 3)) - r * 1.6;
+          g.drawImage(fogSprite, x, y0 + ((i * 0.6180339) % 1) * sh - r * 0.5, r * 3.2, r);
+        }
+      }
+      g.globalAlpha = 1;
+    }
     function draw() {
       frameNo++;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3780,6 +3863,8 @@ WorkGames.registerGame('brinkhold', {
       drawBlimps();
       drawShots();
       drawParts();
+      updateWx(frameDt);
+      if (wxVis > 0.003 && wxKind) drawWeatherVeil(performance.now() / 1000);
       drawFog(true);
       drawDepth(v);
       drawMarkers();
@@ -3815,6 +3900,13 @@ WorkGames.registerGame('brinkhold', {
         }
         gm.restore();
       }
+      if (wxVis > 0.01 && wxKind) {
+        const v = WX_VEIL[wxKind];
+        gm.globalAlpha = wxVis;
+        gm.fillStyle = `rgb(${v[0]},${v[1]},${v[2]})`;
+        gm.fillRect(WX_X0, 0, WORLD_W + 200 - WX_X0, BOTTOM_Y + 200);
+        gm.globalAlpha = 1;
+      }
       gm.fillStyle = '#ffd27a';
       for (const p of M.shots) gm.fillRect(p.x - 15, p.y - 15, 30, 30);
       for (const b of M.blimps) {
@@ -3843,12 +3935,17 @@ WorkGames.registerGame('brinkhold', {
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
       if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it from the core. A shell has probably broken the floor of a walkway. Use the button below to lay ladders across the gap.`, lvl: 'bad', icon: 'blocked' };
+      if (room.status === 'ceasefire' && M.ceasefire <= 0 && M.wx && B.lullOn(M) && (s.cat === 'weapons' || s.intercept || room.type === 'grapple')) {
+        // The weather holds the guns and gun crews go to other work: say that, not that nobody has come.
+        if (room.type === 'grapple') return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
+        return { text: `${statusText(room)}${room.staffed ? '' : '. The crew are on other work until it clears'}`, lvl: 'ok' };
+      }
       if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
-      if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.cat === 'weapons' || s.intercept) return { text: statusText(room), lvl: room.status === 'no target' ? 'warn' : 'ok' };
       if (s.battery) {
         const pw = F.power;
         if (pw.flow < -0.05) return { text: `Powering the hold: ${Math.round(pw.stored)} of ${pw.cap} left (−${fmt1(-pw.flow)}/s)`, lvl: 'warn', icon: 'power' };
@@ -3903,6 +4000,7 @@ WorkGames.registerGame('brinkhold', {
       if (room.status && room.status !== 'working') {
         const st = room.status;
         const bad = /^needs|full/.test(st);
+        if (st === 'ceasefire' && M.wx && B.lullOn(M)) return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
         return { text: st === 'shelves full' ? 'Shelves full: haulers or a Depot needed' : st[0].toUpperCase() + st.slice(1), lvl: bad ? 'warn' : 'ok' };
       }
       return { text: 'Working', lvl: 'ok' };
@@ -3997,6 +4095,7 @@ WorkGames.registerGame('brinkhold', {
       if (dryW) out.push(dryW);
       const dryF = runsDry('food', 'Build a Fungus Vat.');
       if (dryF) out.push(dryF);
+      if (M.ceasefire > 0 && M.wx) out.push({ lvl: 'info', text: WX_OPEN[M.wx.open] });
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
       if (F.raid.length) out.push({ lvl: 'bad', text: `${F.raid.length} raider${F.raid.length > 1 ? 's' : ''} in your hold${F.soldiers ? `: ${F.soldiers} soldier${F.soldiers > 1 ? 's' : ''} on the way` : ' and no soldiers. Drill some at a Barracks.'}` });
       for (const b of M.blimps) {
@@ -4031,6 +4130,23 @@ WorkGames.registerGame('brinkhold', {
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
       if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
       if (M.wreck.some((p) => p.rare && !p.snag && p.side === 0)) out.push({ lvl: 'info', text: n('grapple') ? 'A rare piece of wreckage is rising: click it to send a grapple before it climbs out of reach.' : 'Wreckage is rising from the valley. A Grapple Arm can catch it.' });
+      if (M.wx && M.ceasefire <= 0) {
+        // Weather lines go after the urgent ones, so a raid or a dry store is never pushed off the list.
+        const wl = [];
+        const w = M.wx;
+        if (w.phase === 'warn') wl.push({ lvl: 'warn', text: `${WX_RISING[w.kind]}: the guns fall silent in ${Math.max(1, Math.ceil(w.start - M.time))} s. Blimps turn home.` });
+        else if (w.phase === 'on') {
+          const left = B.quietLeft(M);
+          wl.push({ lvl: 'info', text: `${WX_NAME[w.kind]}: guns silent for ${fmtTime(left)}. Repairs cost no alloy now.` });
+          if (guns.length && left > 45) wl.push({ lvl: 'info', text: 'Gun crews have gone to other work until it clears.' });
+          if (WX_EXTRA[w.kind]) wl.push({ lvl: 'info', text: WX_EXTRA[w.kind] });
+        }
+        if (w.boon === 'rich') wl.push({ lvl: 'info', text: `A rich seam: mines dig twice the ore for ${fmtTime(w.boonEnd - M.time)}.` });
+        else if (w.boon === 'dew') wl.push({ lvl: 'info', text: `Dew rain: condensers make double water for ${fmtTime(w.boonEnd - M.time)}.` });
+        let at = out.length;
+        while (at > 0 && out[at - 1].lvl !== 'bad') at--;
+        out.splice(at, 0, ...wl);
+      }
       if (out.length < 2) out.push({ lvl: 'info', text: 'Click their rooms across the chasm to aim every gun at one, or select a gun to give it its own target.' });
       return out.slice(0, 5);
     }
@@ -4063,6 +4179,11 @@ WorkGames.registerGame('brinkhold', {
     };
     const row = (label, value) => h('div', { class: 'bh-row' }, h('span', { class: 'bh-row__label' }, label), value);
     const btn = (label, onclick, opts = {}) => h('button', { type: 'button', class: `bh-btn${opts.primary ? ' bh-btn--primary' : ''}${opts.danger ? ' bh-btn--danger' : ''}`, onclick, title: opts.title || label, disabled: !!opts.disabled }, label);
+    /** A gun's or flak's status line: while a lull is on it holds fire for the weather, not the opening ceasefire. */
+    function statusText(room) {
+      if (room.status === 'ceasefire' && M.ceasefire <= 0 && M.wx && B.lullOn(M)) return `Ready, holding fire for ${WX_THE[M.wx.kind]}`;
+      return STATUS_TEXT[room.status] || 'Ready';
+    }
     function liveState(F, room) {
       const el = h('p', { class: 'bh-state' });
       const upd = () => {
@@ -4536,9 +4657,18 @@ WorkGames.registerGame('brinkhold', {
     function renderHud() {
       if (!M) return;
       const cease = M.ceasefire > 0;
-      warLabel.textContent = M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : cease ? 'Ceasefire' : 'War';
-      warTime.textContent = fmtTime(cease ? M.ceasefire : M.time);
-      topBar.classList.toggle('is-war', !cease);
+      const w = M.wx;
+      const lull = !cease && !!w && w.phase === 'on';
+      const warn = !cease && !!w && w.phase === 'warn';
+      let label = cease ? 'Ceasefire' : 'War';
+      let clock = cease ? M.ceasefire : M.time;
+      if (cease && w) label = WX_SHORT[w.open]; // the cause alone: 'Gale ceasefire' will not fit a phone's top bar (the title says the rest)
+      else if (lull) (label = WX_SHORT[w.kind]), (clock = B.quietLeft(M));
+      else if (warn) (label = `${WX_SHORT[w.kind]} in`), (clock = w.start - M.time);
+      warLabel.title = cease && w ? `Ceasefire: ${WX_THE[w.open]}` : '';
+      warLabel.textContent = M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : label;
+      warTime.textContent = fmtTime(clock);
+      topBar.classList.toggle('is-war', !cease && !lull);
       const c0 = M.sides[0].byId.get(M.sides[0].coreId);
       const c1 = M.sides[1].byId.get(M.sides[1].coreId);
       myCore.fill.style.width = `${c0 ? (c0.hp / ROOMS.core.hp) * 100 : 0}%`;
@@ -4646,9 +4776,10 @@ WorkGames.registerGame('brinkhold', {
       kit.toast(ui, text, ms);
     }
     let bannerT = 0;
-    function showBanner(text, kind) {
+    function showBanner(text, kind, long) {
       banner.textContent = text;
       banner.dataset.kind = kind || '';
+      banner.dataset.long = long ? '1' : ''; // a sentence, not a word: smaller, and it may wrap
       banner.hidden = false;
       bannerT = 3;
     }
@@ -5330,6 +5461,33 @@ WorkGames.registerGame('brinkhold', {
           case 'ceasefireOver':
             showBanner('The ceasefire is over', 'war');
             break;
+          case 'lull':
+            if (e.phase === 'warn') {
+              wxWarnLen = Math.max(1, e.in);
+              if (e.in > 0) showBanner(`${WX_RISING[e.kind]}: the guns fall silent in ${e.in} s`, 'warn', true);
+            } else if (e.phase === 'on') {
+              showBanner(`${WX_NAME[e.kind]}: the guns are silent for ${fmtTime(e.left)}. Repairs cost no alloy.${e.long ? ' A long one.' : ''}`, '', true);
+              if (WX_EXTRA[e.kind]) toast(WX_EXTRA[e.kind], 4200);
+            } else {
+              showBanner(`${WX_PASSED[e.kind]}: the guns open again`, 'war', true);
+              if (e.kind === 'gale') toast('The gale has blown scrap onto the clifftops. Grapple arms can take it.', 4200);
+            }
+            break;
+          case 'boon':
+            if (e.kind === 'relief') {
+              toast(e.side === 0 ? `A relief column has reached you: ${e.n} new hands.` : 'A relief column has reached the enemy.', 4200);
+            } else if (e.phase === 'on') {
+              if (e.kind === 'rich') toast(`A rich seam: mines dig twice the ore for ${fmtTime(e.left)}.`, 4200);
+              else {
+                const got = Math.round(e.water[0]);
+                toast(got > 0 ? `Dew rain: ${got} water in your stores, and condensers make double for ${fmtTime(e.left)}.` : `Dew rain: your stores are full, and condensers make double water for ${fmtTime(e.left)}.`, 4200);
+              }
+            } else toast(e.kind === 'rich' ? 'The rich seam is spent.' : 'The dew rain has dried up.', 2600);
+            break;
+          case 'blimpTurned':
+            if (e.side === 0) toast(e.n > 0 ? `The weather turned your blimp back: ${e.n} soldier${e.n > 1 ? 's are' : ' is'} home again.` : 'The weather turned your blimp back.', 3600);
+            else toast('The enemy blimp turned back for the weather.', 3200);
+            break;
           case 'over':
             endT = 1.8;
             break;
@@ -5345,7 +5503,7 @@ WorkGames.registerGame('brinkhold', {
 
     // ================================================================ match flow
     function startMatch(opts) {
-      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true, doctrine: opts.doctrine }); // the New siege dialog asks for a mix of styles; a test may name one
+      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true, weather: true, doctrine: opts.doctrine }); // the New siege dialog asks for a mix of styles; a test may name one
       afterLoad();
       save();
     }
@@ -5436,7 +5594,7 @@ WorkGames.registerGame('brinkhold', {
               if (!storage.get('seenHelp', false)) {
                 storage.set('seenHelp', true);
                 showHelp();
-              } else toast(`Ceasefire for ${fmtTime(M.ceasefire)}. Build up before the guns open.`, 3500);
+              } else toast(`${M.wx ? `${WX_OPEN[M.wx.open]} ` : ''}Ceasefire for ${fmtTime(M.ceasefire)}. Build up before the guns open.`, M.wx ? 5200 : 3500);
             },
           },
           canCancel && { label: 'Back', onClick: () => openMenu() },
@@ -5792,6 +5950,7 @@ WorkGames.registerGame('brinkhold', {
         'ul',
         { class: 'bh-help' },
         h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
+        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. The enemy hold is hidden in the opening ceasefire and in every lull.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
