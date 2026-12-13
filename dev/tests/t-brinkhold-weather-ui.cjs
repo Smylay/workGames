@@ -36,7 +36,7 @@ const EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentr
 const KINDS = ['gale', 'eclipse', 'ion', 'fog'];
 // What a sample under each weather looks like, and the weather's own colour (game.js WX_VEIL).
 const LOOKS = {
-  gale: (s) => s.r > s.b + 10 && s.r < 140 && s.r > 40,
+  gale: (s) => s.r > s.b + 10 && s.r < 140 && s.r > 25, // (their hold under it is a darker smudge, down to about r 30)
   eclipse: (s) => s.l < 20,
   ion: (s) => s.b > s.r + 12 && s.l < 120,
   fog: (s) => s.l > 120 && Math.abs(s.r - s.b) < 40,
