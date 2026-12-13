@@ -106,7 +106,7 @@ const placeAnywhere = (F, type, near) => {
   const events = [];
   const gaps = cutRoom(M, F, cond, (e) => events.push(e));
   check(cond.cut === true, `breaking the floor of its walkway (${gaps.length} cells) should cut the condenser off`);
-  check(F.byId.get(F.coreId).cut === false, 'the core is never cut off');
+  check(F.byId.get(F.coreId).cut === false, 'the core is not cut off while crew can walk to it');
   const cutEv = events.filter((e) => e.t === 'cutOff' && e.side === 0 && e.id === cond.id);
   check(cutEv.length === 1 && cutEv[0].type === 'condenser', `one cutOff event for the condenser: ${JSON.stringify(events.filter((e) => e.t === 'cutOff'))}`);
   check(Math.abs(F.stranded.water - (cond.inv.water || 0)) < 0.5 + (F.rooms.filter((r) => r.cut && r !== cond).reduce((a, r) => a + (r.inv.water || 0), 0)), `the condenser's water is stranded: ${F.stranded.water} vs ${cond.inv.water}`);
@@ -153,6 +153,34 @@ const placeAnywhere = (F, type, near) => {
     stepFor(pre, 0.6);
     check(!pc.cut, `ladders under the beams (${br}) should join the condenser up`);
     console.log(`[brinkhold-recover] a beam in the gap: the ladder goes in the cell under it (${br.length})`);
+  }
+  // The crew all out past the gap, none left on the core's side of it: the hold is where the crew are, so the core is the room
+  // that is cut off, and a bridge to it is built from the crew's side. Before this, the hold was wherever the core could walk to:
+  // every room counted as cut off, and no blueprint (the bridge included) had a spot anyone could stand on to build it.
+  {
+    const C = clone(M);
+    const CF = C.sides[0];
+    CF.ai = null;
+    for (const p of [...CF.plans]) B.cancelPlan(CF, p);
+    const cc = CF.byId.get(cond.id);
+    const ccore = CF.byId.get(CF.coreId);
+    const st = cc.stands[0];
+    CF.crew = [];
+    for (let k = 0; k < 5; k++) {
+      const cr = B.addCrew(CF, st % GW, Math.floor(st / GW));
+      cr.carry = { k: 'alloy', n: 10 }; // what they build the bridge with: nothing on their side of the gap holds any
+    }
+    stepFor(C, 0.6);
+    check(ccore.cut === true && cc.cut === false, `with every hand out by the condenser, the core is the room cut off (core ${ccore.cut}, condenser ${cc.cut})`);
+    const br = B.bridgeCells(CF, ccore);
+    check(Array.isArray(br) && br.length >= 1, `bridgeCells finds ladders back to the core: ${JSON.stringify(br)}`);
+    const plans = br.map((i) => B.placePlan(C, CF, 'ladder', i % GW, Math.floor(i / GW), { first: true, bridge: true }));
+    check(plans.every((r) => r.ok), `the bridge can be planned: ${plans.map((r) => r.why || 'ok')}`);
+    check(plans.every((r) => B.planStands(CF, r.plan).length > 0), 'and each ladder has a spot the crew can build it from');
+    let t = 0;
+    for (; t < 90 && ccore.cut; t++) stepFor(C, 1);
+    check(!ccore.cut && !cc.cut, `the crew build the bridge and the core is joined up again (core cut ${ccore.cut} after ${t} s)`);
+    console.log(`[brinkhold-recover] the crew all out past the gap: the core is cut off, and ${br.length} ladder(s) built from their side join it up in ${t} s`);
   }
   // A Ladder in each gap reconnects it.
   for (const i of gaps) B.setFix(F, i, B.LADDER);
@@ -277,31 +305,34 @@ const placeAnywhere = (F, type, near) => {
   }
   check(back, 'the AI should have the condenser joined up again within four minutes');
   console.log(`[brinkhold-recover] the AI bridges a cut-off condenser (${ids.length} ladder(s)) ahead of mending the core, one bridge at a time, and drops one nobody builds`);
-  // The ladders of the main shaft shot away: most of the hold is cut off from the core at once, as in a real siege.
+  // The ladders of the main shaft shot away: the hold is split in two at once, as in a real siege. Whichever side has more of
+  // the crew is the hold; the other side's rooms are cut off (the core among them, when most hands are down the shaft).
   {
     const S = shaft.sides[1];
     S.ai.t = 999;
     const sc = S.byId.get(cond.id);
     const lost = cutRoom(shaft, S, sc, null, false, true);
+    const score = S.byId.get(S.coreId);
     const cutN = S.rooms.filter((r) => r.cut).length;
-    check(sc.cut && cutN >= 4, `shooting ${lost.length} shaft ladder(s) away should cut most of the hold off: ${cutN} rooms`);
+    check(sc.cut !== score.cut && cutN >= 1, `shooting ${lost.length} shaft ladder(s) away should split the hold, the condenser on one side and the core on the other: ${S.rooms.filter((r) => r.cut).map((r) => r.type)}`);
     // Exactly the ladders bridgeCells gives are enough: a climb needs a ladder at one end.
     {
       const L = clone(shaft);
       const LF = L.sides[1];
       LF.ai = null;
       stepFor(L, 0.6);
-      const br = B.bridgeCells(LF, LF.byId.get(cond.id));
+      const far = LF.byId.get(sc.cut ? cond.id : LF.coreId); // the room on the side that is not the hold
+      const br = B.bridgeCells(LF, far);
       check(Array.isArray(br) && br.length >= 1, `bridgeCells should find the shaft: ${JSON.stringify(br)}`);
       for (const i of br) B.setFix(LF, i, B.LADDER);
       stepFor(L, 0.6);
-      check(!LF.byId.get(cond.id).cut, `a ladder in each cell bridgeCells gives for the shaft (${br}) should join the condenser up`);
+      check(!LF.byId.get(cond.id).cut && !LF.byId.get(LF.coreId).cut, `a ladder in each cell bridgeCells gives for the shaft (${br}) should join the condenser and the core up`);
     }
     S.ai.t = 0;
     let t = 0;
     for (; t < 300 && S.rooms.some((r) => r.cut); t += 1) stepFor(shaft, 1);
     check(!S.rooms.some((r) => r.cut), `the AI should re-lay the shaft within five minutes: still cut ${S.rooms.filter((r) => r.cut).map((r) => r.type)}`);
-    console.log(`[brinkhold-recover] ${lost.length} shaft ladder(s) shot away cut off ${cutN} rooms; the AI joined them all up in ${t} s`);
+    console.log(`[brinkhold-recover] ${lost.length} shaft ladder(s) shot away cut off ${cutN} rooms (${score.cut ? 'the core with them: most hands were down the shaft' : 'the core kept most hands'}); the AI joined them all up in ${t} s`);
   }
 }
 

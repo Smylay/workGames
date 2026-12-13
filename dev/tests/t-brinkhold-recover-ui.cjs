@@ -234,6 +234,46 @@ async function body(page, { shot: rawShot }, tap) {
   await sleep(100);
   check(!(await page.locator('.bh-ctx .bh-bridge').isVisible()), 'the button should go once the room is reachable');
 
+  // ---- the core cut off: every hand out at the condenser when the walkway floor goes again
+  const coreCut = () => T(() => window.__brinkhold.M.sides[0].byId.get(window.__brinkhold.M.sides[0].coreId).cut);
+  const coreAt = await T(([c, r, id]) => {
+    const { B, M } = window.__brinkhold;
+    const F = M.sides[0];
+    const st = F.byId.get(id).stands[0];
+    for (const cr of F.crew) {
+      cr.job = null;
+      cr.path = null;
+      cr.goal = -1;
+      cr.at = st;
+      cr.x = (st % B.GW) + 0.5;
+      cr.y = Math.floor(st / B.GW) + 1;
+    }
+    B.setFix(F, B.idx(c, r), 0); // the gap's ladder shot away
+    window.__brinkhold.fast(1);
+    const core = F.byId.get(F.coreId);
+    return { c: core.c, r: core.r + core.h - 1 };
+  }, [gapC, w.r, w.id]);
+  check(await coreCut(), 'with every hand out at the condenser and the gap open, the core should be the room cut off');
+  check(!(await cutNow()), 'and the condenser, where the crew are, should not be');
+  await clickCell(page, T, coreAt.c, coreAt.r, tap);
+  const cst = await stateText(page);
+  check(/Cut off/.test(cst) && /none of the crew can walk to the core/.test(cst) && /cannot be mended/.test(cst), `the core's panel should say it is cut off: ${cst}`);
+  check((await page.locator('.bh-ctx .bh-state').getAttribute('data-lvl')) === 'bad', "the core's cut-off state is a bad one");
+  check((await bridgeBtn.isVisible()) && /^Lay \d+ ladders? to reach it/.test(await bridgeBtn.innerText()), `the core's panel should offer the ladders back to it: "${(await bridgeBtn.isVisible()) ? await bridgeBtn.innerText() : 'hidden'}"`);
+  await shot('core-cut');
+  await page.keyboard.press('Escape');
+  await sleep(150);
+  await T(() => window.__brinkhold.fast(0));
+  const coreAdvice = await adviceLines(page);
+  check(coreAdvice.some((t) => /Command Core is cut off from the crew/.test(t)), `the orders should say the core is cut off: ${JSON.stringify(coreAdvice)}`);
+  // Joined up again for the checks that follow.
+  await T(([c, r]) => {
+    const { B, M } = window.__brinkhold;
+    B.setFix(M.sides[0], B.idx(c, r), B.LADDER);
+    window.__brinkhold.fast(1);
+  }, [gapC, w.r]);
+  check(!(await coreCut()), 'a ladder back in the gap joins the core up again');
+
   // Two rooms cut by one shell: a second walkway out to the left, both floors broken in one step.
   const left = await T(() => {
     const { B, M } = window.__brinkhold;
@@ -267,7 +307,7 @@ async function body(page, { shot: rawShot }, tap) {
   tx = await page.locator('.kit-toast').allInnerTexts();
   check((await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.id)) && (await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.second)), 'both left condensers should now be cut off');
   const multi = tx.filter((t) => /cut off/.test(t));
-  check(multi.length === 1 && /^\d+ rooms cut off from the core/.test(multi[0]) && /lay ladders/.test(multi[0]), `two or more rooms cut off in one step should give one toast saying "rooms cut off": ${JSON.stringify(tx)}`);
+  check(multi.length === 1 && /^\d+ rooms cut off from the rest of the hold/.test(multi[0]) && /lay ladders/.test(multi[0]), `two or more rooms cut off in one step should give one toast saying "rooms cut off": ${JSON.stringify(tx)}`);
   // Two broken floor cells: the button lays two ladders, at exactly the cells the sim names.
   await clickCell(page, T, left.end, left.r, tap);
   const want2 = await T((id) => {
