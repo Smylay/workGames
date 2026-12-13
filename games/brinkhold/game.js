@@ -69,6 +69,25 @@ WorkGames.registerGame('brinkhold', {
       clad: 'Bolts onto rock or any room',
       fix: 'Drag to lay a run of them',
     };
+    // Weather: names and words for the opening ceasefire's cause and for the lulls (B.WX.KINDS: gale, eclipse, ion, fog).
+    const WX_NAME = { gale: 'Gale', eclipse: 'Eclipse', ion: 'Ion storm', fog: 'Fog' };
+    const WX_SHORT = { gale: 'Gale', eclipse: 'Eclipse', ion: 'Ion', fog: 'Fog' };
+    const WX_THE = { gale: 'the gale', eclipse: 'the eclipse', ion: 'the ion storm', fog: 'the fog' };
+    const WX_OPEN = {
+      gale: 'A gale is howling down the chasm: no shell would fly true.',
+      eclipse: 'The long eclipse: it is too dark to aim across the chasm.',
+      ion: 'An ion storm has blinded every gunsight.',
+      fog: 'A fog bank fills the chasm: nobody can see across.',
+    };
+    const WX_RISING = { gale: 'A gale is rising', eclipse: 'An eclipse is coming', ion: 'An ion storm is rising', fog: 'A fog bank is rolling in' };
+    const WX_PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed', ion: 'The ion storm has passed', fog: 'The fog has lifted' };
+    const WX_EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
+    // The weather over the world: [r, g, b, alpha at full cover]. Near opaque, so nothing shows through but what is cleared of it.
+    const WX_VEIL = { gale: [74, 54, 34, 0.97], eclipse: [3, 3, 7, 0.985], ion: [6, 13, 40, 0.97], fog: [152, 158, 164, 0.97] };
+    // How much of the weather stays inside your own dug-out hold: a light touch, the eclipse darkest (your lamps light it).
+    const WX_INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
+    const WX_TOP = 0.3; // how much of the weather lifts off your clifftop, so the surface shows faintly
+    const WX_BUILT = 0.62; // and how much more off your own rooms and blueprints up there
     const STATUS_TEXT = {
       ceasefire: 'Ready, holding fire for the ceasefire',
       firing: 'Firing',
@@ -2599,6 +2618,21 @@ WorkGames.registerGame('brinkhold', {
       return { tipX, tipY, x: tipX + Math.sin(M.time * 0.9 + room.id) * 5, y: tipY + 30 + Math.sin(M.time * 0.7 + room.id) * 4 };
     }
     let frameDt = 0;
+    // The weather: in the opening ceasefire and in a lull it covers the whole world but your own dug-out hold, fading in over the
+    // warning and out over 2 s.
+    let wxVis = 0;
+    let wxKind = '';
+    let wxWarnLen = 20;
+    const WX_X0 = WORLD_W - GW * C - 12; // where their hold begins, with a little air in front of the cliff face
+    let wxLayer = null; // the weather is drawn here at the canvas's size, your hold cut out of it, then laid over the canvas
+    let wxL = null;
+    let wxEdge = null; // the glimpse's soft edge in front of their cliff, a gradient of wxL's (world coordinates, so it is made once)
+    let wxMask = null; // where the weather lifts off your hold: your dug cells and rooms, feathered about a cell into the rock
+    let wxMaskKey = '';
+    let wxDisc = null;
+    let wxTopMask = null; // your clifftop, feathered at its ends and above and below: where the weather thins
+    let wxClock = null; // ?debug: a fixed time for the weather's animation, so a test can catch a lightning flash
+    const wxNow = () => (wxClock != null ? wxClock : performance.now() / 1000);
     let lastCondToast = -99; // a stun or fire toast at most every few seconds, so a busy fight does not bury the others
     /** A projector's field on the canvas: a dome that fills with charge, flares when struck, and shows a broken ring while it is down. */
     function drawField(F, room, sh, cx, cy, R) {
@@ -3606,7 +3640,7 @@ WorkGames.registerGame('brinkhold', {
         g.stroke();
       };
       const anyAuto = F0.rooms.some((r) => ROOMS[r.type].cat === 'weapons' && !r.target && r.build === 0);
-      if (anyAuto && M.ceasefire <= 0) {
+      if (anyAuto && !B.gunsSilent(M)) {
         if (F0.autoCell >= 0) {
           // Auto fire is breaching the rock over their buried core.
           reticle(B.cellX(F1, F0.autoCell % GW) - 2, ((F0.autoCell / GW) | 0) * C - 2, C + 4, C + 4, '#ff9a6a', 0.45);
@@ -3763,6 +3797,238 @@ WorkGames.registerGame('brinkhold', {
         }
       }
     }
+    /** How hidden the enemy hold is: 1 in the opening ceasefire and while a lull is on, rising over the warning, and falling over 2 s afterwards. */
+    function updateWx(dt) {
+      const w = M.wx;
+      let target = 0;
+      if (w) {
+        if (M.ceasefire > 0) (wxKind = w.open), (target = 1);
+        else if (w.phase === 'on') (wxKind = w.kind), (target = 1);
+        else if (w.phase === 'warn') (wxKind = w.kind), (target = clamp(1 - (w.start - M.time) / wxWarnLen, 0, 1));
+      }
+      wxVis = target >= wxVis ? target : Math.max(target, wxVis - dt / 2);
+    }
+    /** A soft white disc: the weather lifts fully over its middle and not at all at its rim. */
+    function wxDiscSprite() {
+      if (wxDisc) return wxDisc;
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const t = c.getContext('2d');
+      const gr = t.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.4, 'rgba(255,255,255,1)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 64, 64);
+      return (wxDisc = c);
+    }
+    const WX_MASK_K = 0.25; // mask pixels per world pixel: it is only ever a soft edge
+    /**
+     * Where the weather lifts off your hold, in your hold's frame at WX_MASK_K: opaque over every dug cell, every room below the
+     * lip, and every cell marked to dig (a blueprint in rock marks its cells), fading out about a cell into the rock around them,
+     * like a fog of war. Remade only when the hold or the marks change (marking does not bump F.ver).
+     */
+    function wxClearMask(F) {
+      let mk = 0;
+      for (const i of F.marks || []) mk += i + 1; // F.marks is rebuilt every frame: its sum tells one set of marks from another
+      const key = `${F.ver}:${F.rooms.length}:${(F.marks || []).length}:${mk}`;
+      if (wxMask && wxMaskKey === key) return wxMask;
+      if (!wxMask) wxMask = document.createElement('canvas');
+      wxMask.width = Math.ceil(GW * C * WX_MASK_K);
+      wxMask.height = Math.ceil(GH * C * WX_MASK_K);
+      const t = wxMask.getContext('2d');
+      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, 0, 0);
+      const cells = [];
+      for (let r = SKY; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const k = F.kind[B.idx(c, r)];
+          if (k === OPEN || k === RUBBLE) cells.push(c, r);
+        }
+      }
+      for (const room of F.rooms) {
+        for (let r = Math.max(SKY, room.r); r < room.r + room.h; r++) for (let c = room.c; c < room.c + room.w; c++) cells.push(c, r);
+      }
+      for (const i of F.marks || []) if (((i / GW) | 0) >= SKY) cells.push(i % GW, (i / GW) | 0);
+      const disc = wxDiscSprite();
+      const R = C * 1.5; // the soft edge reaches about a cell past the hole
+      for (let n = 0; n < cells.length; n += 2) t.drawImage(disc, (cells[n] + 0.5) * C - R, (cells[n + 1] + 0.5) * C - R, R * 2, R * 2);
+      t.fillStyle = '#fff';
+      for (let n = 0; n < cells.length; n += 2) t.fillRect(cells[n] * C, cells[n + 1] * C, C, C);
+      wxMaskKey = key;
+      return wxMask;
+    }
+    const WX_TOP_X0 = -3 * C; // the clifftop mask's corner, in your hold's frame
+    const WX_TOP_Y0 = GROUND_Y - 6 * C;
+    /** Your clifftop, where the weather thins (your hold's frame at WX_MASK_K, from WX_TOP_X0, WX_TOP_Y0): a soft band along the lip. It never changes. */
+    function wxTopSprite() {
+      if (wxTopMask) return wxTopMask;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil((GW + 6) * C * WX_MASK_K);
+      c.height = Math.ceil(8 * C * WX_MASK_K);
+      const t = c.getContext('2d');
+      t.setTransform(WX_MASK_K, 0, 0, WX_MASK_K, -WX_TOP_X0 * WX_MASK_K, -WX_TOP_Y0 * WX_MASK_K);
+      const disc = wxDiscSprite();
+      const R = C * 2.2;
+      for (let col = 0; col < GW; col++) t.drawImage(disc, (col + 0.5) * C - R, GROUND_Y - 1.6 * C - R, R * 2, R * 2);
+      return (wxTopMask = c);
+    }
+    /** An ion storm's lightning at this moment: 1 in a flash, a little between the two flickers of one, else 0. About one flash in three seconds. */
+    function wxFlash(now) {
+      const slot = Math.floor(now / 1.6);
+      if (hash(slot, 9157) < 0.45) return 0;
+      const t = now - slot * 1.6 - hash(slot, 31) * 1.3;
+      if (t < 0 || t > 0.18) return 0;
+      return t < 0.06 || t > 0.11 ? 1 : 0.35;
+    }
+    /** How much of the enemy hold shows through the weather, 0 to 1: nothing through fog or an eclipse (their lamps are drawn on top), dark shapes through a gale's dust, all of it dimly in a lightning flash. */
+    function wxGlimpse(kind, now) {
+      if (kind === 'gale') return 0.1 + 0.04 * Math.sin(now * 0.8);
+      if (kind === 'ion') return 0.5 * wxFlash(now);
+      return 0;
+    }
+    /**
+     * The weather (world transform). It is drawn over the whole view on a layer the canvas's size; your dug-out hold is cut out of
+     * it with a light touch left inside, your clifftop is thinned and your buildings up there show, and the enemy's hold shows as
+     * much as the kind allows; then the layer goes over the canvas. Last, by kind: your lamps and their lit windows in an eclipse,
+     * a lightning tint over them and flickers on your powered rooms in an ion storm.
+     */
+    function drawWeatherVeil(now) {
+      const cv = g.canvas;
+      if (!wxLayer) wxLayer = document.createElement('canvas');
+      if (wxLayer.width !== cv.width || wxLayer.height !== cv.height) {
+        wxLayer.width = cv.width;
+        wxLayer.height = cv.height;
+        wxL = null;
+        wxEdge = null;
+      }
+      const L = wxL || (wxL = wxLayer.getContext('2d'));
+      const kind = wxKind;
+      const F = M.sides[0];
+      const [vr, vg, vb, va] = WX_VEIL[kind];
+      const x0 = cull.x0;
+      const x1 = cull.x1;
+      const y0 = cull.y0;
+      const y1 = cull.y1;
+      const sw = x1 - x0;
+      const sh = y1 - y0;
+      if (sw <= 0 || sh <= 0) return;
+      L.setTransform(1, 0, 0, 1, 0, 0);
+      L.globalCompositeOperation = 'source-over';
+      L.globalAlpha = 1;
+      L.clearRect(0, 0, wxLayer.width, wxLayer.height);
+      L.setTransform(g.getTransform());
+      L.fillStyle = `rgba(${vr},${vg},${vb},${va})`;
+      L.fillRect(x0, y0, sw, sh);
+      if (kind === 'gale') {
+        L.fillStyle = 'rgba(214,176,118,0.4)';
+        for (let i = 0; i < 30; i++) {
+          const len = 140 + (i % 4) * 60;
+          const x = x0 + ((((i * 313.7 + now * (900 + (i % 5) * 260)) % (sw + len)) + sw + len) % (sw + len)) - len;
+          L.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
+        }
+      } else if (kind === 'ion') {
+        for (let i = 0; i < 16; i++) {
+          const on = Math.sin(now * (9 + (i % 5)) + i * 7.3);
+          if (on < 0.35) continue;
+          L.fillStyle = `rgba(130,180,255,${(on - 0.35) * 0.7})`;
+          const y = y0 + ((i * 0.7548776) % 1) * sh;
+          L.fillRect(x0, y, sw, i % 3 === 0 ? 3 : 1.5);
+          L.fillRect(x0 + ((i * 211) % sw), y - 14, 30 + (i % 4) * 20, 2);
+        }
+      } else if (kind === 'fog') {
+        L.globalAlpha = 0.55;
+        for (let i = 0; i < 9; i++) {
+          const r = 260 + (i % 3) * 80;
+          const x = x0 + ((((i * 497 + now * (20 + i * 6)) % (sw + r * 3)) + sw + r * 3) % (sw + r * 3)) - r * 1.6;
+          L.drawImage(fogSprite, x, y0 + ((i * 0.6180339) % 1) * sh - r * 0.5, r * 3.2, r);
+        }
+        L.globalAlpha = 1;
+      }
+      // Lift it off what is yours.
+      L.globalCompositeOperation = 'destination-out';
+      L.globalAlpha = WX_TOP;
+      const tm = wxTopSprite();
+      L.drawImage(tm, WX_TOP_X0, WX_TOP_Y0, tm.width / WX_MASK_K, tm.height / WX_MASK_K);
+      L.globalAlpha = WX_BUILT;
+      L.fillStyle = '#000';
+      const up = (c, r, w, h) => {
+        if (r < SKY) L.fillRect(c * C - 6, r * C - 6, w * C + 12, Math.min(h, SKY - r) * C + 12);
+      };
+      for (const room of F.rooms) up(room.c, room.r, room.w, room.h);
+      for (const p of F.plans) if (ROOMS[p.type]) up(p.c, p.r, ROOMS[p.type].w, ROOMS[p.type].h);
+      L.globalAlpha = 1 - WX_INSIDE[kind];
+      L.drawImage(wxClearMask(F), 0, 0, GW * C, GH * C);
+      const see = wxGlimpse(kind, now);
+      if (see > 0 && x1 > WX_X0 - 160) {
+        // over their hold, fading in across the chasm in front of it
+        if (!wxEdge) {
+          wxEdge = L.createLinearGradient(WX_X0 - 160, 0, WX_X0, 0);
+          wxEdge.addColorStop(0, 'rgba(0,0,0,0)');
+          wxEdge.addColorStop(1, 'rgba(0,0,0,1)');
+        }
+        L.globalAlpha = see;
+        L.fillStyle = wxEdge;
+        L.fillRect(WX_X0 - 160, y0, x1 - WX_X0 + 160, sh);
+      }
+      // The light touch inside your hold: fog creeping down the tops of your shafts, the gale's dust blowing in under the lip.
+      L.globalCompositeOperation = 'source-over';
+      if (kind === 'fog') {
+        L.globalAlpha = 0.3;
+        for (let i = 0; i < 6; i++) {
+          const r = 110 + (i % 3) * 40;
+          const span = GW * C + r * 3;
+          const x = ((((i * 263 + now * (12 + i * 4)) % span) + span) % span) - r * 1.6;
+          L.drawImage(fogSprite, x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
+        }
+      } else if (kind === 'gale') {
+        L.globalAlpha = 0.5;
+        L.fillStyle = 'rgb(214,176,118)';
+        const span = GW * C + 40;
+        for (let i = 0; i < 28; i++) {
+          const x = ((((i * 97.3 + now * (260 + (i % 5) * 90)) % span) + span) % span) - 20;
+          L.fillRect(x, GROUND_Y + hash(i, 5) * C * 3 + Math.sin(now * 3 + i) * 6, 6 + (i % 3) * 4, 1.5);
+        }
+      }
+      L.globalAlpha = 1;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = wxVis;
+      g.drawImage(wxLayer, 0, 0);
+      g.restore();
+      const inView = (x, y, m) => x + m >= x0 && x - m <= x1 && y + m >= y0 && y - m <= y1;
+      if (kind === 'eclipse') {
+        // Your lamps light your rooms; theirs show only as points of light.
+        const k0 = bakes[0];
+        if (k0) for (const l of k0.lamps) if (inView(l.x, l.y, 40)) glow(g, l.x, l.y + 4, 30, '#ffb547', 0.32 * wxVis);
+        const k1 = bakes[1];
+        if (k1) {
+          for (const l of k1.lamps) {
+            const x = WORLD_W - l.x;
+            if (!inView(x, l.y, 20)) continue;
+            g.globalAlpha = wxVis * 0.9;
+            g.fillStyle = '#ffcf7a';
+            g.fillRect(x - 1.5, l.y - 1, 3, 2);
+            g.globalAlpha = 1;
+            glow(g, x, l.y + 1, 8, '#ffb547', 0.45 * wxVis);
+          }
+        }
+      } else if (kind === 'ion') {
+        const fl = wxFlash(now);
+        if (fl > 0) {
+          g.fillStyle = `rgba(170,200,255,${0.08 * fl * wxVis})`; // lightning lights the whole sky
+          g.fillRect(x0, y0, sw, sh);
+        }
+        // Flickers on your powered rooms.
+        g.lineWidth = 2;
+        for (const room of F.rooms) {
+          if (room.built === 0 || room.built === false || !ROOMS[room.type].power) continue;
+          const on = Math.sin(now * (11 + (room.id % 5)) + room.id * 2.7);
+          if (on < 0.9 || !inView(room.c * C, room.r * C, room.w * C + 40)) continue;
+          g.strokeStyle = `rgba(140,190,255,${Math.min(1, (on - 0.9) * 6) * wxVis})`;
+          g.strokeRect(room.c * C + 2, room.r * C + 2, room.w * C - 4, room.h * C - 4);
+        }
+      }
+    }
     function draw() {
       frameNo++;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3776,16 +4042,45 @@ WorkGames.registerGame('brinkhold', {
       cull = v;
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
-      drawWreck();
+      // Wreckage rides above the weather while the grapples can still go for it (the opening ceasefire, a lull's warning): a pod
+      // the player is told about must be seen. In a lull the grapples are reeled in, and it stays under the weather with the rest.
+      const wreckOver = !!(wxKind && M.wx && !B.lullOn(M));
+      if (!wreckOver) drawWreck();
       drawBlimps();
       drawShots();
       drawParts();
+      updateWx(frameDt);
+      if (wxVis > 0.003 && wxKind) drawWeatherVeil(wxNow());
+      if (wreckOver) drawWreck();
       drawFog(true);
       drawDepth(v);
       drawMarkers();
       drawScreenFx();
     }
 
+    /** One hold on the minimap (its own frame, mirrored for the far side): its rock and dug cells, then its rooms. With dug set, only what is dug out and built: the part the weather lifts off. */
+    function miniHold(F, dug) {
+      gm.save();
+      if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
+      if (!dug) {
+        gm.fillStyle = '#3a302a';
+        gm.fillRect(-200, GROUND_Y, 200, BOTTOM_Y);
+      }
+      for (let r = 0; r < GH; r++) {
+        for (let c = 0; c < GW; c++) {
+          const kd = F.kind[B.idx(c, r)];
+          if (kd === STONE && !dug) gm.fillStyle = '#3a302a';
+          else if (kd === OPEN) gm.fillStyle = '#121014';
+          else continue;
+          gm.fillRect(c * C, r * C, C + 1, C + 1);
+        }
+      }
+      for (const room of F.rooms) {
+        gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
+        gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
+      }
+      gm.restore();
+    }
     function drawMini() {
       const W = mini.width;
       const H = mini.height;
@@ -3795,25 +4090,27 @@ WorkGames.registerGame('brinkhold', {
       gm.fillStyle = '#07070a';
       gm.fillRect(0, 0, W, H);
       gm.setTransform(k, 0, 0, k, 200 * k, oy);
-      for (const F of M.sides) {
-        gm.save();
-        if (F.side === 1) gm.transform(-1, 0, 0, 1, WORLD_W, 0);
-        gm.fillStyle = '#3a302a';
-        gm.fillRect(-200, GROUND_Y, 200, BOTTOM_Y);
-        for (let r = 0; r < GH; r++) {
-          for (let c = 0; c < GW; c++) {
-            const kd = F.kind[B.idx(c, r)];
-            if (kd === STONE) gm.fillStyle = '#3a302a';
-            else if (kd === OPEN) gm.fillStyle = '#121014';
-            else continue;
-            gm.fillRect(c * C, r * C, C + 1, C + 1);
-          }
+      for (const F of M.sides) miniHold(F, false);
+      if (wxVis > 0.01 && wxKind) {
+        // The weather over the whole map, as in the main view: your hold shows through it, theirs only as much as the kind allows.
+        const v = WX_VEIL[wxKind];
+        gm.globalAlpha = wxVis;
+        gm.fillStyle = `rgb(${v[0]},${v[1]},${v[2]})`;
+        gm.fillRect(-200, 0, WORLD_W + 400, BOTTOM_Y + 200);
+        gm.globalAlpha = wxVis * (1 - WX_INSIDE[wxKind]);
+        miniHold(M.sides[0], true);
+        const see = wxGlimpse(wxKind, wxNow());
+        if (see > 0) {
+          gm.globalAlpha = wxVis * see;
+          miniHold(M.sides[1], true);
         }
-        for (const room of F.rooms) {
-          gm.fillStyle = room.type === 'core' ? '#46e8ff' : ROOMS[room.type].cat === 'weapons' ? (F.side ? '#ff5a5a' : '#ffd34a') : '#7d8796';
-          gm.fillRect(room.c * C, room.r * C, room.w * C, room.h * C);
+        if (wxKind === 'eclipse' && bakes[1]) {
+          // their lamps, as in the main view: points of light, not their rooms
+          gm.globalAlpha = wxVis;
+          gm.fillStyle = '#ffcf7a';
+          for (const l of bakes[1].lamps) gm.fillRect(WORLD_W - l.x - 16, l.y - 16, 32, 32);
         }
-        gm.restore();
+        gm.globalAlpha = 1;
       }
       gm.fillStyle = '#ffd27a';
       for (const p of M.shots) gm.fillRect(p.x - 15, p.y - 15, 30, 30);
@@ -3844,12 +4141,17 @@ WorkGames.registerGame('brinkhold', {
       if (room.type === 'core') return F.starving ? { text: 'Crew going hungry', lvl: 'bad', icon: 'hungry' } : { text: 'Holding', lvl: 'ok' };
       if (!room.enabled) return { text: 'Switched off', lvl: 'warn', icon: 'off' };
       if (room.cut && (s.crew || s.store)) return { text: `Cut off: nobody can walk to it from the rest of the hold. A shell has probably broken the floor of a walkway. Use the button below to lay ladders across the gap.`, lvl: 'bad', icon: 'blocked' };
+      if (room.status === 'ceasefire' && M.ceasefire <= 0 && M.wx && B.lullOn(M) && (s.cat === 'weapons' || s.intercept || room.type === 'grapple')) {
+        // The weather holds the guns and gun crews go to other work: say that, not that nobody has come.
+        if (room.type === 'grapple') return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
+        return { text: `${statusText(room)}${room.staffed ? '' : '. The crew are on other work until it clears'}`, lvl: 'ok' };
+      }
       if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
       if (F.starving) return { text: 'Crew hungry: half speed', lvl: 'warn', icon: 'hungry' };
-      if (s.cat === 'weapons' || s.intercept) return { text: STATUS_TEXT[room.status] || 'Ready', lvl: room.status === 'no target' ? 'warn' : 'ok' };
+      if (s.cat === 'weapons' || s.intercept) return { text: statusText(room), lvl: room.status === 'no target' ? 'warn' : 'ok' };
       if (s.battery) {
         const pw = F.power;
         if (pw.flow < -0.05) return { text: `Powering the hold: ${Math.round(pw.stored)} of ${pw.cap} left (−${fmt1(-pw.flow)}/s)`, lvl: 'warn', icon: 'power' };
@@ -3904,6 +4206,7 @@ WorkGames.registerGame('brinkhold', {
       if (room.status && room.status !== 'working') {
         const st = room.status;
         const bad = /^needs|full/.test(st);
+        if (st === 'ceasefire' && M.wx && B.lullOn(M)) return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
         return { text: st === 'shelves full' ? 'Shelves full: haulers or a Depot needed' : st[0].toUpperCase() + st.slice(1), lvl: bad ? 'warn' : 'ok' };
       }
       return { text: 'Working', lvl: 'ok' };
@@ -4000,6 +4303,7 @@ WorkGames.registerGame('brinkhold', {
       if (dryW) out.push(dryW);
       const dryF = runsDry('food', 'Build a Fungus Vat.');
       if (dryF) out.push(dryF);
+      if (M.ceasefire > 0 && M.wx) out.push({ lvl: 'info', text: WX_OPEN[M.wx.open] });
       if (M.ceasefire > 0) out.push({ lvl: M.ceasefire < 60 ? 'warn' : 'info', text: `Ceasefire: ${fmtTime(M.ceasefire)} left. Get guns on the cliff face before it ends.` });
       if (F.raid.length) out.push({ lvl: 'bad', text: `${F.raid.length} raider${F.raid.length > 1 ? 's' : ''} in your hold${F.soldiers ? `: ${F.soldiers} soldier${F.soldiers > 1 ? 's' : ''} on the way` : ' and no soldiers. Drill some at a Barracks.'}` });
       for (const b of M.blimps) {
@@ -4034,6 +4338,23 @@ WorkGames.registerGame('brinkhold', {
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });
       if (guns.some((r) => r.status === 'blocked')) out.push({ lvl: 'warn', text: 'A gun is walled in. Face rooms need open air on the chasm side.' });
       if (M.wreck.some((p) => p.rare && !p.snag && p.side === 0)) out.push({ lvl: 'info', text: n('grapple') ? 'A rare piece of wreckage is rising: click it to send a grapple before it climbs out of reach.' : 'Wreckage is rising from the valley. A Grapple Arm can catch it.' });
+      if (M.wx && M.ceasefire <= 0) {
+        // Weather lines go after the urgent ones, so a raid or a dry store is never pushed off the list.
+        const wl = [];
+        const w = M.wx;
+        if (w.phase === 'warn') wl.push({ lvl: 'warn', text: `${WX_RISING[w.kind]}: the guns fall silent in ${Math.max(1, Math.ceil(w.start - M.time))} s. Blimps turn home.` });
+        else if (w.phase === 'on') {
+          const left = B.quietLeft(M);
+          wl.push({ lvl: 'info', text: `${WX_NAME[w.kind]}: guns silent for ${fmtTime(left)}. Repairs cost no alloy now.` });
+          if (guns.length && left > 45) wl.push({ lvl: 'info', text: 'Gun crews have gone to other work until it clears.' });
+          if (WX_EXTRA[w.kind]) wl.push({ lvl: 'info', text: WX_EXTRA[w.kind] });
+        }
+        if (w.boon === 'rich') wl.push({ lvl: 'info', text: `A rich seam: mines dig twice the ore for ${fmtTime(w.boonEnd - M.time)}.` });
+        else if (w.boon === 'dew') wl.push({ lvl: 'info', text: `Dew rain: condensers make double water for ${fmtTime(w.boonEnd - M.time)}.` });
+        let at = out.length;
+        while (at > 0 && out[at - 1].lvl !== 'bad') at--;
+        out.splice(at, 0, ...wl);
+      }
       if (out.length < 2) out.push({ lvl: 'info', text: 'Click their rooms across the chasm to aim every gun at one, or select a gun to give it its own target.' });
       return out.slice(0, 5);
     }
@@ -4066,6 +4387,11 @@ WorkGames.registerGame('brinkhold', {
     };
     const row = (label, value) => h('div', { class: 'bh-row' }, h('span', { class: 'bh-row__label' }, label), value);
     const btn = (label, onclick, opts = {}) => h('button', { type: 'button', class: `bh-btn${opts.primary ? ' bh-btn--primary' : ''}${opts.danger ? ' bh-btn--danger' : ''}`, onclick, title: opts.title || label, disabled: !!opts.disabled }, label);
+    /** A gun's or flak's status line: while a lull is on it holds fire for the weather, not the opening ceasefire. */
+    function statusText(room) {
+      if (room.status === 'ceasefire' && M.ceasefire <= 0 && M.wx && B.lullOn(M)) return `Ready, holding fire for ${WX_THE[M.wx.kind]}`;
+      return STATUS_TEXT[room.status] || 'Ready';
+    }
     function liveState(F, room) {
       const el = h('p', { class: 'bh-state' });
       const upd = () => {
@@ -4539,9 +4865,18 @@ WorkGames.registerGame('brinkhold', {
     function renderHud() {
       if (!M) return;
       const cease = M.ceasefire > 0;
-      warLabel.textContent = M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : cease ? 'Ceasefire' : 'War';
-      warTime.textContent = fmtTime(cease ? M.ceasefire : M.time);
-      topBar.classList.toggle('is-war', !cease);
+      const w = M.wx;
+      const lull = !cease && !!w && w.phase === 'on';
+      const warn = !cease && !!w && w.phase === 'warn';
+      let label = cease ? 'Ceasefire' : 'War';
+      let clock = cease ? M.ceasefire : M.time;
+      if (cease && w) label = WX_SHORT[w.open]; // the cause alone: 'Gale ceasefire' will not fit a phone's top bar (the title says the rest)
+      else if (lull) (label = WX_SHORT[w.kind]), (clock = B.quietLeft(M));
+      else if (warn) (label = `${WX_SHORT[w.kind]} in`), (clock = w.start - M.time);
+      warLabel.title = cease && w ? `Ceasefire: ${WX_THE[w.open]}` : '';
+      warLabel.textContent = M.over ? (M.winner === 0 ? 'Victory' : 'Defeat') : label;
+      warTime.textContent = fmtTime(clock);
+      topBar.classList.toggle('is-war', !cease && !lull);
       const c0 = M.sides[0].byId.get(M.sides[0].coreId);
       const c1 = M.sides[1].byId.get(M.sides[1].coreId);
       myCore.fill.style.width = `${c0 ? (c0.hp / ROOMS.core.hp) * 100 : 0}%`;
@@ -4649,9 +4984,10 @@ WorkGames.registerGame('brinkhold', {
       kit.toast(ui, text, ms);
     }
     let bannerT = 0;
-    function showBanner(text, kind) {
+    function showBanner(text, kind, long) {
       banner.textContent = text;
       banner.dataset.kind = kind || '';
+      banner.dataset.long = long ? '1' : ''; // a sentence, not a word: smaller, and it may wrap
       banner.hidden = false;
       bannerT = 3;
     }
@@ -5301,7 +5637,7 @@ WorkGames.registerGame('brinkhold', {
             if (e.side === 0 && e.ordered) toast('A grapple let go of its piece: the arm has been left without crew or power. Switch it on or crew it to try again.', 4200);
             break;
           case 'wreck':
-            if (e.side === 0 && e.rare && wreckTips < 3) {
+            if (e.side === 0 && e.rare && wreckTips < 3 && !B.lullOn(M)) {
               wreckTips++;
               toast(F.rooms.some((r) => r.type === 'grapple') ? 'Something rare is rising out of the valley. Click it to send a grapple.' : 'Something rare is rising out of the valley. A Grapple Arm could catch it.');
             }
@@ -5333,6 +5669,33 @@ WorkGames.registerGame('brinkhold', {
           case 'ceasefireOver':
             showBanner('The ceasefire is over', 'war');
             break;
+          case 'lull':
+            if (e.phase === 'warn') {
+              wxWarnLen = Math.max(1, e.in);
+              if (e.in > 0) showBanner(`${WX_RISING[e.kind]}: the guns fall silent in ${e.in} s`, 'warn', true);
+            } else if (e.phase === 'on') {
+              showBanner(`${WX_NAME[e.kind]}: the guns are silent for ${fmtTime(e.left)}. Repairs cost no alloy.${e.long ? ' A long one.' : ''}`, '', true);
+              if (WX_EXTRA[e.kind]) toast(WX_EXTRA[e.kind], 4200);
+            } else {
+              showBanner(`${WX_PASSED[e.kind]}: the guns open again`, 'war', true);
+              if (e.kind === 'gale') toast('The gale has blown scrap onto the clifftops. Grapple arms can take it.', 4200);
+            }
+            break;
+          case 'boon':
+            if (e.kind === 'relief') {
+              toast(e.side === 0 ? `A relief column has reached you: ${e.n} new hands.` : 'A relief column has reached the enemy.', 4200);
+            } else if (e.phase === 'on') {
+              if (e.kind === 'rich') toast(`A rich seam: mines dig twice the ore for ${fmtTime(e.left)}.`, 4200);
+              else {
+                const got = Math.round(e.water[0]);
+                toast(got > 0 ? `Dew rain: ${got} water in your stores, and condensers make double for ${fmtTime(e.left)}.` : `Dew rain: your stores are full, and condensers make double water for ${fmtTime(e.left)}.`, 4200);
+              }
+            } else toast(e.kind === 'rich' ? 'The rich seam is spent.' : 'The dew rain has dried up.', 2600);
+            break;
+          case 'blimpTurned':
+            if (e.side === 0) toast(e.n > 0 ? `The weather turned your blimp back: ${e.n} soldier${e.n > 1 ? 's are' : ' is'} home again.` : 'The weather turned your blimp back.', 3600);
+            else toast('The enemy blimp turned back for the weather.', 3200);
+            break;
           case 'over':
             endT = 1.8;
             break;
@@ -5348,7 +5711,7 @@ WorkGames.registerGame('brinkhold', {
 
     // ================================================================ match flow
     function startMatch(opts) {
-      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true, doctrine: opts.doctrine }); // the New siege dialog asks for a mix of styles; a test may name one
+      M = B.createMatch({ seed: opts.seed, diff: opts.diff, events: true, weather: true, doctrine: opts.doctrine }); // the New siege dialog asks for a mix of styles; a test may name one
       afterLoad();
       save();
     }
@@ -5439,7 +5802,7 @@ WorkGames.registerGame('brinkhold', {
               if (!storage.get('seenHelp', false)) {
                 storage.set('seenHelp', true);
                 showHelp();
-              } else toast(`Ceasefire for ${fmtTime(M.ceasefire)}. Build up before the guns open.`, 3500);
+              } else toast(`${M.wx ? `${WX_OPEN[M.wx.open]} ` : ''}Ceasefire for ${fmtTime(M.ceasefire)}. Build up before the guns open.`, M.wx ? 5200 : 3500);
             },
           },
           canCancel && { label: 'Back', onClick: () => openMenu() },
@@ -5795,6 +6158,7 @@ WorkGames.registerGame('brinkhold', {
         'ul',
         { class: 'bh-help' },
         h('li', {}, h('b', {}, 'Win: '), 'destroy their Command Core across the chasm. It is buried in the rock near the top corner, so shells must blast through the cover first. Lose yours and it is over. The ceasefire at the start is your time to build.'),
+        h('li', {}, h('b', {}, 'Weather: '), 'now and then a lull falls over the chasm and silences the guns of both sides for a while. Lulls come more often when one side is far behind. Gun crews go to other work and repairs cost no alloy while one lasts. In the opening ceasefire and in every lull the weather covers everything but your own dug-out hold: you cannot see across, and only a gale’s dust, an eclipse’s lamps or an ion storm’s lightning lets anything of theirs show.'),
         h('li', {}, h('b', {}, 'Dig: '), 'press Dig (X) and drag over rock. Spare crew walk over and dig it out. Orange veins give ore, cyan veins give crystal.'),
         h('li', {}, h('b', {}, 'Build: '), 'pick a room in the panel and click your hold. Inside rooms go in tunnels or on the ground; guns, condensers, grapples and flak hang on the cliff face and need open air in front. Placed on rock, a room becomes a blueprint that digs itself in.'),
         h('li', {}, h('b', {}, 'Crew: '), 'every job is done by a crew member who walks there. They walk along floors and only climb on ladders, carry goods between rooms and stores, man the works, and stop to drink, eat and sleep. Rooms that share a wall hand goods straight through it.'),
@@ -6018,6 +6382,15 @@ WorkGames.registerGame('brinkhold', {
         get M() {
           return M;
         },
+        get wxClock() {
+          return wxClock;
+        },
+        set wxClock(v) {
+          wxClock = v;
+        },
+        wxFlash,
+        wxGlimpse,
+        lamps: (side) => (bakes[side] ? bakes[side].lamps.map((l) => ({ x: side ? WORLD_W - l.x : l.x, y: l.y })) : []),
         get cam() {
           return cam;
         },

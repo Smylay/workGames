@@ -216,6 +216,17 @@
   animation: bh-banner 0.4s ease;
 }
 
+.bh-banner[data-long='1'] {
+  width: max-content;
+  max-width: min(560px, 80%);
+  font-size: 14px;
+  letter-spacing: 0.05em;
+  line-height: 1.35;
+  text-align: center;
+  text-transform: none;
+  white-space: normal;
+}
+
 .bh-banner[data-kind='war'] {
   border-color: rgba(255, 90, 90, 0.6);
   background: linear-gradient(90deg, transparent, rgba(32, 6, 8, 0.92) 20%, rgba(32, 6, 8, 0.92) 80%, transparent);
