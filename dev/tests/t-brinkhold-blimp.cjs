@@ -419,7 +419,8 @@ for (const seed of [1, 4]) {
   check(kept.low >= 16 && kept.got === 4, `with a floor of 16 the guns should take only the 4 shells above it (${JSON.stringify(kept)})`);
 }
 // A raid dropped on seed 1's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
-// and the hold keeps its crew.
+// and the raiders kill no more than four. (The crew count itself also moves with shells and new hands: with the hold walked from
+// wherever most of the crew are, side 1 takes on fewer hands in these 13 minutes, while raiders and shells kill as many as before.)
 {
   const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1] });
   // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
@@ -438,13 +439,15 @@ for (const seed of [1, 4]) {
   F.stats.raided++;
   const crew0 = F.crew.length;
   let left = 0;
+  let killed = 0;
   while (!M.over && M.time < 52 * 60) {
     B.step(M, 0.05);
+    for (const e of M.events) if (e.t === 'crewDied' && e.side === 1 && e.why === 'raid') killed++;
     M.events.length = 0;
     left = F.raid.length;
   }
   check(!M.over, 'the raided hold should still stand at 52 minutes');
   check(left === 0, `its soldiers should have cleared the raiders (${left} left)`);
-  check(F.crew.length >= crew0 - 4, `and it should have kept its crew (${crew0} before, ${F.crew.length} after)`);
+  check(killed <= 4, `and the raiders should have killed no more than four (${killed}; crew ${crew0} before, ${F.crew.length} after)`);
 }
 console.log('[brinkhold-blimp] ok');
