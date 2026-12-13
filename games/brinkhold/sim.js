@@ -1498,6 +1498,7 @@
     if (M.over) return 'The match is over';
     if (!hasTech(F, BLIMP.tech)) return `Blimps need the ${TECH[BLIMP.tech].name} research`;
     if (M.ceasefire > 0) return 'Ceasefire: no raids yet';
+    if (lullNear(M)) return 'The weather keeps the blimps down';
     if (!barracksFor(F)) return 'Needs a working Barracks';
     if (blimpsOf(M, F.side) >= BLIMP.max) return 'Both blimps are already out';
     if (!canSpend(F, BLIMP.cost)) return `A blimp costs ${BLIMP.cost.alloy} alloy in the stores`;
@@ -1576,9 +1577,24 @@
       } else {
         const back = worldX(home, home.landEdge - 2);
         b.x += Math.sign(back - b.x) * BLIMP.speed * dt;
-        if (b.t >= BLIMP.leave) blimpGone(M, b, 'blimpHome');
+        if (b.t >= BLIMP.leave) {
+          if (b.cargo.length) blimpBack(M, home, b);
+          blimpGone(M, b, 'blimpHome');
+        }
       }
     }
+  }
+  /** A blimp turned back by the weather lands its soldiers at home again, at the Barracks (or the core). */
+  function blimpBack(M, F, b) {
+    const room = barracksFor(F) || F.byId.get(F.coreId);
+    const at = room.stands && room.stands.length ? room.stands[0] : roomStands(F, room)[0];
+    for (const hp of b.cargo) {
+      const cr = addCrew(F, colOf(at), rowOf(at));
+      cr.sol = 1;
+      cr.hp = hp;
+    }
+    b.n = b.cargo.length;
+    b.cargo = [];
   }
   /** Flak found a blimp: it takes a hit, and when it gives out everyone aboard goes down with it. */
   function blimpHit(M, F, b, dmg) {
@@ -2017,7 +2033,7 @@
       const s = ROOMS[room.type];
       if (!room.built || !room.enabled || !s.crew) continue;
       if (s.cat === 'weapons' || s.intercept) {
-        if (M.ceasefire > 45) continue;
+        if (quietLeft(M) > 45) continue; // the opening, or a lull with time in it: the gun crews go to other work
       }
       if (s.research && !F.project && !nextTech(F)) continue; // nothing left to research
       if (room.type === 'grapple' && !canSee(F, room)) continue;
@@ -2329,7 +2345,15 @@
         src.room.res[t.item] = (src.room.res[t.item] || 0) + n;
       });
     }
-    if (T.repairs.length) {
+    if (T.repairs.length && lullOn(M)) {
+      // While the weather holds the guns, repairs cost nothing: the crew walk straight to the damage and mend it bare-handed.
+      for (const t of T.repairs) {
+        if (F.claims.has(t.key)) continue;
+        const st = nearest(f, t.stands);
+        if (!st) continue;
+        take(t.prio - st.d * 2, { k: 'repair', key: t.key, what: t.what, room: t.room || 0, cell: t.cell != null ? t.cell : -1, src: 0, n: 0, phase: 'fix', free: 1 }, st.cell);
+      }
+    } else if (T.repairs.length) {
       const src = bestSource(F, f, 'alloy', 0);
       if (src) {
         const free = repairFree(F);
@@ -2597,8 +2621,12 @@
           } else cr.act = 'walk';
           return;
         }
-        if (!cr.carry || cr.carry.k !== 'alloy') {
+        if (!j.free && (!cr.carry || cr.carry.k !== 'alloy')) {
           endJob(F, cr);
+          return;
+        }
+        if (j.free && !lullOn(M)) {
+          endJob(F, cr); // the weather has passed: repairs cost alloy again
           return;
         }
         let hp = 0;
@@ -2620,10 +2648,14 @@
           endJob(F, cr);
           return;
         }
-        const amt = Math.min(max - hp, REPAIR_RATE * dt * inc, cr.carry.n / REPAIR_COST);
+        const amt = Math.min(max - hp, REPAIR_RATE * dt * inc, j.free ? Infinity : cr.carry.n / REPAIR_COST);
         if (j.what === 'room') F.byId.get(j.room).hp += amt;
         else if (j.what === 'fix') F.fixHp[j.cell] += amt;
         else F.reinf[j.cell] += amt;
+        if (j.free) {
+          if (hp + amt >= max - 0.01) endJob(F, cr);
+          return;
+        }
         cr.carry.n -= amt * REPAIR_COST;
         if (cr.carry.n <= 0.01) {
           cr.carry = null;
@@ -2798,6 +2830,7 @@
       room.eff = room.staff * (s.power ? F.power.ratio : 1);
       if (s.mount === 'face' && !s.indirect && !canSee(F, room)) room.eff = 0;
       if (room.stun > 0) room.eff = 0;
+      if ((s.sentry || s.shield) && ionOn(M)) room.eff = 0; // an ion storm puts the powered defences out
       if (room.snag) stallSnag(M, F, room, dt); // before the skip below: an idle arm never reaches grapple()
       if (room.eff <= 0 || !room.built) continue;
       if (s.out) {
@@ -2812,7 +2845,7 @@
             }
           }
         }
-        let mul = inc;
+        let mul = inc * wxMul(M, room.type);
         if (s.vein) mul *= 1 + (s.vein / s.out.ore) * veinsTouching(F, room);
         if (s.depthGain) mul *= 1 + s.depthGain * Math.max(0, room.r - SKY); // water drawn from deep rock: more the deeper it sits
         const cap = s.buf || BUF;
@@ -2987,6 +3020,10 @@
       return;
     }
     if (!room.built || room.eff <= 0 || !canSee(F, room)) return;
+    if (lullOn(M)) {
+      room.status = 'ceasefire'; // reeled in until the weather passes
+      return;
+    }
     room.status = 'watching';
     // Small pieces drifting close are taken on its own; rare ones wait for an order.
     const p = nearestWreck(M, F, room, AUTO_REACH, false);
@@ -3135,6 +3172,7 @@
   function snagWreck(M, side, wreckId) {
     const p = M.wreck.find((x) => x.id === wreckId);
     if (!p || p.snag) return 'Gone';
+    if (lullOn(M)) return 'The weather keeps the grapples in';
     const F = M.sides[side];
     let best = null;
     let any = false;
@@ -3259,6 +3297,10 @@
     const e = M.ev;
     if (e.phase === '') {
       if (M.time < e.at) return;
+      if (lullNear(M)) {
+        e.at = M.wx.end + 30; // nothing comes up the chasm or shakes the holds while the weather holds the guns
+        return;
+      }
       const kinds = Object.keys(EV_KINDS).filter((k) => k !== e.last);
       let roll = randEv(M) * kinds.reduce((n, k) => n + EV_KINDS[k], 0);
       let kind = kinds[kinds.length - 1];
@@ -3322,6 +3364,212 @@
         for (let s = 0; s < 2; s++) spawnWreck(M, s, false, false, randEv);
       }
       if (M.time >= e.end) evNext(M);
+    }
+  }
+
+  // ================================================================ weather
+  // Off unless the match is made with `weather: true` (the game does). Its moments come from a stream of their own (M.wx.rs), so the
+  // match's other dice and the random events' (M.ev.rs) are not moved by it.
+  //   The opening ceasefire has a cause, one of WX_KINDS picked at the start (M.wx.open). It changes nothing else.
+  //   Lulls: from WX_FROM seconds into the war, a roll every WX_CHECK seconds, WX_CHANCE[1] while either side is far behind (farBehind)
+  //   and WX_CHANCE[0] otherwise, none within WX_GAP of the last. WX_WARN seconds of warning (blimps turn home with whoever is still
+  //   aboard, and none can set out), then for WX_LEN seconds (WX_LEN_BEHIND when it was rolled with a side far behind) the guns of
+  //   both sides are silent: no gun or flak fires, grapple arms reel in and hold, gun crews leave their posts while more than 45 s
+  //   are left, and repairs cost no alloy.
+  //     gale:    when it blows over, scrap lands near each cliff: a rare piece and WX_GALE_SCRAP common ones.
+  //     eclipse: nothing more. Too dark to aim.
+  //     ion:     powered defences go down as well: sentry guns and shield projectors.
+  //     fog:     condensers and fog collectors make WX_FOG_MUL times their water.
+  //   Boons, from WX_BOON_FIRST after the war begins and every WX_BOON_EVERY after the last ends, never during a lull:
+  //     rich:   mines make WX_RICH_MUL times their ore for WX_RICH_TIME seconds, both sides.
+  //     dew:    WX_DEW_WATER water into each hold's stores, and condensers and fog collectors make WX_DEW_MUL times for WX_DEW_TIME.
+  //     relief: WX_RELIEF new hands come in to the side with fewer crew; only while one side has under WX_RELIEF_BELOW of the other's.
+  const WX_KINDS = ['gale', 'eclipse', 'ion', 'fog'];
+  const WX_FROM = 600;
+  const WX_CHECK = 30;
+  const WX_CHANCE = [0.025, 0.12];
+  const WX_GAP = 360;
+  const WX_WARN = 20;
+  const WX_LEN = [70, 100];
+  const WX_LEN_BEHIND = [150, 210];
+  const WX_GALE_SCRAP = 3;
+  const WX_FOG_MUL = 3;
+  const WX_BOON_FIRST = [420, 720];
+  const WX_BOON_EVERY = [480, 780];
+  const WX_RICH_MUL = 2;
+  const WX_RICH_TIME = 180;
+  const WX_DEW_WATER = 60;
+  const WX_DEW_MUL = 2;
+  const WX_DEW_TIME = 120;
+  const WX_RELIEF = [3, 4];
+  const WX_RELIEF_BELOW = 0.75;
+  const WX_WATER = new Set(['condenser', 'fogcol']);
+  /** The weather's own random numbers, with their state in M.wx.rs. */
+  function randWx(M) {
+    const w = M.wx;
+    w.rs = (w.rs + 0x6d2b79f5) >>> 0;
+    let t = w.rs;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function newWx(M) {
+    const w = { rs: (Math.imul(M.seed, 0x85ebca6b) ^ 0x2c1b3c6d) >>> 0, open: '', kind: '', phase: '', start: 0, end: 0, last: '', long: 0, n: 0, check: 0, boon: '', boonEnd: 0, boonAt: 0, nb: 0 };
+    M.wx = w;
+    w.open = WX_KINDS[Math.floor(randWx(M) * WX_KINDS.length)];
+    w.check = M.warAt + WX_FROM;
+    w.boonAt = M.warAt + WX_BOON_FIRST[0] + randWx(M) * (WX_BOON_FIRST[1] - WX_BOON_FIRST[0]);
+    return w;
+  }
+  /** A lull is on: the guns of both sides are silent. */
+  const lullOn = (M) => !!M.wx && M.wx.phase === 'on';
+  /** A lull is coming or on: no blimp sets out. */
+  const lullNear = (M) => !!M.wx && (M.wx.phase === 'warn' || M.wx.phase === 'on');
+  /** No gun may fire: the opening ceasefire or a lull. */
+  const gunsSilent = (M) => M.ceasefire > 0 || lullOn(M);
+  /** Seconds until the guns may fire again (0 if they may now). */
+  const quietLeft = (M) => Math.max(M.ceasefire, lullOn(M) ? M.wx.end - M.time : 0);
+  /** What the weather does to a room's output. */
+  function wxMul(M, type) {
+    const w = M.wx;
+    if (!w) return 1;
+    if (WX_WATER.has(type)) return Math.max(w.phase === 'on' && w.kind === 'fog' ? WX_FOG_MUL : 1, w.boon === 'dew' ? WX_DEW_MUL : 1);
+    if (type === 'mine' && w.boon === 'rich') return WX_RICH_MUL;
+    return 1;
+  }
+  /** Powered defences down: an ion storm is on. */
+  const ionOn = (M) => lullOn(M) && M.wx.kind === 'ion';
+  /** Start a lull of `kind` now: `warn` seconds of warning, then `len` seconds of silence. The game's debug hook and the tests use it too. */
+  function startLull(M, kind, len, warn = WX_WARN, long = 0) {
+    const w = M.wx;
+    w.kind = kind;
+    w.last = kind;
+    w.long = long ? 1 : 0;
+    w.n++;
+    w.phase = 'warn';
+    w.start = M.time + warn;
+    w.end = w.start + len;
+    // Blimps turn for home with whoever is still aboard.
+    for (const b of M.blimps) {
+      if (b.phase === 'leave') continue;
+      b.phase = 'leave';
+      b.t = 0;
+      M.events.push({ t: 'blimpTurned', side: b.owner, id: b.id, n: b.cargo.length });
+    }
+    M.events.push({ t: 'lull', phase: 'warn', kind, in: warn, len, long: w.long });
+    if (warn <= 0) wxStep(M, 0);
+  }
+  function lullBegins(M) {
+    // Grapple arms reel in: a hook more than halfway through its run brings its piece home, one short of that lets go of it.
+    for (const F of M.sides) {
+      for (const room of F.rooms) {
+        if (room.type !== 'grapple' || !room.snag) continue;
+        if (room.snagT >= (room.snagDur || SNAG_TIME) / 2) finishSnag(M, F, room);
+        else {
+          const p = M.wreck.find((x) => x.id === room.snag);
+          if (p) {
+            p.snag = 0;
+            p.by = -1;
+          }
+          room.snag = 0;
+          room.snagT = 0;
+          room.snagStall = 0;
+          room.snagOrdered = false;
+        }
+      }
+    }
+  }
+  function lullEnds(M) {
+    if (M.wx.kind !== 'gale') return;
+    for (let s = 0; s < 2; s++) {
+      spawnWreck(M, s, true, false, randWx);
+      for (let k = 0; k < WX_GALE_SCRAP; k++) spawnWreck(M, s, false, false, randWx);
+    }
+  }
+  /** Water into a hold's stores, the core first, as far as there is room. Returns how much went in. */
+  function addWater(F, n) {
+    let left = n;
+    const core = F.byId.get(F.coreId);
+    const stores = F.rooms.filter((r) => r.built && ROOMS[r.type].store && !r.cut).sort((a, b) => (b === core) - (a === core));
+    for (const room of stores) {
+      if (left <= 0) break;
+      const put = Math.max(0, Math.min(left, roomCap(room, 'water', true)));
+      room.inv.water = (room.inv.water || 0) + put;
+      left -= put;
+    }
+    return n - left;
+  }
+  /** Start a boon now. `side` picks who the relief goes to (by default the side with fewer crew). The tests use it too. */
+  function startBoon(M, kind, side) {
+    const w = M.wx;
+    w.nb++;
+    if (kind === 'relief') {
+      const F = M.sides[side];
+      const n = WX_RELIEF[0] + Math.floor(randWx(M) * (WX_RELIEF[1] - WX_RELIEF[0] + 1));
+      const core = F.byId.get(F.coreId);
+      const at = core.stands && core.stands.length ? core.stands[0] : roomStands(F, core)[0];
+      for (let k = 0; k < n; k++) addCrew(F, colOf(at), rowOf(at));
+      M.events.push({ t: 'boon', kind, side, n });
+      w.boonAt = M.time + WX_BOON_EVERY[0] + randWx(M) * (WX_BOON_EVERY[1] - WX_BOON_EVERY[0]);
+      return;
+    }
+    w.boon = kind;
+    w.boonEnd = M.time + (kind === 'rich' ? WX_RICH_TIME : WX_DEW_TIME);
+    const got = [0, 0];
+    if (kind === 'dew') for (const F of M.sides) got[F.side] = addWater(F, WX_DEW_WATER);
+    M.events.push({ t: 'boon', kind, phase: 'on', left: w.boonEnd - M.time, water: got });
+    w.boonAt = w.boonEnd + WX_BOON_EVERY[0] + randWx(M) * (WX_BOON_EVERY[1] - WX_BOON_EVERY[0]);
+  }
+  /** Which boon comes next: a relief only while one side is well short of crew, and then most likely. Returns [kind, side]. */
+  function pickBoon(M) {
+    const [a, b] = M.sides;
+    const few = a.crew.length < b.crew.length * WX_RELIEF_BELOW ? 0 : b.crew.length < a.crew.length * WX_RELIEF_BELOW ? 1 : -1;
+    const pool = [['rich', 1], ['dew', 1]];
+    if (few >= 0) pool.push(['relief', 2]);
+    let roll = randWx(M) * pool.reduce((n, e) => n + e[1], 0);
+    for (const [k, wt] of pool) {
+      roll -= wt;
+      if (roll < 0) return [k, few];
+    }
+    return [pool[pool.length - 1][0], few];
+  }
+  function wxStep(M, dt) {
+    const w = M.wx;
+    if (w.phase === 'warn' && M.time >= w.start) {
+      w.phase = 'on';
+      lullBegins(M);
+      M.events.push({ t: 'lull', phase: 'on', kind: w.kind, left: w.end - M.time, long: w.long });
+    }
+    if (w.phase === 'on' && M.time >= w.end) {
+      w.phase = '';
+      w.check = M.time + WX_GAP;
+      lullEnds(M);
+      M.events.push({ t: 'lull', phase: 'over', kind: w.kind });
+      w.kind = '';
+      w.long = 0;
+    }
+    if (w.boon && M.time >= w.boonEnd) {
+      M.events.push({ t: 'boon', kind: w.boon, phase: 'over' });
+      w.boon = '';
+    }
+    if (M.ceasefire > 0 || M.over) return;
+    if (w.phase === '' && M.time >= w.check) {
+      w.check = M.time + WX_CHECK;
+      const behind = farBehind(M, 0) || farBehind(M, 1);
+      if (randWx(M) < WX_CHANCE[behind ? 1 : 0]) {
+        const kinds = WX_KINDS.filter((k) => k !== w.last);
+        const kind = kinds[Math.floor(randWx(M) * kinds.length)];
+        const len = behind ? WX_LEN_BEHIND : WX_LEN;
+        startLull(M, kind, len[0] + randWx(M) * (len[1] - len[0]), WX_WARN, behind);
+        return;
+      }
+    }
+    if (!w.boon && M.time >= w.boonAt) {
+      if (w.phase) w.boonAt = w.end + 30;
+      else {
+        const [kind, side] = pickBoon(M);
+        startBoon(M, kind, side);
+      }
     }
   }
 
@@ -3643,14 +3891,15 @@
       }
     }
   }
-  function droneStep(F, dt) {
+  function droneStep(M, F, dt) {
+    const free = lullOn(M); // the weather holds the guns: repairs cost nothing
     for (const room of F.rooms) {
       const dr = ROOMS[room.type].drone;
       if (!dr || !room.built) continue;
       room.mend = 0;
       room.mendWhy = 'nothing';
       if (room.eff <= 0) continue;
-      const keep = (F.totals.alloy || 0) < REPAIR_KEEP + 1; // stocks this low pay for the core alone
+      const keep = !free && (F.totals.alloy || 0) < REPAIR_KEEP + 1; // stocks this low pay for the core alone
       let best = null;
       let kept = false;
       for (const o of F.rooms) {
@@ -3671,7 +3920,7 @@
         continue;
       }
       const amt = Math.min(best.max - best.o.hp, dr.rate * room.eff * dt);
-      if (!spend(F, { alloy: amt * REPAIR_COST })) {
+      if (!free && !spend(F, { alloy: amt * REPAIR_COST })) {
         room.mendWhy = 'alloy';
         continue;
       }
@@ -3853,7 +4102,7 @@
         continue;
       }
       if (room.staff <= 0) {
-        room.status = M.ceasefire > 45 ? 'ceasefire' : 'no crew';
+        room.status = quietLeft(M) > 45 ? 'ceasefire' : 'no crew';
         continue;
       }
       if (!s.indirect && !canSee(F, room)) {
@@ -3868,7 +4117,7 @@
       room.aimX = tgt.x;
       room.aimY = tgt.y;
       room.timer = Math.min(s.reload, room.timer + dt * room.eff * (F.easing ? EASE_FIRE : 1));
-      if (M.ceasefire > 0) {
+      if (gunsSilent(M)) {
         room.status = 'ceasefire';
         continue;
       }
@@ -4192,7 +4441,11 @@
       const ic = s.intercept;
       if (!ic) continue;
       if (room.eff <= 0 || !canSee(F, room)) {
-        room.status = !room.built ? 'building' : room.staff > 0 ? 'blocked' : M.ceasefire > 45 ? 'ceasefire' : 'no crew';
+        room.status = !room.built ? 'building' : room.staff > 0 ? 'blocked' : quietLeft(M) > 45 ? 'ceasefire' : 'no crew';
+        continue;
+      }
+      if (lullOn(M)) {
+        room.status = 'ceasefire';
         continue;
       }
       room.status = 'watching';
@@ -4960,7 +5213,7 @@
   /** Send soldiers over in a blimp when the odds look good: tier 2, soldiers to spare, little flak and few soldiers on their side. */
   function aiRaid(M, F) {
     const ai = F.ai;
-    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || F.easing || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
+    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || lullNear(M) || F.easing || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
     const R = Object.assign({}, RAID_STD, ai.doc && ai.doc.raid);
     const n = Math.min(BLIMP.cap, boarders(F).length - R.reserve); // the rest stay to hold the hold
     if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + R.cash) return;
@@ -5218,6 +5471,8 @@
     // A little wreckage is already drifting up when the siege starts.
     for (const side of [0, 1]) for (let k = 0; k < 3; k++) spawnWreck(M, side, false, true);
     if (opts.events) newEv(M);
+    M.wx = null;
+    if (opts.weather) newWx(M);
     M.events.length = 0;
     return M;
   }
@@ -5248,7 +5503,7 @@
       work(M, F, dt);
       shieldStep(M, F, dt);
       sentryStep(M, F, dt);
-      droneStep(F, dt);
+      droneStep(M, F, dt);
       magazineStep(F, dt);
       F.corrT = (F.corrT || 0) + dt;
       if (F.corrT >= 1) {
@@ -5266,6 +5521,7 @@
       if (M.beams[i].t <= 0) M.beams.splice(i, 1);
     }
     wreckage(M, dt);
+    if (M.wx) wxStep(M, dt);
     if (M.ev) eventStep(M, dt);
     for (const F of M.sides) if (F.ai && !M.over) aiStep(M, F, dt);
   }
@@ -5289,6 +5545,7 @@
       warAt: M.warAt,
       rs: M.rs,
       ...(M.ev ? { ev: { ...M.ev, told: [...M.ev.told], sensed: [...M.ev.sensed] } } : {}),
+      ...(M.wx ? { wx: { ...M.wx } } : {}),
       ...(M.doctrine ? { doctrine: [...M.doctrine] } : {}),
       wreckT: M.wreckT,
       rareT: M.rareT,
@@ -5343,6 +5600,7 @@
     M.warAt = save.warAt != null ? save.warAt : M.time + M.ceasefire;
     M.rs = save.rs >>> 0;
     M.ev = save.ev ? { ...save.ev, told: [...save.ev.told], sensed: [...save.ev.sensed] } : null; // a save with no `ev` is a siege without events
+    M.wx = save.wx ? { ...save.wx } : null; // nor one with no `wx` weather
     M.wreckT = save.wreckT;
     M.rareT = save.rareT;
     M.nextWreck = save.nextWreck;
@@ -5454,6 +5712,8 @@
 
   // Exports
   WG.brinkhold = {
+    lullOn, lullNear, gunsSilent, quietLeft, wxMul, startLull, startBoon,
+    WX: { KINDS: WX_KINDS, FROM: WX_FROM, CHECK: WX_CHECK, CHANCE: WX_CHANCE, GAP: WX_GAP, WARN: WX_WARN, LEN: WX_LEN, LEN_BEHIND: WX_LEN_BEHIND, GALE_SCRAP: WX_GALE_SCRAP, FOG_MUL: WX_FOG_MUL, BOON_FIRST: WX_BOON_FIRST, BOON_EVERY: WX_BOON_EVERY, RICH_MUL: WX_RICH_MUL, RICH_TIME: WX_RICH_TIME, DEW_WATER: WX_DEW_WATER, DEW_MUL: WX_DEW_MUL, DEW_TIME: WX_DEW_TIME, RELIEF: WX_RELIEF, RELIEF_BELOW: WX_RELIEF_BELOW },
     C, GW, SKY, ROCK, GH, N, GAP, WORLD_W, GROUND_Y, BOTTOM_Y, GRAV,
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
