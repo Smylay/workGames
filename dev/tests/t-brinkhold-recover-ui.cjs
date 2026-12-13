@@ -241,10 +241,10 @@ async function body(page, { shot: rawShot }, tap) {
   check(!(await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.second)), 'the far left condenser should be reachable at first');
   await clearToasts();
   await T(
-    ([c, r]) => {
+    ([c0, r]) => {
       const { B, M } = window.__brinkhold;
       const F = M.sides[0];
-      for (let k = 0; k < 40 && F.kind[B.idx(c, r + 1)] !== B.OPEN; k++) B.damageCell(M, M.sides[1], F, c, r + 1, 200, 1);
+      for (const c of [c0, c0 + 1]) for (let k = 0; k < 40 && F.kind[B.idx(c, r + 1)] !== B.OPEN; k++) B.damageCell(M, M.sides[1], F, c, r + 1, 200, 1);
     },
     [left.end + 1, left.r],
   );
@@ -253,6 +253,23 @@ async function body(page, { shot: rawShot }, tap) {
   check((await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.id)) && (await T((id) => window.__brinkhold.M.sides[0].byId.get(id).cut, left.second)), 'both left condensers should now be cut off');
   const multi = tx.filter((t) => /cut off/.test(t));
   check(multi.length === 1 && /^\d+ rooms cut off from the core/.test(multi[0]) && /lay ladders/.test(multi[0]), `two or more rooms cut off in one step should give one toast saying "rooms cut off": ${JSON.stringify(tx)}`);
+  // Two broken floor cells: the button lays two ladders, at exactly the cells the sim names.
+  await clickCell(page, T, left.end, left.r, tap);
+  const want2 = await T((id) => {
+    const { B, M } = window.__brinkhold;
+    return B.bridgeCells(M.sides[0], M.sides[0].byId.get(id));
+  }, left.id);
+  check(want2 && want2.length >= 2, `two broken floor cells should need two ladders: ${JSON.stringify(want2)}`);
+  const lab2 = await bridgeBtn.innerText();
+  check(lab2 === `Lay ${want2.length} ladders to reach it (${want2.length * alloy} alloy)`, `the button should show ${want2.length} ladders: "${lab2}"`);
+  await bridgeBtn.click();
+  await sleep(150);
+  plans = await ladderPlans();
+  check(plans.length === want2.length && want2.every((i) => plans.some((p) => p.i === i && p.bridge === true)), `all ${want2.length} bridge ladders should be planned at ${JSON.stringify(want2)}: ${JSON.stringify(plans)}`);
+  await T(() => {
+    const F = window.__brinkhold.M.sides[0];
+    for (const p of [...F.plans]) window.__brinkhold.B.cancelPlan(F, p);
+  });
   // A pocket behind rock: no way across within the limit.
   const lone = await T(
     ([far, r]) => {
