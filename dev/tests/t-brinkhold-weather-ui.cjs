@@ -149,7 +149,7 @@ const SPOTS = (flakId) => {
       if (!any && (!far || d < far.d)) far = { c, r, d };
     }
   }
-  const pt = (o) => o && { x: B.cellX(F, o.c) + C / 2, y: o.r * C + C / 2 };
+  const pt = (o) => o && { x: B.cellX(F, o.c) + C / 2, y: o.r * C + C / 2, c: o.c, r: o.r };
   const rc0 = B.roomRect(F, core);
   const rc1 = B.roomRect(F1, F1.byId.get(F1.coreId));
   let lamp = null;
@@ -285,7 +285,7 @@ async function suite(page, shot, phone) {
     window.__brinkhold.fast(0);
   }, open.open);
   const foe = await core(1);
-  const hidden0 = await until(foe, (s) => s && s.sd < 8, 'their core should be hidden in the opening ceasefire');
+  const hidden0 = await until(foe, (s) => s && s.sd < 5, 'their core should be hidden in the opening ceasefire'); // a moment clear of the weather's own streaks
   // the whole world is under it, the chasm too, not only their hold
   const chasm0 = await T(() => {
     const W = window.__brinkhold;
@@ -495,11 +495,37 @@ async function suite(page, shot, phone) {
     });
     await core(0);
     const my = await until(mine1, (s) => !!s, `${kind}: your core in view`);
-    if (kind === 'eclipse') check(my.l < mineB.l * 0.8 && my.l > mineB.l * 0.2 && my.sd > mineB.sd * 0.2, `eclipse: your hold should be dimmer but still readable (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
+    if (kind === 'eclipse') check(my.l > mineB.l * 0.2 && my.l < mineB.l * 1.2 && my.sd > mineB.sd * 0.2, `eclipse: your hold should still be readable (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
     else check(my.sd > mineB.sd * 0.5 && my.l > mineB.l * 0.6 && my.l < mineB.l * 1.5, `${kind}: your own core should look as before (${JSON.stringify(my)} against ${JSON.stringify(mineB)})`);
     // the whole world is under it but your hold: the chasm and rock far from your hold in its colour, rock beside your dug cells only partly
     const ch = await until(spot(SP.chasm), (s) => s && looks[kind](s), `${kind}: the chasm should be under the weather`);
     const far = await until(spot(SP.far), (s) => s && looks[kind](s), `${kind}: rock far from your hold should be under the weather`);
+    if (kind === 'fog') {
+      // dig the far rock out: the weather lifts off it as your hold grows
+      await T((p) => {
+        const W = window.__brinkhold;
+        const F = W.M.sides[0];
+        const i = p.r * W.B.GW + p.c;
+        window.__dug = { i, kind: F.kind[i], hp: F.rockHp[i] };
+        F.kind[i] = W.B.OPEN;
+        F.rockHp[i] = 0;
+        F.ver++;
+        F.structDirty = true;
+        F.walkDirty = true;
+      }, SP.far);
+      await until(spot(SP.far), (s) => s && !looks.fog(s) && s.l < 100, 'fog: a cell you dig should come out from under the weather');
+      await T(() => {
+        const W = window.__brinkhold;
+        const F = W.M.sides[0];
+        const d = window.__dug;
+        F.kind[d.i] = d.kind;
+        F.rockHp[d.i] = d.hp;
+        F.ver++;
+        F.structDirty = true;
+        F.walkDirty = true;
+      });
+      await until(spot(SP.far), (s) => s && looks.fog(s), 'fog: filled in again, it goes back under');
+    }
     const near = await until(spot(SP.near), (s) => !!s, `${kind}: rock beside your hold in view`);
     const dN = cdist(near, baseOf.near);
     const dF = cdist(far, baseOf.far);
@@ -588,6 +614,24 @@ async function suite(page, shot, phone) {
     await sleep(200);
     await closeMenu();
 
+    // the touch it leaves inside your hold, against the same moment with the weather faded out (the sim stays paused, so no crew move)
+    await core(0);
+    const inOn = await until(mine1, (s) => !!s, `${kind}: your core in view`);
+    const held = await T(() => {
+      const w = window.__brinkhold.M.wx;
+      const h = { phase: w.phase };
+      w.phase = '';
+      return h;
+    });
+    await sleep(2600); // the weather fades out over 2 s
+    const off = await until(mine1, (s) => !!s, `${kind}: your core with the weather faded`);
+    await T((h) => {
+      window.__brinkhold.M.wx.phase = h.phase;
+    }, held);
+    await sleep(200);
+    const rl = inOn.l / off.l;
+    if (kind === 'eclipse') check(rl < 0.8 && rl > 0.3, `eclipse: your hold should be dimmer under it but readable (${rl.toFixed(2)} of its brightness)`);
+    else check(rl > 0.8 && rl < 1.25 && inOn.sd > off.sd * 0.7, `${kind}: your hold should be nearly as clear as with no weather (${rl.toFixed(2)} of its brightness, spread ${inOn.sd.toFixed(1)} against ${off.sd.toFixed(1)})`);
     // it ends: the banner, the veil goes, a gale blows scrap in
     await T(() => {
       const W = window.__brinkhold;

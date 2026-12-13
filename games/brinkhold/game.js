@@ -3921,7 +3921,7 @@ WorkGames.registerGame('brinkhold', {
           L.fillRect(x, y0 + ((i * 0.6180339) % 1) * sh, len, 2 + (i % 3));
         }
       } else if (kind === 'ion') {
-        for (let i = 0; i < 20; i++) {
+        for (let i = 0; i < 16; i++) {
           const on = Math.sin(now * (9 + (i % 5)) + i * 7.3);
           if (on < 0.35) continue;
           L.fillStyle = `rgba(130,180,255,${(on - 0.35) * 0.7})`;
