@@ -463,23 +463,33 @@ function bay(at) {
   check(duo.hp === B.ROOMS.lab.hp, 'and the lab should end up whole');
 }
 {
-  // alloy limits it: with the stores empty it lives off the 0.15 a second the core scrapes together (3.75 HP a second at most),
+  // alloy limits it: below the repair reserve (REPAIR_KEEP in the stores) it leaves every room but the core alone,
   // and with a good stock it runs at its own speed again
   const { M, dr, hurt, core } = bay();
   const lab = hurt('lab', 4, 10, 0.25);
   core.inv.alloy = 0;
   run(M, 4);
-  check(lab.hp > 40, 'setup: the core\u2019s scrap should let the drone bay work a little');
-  check(lab.hp - 40 <= 4 * 0.15 * 25 + 1, `with empty stores a drone bay can mend no more than the scrap pays for (${lab.hp - 40} HP in 4 s)`);
+  check(lab.hp === 40 && dr.mendWhy === 'keep', `with empty stores a drone bay should leave the lab alone and say it is keeping the reserve (${lab.hp}, ${dr.mendWhy})`);
   core.inv.alloy = 200;
+  run(M, 1); // the stores' totals are counted on the next look
   const h0 = lab.hp;
   run(M, 4);
   check(near(lab.hp - h0, 20, 1) && dr.mendWhy === '', `and with alloy in the stores it should be back to 5 HP a second (${(lab.hp - h0) / 4}, ${dr.mendWhy})`);
 }
 {
+  // the core is mended below the reserve too, but only as fast as the 0.15 a second the core scrapes together pays for (3.75 HP a second at most)
+  const { M, dr, core } = bay(12); // within its 6 cells of the core
+  core.hp = B.ROOMS.core.hp * 0.5;
+  const h0 = core.hp;
+  core.inv.alloy = 0;
+  run(M, 4);
+  check(core.hp > h0, `setup: the core\u2019s scrap should let the drone bay mend the core a little (${core.hp - h0} HP, ${dr.mendWhy})`);
+  check(core.hp - h0 <= 4 * 0.15 * 25 + 1, `with empty stores a drone bay can mend the core no more than the scrap pays for (${core.hp - h0} HP in 4 s)`);
+}
+{
   // a bay that cannot pay for a step says it is short of alloy, not that it has nothing to do
-  const { M, F, dr, hurt, core } = bay();
-  const lab = hurt('lab', 4, 10, 0.25);
+  const { M, F, dr, core } = bay(12);
+  core.hp = B.ROOMS.core.hp * 0.5;
   core.inv.alloy = 0;
   let short = 0;
   run(M, 4, () => {

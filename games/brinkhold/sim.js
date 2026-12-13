@@ -61,6 +61,8 @@
   const CORRODE = 0.08; // reinforcement hp per second lost where the chasm air reaches it
   const REPAIR_RATE = 14; // hp per second for one crew member
   const REPAIR_COST = 1 / 25; // alloy per hp
+  const REPAIR_KEEP = 40; // alloy that repairs leave in the stores for building: all but the core's wait while stocks are this low
+  const EASE_FIRE = 0.5; // on Easy, an AI whose foe is far behind loads its guns this much slower, and sends no blimps
   const BUF = 20; // default output buffer of a producing room
   const SOLDIER_HP = 150;
   /** A crew member's full health: soldiers are drilled tougher than workers. One place, so a stronger trainee changes one line. */
@@ -301,7 +303,7 @@
   // `cover` is the rock over YOUR core, `foeCover` the rock over theirs. They run opposite ways on purpose: on Easy you
   // are buried deep and they are nearly in the open, on Hard the other way round.
   const DIFFS = {
-    easy: { name: 'Easy', cover: 5, foeCover: 2, income: 0.75, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6 },
+    easy: { name: 'Easy', cover: 5, foeCover: 2, income: 0.65, aim: 1.7, think: 4, ceasefire: 900, snag: 0.35, react: [10, 20], jitter: 6, ease: true },
     normal: { name: 'Normal', cover: 3, foeCover: 3, income: 1, aim: 1.2, think: 2.5, ceasefire: 720, snag: 0.6, react: [5, 10], jitter: 3 },
     hard: { name: 'Hard', cover: 2, foeCover: 5, income: 1.25, aim: 0.9, think: 1.5, ceasefire: 540, snag: 0.9, react: [2, 5], jitter: 1 },
   };
@@ -900,7 +902,7 @@
   function placePlan(M, F, type, c, r, opts = {}) {
     const chk = checkPlan(F, type, c, r);
     if (!chk.ok) return chk;
-    const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0 };
+    const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0, bridge: !!opts.bridge };
     if (opts.first) F.plans.unshift(plan);
     else F.plans.push(plan);
     const layer = type === 'beam' ? F.beamAt : F.planAt;
@@ -1129,6 +1131,7 @@
         if (n <= 0) break;
         if (!room.built || !ROOMS[room.type].store) continue;
         const take = Math.min(n, free(room, k));
+        if (take <= 0) continue; // a store that never held any has no count to take from: undefined - 0 is NaN, and a NaN count poisons the room's capacity and every haul into it
         room.inv[k] -= take;
         n -= take;
       }
@@ -1641,11 +1644,124 @@
     return [...out];
   }
   /** Walking distances from the core, or null with no core. */
+  /**
+   * Where the hold is walked from: the core's pocket of the walkways, unless more of the crew are in another one (a shell broke
+   * the way out of the core's). Then it is the pocket with the most crew, so the rest of the hold can still be built, supplied and
+   * mended, and the core is the room that is cut off (the AI, and the panel's ladder button, bridge back to it). A tie goes to
+   * the core's pocket, then to the pocket of the crew member listed first. The pick is kept until the map or the crew count changes.
+   */
   function homeField(F) {
     const core = F.byId.get(F.coreId);
     if (!core) return null;
     const st = roomStands(F, core);
-    return st.length ? field(F, st[0]) : null;
+    const f = st.length ? field(F, st[0]) : null;
+    if (!F.crew.length) return f;
+    const key = `${F.walkVer}:${F.crew.length}`;
+    if (!F.homeAlt || F.homeAlt.key !== key) {
+      const at = f ? F.crew.filter((cr) => f.dist[cr.at] >= 0).length : 0;
+      let from = -1;
+      if (at * 2 <= F.crew.length) {
+        let most = at;
+        const seen = new Set();
+        for (const cr of F.crew) {
+          if (seen.has(cr) || !F.node[cr.at] || (f && f.dist[cr.at] >= 0)) continue;
+          const g = field(F, cr.at);
+          let n = 0;
+          for (const o of F.crew) {
+            if (g.dist[o.at] >= 0) {
+              seen.add(o);
+              n++;
+            }
+          }
+          if (n > most) (most = n), (from = cr.at);
+        }
+      }
+      F.homeAlt = { key, from };
+    }
+    return F.homeAlt.from >= 0 ? field(F, F.homeAlt.from) : f;
+  }
+  const BRIDGE_MAX = 6;
+  /**
+   * The fewest ladders that would let crew walk from the core to a cut-off room again, as cells, or null when it takes
+   * more than BRIDGE_MAX or cannot be done. A ladder already planned costs nothing, and is left out unless `planned` is set:
+   * then the planned ones on the way are in the list too. A shell that breaks the floor of a walkway leaves a cell nobody
+   * can stand in: a ladder in it, or in the cell under it, joins it up.
+   */
+  function bridgeCells(F, room, planned = false) {
+    const home = homeField(F);
+    if (!home) return null;
+    const goal = new Set(roomStands(F, room));
+    if (!goal.size) return null;
+    walkGraph(F);
+    const ladderPlanned = (j) => {
+      const pl = F.planAt[j] && planById(F, F.planAt[j]);
+      return !!pl && pl.type === 'ladder';
+    };
+    // Can a ladder go in cell j? 0 if one is there or planned, 1 if one can be laid, -1 if not.
+    const ladder = (j) => {
+      if (j < 0 || j >= N) return -1;
+      if (F.fix[j] === LADDER || ladderPlanned(j)) return 0;
+      const k = F.kind[j];
+      if (isRockK(k) || k === VOID || F.roomAt[j] || F.fix[j] || F.planAt[j] || F.beamAt[j]) return -1;
+      return 1;
+    };
+    // Open air or a hall a crew member could stand in with a floor under it (a beam may stand in it).
+    const standable = (j) => {
+      const k = F.kind[j];
+      return !isRockK(k) && k !== VOID && !F.roomAt[j];
+    };
+    const cost = new Int16Array(N).fill(-1);
+    const par = new Int32Array(N).fill(-1);
+    const lay = new Int32Array(N).fill(-1); // where the step into this cell lays its ladder: this cell, the one under it, or none
+    const buckets = [[]];
+    for (let i = 0; i < N; i++) if (home.dist[i] >= 0) (cost[i] = 0), buckets[0].push(i);
+    for (let b = 0; b <= BRIDGE_MAX; b++) {
+      const q = buckets[b] || [];
+      for (let h = 0; h < q.length; h++) {
+        const i = q[h];
+        if (cost[i] !== b) continue;
+        if (goal.has(i)) {
+          const out = [];
+          for (let j = i; j >= 0 && cost[j] >= 0 && par[j] >= 0; j = par[j]) {
+            const at = lay[j];
+            if (at < 0) continue;
+            if (ladder(at) === 1 || (planned && ladderPlanned(at))) out.push(at);
+          }
+          return [...new Set(out.reverse())];
+        }
+        const c = i % GW;
+        const hasLadder = F.fix[i] === LADDER || F.rope[i] > 0 || lay[i] === i || ladderPlanned(i);
+        const tries = [];
+        for (const j of [c > 0 ? i - 1 : -1, c < GW - 1 ? i + 1 : -1]) {
+          if (j < 0) continue;
+          if (F.node[j]) tries.push([j, 0, -1]);
+          else if (standable(j)) {
+            const here = ladder(j);
+            const under = j + GW < N ? ladder(j + GW) : -1;
+            if (here >= 0) tries.push([j, here, j]);
+            else if (under >= 0) tries.push([j, under, j + GW]);
+          }
+        }
+        for (const j of [i - GW, i + GW]) {
+          if (j < 0 || j >= N || !standable(j)) continue;
+          const there = F.fix[j] === LADDER || F.rope[j] > 0 || ladderPlanned(j);
+          if (F.node[j] && (hasLadder || there)) tries.push([j, 0, -1]);
+          else {
+            const add = ladder(j); // a ladder laid in j makes the climb, whatever stands in i
+            if (add >= 0) tries.push([j, add, j]);
+          }
+        }
+        for (const [j, add, at] of tries) {
+          const nc = b + add;
+          if (nc > BRIDGE_MAX || (cost[j] >= 0 && cost[j] <= nc)) continue;
+          cost[j] = nc;
+          par[j] = i;
+          lay[j] = at;
+          (buckets[nc] = buckets[nc] || []).push(j);
+        }
+      }
+    }
+    return null;
   }
   /** Builders and menders can reach up to two cells, when nothing is right beside the work. */
   function reachFor(F, i) {
@@ -1788,7 +1904,7 @@
         if (p.type === 'beam' || p.type === 'ladder') {
           const need = planNeeds(p);
           const at = idx(p.c, p.r);
-          const base = p.type === 'beam' ? (beamUrgent(F, p) ? 900 : 700) : 660;
+          const base = p.type === 'beam' ? (beamUrgent(F, p) ? 900 : 700) : p.bridge ? 900 : 660; // a bridge to a cut-off room comes before mending the core
           for (const it in need) {
             const want = need[it] - (p.inc[it] || 0);
             if (want >= 0.5) requests.push({ plan: p.id, item: it, need: Math.ceil(want), prio: base - 30, at });
@@ -1812,7 +1928,7 @@
         continue;
       }
       p.unreach = null;
-      const urgent = p.type === 'beam' && beamUrgent(F, p);
+      const urgent = (p.type === 'beam' && beamUrgent(F, p)) || !!p.bridge;
       const base = urgent ? 900 : p.type === 'beam' ? 700 : p.type === 'ladder' ? 660 : p.rebuild ? 640 : 600 - Math.min(60, k * 2);
       const need = planNeeds(p);
       let missing = false;
@@ -1842,10 +1958,21 @@
     const beds = [];
     const wards = [];
     const mags = F.rooms.filter((r) => r.built && r.eff > 0 && ROOMS[r.type].feed); // magazines that are working
+    // Cut off: no crew member can walk from the core to anywhere it is worked from, most often because a shell broke the floor
+    // of the walkway out to it. Its stock is stranded, and the panel and the AI must not count on it.
+    const home = homeField(F);
+    const stranded = {};
+    for (const k of RES) stranded[k] = 0;
     for (const room of F.rooms) {
       if (!room.built) continue;
       const s = ROOMS[room.type];
       room.stands = roomStands(F, room);
+      const was = !!room.cut;
+      room.cut = !!home && !room.stands.some((c) => home.dist[c] >= 0); // the core too, when the crew are all outside its pocket
+      if (room.cut) {
+        for (const k in room.inv) if (offered(room, k)) stranded[k] += room.inv[k];
+        if (!was && (s.crew || s.store)) M.events.push({ t: 'cutOff', side: F.side, id: room.id, type: room.type });
+      }
       if (!room.stands.length) continue;
       const at = room.stands[0];
       if (s.store) stores.push(room);
@@ -1884,7 +2011,8 @@
           if (avail >= Math.min(6, (s.buf || BUF) * 0.5) && !stockFull(F, it)) clears.push({ room, item: it });
         }
       }
-      if (room.hp < s.hp * 0.85) repairs.push({ key: `r${room.id}`, room: room.id, what: 'room', stands: room.stands, prio: room.type === 'core' ? 660 : s.cat === 'weapons' ? 520 : 420, missing: s.hp - room.hp });
+      // The core first, then the rooms that make things (a hold that stops making alloy, water or power cannot pay for anything else), then the guns.
+      if (room.hp < s.hp * 0.85) repairs.push({ key: `r${room.id}`, room: room.id, what: 'room', stands: room.stands, prio: room.type === 'core' ? 660 : s.out || s.gen ? 540 : s.cat === 'weapons' ? 520 : 420, missing: s.hp - room.hp });
       if ((room.inv.water || 0) >= 1 && (s.store || (s.out && s.out.water))) water.push(room);
       if ((room.inv.food || 0) >= 1 && (s.store || (s.out && s.out.food))) food.push(room);
     }
@@ -1898,6 +2026,7 @@
       }
     }
     F.tasks = { digs, builds, requests, sources, clears, repairs, stores, water, food, beds, wards };
+    F.stranded = stranded;
   }
 
   /** Hand out room posts: the most important rooms get crew first, and some hands stay free. */
@@ -2154,6 +2283,12 @@
     return startJob(F, cr, { k: 'rest', room: 0 }, cr.at); // drops where they stand
   }
 
+  /** Alloy repairs may take (the core's aside): what the stores hold, less what is already promised to builds and other menders, less REPAIR_KEEP. */
+  function repairFree(F) {
+    let promised = 0;
+    for (const room of F.rooms) promised += (room.res && room.res.alloy) || 0;
+    return Math.floor((F.totals.alloy || 0) - promised - REPAIR_KEEP);
+  }
   function assign(M, F, cr) {
     if (!F.tasks) return;
     walkGraph(F);
@@ -2228,11 +2363,14 @@
     if (T.repairs.length) {
       const src = bestSource(F, f, 'alloy', 0);
       if (src) {
+        const free = repairFree(F);
         for (const t of T.repairs) {
           if (F.claims.has(t.key)) continue;
+          const core = t.what === 'room' && t.room === F.coreId;
+          if (!core && free < 1) continue;
           const st = nearest(field(F, src.cell), t.stands);
           if (!st) continue;
-          const n = Math.max(1, Math.min(CARRY, src.avail, Math.ceil(t.missing * REPAIR_COST)));
+          const n = Math.max(1, Math.min(CARRY, src.avail, Math.ceil(t.missing * REPAIR_COST), core ? CARRY : free));
           take(t.prio - (src.d + st.d) * 2, { k: 'repair', key: t.key, what: t.what, room: t.room || 0, cell: t.cell != null ? t.cell : -1, src: src.room.id, n, phase: 'get' }, src.cell, () => {
             src.room.res.alloy = (src.room.res.alloy || 0) + n;
           });
@@ -2653,9 +2791,11 @@
   }
   function work(M, F, dt) {
     const inc = F.income;
+    const reach = F.prodOk || (F.prodOk = {}); // made by rooms the crew can walk to: what the panel's "runs dry in" counts on
     for (const k of RES) {
       F.prod[k] = 0;
       F.use[k] = 0;
+      reach[k] = 0;
     }
     for (const room of F.rooms) room.here = 0;
     for (const cr of F.crew) {
@@ -2727,6 +2867,7 @@
           const v = s.out[k] * mul * frac;
           room.inv[k] = (room.inv[k] || 0) + v * dt;
           F.prod[k] += v;
+          if (!room.cut) reach[k] += v;
         }
         room.status = frac < room.eff * 0.98 ? (short ? `needs ${short}` : full ? 'shelves full' : 'working') : 'working';
       }
@@ -2763,6 +2904,8 @@
       core.inv.alloy = (core.inv.alloy || 0) + SCRAP * inc * dt;
       F.prod.alloy += SCRAP * inc;
     }
+    // Alloy made lately (a two-minute average), for telling how far a side has fallen behind.
+    F.made = (F.made || 0) + ((F.prod.alloy || 0) - (F.made || 0)) * Math.min(1, dt / 120);
     // New hands come while there are spare bunks, water and food.
     // A skeleton crew always turns up, so a hold that lost everyone can start again.
     if (F.crew.length < F.beds && (((t.water || 0) >= 4 && (t.food || 0) >= 4) || workerCount(F) < 3)) {
@@ -3079,6 +3222,25 @@
       p.x += (p.drift + Math.sin(M.time * 0.5 + p.phase) * 9) * dt;
       if (p.y < -260) M.wreck.splice(i, 1);
     }
+  }
+
+  // ================================================================ standing
+  /** Core health as a share of full: 0 once it is gone. */
+  function coreShare(F) {
+    const core = F.byId.get(F.coreId);
+    return core ? core.hp / ROOMS.core.hp : 0;
+  }
+  /**
+   * Is this side far behind its foe? Its core 30 points weaker than theirs, under 60% of their crew, or making under 60% of the
+   * alloy they do (two-minute averages). Never in the first two minutes of the war, while both are still getting their guns up.
+   */
+  function farBehind(M, side) {
+    if (M.time - M.warAt < 120) return false;
+    const F = M.sides[side];
+    const foe = M.sides[1 - side];
+    if (coreShare(foe) - coreShare(F) >= 0.3) return true;
+    if (F.crew.length < foe.crew.length * 0.6) return true;
+    return (F.made || 0) < (foe.made || 0) * 0.6;
   }
 
   // ================================================================ random events
@@ -3519,17 +3681,26 @@
       room.mend = 0;
       room.mendWhy = 'nothing';
       if (room.eff <= 0) continue;
+      const keep = (F.totals.alloy || 0) < REPAIR_KEEP + 1; // stocks this low pay for the core alone
       let best = null;
+      let kept = false;
       for (const o of F.rooms) {
         const max = ROOMS[o.type].hp;
         if (!o.built || o.hp >= max || F.claims.has(`r${o.id}`)) continue;
         const dx = Math.max(room.c - (o.c + o.w - 1), 0, o.c - (room.c + room.w - 1));
         const dy = Math.max(room.r - (o.r + o.h - 1), 0, o.r - (room.r + room.h - 1));
         if (Math.max(dx, dy) > dr.range) continue;
+        if (keep && o.type !== 'core') {
+          kept = true;
+          continue;
+        }
         const frac = o.hp / max;
         if (!best || frac < best.frac) best = { o, frac, max }; // rooms come in id order, so a tie goes to the lowest id
       }
-      if (!best) continue;
+      if (!best) {
+        if (kept) room.mendWhy = 'keep';
+        continue;
+      }
       const amt = Math.min(best.max - best.o.hp, dr.rate * room.eff * dt);
       if (!spend(F, { alloy: amt * REPAIR_COST })) {
         room.mendWhy = 'alloy';
@@ -3727,7 +3898,7 @@
       }
       room.aimX = tgt.x;
       room.aimY = tgt.y;
-      room.timer = Math.min(s.reload, room.timer + dt * room.eff);
+      room.timer = Math.min(s.reload, room.timer + dt * room.eff * (F.easing ? EASE_FIRE : 1));
       if (M.ceasefire > 0) {
         room.status = 'ceasefire';
         continue;
@@ -4647,13 +4818,15 @@
     const big = (type, alloy) => (t.alloy || 0) >= alloy && ok(type);
     if (supply - demand < 1.5 && ok('geo')) return big('geoplant', 160) ? 'geoplant' : 'geo';
     // Crew top up from about a third full, so a unit lasts them two thirds of a belly.
-    const water = cnt('condenser') * ROOMS.condenser.out.water * inc - ((mouths + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
-    const food = cnt('farm') * ROOMS.farm.out.food * inc - ((mouths + 2) * HUNGER) / 0.65;
+    // A condenser or vat the crew cannot walk to (a shell broke the walkway out to it) makes nothing anyone can drink or eat.
+    const cutOff = (type) => F.rooms.filter((r) => r.type === type && r.built && r.cut).length;
+    const water = (cnt('condenser') - cutOff('condenser')) * ROOMS.condenser.out.water * inc - ((mouths + 2) * THIRST) / 0.65 - cnt('farm') * ROOMS.farm.in.water;
+    const food = (cnt('farm') - cutOff('farm')) * ROOMS.farm.out.food * inc - ((mouths + 2) * HUNGER) / 0.65;
     const tr = trend(F);
     const plannedWater = F.plans.some((p) => p.type === 'condenser');
     const plannedFood = F.plans.some((p) => p.type === 'farm');
     // The trend only counts while every producer has its crew, or it just builds more idle rooms.
-    const manned = (type) => F.rooms.every((r) => r.type !== type || !r.built || r.staff > 0);
+    const manned = (type) => F.rooms.every((r) => r.type !== type || !r.built || r.cut || r.staff > 0);
     const net = F.net;
     const settled = M.time > 240;
     if (!plannedWater && ok('condenser') && (water < 0.05 || (settled && manned('condenser') && (net.water || 0) < -0.005 && t.water < 35))) return 'condenser';
@@ -4818,7 +4991,7 @@
   /** Send soldiers over in a blimp when the odds look good: tier 2, soldiers to spare, little flak and few soldiers on their side. */
   function aiRaid(M, F) {
     const ai = F.ai;
-    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
+    if (M.time < (ai.raidAt || 0) || M.ceasefire > 0 || F.easing || !hasTech(F, BLIMP.tech) || blimpsOf(M, F.side)) return;
     const R = Object.assign({}, RAID_STD, ai.doc && ai.doc.raid);
     const n = Math.min(BLIMP.cap, boarders(F).length - R.reserve); // the rest stay to hold the hold
     if (n < 2 || (F.totals.alloy || 0) < BLIMP.cost.alloy + R.cash) return;
@@ -4845,6 +5018,7 @@
     // A sensor has felt a tremor coming: a turtle props every weak ceiling it can reach before the shaking starts.
     if (ai.doc && ai.doc.quake && M.ev && M.ev.phase === 'warn' && M.ev.sensed[F.side]) aiShore(M, F, ai.doc.quake);
     aiRubble(M, F);
+    aiBridge(M, F);
     // A small garrison, once there is a barracks to drill it in.
     // Two more once a blimp has come over: it will come again.
     const G = Object.assign({}, GARRISON_STD, ai.doc && ai.doc.garrison);
@@ -4878,7 +5052,11 @@
     let carried = 0;
     for (const cr of F.crew) if (cr.carry && cr.carry.k === 'alloy' && cr.job && cr.job.k === 'haul' && !cr.job.plan) carried += cr.carry.n;
     const alloy = (F.totals.alloy || 0) + carried - owed;
-    if (roomPlans >= 2 + Math.floor(Math.max(0, alloy) / 150)) return;
+    // Under five minutes of water the crew can reach, and no source of it standing where they can walk or on the drawing board:
+    // the cap on open blueprints is lifted, and it digs for one with under 30 alloy. Other buys still go ahead: holding them
+    // back left a hold that could not yet afford a condenser buying nothing at all.
+    ai.thirst = waterLeft(F) < 300 && !waterSource(F);
+    if (!ai.thirst && roomPlans >= 2 + Math.floor(Math.max(0, alloy) / 150)) return;
     // Take the first wish that has somewhere to go; dig more hold for the first that hasn't.
     const not = new Set();
     let dug = !!ai.exp;
@@ -4930,7 +5108,8 @@
       }
       // A face room waits on its own dig, not behind the halls being stretched inland.
       const face = s.mount === 'face';
-      if ((face ? ai.exps.some((e) => e.face) : dug) || alloy < 30) continue;
+      // Digging costs no alloy: a hold about to run dry digs for its water however little it holds.
+      if ((face ? ai.exps.some((e) => e.face) : dug) || (alloy < 30 && !(ai.thirst && WATER.has(want)))) continue;
       const wantCrystal = (needCrystal(F) && (F.totals.crystal || 0) < 12) || !!s.cost.crystal;
       const cells = aiExpand(M, F, face, wantCrystal);
       if (cells) {
@@ -4940,8 +5119,61 @@
     }
   }
 
+  /**
+   * A room the crew can no longer walk to: lay the ladders that join it up again, water first. One bridge at a time: the
+   * next waits until this one is built, or dropped after two minutes untouched (nobody could reach it or pay for it).
+   */
+  function aiBridge(M, F) {
+    const ai = F.ai;
+    if (ai.bridge && ai.bridge.length) {
+      const open = F.plans.filter((p) => ai.bridge.includes(p.id));
+      if (open.length && M.time - ai.bridgeAt < 120) return;
+      for (const p of open) if (p.prog === 0) cancelPlan(F, p);
+      ai.bridge = null;
+    }
+    const cut = F.rooms.filter((r) => r.built && r.cut && (ROOMS[r.type].crew || ROOMS[r.type].store));
+    if (!cut.length) return;
+    const rank = (r) => {
+      const s = ROOMS[r.type];
+      return r.type === 'core' ? -1 : WATER.has(r.type) ? 0 : s.out && s.out.food ? 1 : s.out || s.gen ? 2 : 3; // the core and its stores first
+    };
+    cut.sort((a, b) => rank(a) - rank(b));
+    for (const room of cut) {
+      const cells = bridgeCells(F, room, true);
+      if (!cells || !cells.length) continue; // no way across
+      const ids = [];
+      for (const i of cells) {
+        // A ladder already planned on the way (the AI's own digging plans them too) becomes part of the bridge.
+        const old = F.planAt[i] && planById(F, F.planAt[i]);
+        if (old && old.type === 'ladder') {
+          old.bridge = true;
+          movePlan(F, old, true);
+          ids.push(old.id);
+          continue;
+        }
+        const r = placePlan(M, F, 'ladder', colOf(i), rowOf(i), { first: true, bridge: true });
+        if (r.ok) ids.push(r.plan.id);
+      }
+      if (ids.length) {
+        ai.bridge = ids;
+        ai.bridgeAt = M.time;
+        return;
+      }
+    }
+  }
   const GROWTH = new Set(['geo', 'geoplant', 'condenser', 'farm', 'quarters', 'barracks', 'mine', 'foundry', 'depot']);
   const NEEDS = new Set(['geo', 'geoplant', 'condenser', 'farm']); // power, water and food
+  const WATER = new Set(['condenser', 'fogcol', 'reclaimer']);
+  /** Seconds the water the crew can reach lasts at a unit a belly, with nothing more made. */
+  function waterLeft(F) {
+    const stock = (F.totals.water || 0) - ((F.stranded && F.stranded.water) || 0);
+    return stock / Math.max(1e-6, F.crew.length * THIRST);
+  }
+  /** A water source the crew can walk to, or one on the drawing board. */
+  function waterSource(F) {
+    for (const r of F.rooms) if (WATER.has(r.type) && r.built && !r.cut) return true;
+    return F.plans.some((p) => WATER.has(p.type));
+  }
   const WAR_WISH = new Set(['shellworks', 'armoury', 'autocannon', 'twincannon', 'mortar', 'incendiary', 'howitzer', 'missile', 'cluster', 'emp', 'breaker', 'buster', 'lance', 'arc', 'railgun', 'flak', 'heavyflak', 'pointdef']);
   /** Hand a side to the AI (the tests use it to play the player's hold). */
   function autopilot(M, side) {
@@ -5033,6 +5265,10 @@
       F.taskT -= dt;
       if (F.taskT <= 0) {
         F.taskT = 0.5;
+        // On Easy an AI eases off while its foe is far behind: its guns load at half speed and it sends no blimps.
+        const easing = !!F.ai && !!(DIFFS[M.diff] || {}).ease && farBehind(M, 1 - F.side);
+        if (easing !== !!F.easing) M.events.push({ t: 'easing', side: F.side, on: easing });
+        F.easing = easing;
         buildTasks(M, F);
         posts(M, F);
         draft(M, F);
@@ -5109,7 +5345,7 @@
           dig: list(F.digP, (v) => v > 0),
           rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}), ...(r.shield > 0 || r.shDelay > 0 || r.shDown > 0 || r.soaked > 0 ? { sh: r1(r.shield), sdl: r1(r.shDelay), sdn: r1(r.shDown), sk: r1(r.soaked) } : {}), ...(r.charge > 0 ? { ch: r1(r.charge) } : {}) })),
           nextId: F.nextId,
-          plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
+          plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0), bridge: p.bridge ? 1 : undefined })),
           nextPlan: F.nextPlan,
           crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post, ...(cr.sol ? { sol: 1 } : {}), ...(cr.vet ? { vet: 1 } : {}) })),
           garrison: F.garrison,
@@ -5121,6 +5357,7 @@
           tprog: Object.fromEntries(Object.entries(F.tprog).map(([k, v]) => [k, r1(v)])),
           project: F.project,
           arriveT: r1(F.arriveT),
+          made: r1(F.made || 0),
           stats: F.stats,
           ai: F.ai ? { skip: F.ai.skip, late: F.ai.late, gal: F.ai.gal } : null,
         };
@@ -5204,7 +5441,7 @@
       }
       F.nextId = s.nextId;
       for (const p of s.plans) {
-        const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0 };
+        const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0, bridge: !!p.bridge };
         F.plans.push(plan);
         for (const i of footprint(p.type, p.c, p.r)) (p.type === 'beam' ? F.beamAt : F.planAt)[i] = plan.id;
       }
@@ -5231,6 +5468,7 @@
       }
       F.nextRaid = s.nextRaid || F.raid.reduce((m, rd) => Math.max(m, rd.id + 1), 1);
       F.arriveT = s.arriveT;
+      F.made = s.made || 0;
       Object.assign(F.stats, s.stats);
       if (F.ai && s.ai) {
         F.ai.skip = s.ai.skip || {};
@@ -5251,9 +5489,9 @@
     AIR, VOID, STONE, OPEN, BED, RUBBLE, LADDER, BEAM,
     ROOMS, FIX, ORDER, BUILDABLE, DIFFS, RES, TECH, BRANCHES, TECH_OF, hasTech, unlocked, needsText, techAvail, nextTech, setProject, grantTech, techDepth, DIG_TIME, RUBBLE_TIME, SNAG_TIME, SNAG_STALL, SNAG_BREAK, ARRIVE, SPAN, REINF_SPAN, CRACK_TIME, CARRY, WALK, CLIMB,
     idx, colOf, rowOf, kAt, inGrid, isRockK, solidAt, rockAt, isAir, around, footprint, isFix, specOf,
-    createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, aiRaid, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
+    createMatch, step, spend, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, aiRaid, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     fixType, fixHolds, crewOnLadder, movePlan, planQueue, setFix,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd, farBehind, coreShare, waterLeft, waterSource, bridgeCells, BRIDGE_MAX, repairFree, REPAIR_KEEP, EASE_FIRE, THIRST, HUNGER,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
