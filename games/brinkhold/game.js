@@ -3842,6 +3842,7 @@ WorkGames.registerGame('brinkhold', {
     }
     const WX_MASK_K = 0.25; // pixels per world pixel for the clifftop and silhouette masks: they are only ever soft
     const WX_FPX = 4; // pixels per cell in the fade field
+    const WX_LIP = 2; // cells above the ground line that your hold's clearing carries up into, thinning to nothing
     const WX_PAD = WX_FADE + 1; // cells of fade field past the left and bottom of the map, so the fade does not stop dead at its edge (the right is the cliff face: a real edge)
     /**
      * Where the weather lifts off your hold, in your hold's frame at WX_FPX pixels per cell, as alpha: 1 over every dug cell, every
@@ -3922,6 +3923,14 @@ WorkGames.registerGame('brinkhold', {
           }
           d8[(py * W + px) * 4 + 3] = Math.round(a * 255);
         }
+      }
+      // Above the lip: the clearing carries on a little into the air over your hold and thins to nothing WX_LIP cells up, so the
+      // ground line is not a ruler-straight step from clear rock to the clifftop's weather.
+      const lip = SKY * WX_FPX;
+      for (let py = lip - 1; py >= Math.max(0, lip - WX_LIP * WX_FPX); py--) {
+        const u = (lip - py - 0.5) / (WX_LIP * WX_FPX);
+        const k = 1 - u * u * (3 - 2 * u);
+        for (let px = 0; px < W; px++) d8[(py * W + px) * 4 + 3] = Math.round(d8[(lip * W + px) * 4 + 3] * k);
       }
       t.putImageData(img, 0, 0);
       // anchors for the drifting wisps: cells about half way through the fade, picked by hash so they spread along the edge
@@ -4138,6 +4147,7 @@ WorkGames.registerGame('brinkhold', {
         const tile = (img, ox, oy) => {
           if (!img.wxPat) img.wxPat = L.createPattern(img, 'repeat');
           const pat = img.wxPat;
+          if (!pat || !pat.setTransform || typeof DOMMatrix === 'undefined') return; // an old browser: plain weather, no clouds
           pat.setTransform(new DOMMatrix().translate(ox, oy).scale(tw / img.width, th / img.height));
           L.fillStyle = pat;
           L.fillRect(x0, y0, x1 - x0, y1 - y0);
