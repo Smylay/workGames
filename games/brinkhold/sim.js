@@ -902,7 +902,7 @@
   function placePlan(M, F, type, c, r, opts = {}) {
     const chk = checkPlan(F, type, c, r);
     if (!chk.ok) return chk;
-    const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0 };
+    const plan = { id: F.nextPlan++, type, c, r, cells: chk.cells, have: {}, inc: {}, prog: 0, rebuild: !!opts.rebuild, status: chk.cells.length ? 'digging' : 'supplies', at: M ? M.time : 0, bridge: !!opts.bridge };
     if (opts.first) F.plans.unshift(plan);
     else F.plans.push(plan);
     const layer = type === 'beam' ? F.beamAt : F.planAt;
@@ -1649,6 +1649,84 @@
     const st = roomStands(F, core);
     return st.length ? field(F, st[0]) : null;
   }
+  const BRIDGE_MAX = 6;
+  /**
+   * The fewest ladders that would let crew walk from the core to a cut-off room again, as cells, or null when it takes
+   * more than BRIDGE_MAX or cannot be done. A ladder already planned costs nothing. A shell that breaks the floor of a
+   * walkway leaves a cell nobody can stand in: a ladder in it, or in the cell under it, joins it up.
+   */
+  function bridgeCells(F, room) {
+    const home = homeField(F);
+    if (!home) return null;
+    const goal = new Set(roomStands(F, room));
+    if (!goal.size) return null;
+    walkGraph(F);
+    const ladderPlanned = (j) => {
+      const pl = F.planAt[j] && planById(F, F.planAt[j]);
+      return !!pl && pl.type === 'ladder';
+    };
+    // Can a ladder go in cell j? 0 if one is there or planned, 1 if one can be laid, -1 if not.
+    const ladder = (j) => {
+      if (j < 0 || j >= N) return -1;
+      if (F.fix[j] === LADDER || ladderPlanned(j)) return 0;
+      const k = F.kind[j];
+      if (isRockK(k) || k === VOID || F.roomAt[j] || F.fix[j] || F.planAt[j] || F.beamAt[j]) return -1;
+      return 1;
+    };
+    // Open air or a hall a crew member could stand in with a floor under it (a beam may stand in it).
+    const standable = (j) => {
+      const k = F.kind[j];
+      return !isRockK(k) && k !== VOID && !F.roomAt[j];
+    };
+    const cost = new Int16Array(N).fill(-1);
+    const par = new Int32Array(N).fill(-1);
+    const lay = new Int32Array(N).fill(-1); // where the step into this cell lays its ladder: this cell, the one under it, or none
+    const buckets = [[]];
+    for (let i = 0; i < N; i++) if (home.dist[i] >= 0) (cost[i] = 0), buckets[0].push(i);
+    for (let b = 0; b <= BRIDGE_MAX; b++) {
+      const q = buckets[b] || [];
+      for (let h = 0; h < q.length; h++) {
+        const i = q[h];
+        if (cost[i] !== b) continue;
+        if (goal.has(i)) {
+          const out = [];
+          for (let j = i; j >= 0 && cost[j] > 0; j = par[j]) if (lay[j] >= 0 && ladder(lay[j]) === 1) out.push(lay[j]);
+          return [...new Set(out.reverse())];
+        }
+        const c = i % GW;
+        const hasLadder = F.fix[i] === LADDER || F.rope[i] > 0 || lay[i] === i || ladderPlanned(i);
+        const tries = [];
+        for (const j of [c > 0 ? i - 1 : -1, c < GW - 1 ? i + 1 : -1]) {
+          if (j < 0) continue;
+          if (F.node[j]) tries.push([j, 0, -1]);
+          else if (standable(j)) {
+            const here = ladder(j);
+            const under = j + GW < N ? ladder(j + GW) : -1;
+            if (here >= 0) tries.push([j, here, j]);
+            else if (under >= 0) tries.push([j, under, j + GW]);
+          }
+        }
+        for (const j of [i - GW, i + GW]) {
+          if (j < 0 || j >= N || !standable(j)) continue;
+          const there = F.fix[j] === LADDER || F.rope[j] > 0 || ladderPlanned(j);
+          if (F.node[j] && (hasLadder || there)) tries.push([j, 0, -1]);
+          else {
+            const add = ladder(j);
+            if (add >= 0 && (hasLadder || add >= 0)) tries.push([j, add, j]);
+          }
+        }
+        for (const [j, add, at] of tries) {
+          const nc = b + add;
+          if (nc > BRIDGE_MAX || (cost[j] >= 0 && cost[j] <= nc)) continue;
+          cost[j] = nc;
+          par[j] = i;
+          lay[j] = at;
+          (buckets[nc] = buckets[nc] || []).push(j);
+        }
+      }
+    }
+    return null;
+  }
   /** Builders and menders can reach up to two cells, when nothing is right beside the work. */
   function reachFor(F, i) {
     const near = standsFor(F, i);
@@ -1790,7 +1868,7 @@
         if (p.type === 'beam' || p.type === 'ladder') {
           const need = planNeeds(p);
           const at = idx(p.c, p.r);
-          const base = p.type === 'beam' ? (beamUrgent(F, p) ? 900 : 700) : 660;
+          const base = p.type === 'beam' ? (beamUrgent(F, p) ? 900 : 700) : p.bridge ? 900 : 660; // a bridge to a cut-off room comes before mending the core
           for (const it in need) {
             const want = need[it] - (p.inc[it] || 0);
             if (want >= 0.5) requests.push({ plan: p.id, item: it, need: Math.ceil(want), prio: base - 30, at });
@@ -1814,7 +1892,7 @@
         continue;
       }
       p.unreach = null;
-      const urgent = p.type === 'beam' && beamUrgent(F, p);
+      const urgent = (p.type === 'beam' && beamUrgent(F, p)) || !!p.bridge;
       const base = urgent ? 900 : p.type === 'beam' ? 700 : p.type === 'ladder' ? 660 : p.rebuild ? 640 : 600 - Math.min(60, k * 2);
       const need = planNeeds(p);
       let missing = false;
@@ -4904,6 +4982,7 @@
     // A sensor has felt a tremor coming: a turtle props every weak ceiling it can reach before the shaking starts.
     if (ai.doc && ai.doc.quake && M.ev && M.ev.phase === 'warn' && M.ev.sensed[F.side]) aiShore(M, F, ai.doc.quake);
     aiRubble(M, F);
+    aiBridge(M, F);
     // A small garrison, once there is a barracks to drill it in.
     // Two more once a blimp has come over: it will come again.
     const G = Object.assign({}, GARRISON_STD, ai.doc && ai.doc.garrison);
@@ -4938,7 +5017,8 @@
     for (const cr of F.crew) if (cr.carry && cr.carry.k === 'alloy' && cr.job && cr.job.k === 'haul' && !cr.job.plan) carried += cr.carry.n;
     const alloy = (F.totals.alloy || 0) + carried - owed;
     // Under five minutes of water the crew can reach, and no source of it standing where they can walk or on the drawing board:
-    // nothing else is bought until one is planned, or the hold dies of thirst with the alloy spent on bunks.
+    // the cap on open blueprints is lifted, and it digs for one with under 30 alloy. Other buys still go ahead: holding them
+    // back left a hold that could not yet afford a condenser buying nothing at all.
     ai.thirst = waterLeft(F) < 300 && !waterSource(F);
     if (!ai.thirst && roomPlans >= 2 + Math.floor(Math.max(0, alloy) / 150)) return;
     // Take the first wish that has somewhere to go; dig more hold for the first that hasn't.
@@ -4962,7 +5042,6 @@
       not.add(want);
       if (saving && !GROWTH.has(want)) continue;
       if (savingWar && !NEEDS.has(want)) continue;
-      if (ai.thirst && !WATER.has(want)) continue;
       if (want === 'plateCore') {
         if (alloy >= 30 && aiPlate(M, F)) return;
         ai.skip.plateCore = M.time + 40;
@@ -5004,6 +5083,40 @@
     }
   }
 
+  /**
+   * A room the crew can no longer walk to: lay the ladders that join it up again, water first. One bridge at a time: the
+   * next waits until this one is built, or dropped after two minutes untouched (nobody could reach it or pay for it).
+   */
+  function aiBridge(M, F) {
+    const ai = F.ai;
+    if (ai.bridge && ai.bridge.length) {
+      const open = F.plans.filter((p) => ai.bridge.includes(p.id));
+      if (open.length && M.time - ai.bridgeAt < 120) return;
+      for (const p of open) if (p.prog === 0) cancelPlan(F, p);
+      ai.bridge = null;
+    }
+    const cut = F.rooms.filter((r) => r.built && r.cut && (ROOMS[r.type].crew || ROOMS[r.type].store));
+    if (!cut.length) return;
+    const rank = (r) => {
+      const s = ROOMS[r.type];
+      return WATER.has(r.type) ? 0 : s.out && s.out.food ? 1 : s.out || s.gen ? 2 : 3;
+    };
+    cut.sort((a, b) => rank(a) - rank(b));
+    for (const room of cut) {
+      const cells = bridgeCells(F, room);
+      if (!cells || !cells.length) continue; // no way across, or its ladders are already planned
+      const ids = [];
+      for (const i of cells) {
+        const r = placePlan(M, F, 'ladder', colOf(i), rowOf(i), { first: true, bridge: true });
+        if (r.ok) ids.push(r.plan.id);
+      }
+      if (ids.length) {
+        ai.bridge = ids;
+        ai.bridgeAt = M.time;
+        return;
+      }
+    }
+  }
   const GROWTH = new Set(['geo', 'geoplant', 'condenser', 'farm', 'quarters', 'barracks', 'mine', 'foundry', 'depot']);
   const NEEDS = new Set(['geo', 'geoplant', 'condenser', 'farm']); // power, water and food
   const WATER = new Set(['condenser', 'fogcol', 'reclaimer']);
@@ -5188,7 +5301,7 @@
           dig: list(F.digP, (v) => v > 0),
           rooms: F.rooms.map((r) => ({ id: r.id, type: r.type, c: r.c, r: r.r, hp: r1(r.hp), en: r.enabled, t: r1(r.timer), tg: r.target, sn: r.snag, snT: r1(r.snagT || 0), sd: r1(r.snagDur || 0), so: r.snagOrdered ? 1 : 0, ss: r1(r.snagStall || 0), inv: invOut(r.inv), b: r.built, ...(r.stun > 0 || r.stunImm > 0 ? { st: r1(r.stun), si: r1(r.stunImm), sl: r1(r.stunLen) } : {}), ...(r.burn > 0 ? { bn: r1(r.burn) } : {}), ...(r.shield > 0 || r.shDelay > 0 || r.shDown > 0 || r.soaked > 0 ? { sh: r1(r.shield), sdl: r1(r.shDelay), sdn: r1(r.shDown), sk: r1(r.soaked) } : {}), ...(r.charge > 0 ? { ch: r1(r.charge) } : {}) })),
           nextId: F.nextId,
-          plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0) })),
+          plans: F.plans.map((p) => ({ id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells, have: invOut(p.have), prog: r1(p.prog), rebuild: p.rebuild, at: r1(p.at || 0), bridge: p.bridge ? 1 : undefined })),
           nextPlan: F.nextPlan,
           crew: F.crew.map((cr) => ({ id: cr.id, at: cr.at, water: r2(cr.water), food: r2(cr.food), rest: r2(cr.rest), hp: r1(cr.hp), carry: cr.carry ? { k: cr.carry.k, n: r2(cr.carry.n) } : null, post: cr.post, ...(cr.sol ? { sol: 1 } : {}), ...(cr.vet ? { vet: 1 } : {}) })),
           garrison: F.garrison,
@@ -5284,7 +5397,7 @@
       }
       F.nextId = s.nextId;
       for (const p of s.plans) {
-        const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0 };
+        const plan = { id: p.id, type: p.type, c: p.c, r: p.r, cells: p.cells || [], have: { ...p.have }, inc: {}, prog: p.prog, rebuild: p.rebuild, status: 'digging', at: p.at || 0, bridge: !!p.bridge };
         F.plans.push(plan);
         for (const i of footprint(p.type, p.c, p.r)) (p.type === 'beam' ? F.beamAt : F.planAt)[i] = plan.id;
       }
@@ -5335,6 +5448,6 @@
     createMatch, step, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, aiRaid, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     fixType, fixHolds, crewOnLadder, movePlan, planQueue, setFix,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd, farBehind, coreShare, waterLeft, waterSource, repairFree, REPAIR_KEEP, EASE_FIRE, THIRST, HUNGER,
+    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd, farBehind, coreShare, waterLeft, waterSource, bridgeCells, BRIDGE_MAX, repairFree, REPAIR_KEEP, EASE_FIRE, THIRST, HUNGER,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));
