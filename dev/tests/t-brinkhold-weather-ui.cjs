@@ -36,6 +36,30 @@ const EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentr
 const KINDS = ['gale', 'eclipse', 'ion', 'fog'];
 
 // ---- page-side helpers, passed to evaluate
+/** Orange reticle pixels (the auto-fire marks, '#ff9a6a' at 45%) in a square around world point (x, y). */
+const RETICLE = ([wx, wy, half]) => {
+  const W = window.__brinkhold;
+  const cv = document.querySelector('.bh-canvas');
+  const r = cv.getBoundingClientRect();
+  const p = W.screenOf(wx, wy);
+  const k = cv.width / r.width;
+  const n = Math.round(half * k);
+  const x0 = Math.max(0, Math.round((p.x - r.left) * k) - n);
+  const y0 = Math.max(0, Math.round((p.y - r.top) * k) - n);
+  const w = Math.min(cv.width, Math.round((p.x - r.left) * k) + n) - x0;
+  const h = Math.min(cv.height, Math.round((p.y - r.top) * k) + n) - y0;
+  if (w < 4 || h < 4) return -1;
+  const sc = document.createElement('canvas');
+  sc.width = w;
+  sc.height = h;
+  const sx = sc.getContext('2d', { willReadFrequently: true });
+  sx.drawImage(cv, x0, y0, w, h, 0, 0, w, h);
+  const d = sx.getImageData(0, 0, w, h).data;
+  let c = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 90 && d[i] - d[i + 2] > 45 && d[i + 1] < d[i] - 25) c++;
+  return c;
+};
+
 /** Mean colour and brightness spread of a square around world point (x, y), read from the canvas itself. */
 const SAMPLE = ([wx, wy, half]) => {
   const W = window.__brinkhold;
@@ -245,6 +269,42 @@ async function suite(page, shot, phone) {
   const mine1 = await core(0);
   const mineB = await until(mine1, (s) => s && s.sd > 8, 'setup: yours should show');
 
+  // The auto-fire reticle on their room: drawn while the guns may fire, not while they are held (it would show where their rooms are)
+  const aimAt = () =>
+    T(() => {
+      const W = window.__brinkhold;
+      const F0 = W.M.sides[0];
+      const F1 = W.M.sides[1];
+      const B = W.B;
+      // the carved gun has no crew, so the sim never picks its mark: name one (their core), as the sim would
+      if (!F1.byId.get(F0.autoTgt) && F0.autoCell < 0) {
+        F0.autoTgt = F1.coreId;
+        F0.autoT = W.M.time + 1e6;
+      }
+      let x;
+      let y;
+      let half;
+      if (F0.autoCell >= 0) {
+        // breaching the rock over their buried core
+        x = B.cellX(F1, F0.autoCell % B.GW) + B.C / 2;
+        y = Math.floor(F0.autoCell / B.GW) * B.C + B.C / 2;
+        half = B.C * 1.2;
+      } else {
+        const room = F1.byId.get(F0.autoTgt);
+        if (!room) return { none: JSON.stringify([F0.autoTgt, F0.autoCell, F0.rooms.filter((r) => r.type === 'autocannon').map((r) => [r.status, r.staff, r.cut])]) };
+        const rc = B.roomRect(F1, room);
+        x = rc.x + rc.w / 2;
+        y = rc.y + rc.h / 2;
+        half = Math.max(rc.w, rc.h) * 0.9 * 1.2;
+      }
+      W.look(x, y, 1.2);
+      return { x, y, half };
+    });
+  const aim = await aimAt();
+  check(aim && !aim.none, `setup: the guns should have an auto target ${aim && aim.none}`);
+  await sleep(300);
+  const reticleOpen = await until(() => T(RETICLE, [aim.x, aim.y, aim.half]), (n) => n > 15, 'setup: the auto-fire reticle should show on their room while the guns may fire');
+
   // ---- each kind of lull
   const looks = {
     gale: (s) => s.r > s.b + 10 && s.r < 140 && s.r > 40,
@@ -315,6 +375,13 @@ async function suite(page, shot, phone) {
       await T(() => window.__brinkhold.look(3420, 760, 0.62));
       await sleep(500);
       await shot(`${kind}`);
+    }
+    if (kind === 'eclipse') {
+      const a2 = await aimAt();
+      check(a2 && !a2.none, 'the guns should still have an auto target');
+      await sleep(300);
+      const marks = await until(() => T(RETICLE, [a2.x, a2.y, a2.half]), (n) => n >= 0 && n < reticleOpen * 0.2, `eclipse: the auto-fire reticle should not show over their hidden hold (open: ${reticleOpen})`);
+      check(marks < reticleOpen * 0.2, 'no reticle');
     }
     // the orders
     await closeMenu();
