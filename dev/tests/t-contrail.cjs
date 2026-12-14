@@ -31,13 +31,14 @@ run(
     await shot('airframes');
     await page.locator('[data-airframe="wren"]').click();
     await page.waitForSelector('.ct-base:not([hidden])');
-    // A fixed run seed, so the board and the contract flown below are the same every time: its
+    // A fixed run seed, so the board, shop and contract flown below are the same every time: its
     // first card is an air-superiority sortie over flatlands. (A random board sometimes put an
     // escort or intercept first, which the long hands-off control checks below lose.)
     await C(page, () => {
       const A = window.__contrail;
       A.run.seed = 10000;
       A.run.board = null;
+      A.run.shop = null; // stocked from the old seed when the base opened
       A.enterBase();
     });
     await sleep(400);
