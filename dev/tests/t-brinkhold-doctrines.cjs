@@ -608,8 +608,9 @@ const built = (r) => {
     [1, 11, 16, '17,16', '12,16'], // beside the column (one off), where the plain room goes five columns left
     [1, 14, 16, '5,10', null], // eleven columns off to the left in a shallow hall, edging out a deeper one five columns right (24 to 24.2)
     [1, 17, 16, '21,16', '15,19'], // five columns off, level with the column's hall, over a deeper hall nearer
-    [1, 31, 17, '17,19', null], // the deep hall under the column (30.3) over a shallow one well off to the left (33.1); the first of three equal slots in it
-    [2, 16, 17, '20,16', '16,19'], // the shallower hall three columns off over the deeper one on the column
+    [1, 28, 16, '17,19', null], // the deep hall under the column (24.3) over a shallow one well off to the left (30.1); the first of two equal slots in it
+    [1, 31, 17, '21,19', null], // four off in that deep hall (33.3) over the shallow one (36.1) and a deeper one nearer (36.4): close enough that the hall's own small weight decides it
+    [2, 16, 17, '20,16', '13,19'], // the shallower hall three columns off over the deeper one, where the plain room goes
   ];
   const seeds = [...new Set(table.map((t) => t[0]))];
   const got = {};

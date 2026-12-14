@@ -119,7 +119,12 @@ function buried(A, type, depth) {
   cannon.target = { room: target.room.id };
   mortar.inv.shells = 10;
   cannon.inv.shells = 12;
-  const seen = run(M, 20);
+  // The mortar is kept loaded and given a minute (about 12 shots): this is about firing through cover, not about feeding it or
+  // where the first four shells happen to land (when a hand sets off with a refill shifts the sim's random draws, and with them the
+  // spread: on this seed, four shells hit the depot or the rock around it depending on that).
+  const seen = run(M, 60, () => {
+    mortar.inv.shells = 10;
+  });
   check(cannon.status === 'blocked' && !(seen.fire.get(cannon.id) || 0), `a covered Autocannon should be blocked, not firing (${cannon.status}, ${seen.fire.get(cannon.id) || 0} shots)`);
   check((seen.fire.get(mortar.id) || 0) >= 1, `a covered Lob Mortar should still fire (${mortar.status}, ${seen.fire.get(mortar.id) || 0} shots)`);
   check(seen.hit >= 1 && target.room.hp < B.ROOMS.depot.hp, `a covered Lob Mortar's shells should reach the target (${seen.hit} hits, depot ${Math.round(target.room.hp)} of ${B.ROOMS.depot.hp})`);

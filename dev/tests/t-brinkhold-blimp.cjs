@@ -418,11 +418,11 @@ for (const seed of [1, 4]) {
   const kept = feed(16);
   check(kept.low >= 16 && kept.got === 4, `with a floor of 16 the guns should take only the 4 shells above it (${JSON.stringify(kept)})`);
 }
-// A raid dropped on seed 1's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
-// and the raiders kill no more than four. (The crew count itself also moves with shells and new hands: with the hold walked from
-// wherever most of the crew are, side 1 takes on fewer hands in these 13 minutes, while raiders and shells kill as many as before.)
+// A raid dropped on seed 4's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
+// and the raiders kill no more than four. (Few AI holds have soldiers this early, 2 of the 12 in seeds 1-6, and which ones moves
+// with any change to the economy: seed 1's side 1 had them until a gun's refills stopped being one shell at a time.)
 {
-  const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1] });
+  const M = B.createMatch({ seed: 4, diff: 'normal', ai: [0, 1] });
   // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
   while (!M.over && M.time < 39 * 60) {
     B.step(M, 0.05);
@@ -430,7 +430,7 @@ for (const seed of [1, 4]) {
   }
   const F = M.sides[1];
   const site = B.raidSite(F);
-  check(site && B.soldierCount(F) >= 1, `setup: seed 1's side 1 should have a way in from the top and a soldier at 39 minutes (${site && site.c}, ${B.soldierCount(F)})`);
+  check(site && B.soldierCount(F) >= 1, `setup: seed 4's side 1 should have a way in from the top and a soldier at 39 minutes (${site && site.c}, ${B.soldierCount(F)})`);
   for (let k = 0; k < 4; k++) {
     const rd = B.spawnRaider(M, F, 0, idx(site.c, SKY - 1));
     rd.mode = 'dig';
