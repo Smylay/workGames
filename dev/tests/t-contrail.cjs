@@ -29,6 +29,20 @@ run(
     assert(await page.locator('[data-airframe="wren"]').isEnabled(), 'wren available');
     assert(await page.locator('[data-airframe="nightjar"]').isDisabled(), 'nightjar locked');
     await shot('airframes');
+    // Each airframe has its own model, all about a real fighter's size (the hit radius assumes it).
+    const models = await C(page, () => {
+      const A = window.__contrail;
+      return ['wren', 'anvil', 'gale', 'shrike', 'nightjar'].map((id) => {
+        const m = A.fighterMesh(0xffffff, 0xff0000, id);
+        const b = new THREE.Box3().setFromObject(m);
+        const geos = new Set();
+        m.traverse((o) => o.isMesh && geos.add(o.geometry.uuid));
+        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join() };
+      });
+    });
+    console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
+    for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
+    assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
     await page.locator('[data-airframe="wren"]').click();
     await page.waitForSelector('.ct-base:not([hidden])');
     await sleep(400);

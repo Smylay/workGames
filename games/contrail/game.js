@@ -869,7 +869,124 @@ WorkGames.registerGame('contrail', {
     glowTex.wrapS = glowTex.wrapT = THREE.ClampToEdgeWrapping;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
-    function fighterMesh(color, accent, style = 0) {
+    const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
+    const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
+    /** A nose cone along +z. sides 4 gives a flat diamond section with chines (squash y). */
+    function noseCone(r, len, sides = 8, squash = 1) {
+      const c = new THREE.ConeGeometry(r, len, sides);
+      c.rotateX(Math.PI / 2);
+      c.scale(1, squash, 1);
+      return c;
+    }
+    /** A canopy bubble: a stretched half-sphere. */
+    function bubble(w, hgt, len) {
+      const s = new THREE.SphereGeometry(1, 10, 6);
+      s.scale(w, hgt, len);
+      return s;
+    }
+    /** A fin in the plane x = 0: points are [height, z]. */
+    function finPlate(points, t = 0.25) {
+      const f = plate(points, t);
+      f.rotateZ(Math.PI / 2);
+      return f;
+    }
+    // Airframe shapes, each after a real-world type (from above: x right... z towards the nose).
+    // Every part is a cached geometry; colours come from the airframe.
+    const SHAPES = {
+      // A light single-engine fighter (the F-16 family): cropped delta, one fin, chin intake.
+      wren(add, body, trim) {
+        add(G('w-fus', () => cyl(0.85, 1.0, 10)), body, 0, 0, 0.4);
+        add(G('w-nose', () => noseCone(0.85, 4.2)), body, 0, 0, 7.5);
+        add(G('w-canopy', () => bubble(0.6, 0.62, 2.0)), glass, 0, 0.78, 4.2);
+        add(G('w-intake', () => box(1.3, 0.9, 2.4)), body, 0, -0.95, 2.4);
+        add(G('w-mouth', () => box(1.1, 0.7, 0.1)), dark, 0, -0.95, 3.62);
+        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.0], [-1.1, 1.0], [-0.7, 4.6], [0.7, 4.6], [1.1, 1.0], [5.4, -3.0], [5.4, -3.9]], 0.3)), body, 0, -0.15, -0.2);
+        add(G('w-stab', () => plate([[-3.4, -6.7], [-3.4, -6.0], [-0.7, -4.3], [0.7, -4.3], [3.4, -6.0], [3.4, -6.7]], 0.22)), body, 0, -0.1, 0);
+        add(G('w-fin', () => finPlate([[0, -6.9], [0, -3.1], [0.01, -3.1], [3.5, -6.2], [3.5, -7.1]])), trim, 0, 0.75, 0);
+        add(G('w-nozzle', () => cyl(0.72, 0.6, 1.3)), dark, 0, 0, -5.2);
+        return -6.2;
+      },
+      // A heavy twin-engine striker (the F-15E family): broad wing, two upright fins, box intakes, bombs.
+      anvil(add, body, trim) {
+        add(G('a-fus', () => cyl(0.95, 1.1, 7)), body, 0, 0.1, 4.2);
+        add(G('a-nose', () => noseCone(0.95, 4.2)), body, 0, 0.1, 9.8);
+        add(G('a-canopy', () => bubble(0.64, 0.6, 2.7)), glass, 0, 1.0, 5.0);
+        add(G('a-center', () => box(3.0, 1.4, 10.4)), body, 0, -0.1, -2.0);
+        for (const sx of [-1, 1]) {
+          add(G('a-intake', () => box(1.1, 1.6, 2.6)), body, sx * 1.75, -0.05, 3.6);
+          add(G('a-mouth', () => box(0.9, 1.3, 0.1)), dark, sx * 1.75, -0.05, 4.92);
+          add(G('a-bomb', () => cyl(0.32, 0.32, 3.2, 6)), dark, sx * 3.4, -0.65, -1.0);
+          add(G('a-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 0.78, -0.1, -7.8);
+        }
+        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.6], [-1.5, 1.6], [1.5, 1.6], [6.8, -3.6], [6.8, -4.8]], 0.35)), body, 0, 0.05, -0.4);
+        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.0], [-1.5, -6.2], [1.5, -6.2], [4.5, -8.0], [4.5, -8.9]], 0.25)), body, 0, -0.1, 0);
+        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.8], [0.01, -4.8], [3.3, -7.3], [3.3, -8.3]])), trim, sx * 1.35, 0.6, 0);
+        return -8.9;
+      },
+      // A big, fast interceptor (the MiG-31): a long box body, huge side intakes, high wing,
+      // a tandem canopy, fins canted slightly out.
+      gale(add, body, trim) {
+        add(G('g-center', () => box(3.0, 1.7, 12.6)), body, 0, 0, -1.2);
+        add(G('g-fus', () => cyl(0.95, 1.2, 4.2)), body, 0, 0.15, 7.0);
+        add(G('g-nose', () => noseCone(0.95, 4.6)), body, 0, 0.15, 11.4);
+        add(G('g-canopy', () => bubble(0.6, 0.55, 3.3)), glass, 0, 1.05, 6.0);
+        for (const sx of [-1, 1]) {
+          add(G('g-intake', () => box(1.25, 1.9, 3.4)), body, sx * 2.0, -0.05, 3.6);
+          add(G('g-mouth', () => box(1.05, 1.65, 0.1)), dark, sx * 2.0, -0.05, 5.32);
+          add(G('g-nozzle', () => cyl(0.86, 0.78, 1.6)), dark, sx * 0.8, 0, -8.3);
+          const fin = add(G('g-fin', () => finPlate([[0, -8.3], [0, -4.5], [0.01, -4.5], [3.4, -7.7], [3.4, -8.6]])), trim, sx * 1.25, 0.8, 0);
+          fin.rotation.z = -sx * 0.14;
+        }
+        add(G('g-wing', () => plate([[-6.6, -4.4], [-6.6, -3.5], [-1.5, 0.9], [1.5, 0.9], [6.6, -3.5], [6.6, -4.4]], 0.32)), body, 0, 0.6, -0.6);
+        add(G('g-stab', () => plate([[-4.7, -8.7], [-4.7, -7.9], [-1.5, -5.9], [1.5, -5.9], [4.7, -7.9], [4.7, -8.7]], 0.24)), body, 0, 0, 0);
+        return -9.4;
+      },
+      // An agile twin-engine dogfighter (the Su-27 family): engines set wide with a tunnel
+      // between, upright fins on the nacelles, long wing root extensions, a tail sting.
+      shrike(add, body, trim) {
+        add(G('s-fus', () => cyl(0.9, 1.1, 7)), body, 0, 0.3, 4.4);
+        const nose = add(G('s-nose', () => noseCone(0.9, 4.4)), body, 0, 0.2, 10.1);
+        nose.rotation.x = 0.05; // a slight droop
+        add(G('s-canopy', () => bubble(0.62, 0.66, 2.2)), glass, 0, 1.2, 5.4);
+        add(G('s-tunnel', () => box(2.2, 0.6, 9.5)), body, 0, 0.25, -1.4);
+        add(G('s-sting', () => noseCone(0.45, 3.2, 6)), body, 0, 0.25, -7.6).rotation.y = Math.PI;
+        for (const sx of [-1, 1]) {
+          add(G('s-nacelle', () => cyl(0.85, 0.8, 9.5)), body, sx * 1.4, -0.35, -1.9);
+          add(G('s-intake', () => box(1.4, 1.2, 2.4)), body, sx * 1.4, -0.55, 3.5);
+          add(G('s-mouth', () => box(1.2, 1.0, 0.1)), dark, sx * 1.4, -0.55, 4.72);
+          add(G('s-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 1.4, -0.35, -7.2);
+          add(G('s-fin', () => finPlate([[0, -7.7], [0, -3.8], [0.01, -3.8], [3.7, -6.9], [3.7, -7.8]])), trim, sx * 2.35, 0.3, 0);
+          add(G('s-rail', () => cyl(0.18, 0.18, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+        }
+        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.8], [-2.1, 1.6], [-0.9, 6.2], [0.9, 6.2], [2.1, 1.6], [7.4, -2.8], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.32)), body, 0, 0.05, -0.2);
+        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.6], [1.9, -5.6], [5.0, -8.0], [5.0, -8.8]], 0.24)), body, 0, -0.3, 0);
+        return -8.2;
+      },
+      // A stealth fighter (the F-22): a diamond wing and tailplanes, fins canted well out,
+      // a chined nose, caret intakes, flat nozzles and a gold canopy.
+      nightjar(add, body, trim) {
+        add(G('n-fus', () => {
+          const c = cyl(1.0, 1.45, 10.4, 6);
+          c.scale(1.25, 0.6, 1);
+          return c;
+        }), body, 0, 0, -0.1);
+        add(G('n-nose', () => noseCone(1.15, 5.0, 4, 0.55)), body, 0, 0, 7.6);
+        add(G('n-canopy', () => bubble(0.6, 0.52, 2.3)), goldGlass, 0, 0.62, 4.6);
+        for (const sx of [-1, 1]) {
+          const intake = add(G('n-intake', () => box(1.0, 1.2, 3.4)), body, sx * 1.6, -0.15, 2.0);
+          intake.rotation.y = sx * 0.12;
+          add(G('n-mouth', () => box(0.85, 1.0, 0.1)), dark, sx * 1.78, -0.15, 3.68);
+          add(G('n-nozzle', () => box(1.15, 0.6, 1.2)), dark, sx * 0.75, 0, -5.8);
+          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.8], [0.01, -3.8], [3.0, -5.9], [3.0, -7.5]], 0.2)), trim, sx * 1.55, 0.45, 0);
+          fin.rotation.z = -sx * 0.47;
+        }
+        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.8], [1.2, 2.8], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.3)), body, 0, -0.05, 0);
+        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.22)), body, 0, -0.05, 0);
+        return -6.8;
+      },
+    };
+    /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
+    function fighterMesh(color, accent, shape = 'wren') {
       const body = P(color);
       const trim = P(accent);
       const g = new THREE.Group();
@@ -879,38 +996,10 @@ WorkGames.registerGame('contrail', {
         g.add(m);
         return m;
       };
-      add(G('fus', () => cyl(0.95, 1.35, 11)), body, 0, 0, 0.5);
-      add(G('nose', () => {
-        const c = new THREE.ConeGeometry(0.95, 4.5, 8);
-        c.rotateX(Math.PI / 2);
-        return c;
-      }), body, 0, 0, 8.25);
-      add(G('canopy', () => {
-        const s = new THREE.SphereGeometry(1, 10, 6);
-        s.scale(0.62, 0.55, 2.1);
-        return s;
-      }), glass, 0, 0.85, 3.6);
-      const wing = style === 1
-        ? G('wing1', () => plate([[-9, -4.8], [-9, -3.2], [-1.2, 1.8], [1.2, 1.8], [9, -3.2], [9, -4.8]], 0.35))
-        : style === 2
-          ? G('wing2', () => plate([[-6.5, -5.2], [-6.8, -4.2], [-1.2, 3.5], [1.2, 3.5], [6.8, -4.2], [6.5, -5.2]], 0.35))
-          : G('wing0', () => plate([[-8, -4.6], [-8, -3.6], [-1.2, 2.6], [1.2, 2.6], [8, -3.6], [8, -4.6]], 0.35));
-      add(wing, body, 0, -0.2, -0.5);
-      add(G('stab', () => plate([[-4.2, -7.4], [-4.2, -6.6], [-0.8, -4.4], [0.8, -4.4], [4.2, -6.6], [4.2, -7.4]], 0.25)), body, 0, 0, 0);
-      const fin = G('fin', () => {
-        const f = plate([[0, -7.5], [0, -4.2], [0.01, -4.2], [3.2, -7.8], [3.2, -8.3]], 0.25);
-        f.rotateZ(Math.PI / 2);
-        return f;
-      });
-      const f1 = add(fin, trim, 0.7, 0.6, 0);
-      f1.rotation.z = -0.25;
-      const f2 = add(fin, trim, -0.7, 0.6, 0);
-      f2.rotation.z = 0.25;
-      add(G('stripe', () => plate([[-1.0, -1], [-1.0, 0.6], [1.0, 0.6], [1.0, -1]], 0.08)), trim, 0, 1.33, -2.5);
-      add(G('nozzle', () => cyl(0.75, 0.65, 1.4)), dark, 0.55, 0, -5.6);
-      add(G('nozzle', () => cyl(0.75, 0.65, 1.4)), dark, -0.55, 0, -5.6);
+      const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
+      add(G(`${shape}-stripe`, () => plate([[-0.7, -1], [-0.7, 0.6], [0.7, 0.6], [0.7, -1]], 0.06)), trim, 0, shape === 'nightjar' ? 0.42 : 1.0, shape === 'gale' ? -3.0 : -2.0);
       const flame = new THREE.Sprite(flameMat);
-      flame.position.set(0, 0, -6.8);
+      flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
       g.add(flame);
       g.userData.flame = flame;
@@ -1675,7 +1764,8 @@ WorkGames.registerGame('contrail', {
       const t = AIR[type];
       const isPlayer = !!opts.player;
       const af = isPlayer ? AIRFRAMES[run.airframe] : null;
-      const style = isPlayer ? { wren: 0, anvil: 2, gale: 1, shrike: 1, nightjar: 1 }[run.airframe] : type === 'talon' ? 2 : type === 'ace' ? 1 : 0;
+      // Enemies borrow shapes: Kites are light fighters, Talons heavy ones, aces dogfighters.
+      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : 'wren';
       const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style);
       mesh.scale.setScalar(t.scale);
       const u = {
@@ -4085,10 +4175,10 @@ WorkGames.registerGame('contrail', {
       buildClouds(seed + 1, 55, 0xffffff);
       const id = run ? run.airframe : 'wren';
       const af = AIRFRAMES[id];
-      const mesh = fighterMesh(af.color, af.accent, { wren: 0, anvil: 2, gale: 1, shrike: 1, nightjar: 1 }[id]);
+      const mesh = fighterMesh(af.color, af.accent, id);
       entityGroup.add(mesh);
       const wings = (run ? run.wingmen : []).map(() => {
-        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 0);
+        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 'wren');
         entityGroup.add(m);
         return m;
       });
@@ -4808,6 +4898,7 @@ WorkGames.registerGame('contrail', {
           return stats;
         },
         renderer,
+        fighterMesh,
         newRun,
         enterBase,
         /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
