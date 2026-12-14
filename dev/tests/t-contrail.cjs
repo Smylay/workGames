@@ -31,6 +31,15 @@ run(
     await shot('airframes');
     await page.locator('[data-airframe="wren"]').click();
     await page.waitForSelector('.ct-base:not([hidden])');
+    // A fixed run seed, so the board and the contract flown below are the same every time: its
+    // first card is an air-superiority sortie over flatlands. (A random board sometimes put an
+    // escort or intercept first, which the long hands-off control checks below lose.)
+    await C(page, () => {
+      const A = window.__contrail;
+      A.run.seed = 10000;
+      A.run.board = null;
+      A.enterBase();
+    });
     await sleep(400);
     await shot('base');
     assert((await page.locator('.ct-card').count()) === 3, 'three contracts on the board');
@@ -45,6 +54,7 @@ run(
     assert(after.credits < before && after.mods === 1, `bought a part (${before} → ${after.credits})`);
 
     // Brief and launch a contract.
+    assert((await C(page, () => window.__contrail.run.board[0].type)) === 'sweep', 'the seeded board starts with an air-superiority contract');
     await page.locator('.ct-card').first().click();
     const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
