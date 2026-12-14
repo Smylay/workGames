@@ -70,7 +70,7 @@ run(
     // Brief and launch a contract.
     const card0 = await C(page, () => {
       const c = window.__contrail.run.board[0];
-      return { type: c.type, threat: c.threat, mod: c.mod, seed: c.seed, terrain: `${c.terrain.biome || 'temperate'}:${c.terrain.type}${c.terrain.mix ? '>' + c.terrain.mix : ''}` };
+      return { type: c.type, threat: c.threat, mod: c.mod, seed: c.seed, terrain: `${c.terrain.biome ? c.terrain.biome + ':' : ''}${c.terrain.type}${c.terrain.mix ? '>' + c.terrain.mix : ''}` };
     });
     assert(card0.type === 'sweep', `the seeded board starts with an air-superiority contract (${JSON.stringify(card0)})`);
     await page.locator('.ct-card').first().click();
