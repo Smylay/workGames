@@ -1,0 +1,120 @@
+/* Copy That. Everything is scoped under .ct / ct- classes. */
+.ct {
+  user-select: none;
+  -webkit-user-select: none;
+  background: #1c2028;
+}
+
+.ct .kit-canvas {
+  cursor: ew-resize;
+}
+
+/* ------------------------------------------------------------------ help line */
+.ct-help {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 5;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #d4dbe2;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.6s;
+  pointer-events: none;
+}
+
+.ct.is-playing .ct-help {
+  opacity: 1;
+}
+
+@media (pointer: coarse), (max-width: 520px) {
+  .ct-help {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ floor picker */
+.ct-pick {
+  display: grid;
+  gap: 8px;
+  margin-top: 0.5rem;
+}
+
+.ct-floors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ct-floor {
+  display: grid;
+  grid-template-columns: 1.6em 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid #39404b;
+  border-radius: 7px;
+  background: #232830;
+  color: #e9ecef;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ct-floor:hover:not(:disabled),
+.ct-floor:focus-visible {
+  border-color: #7dffb0;
+  background: #2a3a33;
+  outline: none;
+}
+
+.ct-floor:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ct-floor__n {
+  color: #7dffb0;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ct-floor__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-floor__best {
+  color: #9aa3ad;
+  font-size: 0.75rem;
+}
+
+.ct-floor--ot {
+  border-color: #2f5a45;
+  background: #1d2b25;
+}
+
+.ct-toggle {
+  justify-self: center;
+  padding: 4px 12px;
+  border: 1px solid #39404b;
+  border-radius: 999px;
+  background: transparent;
+  color: #c7ced6;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.ct-toggle:hover,
+.ct-toggle:focus-visible {
+  border-color: #9aa3ad;
+  outline: none;
+}
