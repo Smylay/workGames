@@ -2789,7 +2789,7 @@ WorkGames.registerGame('contrail', {
           if (Math.random() < 0.35) audio.play('gun');
         }
       } else p.gunT = Math.max(0, p.gunT);
-      if (firePressed || (autopilot && isLocked && p.weapon === 'msl')) fireSelected();
+      if (firePressed || (autopilot && isLocked && p.weapon === 'msl' && clearShot(p, p.target))) fireSelected();
       // The test pilot flares at missiles about a second out.
       if (autopilot && p.flares >= 1 && missiles.some((m) => !m.dead && m.target === p && m.pos.distanceTo(p.pos) < 700)) playerFlares();
     }
@@ -2885,6 +2885,17 @@ WorkGames.registerGame('contrail', {
       return null;
     }
 
+    /** Debug/test autopilot: no terrain on the line to a ground target, short of the last 150 m. */
+    function clearShot(u, tg) {
+      if (!tg || tg.kind === 'air') return true;
+      const n = Math.ceil(u.pos.distanceTo(tg.pos) / 100);
+      for (let i = 1; i < n; i++) {
+        const f = i / n;
+        if ((1 - f) * u.pos.distanceTo(tg.pos) < 150) break;
+        if (groundAt(lerp(u.pos.x, tg.pos.x, f), lerp(u.pos.z, tg.pos.z, f)) > lerp(u.pos.y, tg.pos.y, f)) return false;
+      }
+      return true;
+    }
     /** Debug/test autopilot: chase the selected target and fire when locked. */
     function autopilotSteer() {
       const u = player;
@@ -2914,7 +2925,9 @@ WorkGames.registerGame('contrail', {
           const flat = Math.hypot(dir.x, dir.z);
           if (u.apExtend && flat > 3000) u.apExtend = false;
           else if (!u.apExtend && flat < 1300) u.apExtend = true;
-          if (u.apExtend) dir.set(-dir.x / flat, clamp((1000 - u.pos.y + tg.pos.y) / 1500, -0.3, 0.4), -dir.z / flat);
+          // Run out 60 degrees off the line, so each pass comes in from a new bearing: a ridge
+          // that masks the target from one side doesn't from another.
+          if (u.apExtend) dir.set((-dir.x - dir.z * 1.73) / (2 * flat), clamp((1000 - u.pos.y + tg.pos.y) / 1500, -0.3, 0.4), (-dir.z + dir.x * 1.73) / (2 * flat));
         }
         boost = d > 3000;
       } else if (sortie.escortee && sortie.escortee.alive) {
