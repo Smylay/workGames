@@ -1810,7 +1810,35 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ damage
-    function damage(u, amount, src, how = 'other') {
+    // Damage by section, for the HUD's airframe outline. Each hit lands on the section facing
+    // it. The sections share out the hull's damage, so repairs clear them in proportion.
+    // cap: the share of the full hull a section takes before it shows red.
+    const ZONES = { nose: 0.3, lwing: 0.35, rwing: 0.35, body: 0.5, tail: 0.35 };
+    const zoneV = V();
+    const zoneQ = new THREE.Quaternion();
+    function zoneOf(u, at) {
+      const ids = Object.keys(ZONES);
+      if (!at) return ids[Math.floor(Math.random() * ids.length)];
+      const v = zoneV.set(at.x - u.pos.x, at.y - u.pos.y, at.z - u.pos.z).applyQuaternion(zoneQ.copy(u.quat).invert()); // x left, z ahead
+      if (Math.abs(v.x) > Math.abs(v.z) * 0.9) return v.x > 0 ? 'lwing' : 'rwing';
+      if (v.z > 0) return v.z > Math.abs(v.x) * 2.5 ? 'nose' : 'body';
+      return 'tail';
+    }
+    /** Spread a hull's damage over the sections in proportion to what each can take. */
+    function freshZones(lost) {
+      const total = Object.values(ZONES).reduce((a, b) => a + b, 0);
+      const zones = {};
+      for (const [id, cap] of Object.entries(ZONES)) zones[id] = (lost * cap) / total;
+      return zones;
+    }
+    /** Keep the sections adding up to the hull's damage after repairs. */
+    function syncZones(p) {
+      const lost = Math.max(0, stats.maxHp - p.hp);
+      const sum = Object.values(p.zones).reduce((a, b) => a + b, 0);
+      if (sum > lost + 0.01) for (const id in p.zones) p.zones[id] *= sum > 0 ? lost / sum : 0;
+    }
+
+    function damage(u, amount, src, how = 'other', at = null) {
       if (!u.alive || u.dying) return;
       if (u.shielded && u.shielded()) {
         if (src === player && simTime - (u.shieldMsg || -9) > 2) {
@@ -1822,6 +1850,9 @@ WorkGames.registerGame('contrail', {
       u.hp -= amount;
       u.lastHit = simTime;
       if (u === player) {
+        const z = zoneOf(u, at || (src && src.pos));
+        u.zones[z] += amount;
+        u.zoneT[z] = simTime;
         sortie.damageTaken += amount;
         sortie.taken[how] = (sortie.taken[how] || 0) + amount;
         sortie.flash = Math.min(1, sortie.flash + amount / 40);
@@ -2538,7 +2569,7 @@ WorkGames.registerGame('contrail', {
       m.dead = true;
       if (m.owner === player) sortie.hits += 1;
       explosion(m.pos, 0.7, u.vel);
-      damage(u, m.dmg, m.owner, m.kind);
+      damage(u, m.dmg, m.owner, m.kind, m.pos);
     }
     /** Distance from point c to the segment a-b. */
     function segDist(a, b, c) {
@@ -2569,7 +2600,7 @@ WorkGames.registerGame('contrail', {
           if (!u.alive || u.dying || u.team === b.team) continue;
           if (Math.abs(u.pos.x - b.x) > 200 || Math.abs(u.pos.z - b.z) > 200) continue;
           if (segDist(segA, segB, u.pos) < u.radius + 3) {
-            damage(u, b.dmg, b.owner, 'gun');
+            damage(u, b.dmg, b.owner, 'gun', b);
             hit = true;
             if (Math.random() < 0.4) fire.add(b.x, b.y, b.z, 0, 0, 0, 0.12, 4, 8, 1, 0.8, 0.4, 1);
             break;
@@ -3036,7 +3067,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -3406,7 +3437,7 @@ WorkGames.registerGame('contrail', {
         for (const u of units) {
           if (!u.alive || u.dying || u.team !== 'blue' || u.kind !== 'air') continue;
           const d = u.pos.distanceTo(f.p);
-          if (d < 70) damage(u, 11 * (1 - d / 70) + 3, null, 'flak');
+          if (d < 70) damage(u, 11 * (1 - d / 70) + 3, null, 'flak', f.p);
         }
       }
       sortie.flak = sortie.flak.filter((f) => f.t > 0);
@@ -3423,6 +3454,66 @@ WorkGames.registerGame('contrail', {
       proj.copy(p).project(camera);
       if (proj.z > 1 || proj.z < -1) return null;
       return { x: (proj.x * 0.5 + 0.5) * w, y: (-proj.y * 0.5 + 0.5) * hh };
+    }
+    // The HUD's airframe outline, seen from above with the nose up, in units of half its size.
+    // Drawn back to front: tail, wings, body, nose.
+    const OUTLINE = {
+      tail: [[-0.13, 0.5], [-0.46, 0.82], [-0.46, 0.96], [0.46, 0.96], [0.46, 0.82], [0.13, 0.5]],
+      lwing: [[-0.1, -0.2], [-0.9, 0.32], [-0.9, 0.46], [-0.12, 0.42]],
+      rwing: [[0.1, -0.2], [0.9, 0.32], [0.9, 0.46], [0.12, 0.42]],
+      body: [[-0.1, -0.42], [0.1, -0.42], [0.14, 0.1], [0.13, 0.82], [-0.13, 0.82], [-0.14, 0.1]],
+      nose: [[0, -1], [0.08, -0.7], [0.1, -0.42], [-0.1, -0.42], [-0.08, -0.7]],
+    };
+    const RAIL_AT = [-0.56, 0.56]; // the missile rails, under each wing
+    function drawAirframe(p, cx, cy, S) {
+      const k = S / 2;
+      syncZones(p);
+      hg.save();
+      hg.lineJoin = 'round';
+      for (const [id, pts] of Object.entries(OUTLINE)) {
+        const f = clamp(p.zones[id] / (stats.maxHp * ZONES[id]), 0, 1);
+        const flash = simTime - (p.zoneT[id] ?? -9) < 0.6 && Math.floor(simTime * 10) % 2 === 0;
+        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,245,194,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
+        hg.strokeStyle = 'rgba(233,245,238,0.75)';
+        hg.lineWidth = 1.2;
+        hg.beginPath();
+        pts.forEach(([x, y], i) => (i ? hg.lineTo(cx + x * k, cy + y * k) : hg.moveTo(cx + x * k, cy + y * k)));
+        hg.closePath();
+        hg.fill();
+        hg.stroke();
+      }
+      // The two rails: each missile fills from the tail up as it reloads, solid when ready.
+      const reload = MISSILE.reload * stats.reload;
+      const mw = Math.max(4, S * 0.07);
+      const top = cy - k * 0.12;
+      const len = k * 0.66;
+      p.rails.forEach((t, i) => {
+        const x = cx + RAIL_AT[i] * k - mw / 2;
+        const fill = p.missiles > 0 ? clamp(1 - t / reload, 0, 1) : 0;
+        const ready = fill >= 1;
+        hg.fillStyle = 'rgba(0,0,0,0.45)';
+        hg.fillRect(x, top, mw, len);
+        hg.fillStyle = ready ? HUD_GREEN : HUD_AMBER;
+        hg.fillRect(x, top + len * (1 - fill), mw, len * fill);
+        // Nose cone and fins.
+        hg.beginPath();
+        hg.moveTo(x, top);
+        hg.lineTo(x + mw / 2, top - mw * 1.3);
+        hg.lineTo(x + mw, top);
+        hg.closePath();
+        hg.fillStyle = ready ? HUD_GREEN : 'rgba(0,0,0,0.45)';
+        hg.fill();
+        hg.strokeStyle = ready ? HUD_GREEN : 'rgba(233,245,238,0.8)';
+        hg.lineWidth = 1;
+        hg.strokeRect(x + 0.5, top + 0.5, mw - 1, len - 1);
+        hg.beginPath();
+        hg.moveTo(x - mw * 0.6, top + len);
+        hg.lineTo(x, top + len - mw * 1.4);
+        hg.moveTo(x + mw * 1.6, top + len);
+        hg.lineTo(x + mw, top + len - mw * 1.4);
+        hg.stroke();
+      });
+      hg.restore();
     }
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
       hg.font = `${weight} ${size}px ui-monospace, Consolas, monospace`;
@@ -3744,23 +3835,27 @@ WorkGames.registerGame('contrail', {
       hg.closePath();
       hg.fill();
 
-      // Weapons and hull (bottom right).
-      const bx = w - (small ? 150 : 190);
-      let by = hh - (small ? 118 : 132);
+      // Weapons and hull (bottom right): the airframe outline, damage by section, with the two
+      // missile rails under the wings refilling; the counts beside it.
+      const S = small ? 78 : 108;
+      const acx = w - 18 - S / 2;
+      const acy = hh - 22 - S / 2;
+      drawAirframe(p, acx, acy, S);
+      const tx2 = acx - S / 2 - 12;
+      let by = acy - S / 2 + 8;
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const sel = (on) => (on ? HUD_GREEN : 'rgba(233,245,238,0.55)');
-      hudText(af.name.toUpperCase(), bx, by, '#e9f5ee', 11, 'left', 700);
+      hudText(af.name.toUpperCase(), tx2, by, '#e9f5ee', 11, 'right', 700);
       by += 18;
-      const rails = p.rails.map((t) => (t <= 0 ? '■' : '□')).join('');
-      hudText(`${p.weapon === 'msl' ? '▶' : ' '} MSL  ${String(p.missiles).padStart(3)}  ${rails}`, bx, by, sel(p.weapon === 'msl'), 12);
+      hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
-      hudText(`${p.weapon === 'sp' ? '▶' : ' '} ${sp.short}  ${String(p.special).padStart(3)}${p.spT > 0 ? '  …' : ''}`, bx, by, sel(p.weapon === 'sp'), 12);
+      hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
-      hudText(`  FLR  ${p.flares}/${stats.flares}`, bx, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12);
-      by += 20;
+      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12, 'right');
+      by += 18;
       const hpFrac = p.hp / stats.maxHp;
-      bar(bx, by, small ? 130 : 170, 8, hpFrac, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, `HULL ${Math.ceil(p.hp)}`);
+      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
 
       if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
         hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
@@ -4774,6 +4869,8 @@ WorkGames.registerGame('contrail', {
         },
         pickTerrain,
         openWaterAt: (x, z) => openWaterAt(x, z),
+        /** Hit the player for `amount`, landing at a world point (for the damage outline). */
+        hurt: (amount, at = null) => damage(player, amount, null, 'test', at),
         findSeaLane: (seed, length = 5000) => findSeaLane(rng(seed), length),
         /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
         set stick(v) {

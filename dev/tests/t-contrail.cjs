@@ -238,6 +238,39 @@ run(
     assert(bleed.cruise < 0.85 && bleed.cruise > 0.6, `a hard turn at cruise bleeds speed (${bleed.cruise.toFixed(2)})`);
     assert(bleed.burner > 0.95, `afterburner holds speed in a hard turn (${bleed.burner.toFixed(2)})`);
 
+    // The damage outline: a hit lands on the section facing it, and repairs clear the sections
+    // in proportion. Then fire a missile so a rail shows refilling.
+    await level();
+    const zones = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const at = (x, y, z) => P.pos.clone().add(new THREE.Vector3(x, y, z));
+      const max = A.stats.maxHp;
+      P.hp = max;
+      for (const k in P.zones) P.zones[k] = 0;
+      A.hurt(12, at(30, 0, 2)); // left (body x is left)
+      A.hurt(10, at(-30, 0, -2)); // right
+      A.hurt(8, at(0, 1, -30)); // behind
+      A.hurt(6, at(0, 0, 40)); // ahead
+      const hit = { ...P.zones };
+      P.hp = max - 18; // half repaired
+      A.simulate(0.05, { auto: false });
+      const sum = Object.values(P.zones).reduce((a, b) => a + b, 0);
+      return { hit, sum, lost: max - P.hp };
+    });
+    assert(zones.hit.lwing === 12 && zones.hit.rwing === 10 && zones.hit.tail === 8 && zones.hit.nose === 6, `hits land on the section facing them (${JSON.stringify(zones.hit)})`);
+    assert(Math.abs(zones.sum - zones.lost) < 0.5, `repairs clear the sections in proportion (${zones.sum.toFixed(1)} vs ${zones.lost})`);
+    const rails = await C(page, () => {
+      const A = window.__contrail;
+      A.player.weapon = 'msl';
+      A.press('Space');
+      A.simulate(0.3, { auto: false });
+      return A.player.rails.slice();
+    });
+    assert(rails.some((t) => t > 0) && rails.some((t) => t <= 0), `one rail reloads while the other stays ready (${rails})`);
+    await sleep(100);
+    await shot('damage-outline');
+
     // The afterburner is just the top speed: no fuel gauge, no time limit. A minute at full
     // throttle (flown in 5 s legs from the middle of the map) and it's still lit at top speed.
     const longBurn = await C(page, () => {
