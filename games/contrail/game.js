@@ -2114,6 +2114,7 @@ WorkGames.registerGame('contrail', {
       u.g = Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5;
       // Field repair mod.
       if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
+      syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
       // The ground and the sea.
       const ground = groundAt(u.pos.x, u.pos.z);
       if (u.pos.y < ground + 4) {
@@ -3467,7 +3468,6 @@ WorkGames.registerGame('contrail', {
     const RAIL_AT = [-0.56, 0.56]; // the missile rails, under each wing
     function drawAirframe(p, cx, cy, S) {
       const k = S / 2;
-      syncZones(p);
       hg.save();
       hg.lineJoin = 'round';
       for (const [id, pts] of Object.entries(OUTLINE)) {
