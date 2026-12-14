@@ -57,11 +57,11 @@ To do:
   - [x] The sea's juddering: it re-centres under the camera in 2 km steps, and its 231 m wave tile didn't divide that, so the waves jumped 154 m at every step. The tile is now 250 m.
   - [x] Lighter water over the shallows, fading into the deep-sea colour by about 40 m of depth. Each theatre has its own shallow colour.
   - [x] The afterburner is now just the top speed: no gauge, no time limit, no recharge. The Afterburner tune part now gives +6% top speed per level instead of a longer burn.
-- [ ] **Phase 2: terrain and biomes.**
-  - [ ] Canyons three times deeper.
-  - [ ] Water basins ringed by hills or mountains, with a river out to the sea.
-  - [ ] Big ships only on water that is connected to the open sea.
-  - [ ] More biomes at little cost in code: a palette, tree type and snow line laid over the existing terrain shapes.
+- [x] **Phase 2: terrain and biomes.**
+  - [x] Canyons three times deeper: the plateau sits at 750-1150 m over the river, with wider walls to suit. Strike sites and villages may now sit up to 1300 m.
+  - [x] Water basins ringed by hills rising to low mountains (ridged, 480-900 m), with a river about 450 m wide cut through them out to the sea.
+  - [x] Ships only on open water: a flood fill from the map edge marks water deeper than 8 m that joins the sea, and convoy and Bastion lanes must lie on it. Every basin has its river, so its lake qualifies; a land-locked lake never would.
+  - [x] Five biomes laid over any terrain shape (a palette, tree kind and colours, forest density, snow line and water colour): temperate (the theatre's own look), tropical, desert, autumn and arctic, weighted by theatre (arctic only in the Stormwall; canyons lean desert). The card names it: "Desert river canyons". Steep slopes now show rock through the snow.
 - [ ] **Phase 3: damage and missile HUD.** An airframe outline that shows damage by section, and missile pylons that visibly refill after each shot (both rails). An original layout, not a copy of another game's.
 - [ ] **Phase 4: airframe models.** Each airframe modelled on a real-world type: Shrike a twin-tail heavy fighter (Su-27 family), Gale a big twin-engine interceptor (MiG-31), Nightjar a faceted stealth fighter (F-22). Wren and Anvil get their own shapes too.
 - [ ] **Phase 5: flight model.** Inertia (the flight path lags behind the nose, so the jet slides through hard turns) and basic lift (lift grows with speed and angle of attack; a slow jet sinks and stalls).

@@ -331,6 +331,7 @@ WorkGames.registerGame('contrail', {
     let terrain = null;
     let terrainSpec = null; // { type, mix } of the terrain on show
     let forestAt = null; // forest cover (0..1) for the terrain on show
+    let openWater = null; // per grid point: 1 where ships can reach from the open sea
     const SEA_FLOOR = -70;
     const smooth01 = (t) => t * t * (3 - 2 * t);
     const sstep = (a, b, x) => smooth01(clamp((x - a) / (b - a), 0, 1));
@@ -402,29 +403,47 @@ WorkGames.registerGame('contrail', {
       },
       basin: {
         name: 'Water basin',
-        water: 0.5,
-        snow: 520,
+        water: 0.4,
+        snow: 950,
         make(c) {
           const r = c.r;
           const wob = c.noise(21);
-          const hills = c.noise(22);
+          const ridge = c.noise(22);
           const fine = c.noise(23);
+          const meander = c.noise(24);
           const cx = (r() * 2 - 1) * 1200;
           const cz = (r() * 2 - 1) * 1200;
           const R = 6200 + r() * 1300;
-          const rim = 220 + r() * 320;
+          const rim = 480 + r() * 420; // hills rising to low mountains all round
           const isles = [];
           for (let i = 2 + Math.floor(r() * 3); i > 0; i--) {
             const a = r() * Math.PI * 2;
             const d = R * (0.2 + r() * 0.45);
             isles.push({ x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, rad: 280 + r() * 420, peak: 50 + r() * 170 });
           }
+          // A river cuts through the hills from the lake to the open sea, deep enough for ships.
+          // It runs away from any blended-in terrain (c.out), give or take 35 degrees.
+          const ra = Math.atan2(c.dir.x * c.out, c.dir.z * c.out) + (r() * 2 - 1) * 0.6;
+          const o = { x: Math.sin(ra), z: Math.cos(ra) };
+          const half = 200 + r() * 70;
           return (x, z) => {
             const d = Math.hypot(x - cx, z - cz) / R + (wob(x / 3200, z / 3200) - 0.47) * 0.5;
-            let h = d < 1 ? lerp(-6, SEA_FLOOR, sstep(1, 0.88, d)) : 3 + sstep(1, 1.55, d) * rim * (0.45 + 0.9 * hills(x / 1700, z / 1700)) + (fine(x / 450, z / 450) - 0.47) * 24;
+            let h;
             if (d < 1) {
+              h = lerp(-6, SEA_FLOOR, sstep(1, 0.88, d));
               const noise = fine(x / 1400, z / 1400);
               for (const is of isles) h = Math.max(h, islandBump(is, x, z, noise));
+            } else {
+              const rd = sstep(0.4, 1, 1 - Math.abs((2 * ridge(x / 2600, z / 2600)) / 0.94 - 1));
+              h = 3 + sstep(1, 1.35, d) * rim * (0.3 + 0.7 * rd) + (fine(x / 450, z / 450) - 0.47) * 30;
+            }
+            const px = x - cx;
+            const pz = z - cz;
+            const t = px * o.x + pz * o.z;
+            if (t > R * 0.6) {
+              const cl = (meander(t / 2500, 3.7) - 0.47) * 1800 * sstep(R * 0.6, R * 1.1, t);
+              const dist = Math.abs(-px * o.z + pz * o.x - cl);
+              if (dist < half + 500) h = Math.min(h, lerp(-30, Math.max(h, -30), sstep(half, half + 500, dist)));
             }
             return h;
           };
@@ -490,7 +509,7 @@ WorkGames.registerGame('contrail', {
       canyon: {
         name: 'River canyons',
         water: 0.06,
-        snow: 600,
+        snow: 1700,
         bands: true,
         make(c) {
           const r = c.r;
@@ -498,8 +517,9 @@ WorkGames.registerGame('contrail', {
           const jag = c.noise(52);
           const mesa = c.noise(53);
           const wid = c.noise(54);
-          const plateau = 240 + r() * 140;
-          const wall = 230 + r() * 120;
+          // Walls about a kilometre deep (three times the first version), and wider to suit.
+          const plateau = 750 + r() * 400;
+          const wall = 650 + r() * 300;
           // Two meandering rivers cross the map and meet; their canyons cut into a plateau.
           const a0 = r() * Math.PI;
           const rivers = [0, 1].map((i) => {
@@ -507,8 +527,8 @@ WorkGames.registerGame('contrail', {
             return { dx: Math.sin(a), dz: Math.cos(a), off: (r() * 2 - 1) * (i ? 4000 : 1500), a1: 900 + r() * 700, l1: 2600 + r() * 1400, p1: r() * 6.3, a2: 250 + r() * 300, l2: 800 + r() * 500, p2: r() * 6.3 };
           });
           return (x, z) => {
-            const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 140 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 80;
-            const j = (jag(x / 380, z / 380) - 0.47) * 170;
+            const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 300 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 220;
+            const j = (jag(x / 380, z / 380) - 0.47) * 250;
             let h = rim;
             for (const rv of rivers) {
               const t = x * rv.dx + z * rv.dz;
@@ -562,7 +582,35 @@ WorkGames.registerGame('contrail', {
       flatlands: ['mountains', 'canyon', 'coast'],
     };
     const NAVAL = new Set(['shipping', 'bastion']); // need a long stretch of open water
-    function pickTerrain(type, seed) {
+    // Biomes: a palette, trees, snow line and water colour laid over any terrain shape.
+    // Temperate is the theatre's own look. snow scales the terrain's snow line; forest is
+    // the noise band that turns into woodland (higher means less of it).
+    const BIOMES = {
+      temperate: { name: '' },
+      tropical: { name: 'Tropical', land: ['#eadcab', '#4d9a3c', '#357a30', '#6c785a', '#e8ecef'], tree: 0x2f7a32, trees: 'crowns', forest: [0.46, 0.52], snow: 1.3, shallow: 0x38cbbd },
+      desert: { name: 'Desert', land: ['#e8d4a2', '#d2b27a', '#bb945e', '#a47c5c', '#f2e8d4'], tree: 0x707040, trees: 'crowns', forest: [0.66, 0.7], snow: 1.8, shallow: 0x4cc6b2 },
+      autumn: { name: 'Autumn', land: ['#d2c290', '#8e8a4c', '#6e6438', '#7a7068', '#e6eaee'], tree: 0x985a30, floor: 0x5f5a32, treeCols: [0x985a30, 0xa8863e, 0x7a4028, 0x55653a], forest: [0.52, 0.58] },
+      arctic: { name: 'Arctic', land: ['#c4ced3', '#8c9b92', '#74837b', '#72767d', '#f3f6f9'], tree: 0x22382c, trees: 'cones', forest: [0.55, 0.6], snow: 0.55, sea: 0x1b3346, shallow: 0x3f7f8c },
+    };
+    // Which biomes each theatre (act) gets, by weight. Canyons lean towards desert.
+    const BIOMES_FOR = [
+      { temperate: 3, tropical: 3, autumn: 1, desert: 1 },
+      { desert: 3, temperate: 2, autumn: 2 },
+      { arctic: 3, temperate: 2, autumn: 1 },
+    ];
+    const biomeOf = (spec) => BIOMES[(spec && spec.biome) || 'temperate'] || BIOMES.temperate;
+    function weighted(r, table) {
+      const list = Object.entries(table);
+      let x = r() * list.reduce((a, [, w]) => a + w, 0);
+      for (const [id, w] of list) if ((x -= w) < 0) return id;
+      return list[list.length - 1][0];
+    }
+    function pickBiome(r, act, type) {
+      const table = { ...BIOMES_FOR[clamp(act, 0, 2)] };
+      if (type === 'canyon') table.desert = (table.desert || 0) + 3;
+      return weighted(r, table);
+    }
+    function pickTerrain(type, seed, act = 0) {
       const r = rng((seed ^ 0x5bd1e995) >>> 0);
       const table = Object.entries(TERRAIN_FOR[type] || { islands: 1 });
       let x = r() * table.reduce((a, [, w]) => a + w, 0);
@@ -573,9 +621,13 @@ WorkGames.registerGame('contrail', {
       }
       let mix = null;
       if (r() < 0.45) mix = pick(r, TERRAIN_MIX[primary]);
-      return { type: primary, mix };
+      return { type: primary, mix, biome: pickBiome(r, act, primary) };
     }
-    const terrainName = (spec) => (spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name);
+    function terrainName(spec) {
+      const shape = spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name;
+      const b = biomeOf(spec).name;
+      return b ? `${b} ${shape.toLowerCase()}` : shape;
+    }
 
     /** The height function for a terrain spec, before pads and the map edge. */
     function terrainField(seed, spec, pads) {
@@ -590,7 +642,8 @@ WorkGames.registerGame('contrail', {
       if (spec.type !== 'coast') coastAt = mixAt + 2200 + shared() * 1200;
       else if (pads.length) coastAt = pads[0].x * dir.x + pads[0].z * dir.z + 400;
       else coastAt = (shared() * 2 - 1) * 1500;
-      const ctx = (k) => ({ r: rng(seed + k), noise: (j) => valueNoise(seed + j + k), dir, coastAt });
+      // out: -1 for the main terrain (a blend lies along +dir), +1 for the blended-in one.
+      const ctx = (k) => ({ r: rng(seed + k), noise: (j) => valueNoise(seed + j + k), dir, coastAt, out: k ? 1 : -1 });
       const A = TERRAINS[spec.type].make(ctx(0));
       if (!spec.mix) return A;
       const B = TERRAINS[spec.mix].make(ctx(101));
@@ -633,17 +686,19 @@ WorkGames.registerGame('contrail', {
         }
       }
       const forest = valueNoise(seed + 404);
-      const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow));
-      const treeLine = Math.min(snow - 140, 640);
+      const biome = biomeOf(spec);
+      const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow)) * (biome.snow || 1);
+      const treeLine = Math.max(120, Math.min(snow - 140, snow > 1200 ? 1300 : 640));
+      const [f0, f1] = biome.forest || [0.52, 0.58];
       // Forest cover: patches of woodland on gentle, low ground. Trees use the same test.
-      forestAt = (x, z, y, steep) => (y > 6 && y < treeLine && steep < 0.6 ? sstep(0.52, 0.58, forest(x / 1700, z / 1700)) : 0);
+      forestAt = (x, z, y, steep) => (y > 6 && y < treeLine && steep < 0.6 ? sstep(f0, f1, forest(x / 1700, z / 1700)) : 0);
       const geo = new THREE.PlaneGeometry(T_HALF * 2, T_HALF * 2, T_SEGS, T_SEGS);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
-      const pal = theatre.land.map((c) => new THREE.Color(c));
-      const seaCol = new THREE.Color(theatre.sea);
-      const treeCol = new THREE.Color(theatre.tree).multiplyScalar(0.9);
+      const pal = (biome.land || theatre.land).map((c) => new THREE.Color(c));
+      const seaCol = new THREE.Color(biome.sea || theatre.sea);
+      const treeCol = new THREE.Color(biome.floor || biome.tree || theatre.tree).multiplyScalar(0.9); // forest floor
       const bandCol = new THREE.Color(0xa0583a);
       const bands = TERRAINS[spec.type].bands || (spec.mix && TERRAINS[spec.mix].bands);
       const tmp = new THREE.Color();
@@ -665,7 +720,7 @@ WorkGames.registerGame('contrail', {
         if (y > 0) {
           // Cliffs and canyon walls are bare rock, banded in canyon country.
           const rock = sstep(0.45, 0.9, steep);
-          if (rock > 0 && y < snow) tmp.lerp(pal[3], rock * 0.85);
+          if (rock > 0) tmp.lerp(pal[3], rock * (y < snow ? 0.85 : 0.55)); // cliffs show through the snow
           if (bands && rock > 0) tmp.lerp(bandCol, rock * 0.45 * (0.5 + 0.5 * Math.sin(y / 22)));
           const f = forestAt(x, z, y, steep);
           if (f > 0) tmp.lerp(treeCol, f * 0.6);
@@ -681,6 +736,29 @@ WorkGames.registerGame('contrail', {
       const span = SHALLOW_RANGE[1] - SHALLOW_RANGE[0];
       for (let k = 0; k < N * N; k++) depth[k * 4] = Math.round(clamp((-heights[k] - SHALLOW_RANGE[0]) / span, 0, 1) * 255);
       setDepthMap(depth, N, T_HALF);
+      // Open water: deeper than 8 m and joined to the sea beyond the map edge (a flood fill
+      // from the edge). Ships only sail on it, so a lake needs a river out to the sea.
+      openWater = new Uint8Array(N * N);
+      const stack = [];
+      const visit = (i, j) => {
+        if (i < 0 || j < 0 || i > T_SEGS || j > T_SEGS) return;
+        const k = j * N + i;
+        if (openWater[k] || heights[k] > -8) return;
+        openWater[k] = 1;
+        stack.push(k);
+      };
+      for (let k = 0; k <= T_SEGS; k++) {
+        visit(k, 0);
+        visit(k, T_SEGS);
+        visit(0, k);
+        visit(T_SEGS, k);
+      }
+      while (stack.length) {
+        const k = stack.pop();
+        const i = k % N;
+        const j = (k - i) / N;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj) visit(i + di, j + dj);
+      }
       terrain = new THREE.Mesh(geo, terrainMat);
       scene.add(terrain);
     }
@@ -713,6 +791,15 @@ WorkGames.registerGame('contrail', {
       const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
       return heights[j * N + i];
     };
+    /** Whether a point is on open water that joins the sea (see buildTerrain). */
+    const openWaterAt = (x, z) => {
+      if (!openWater) return false;
+      const N = T_SEGS + 1;
+      const cell = (T_HALF * 2) / T_SEGS;
+      const i = clamp(Math.round((x + T_HALF) / cell), 0, T_SEGS);
+      const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
+      return openWater[j * N + i] === 1;
+    };
     /** Share of the operation area under water. */
     function waterShare() {
       let wet = 0;
@@ -726,7 +813,7 @@ WorkGames.registerGame('contrail', {
       return wet / all;
     }
 
-    function applyTheatre(th, storm) {
+    function applyTheatre(th, storm, biome = BIOMES.temperate) {
       skyUniforms.top.value.set(th.sky[0]);
       skyUniforms.horizon.value.set(th.sky[1]);
       skyUniforms.sunDir.value.set(...th.sunDir).normalize();
@@ -738,8 +825,8 @@ WorkGames.registerGame('contrail', {
       sun.position.set(...th.sunDir).multiplyScalar(1000);
       hemi.intensity = th.hemi * 0.62;
       sun.intensity = 0.75;
-      seaMat.color.set(th.sea);
-      seaUniforms.shallow.value.set(th.shallow);
+      seaMat.color.set(biome.sea || th.sea);
+      seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
 
     // ================================================================ models
@@ -1209,7 +1296,7 @@ WorkGames.registerGame('contrail', {
         const x = (r() * 2 - 1) * 8800;
         const z = (r() * 2 - 1) * 8800;
         const y = landAt(x, z);
-        if (y < 8 || y > 700) continue;
+        if (y < 8 || y > 1300) continue;
         if (Math.abs(landAt(x + 150, z) - y) + Math.abs(landAt(x, z + 150) - y) > 40) continue;
         if (nodes.concat(villages).some((n) => Math.hypot(n.x - x, n.z - z) < 2600)) continue;
         villages.push({ x, z });
@@ -1262,7 +1349,9 @@ WorkGames.registerGame('contrail', {
         return false;
       };
       const clear = all.map((n) => ({ ...n, rad: villages.includes(n) ? 200 : 300 }));
-      // Trees: cones up high, round crowns lower down.
+      // Trees: cones up high, round crowns lower down (or the biome's own kind).
+      const biome = biomeOf(terrainSpec);
+      const style = biome.trees || 'mixed';
       const spacing = low ? 150 : 100;
       const cap = low ? 5000 : 15000;
       const cones = [];
@@ -1281,11 +1370,13 @@ WorkGames.registerGame('contrail', {
             const tz = z + (r() - 0.5) * 50;
             const ty = heightAt(tx, tz);
             if (ty < 4) continue;
-            (ty > 260 || r() < 0.3 ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
+            const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
+            (cone ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
           }
         }
       }
-      const base = new THREE.Color(theatre.tree);
+      const base = new THREE.Color(biome.tree || theatre.tree);
+      const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
       const plant = (list, geo, w, hgt) => {
         if (!list.length) return;
         const mesh = new THREE.InstancedMesh(geo, P(0xffffff), list.length);
@@ -1298,7 +1389,9 @@ WorkGames.registerGame('contrail', {
           s.set(w * k, hgt * k, w * k);
           m.compose(tmpV.set(x, y, z), q, s);
           mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, c.copy(base).multiplyScalar(0.8 + ((x * 13.7 + z * 7.3) % 1 + 1) % 1 * 0.4));
+          const hash = (((x * 13.7 + z * 7.3) % 1) + 1) % 1;
+          const col = mixCols.length ? mixCols[Math.floor(hash * 997) % mixCols.length] : base;
+          mesh.setColorAt(i, c.copy(col).multiplyScalar(0.8 + hash * 0.4));
         });
         mesh.instanceMatrix.needsUpdate = true;
         mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
@@ -2805,7 +2898,7 @@ WorkGames.registerGame('contrail', {
         const x = near ? near.x + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const z = near ? near.z + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const y = landAt(x, z);
-        if (y < 15 || y > (rough ? 900 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
+        if (y < 15 || y > (rough ? 1300 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
         const slope = Math.abs(landAt(x + 60, z) - y) + Math.abs(landAt(x, z + 60) - y);
         if (slope < (rough ? 110 : 60)) return { x, z };
       }
@@ -2830,7 +2923,11 @@ WorkGames.registerGame('contrail', {
         for (let k = -2; k <= 12; k++) {
           const px = x + (dir.x * length * k) / 10;
           const pz = z + (dir.z * length * k) / 10;
-          for (const off of [-260, 0, 260]) if (landAt(px + dir.z * off, pz - dir.x * off) > -25) bad += 1;
+          for (const off of [-260, 0, 260]) {
+            const ox = px + dir.z * off;
+            const oz = pz - dir.x * off;
+            if (landAt(ox, oz) > -25 || !openWaterAt(ox, oz)) bad += 1;
+          }
           if (Math.abs(px) > 8600 || Math.abs(pz) > 8600) bad += 1;
         }
         if (bad < bestBad) {
@@ -2889,18 +2986,18 @@ WorkGames.registerGame('contrail', {
         cityAt = { x: (r() * 2 - 1) * 2500, z: -4200 };
         pads.push({ x: cityAt.x, z: cityAt.z, rad: 1100, flat: 22 });
       }
-      let spec = card.terrain || pickTerrain(card.type, card.seed);
+      let spec = card.terrain || pickTerrain(card.type, card.seed, run.act);
       buildTerrain(card.seed, th, spec, pads);
       if (NAVAL.has(card.type) && spec.mix) {
         // The convoy needs a long stretch of open water; if the blend took it, drop the blend.
         const lane = findSeaLane(rng(card.seed + 7), 5000);
         if (!lane || lane.bad > 3) {
-          spec = { type: spec.type, mix: null };
+          spec = { ...spec, mix: null };
           buildTerrain(card.seed, th, spec, pads);
         }
       }
       card.terrain = spec;
-      applyTheatre(th, storm);
+      applyTheatre(th, storm, biomeOf(spec));
       buildClouds(card.seed + 1, storm ? 90 : 55, storm ? 0x9aa4ae : 0xffffff);
       const contract = CONTRACTS[card.type];
       sortie = {
@@ -3885,9 +3982,11 @@ WorkGames.registerGame('contrail', {
       const th = THEATRES[act];
       const seed = (run ? run.seed : 4242) + act * 7919;
       // Behind the menus: only terrain the circling jet clears.
-      buildTerrain(seed, th, { type: ['islands', 'coast', 'basin', 'flatlands'][seed % 4], mix: null });
+      const type = ['islands', 'coast', 'flatlands', 'islands'][seed % 4];
+      const spec = { type, mix: null, biome: pickBiome(rng(seed + 9), act, type) };
+      buildTerrain(seed, th, spec);
       buildDetails(seed, th);
-      applyTheatre(th, false);
+      applyTheatre(th, false, biomeOf(spec));
       buildClouds(seed + 1, 55, 0xffffff);
       const id = run ? run.airframe : 'wren';
       const af = AIRFRAMES[id];
@@ -4108,7 +4207,7 @@ WorkGames.registerGame('contrail', {
       if (run.step >= STEPS_PER_ACT - 1) {
         const type = BOSS_OF[run.act];
         const s = seed();
-        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: s, terrain: pickTerrain(type, s) }];
+        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: s, terrain: pickTerrain(type, s, run.act) }];
       }
       const types = ['sweep', 'intercept', 'strike', 'escort', 'shipping', 'bounty'];
       for (let i = types.length - 1; i > 0; i--) {
@@ -4120,7 +4219,7 @@ WorkGames.registerGame('contrail', {
         const mod = r() < 0.4 ? pick(r, ['storm', 'reinforced', 'ace']) : null;
         const modPay = mod === 'reinforced' ? 1.3 : mod === 'storm' ? 1.15 : 1;
         const s = seed();
-        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: s, terrain: pickTerrain(type, s) };
+        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: s, terrain: pickTerrain(type, s, run.act) };
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
@@ -4191,7 +4290,7 @@ WorkGames.registerGame('contrail', {
             { class: `ct-card${c.boss ? ' ct-card--boss' : ''}`, type: 'button', 'data-type': card.type, onclick: () => brief(card) },
             h('span', { class: 'ct-card__top' }, h('strong', {}, c.name), h('span', { class: 'ct-threat', title: `Threat ${card.threat} of 3` }, '▲'.repeat(card.threat) + '△'.repeat(3 - card.threat))),
             h('span', { class: 'ct-card__text' }, c.text),
-            h('span', { class: 'ct-card__terrain' }, terrainName(card.terrain || pickTerrain(card.type, card.seed))),
+            h('span', { class: 'ct-card__terrain' }, terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))),
             card.mod ? h('span', { class: `ct-tag ct-tag--${card.mod}` }, MOD_TEXT[card.mod]) : null,
             h('span', { class: 'ct-card__pay' }, `${fmt(card.pay * computeStats().credits)} cr`),
           );
@@ -4335,7 +4434,7 @@ WorkGames.registerGame('contrail', {
       const lines = [
         ['Pay', `${fmt(card.pay * st.credits)} cr plus bounties`],
         ['Threat', ['Low', 'Medium', 'High'][card.threat - 1]],
-        ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed))],
+        ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))],
         ['Hull', `${run.hp}/${st.maxHp}`],
         ['Loadout', `${st.missiles} missiles · ${st.specialAmmo} ${SPECIALS[run.special].name}`],
       ];
@@ -4622,8 +4721,10 @@ WorkGames.registerGame('contrail', {
           if (!run) newRun('wren');
           const card = { type, threat, mod, pay: CONTRACTS[type].base, seed };
           if (terrain) {
-            const [t, mix] = terrain.split('>');
-            card.terrain = { type: t, mix: mix || null };
+            // 'canyon', 'mountains>coast' or with a biome, 'desert:canyon>mountains'.
+            const [biome, shape] = terrain.includes(':') ? terrain.split(':') : ['temperate', terrain];
+            const [t, mix] = shape.split('>');
+            card.terrain = { type: t, mix: mix || null, biome };
           }
           launch(card);
           return card;
@@ -4672,6 +4773,8 @@ WorkGames.registerGame('contrail', {
           return detailGroup;
         },
         pickTerrain,
+        openWaterAt: (x, z) => openWaterAt(x, z),
+        findSeaLane: (seed, length = 5000) => findSeaLane(rng(seed), length),
         /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
         set stick(v) {
           debugStick = v;
