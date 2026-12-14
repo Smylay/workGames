@@ -118,3 +118,129 @@
   border-color: #9aa3ad;
   outline: none;
 }
+
+.ct-wallet {
+  margin: 0;
+  color: #ffd166;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ upgrades */
+/* The shop sits inside the overlay panel: no inner scroll box, and a wider panel on big screens. */
+.ct .kit-content:has(.ct-shop) {
+  max-height: none;
+  overflow: visible;
+}
+
+.ct-result {
+  display: grid;
+  gap: 10px;
+}
+
+.ct-result .kit-stats {
+  margin: 0;
+}
+
+.ct-shop {
+  display: grid;
+  gap: 6px;
+}
+
+.ct-shop__head {
+  margin: 0;
+  color: #9aa3ad;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ct-shop__head strong {
+  color: #ffd166;
+}
+
+.ct-shop__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ct-up {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  gap: 1px 6px;
+  padding: 6px 8px;
+  border: 1px solid #3d5a4b;
+  border-radius: 7px;
+  background: #1f2a25;
+  color: #e9ecef;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ct-up:hover:not(:disabled),
+.ct-up:focus-visible {
+  border-color: #7dffb0;
+  background: #26382f;
+  outline: none;
+}
+
+.ct-up:disabled {
+  border-color: #353b44;
+  background: #22262d;
+  cursor: not-allowed;
+}
+
+.ct-up:disabled .ct-up__name,
+.ct-up:disabled .ct-up__info {
+  opacity: 0.55;
+}
+
+.ct-up__name {
+  overflow: hidden;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-up__lvl {
+  color: #9aa3ad;
+  font-size: 0.72rem;
+  text-align: right;
+}
+
+.ct-up__info {
+  grid-column: 1 / -1;
+  color: #b8c1cc;
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.ct-up__price {
+  grid-column: 1 / -1;
+  color: #ffd166;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ct-up:disabled .ct-up__price {
+  color: #8a7a4a;
+}
+
+@media (min-width: 760px) {
+  .ct .kit-panel:has(.ct-shop) {
+    width: min(680px, 100%);
+  }
+
+  .ct-shop__grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.ct-result {
+  margin-bottom: 0.75rem;
+}
