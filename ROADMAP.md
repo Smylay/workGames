@@ -270,17 +270,21 @@ To do:
 
 Done:
 
-- [x] Crowd lane battler: aim a bank of printers that fire paper people up a corridor; a copier bar multiplies every sheet that walks through it (×5 to ×12), and two side bays turn sheets into more printers (left, up to 16) or upgrade a printer into a three-shot press (right)
-- [x] Crowds are counts, drawn as pre-rendered rows on a perspective lane, so 15,000 units stay at 60 fps; melee is a tug of war where the bigger front pushes the line
-- [x] Ten floors, each with a shredder boss behind the ink that eats paper, plus Overtime (endless waves, the copier grows every two waves)
-- [x] Mouse, A / D or arrow keys, and touch drag; all art drawn in code and synthesised sound (off by default, M toggles)
-- [x] Balance checked with autopilots: the bot clears all ten floors (76–137 s), a slower bot that aims 20 units off and decides every 1.5 s also clears all ten, copy-only play loses from floor 3, and always feeding the bays loses every floor. `t-copy-that.cjs` covers the floor picker, buying a printer and copying through real mouse aim, pause, win and unlock, a loss, every floor, Overtime and a phone touch drag
+- [x] Crowd lane battler: aim a bank of printers that fire paper people up a corridor, against a flood of living ink and a shredder boss
+- [x] Copier charge: the copier bar starts cold (×1.5) and charges toward its hot multiplier (×4) while sheets keep walking through it, then drains when they stop. Camping the middle no longer wins on its own
+- [x] Side columns: two or three per side, different on every floor, from ten kinds (+1 printer, press ×3, fire rate, stapler, copier max, coins, ink speed, ink health, shredder bite, toner bomb). Every column stacks for the rest of the floor and doubles in price each time; only the toner bomb is a one-shot blast
+- [x] Roguelite meta: every blot and shredder hit pays coins, kept between plays and spent on eight permanent upgrades (sheet strength, fire rate, cold and hot copier, warm-up, spare printer, column prices, coin bonus). Each purchase raises the price of all of them. A fresh save cannot clear floor 1
+- [x] Camera pan: when the floor is wider than the screen (phones, three columns a side), the view follows the printers; on a 1280-wide desktop every floor fits
+- [x] Ten floors and Overtime (endless waves; it pays 10% of a floor's rate so it cannot be farmed)
+- [x] Balance checked with the autopilot from a fresh save, buying after every play: 10–19 upgrades a floor, at most 3 after any one play, 1.2 a play overall, 122 plays (about 2.7 hours) to clear floor 10. `t-copy-that.cjs` runs that campaign, and covers mouse aim, column price doubling, copier charge and drain, pause, a fresh-save loss that pays, the shop, win and unlock, a stacking debuff column, Overtime and a phone touch drag with the camera pan
 
 To do:
 
-- [ ] **Human playtest.** The floor numbers are tuned against the autopilot only. Nobody has played it by hand yet.
+- [ ] **Human playtest.** The difficulty curve is tuned against the autopilot only. Nobody has played it by hand yet, and a person may be much better or much worse than the bot at the columns.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
-- [ ] **Phone layout.** In portrait the lane leaves an empty strip at the bottom of the screen.
+- [ ] **Phone layout.** In portrait the canvas leaves an empty strip at the bottom of the screen and a thin one at the right.
+- [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
+- [ ] **Cover art.** `cover.svg` still shows the first version, with two bays and a ×10 copier.
 
 ## New games
 
@@ -293,7 +297,7 @@ To do:
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
-- [x] Crowd lane battler: Copy That (printers fire paper people through a copier that multiplies them, against a flood of living ink and a shredder boss)
+- [x] Crowd lane battler: Copy That (printers fire paper people through a copier that charges up the longer you feed it, against living ink; a roguelite with coins and permanent upgrades)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
