@@ -209,20 +209,25 @@ run(
           if (!A.run) A.newRun('wren');
           A.run.act = type === 'bastion' ? 1 : 0;
           A.run.hp = 100;
-          A.fly(type, 2, null, terrain, 4242);
-          const info = A.terrainInfo();
-          const ships = A.units.filter((u) => u.ship).map((u) => (A.openWaterAt(u.pos.x, u.pos.z) ? A.heightAt(u.pos.x, u.pos.z) : 999));
-          const sites = A.units.filter((u) => u.kind === 'ground' && !u.ship).map((u) => A.heightAt(u.pos.x, u.pos.z));
-          const startClear = A.player.pos.y - A.ground(A.player.pos.x, A.player.pos.z);
-          let lowest = Infinity;
-          const r = A.simulate(0.5, { auto: true, god: true });
-          let res = r;
-          for (let i = 0; i < 600 && A.state === 'flying' && A.sortie.status === 'active'; i++) {
-            res = A.simulate(0.5, { auto: true, god: true });
-            const e = A.sortie.escortee;
-            if (e && e.alive) lowest = Math.min(lowest, e.pos.y - A.ground(e.pos.x, e.pos.z));
+          A.seedDice(1); // the fight's dice, seeded: the same fight every time
+          try {
+            A.fly(type, 2, null, terrain, 4242);
+            const info = A.terrainInfo();
+            const ships = A.units.filter((u) => u.ship).map((u) => (A.openWaterAt(u.pos.x, u.pos.z) ? A.heightAt(u.pos.x, u.pos.z) : 999));
+            const sites = A.units.filter((u) => u.kind === 'ground' && !u.ship).map((u) => A.heightAt(u.pos.x, u.pos.z));
+            const startClear = A.player.pos.y - A.ground(A.player.pos.x, A.player.pos.z);
+            let lowest = Infinity;
+            const r = A.simulate(0.5, { auto: true, god: true });
+            let res = r;
+            for (let i = 0; i < 600 && A.state === 'flying' && A.sortie.status === 'active'; i++) {
+              res = A.simulate(0.5, { auto: true, god: true });
+              const e = A.sortie.escortee;
+              if (e && e.alive) lowest = Math.min(lowest, e.pos.y - A.ground(e.pos.x, e.pos.z));
+            }
+            return { ...res, status: A.sortie.status, info: info.name, ships, sites, startClear, lowest };
+          } finally {
+            A.seedDice(null);
           }
-          return { ...res, status: A.sortie.status, info: info.name, ships, sites, startClear, lowest };
         },
         { type, terrain },
       );
