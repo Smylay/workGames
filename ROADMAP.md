@@ -57,6 +57,7 @@ To do:
   - [x] The sea's juddering: it re-centres under the camera in 2 km steps, and its 231 m wave tile didn't divide that, so the waves jumped 154 m at every step. The tile is now 250 m.
   - [x] Lighter water over the shallows, fading into the deep-sea colour by about 40 m of depth. Each theatre has its own shallow colour.
   - [x] The afterburner is now just the top speed: no gauge, no time limit, no recharge. The Afterburner tune part now gives +6% top speed per level instead of a longer burn.
+  - [x] Found while making `t-contrail` repeatable: a fighter above its target climbed in circles for ever (one reached 56 km), because its reversal turn always climbed. It now turns down through the reversal when the target is well below or it is near the ceiling. The test's autopilot runs now repeat exactly: gameplay rolls go through seedable sim dice (`seedDice` under `?debug`; effects and sound keep `Math.random`), unit ids restart each sortie, and the run seed is pinned so the first contract is always the same sweep.
 - [ ] **Phase 2: terrain and biomes.**
   - [ ] Canyons three times deeper.
   - [ ] Water basins ringed by hills or mountains, with a river out to the sea.
