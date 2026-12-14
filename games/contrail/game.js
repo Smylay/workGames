@@ -19,22 +19,25 @@ WorkGames.registerGame('contrail', {
     const GUN_RATE = 22; // rounds per second
     const GUN_DMG = 4.5;
     const MISSILE = { range: 3000, cone: 0.5, lockTime: 0.35, dmg: 100, speed: 560, turn: 1.4, life: 6.5, reload: 1.6 };
-    const ENEMY_MISSILE = { speed: 470, turn: 0.8, dmg: 30, life: 7.5, range: 2700 };
+    const ENEMY_MISSILE = { speed: 470, turn: 0.8, dmg: 38, life: 7.5, range: 2700 };
     const EVADE_RANGE = 1000; // see the missile's `evade`
+    const MISSILE_HIT_CAP = 0.55; // of an enemy aircraft's hull, per missile: always two to kill
     const ALLY_MISSILE_TURN = 1.35; // wingmen's missiles keep the old, sharper tracking
     const SAM_MISSILE = { speed: 430, turn: 0.85, dmg: 38, life: 9, range: 4300 };
     const FLARE_RECHARGE = 9;
-    // Enemy pilots, tuned for people rather than the test autopilot: they lock on slowly, wait
-    // between missiles, often break off after firing, and only a few attack you at once.
+    // Enemy pilots, tuned for people rather than the test autopilot. Round 3 made the fighters
+    // harder again (quicker locks and shots, longer bursts, more of them on you, harder-hitting
+    // missiles and guns) without touching missile tracking, SAMs or flak.
     const FOE = {
-      lock: 1.9, // seconds on target before a fighter's missile is away (wingmen: 1.1)
-      missileCd: 1.5, // multiplier on each type's missile cooldown
-      firstShot: 9, // no missiles for 9-15 s after spawning
-      breakOff: 0.5, // chance to break away after firing at you
-      onPlayer: 2, // fighters attacking you at once (one more in Act III); the rest hold off
+      lock: 1.4, // seconds on target before a fighter's missile is away (wingmen: 1.1)
+      missileCd: 1.15, // multiplier on each type's missile cooldown
+      firstShot: 6, // no missiles for 6-12 s after spawning
+      breakOff: 0.3, // chance to break away after firing at you
+      onPlayer: 3, // fighters attacking you at once (one more in Act III); the rest hold off
       holdOff: 2600, // how far out the others circle
-      burst: 8, // rounds per gun burst, then a 2-4.5 s pause
-      turn: [0.7, 0.3], // turn rate × (a + b × skill)
+      burst: 12, // rounds per gun burst, then a 2-4.5 s pause
+      gunDmg: 1.7, // per round
+      turn: [0.8, 0.3], // turn rate × (a + b × skill)
       evade: [0.1, 0.6], // chance to break from a missile: a + b × skill
       samCd: 1.3, // multiplier on SAM reloads
       flakCd: [1.2, 0.8], // seconds between flak shells: a + up to b
@@ -43,11 +46,11 @@ WorkGames.registerGame('contrail', {
 
     // ================================================================ data
     const AIRFRAMES = {
-      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, unlock: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
-      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, unlock: 150, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
-      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, unlock: 350, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, unlock: 650, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, unlock: 1100, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
+      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, unlock: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
+      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, unlock: 150, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
+      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, unlock: 350, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, unlock: 650, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
+      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, unlock: 1100, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
     };
     const SPECIALS = {
       swarm: { name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
@@ -1949,7 +1952,8 @@ WorkGames.registerGame('contrail', {
         u.zones[z] += amount;
         u.zoneT[z] = simTime;
         sortie.damageTaken += amount;
-        sortie.taken[how] = (sortie.taken[how] || 0) + amount;
+        const by = how === 'gun' && src && src.kind ? `gun:${src.kind}` : how; // fighter guns or flak
+        sortie.taken[by] = (sortie.taken[by] || 0) + amount;
         sortie.flash = Math.min(1, sortie.flash + amount / 40);
         sortie.shake = Math.min(1.2, sortie.shake + amount / 30);
         audio.play('hit');
@@ -2093,13 +2097,29 @@ WorkGames.registerGame('contrail', {
     const TURN_DRAG = 0.233;
 
     // Lift and inertia (the player's jet). It flies along its flight path, u.path, not its nose.
-    // Lift swings the path towards the nose in proportion to the angle of attack and to speed
-    // squared, so a fast jet follows the nose closely and a slow one mushes and sinks. Past
+    // Lift swings the path towards the nose in proportion to the angle of attack, and grows with
+    // speed, so a fast jet follows the nose closely and a slow one mushes and sinks. Past
     // STALL_AOA lift falls away and the nose drops towards the path. Gravity bends the path down.
-    // Scaled for an arcade game: at 250 m/s a full pull holds about 14 degrees of attack.
-    const LIFT = 0.024; // m/s² of lift per (m/s)² of speed per radian of attack
+    // Arcade-scaled: gravity is about 2.5 times real, so climbs, banks and low speed are felt at
+    // these speeds. Each airframe turns best at its corner speed: below it the wing runs out of
+    // lift (faster than the speed falls, so the circle widens too); above it the airframe is held
+    // to its g limit. Below its stall speed the wing stalls outright.
     const STALL_AOA = 0.3;
-    const GRAVITY = 9.81;
+    const GRAVITY = 24;
+    const INDUCED_DRAG = 0.09; // speed lost (m/s²) per m/s² of lift: pulling g costs speed
+    /** Lift at speed v, in m/s² per radian of attack. */
+    const liftAt = (v) => stats.lift * v * v * (v < stats.corner ? Math.sqrt(v / stats.corner) : 1);
+    /** The fastest the jet can turn at speed v (rad/s): it peaks at the corner speed. */
+    function turnEnvelope(v) {
+      const x = v / stats.corner;
+      return stats.peak * (x < 1 ? x ** 1.5 : 1 / x);
+    }
+    /** How fast the nose can pitch. Below the corner it outruns what the wing can turn the
+     * flight path by, so a hard pull there can stall; above it, it keeps to the g limit. */
+    function noseRate(v) {
+      const x = v / stats.corner;
+      return stats.peak * (x < 1 ? Math.max(0.55, x) : 1 / x);
+    }
     const liftCurve = (a) => {
       const m = Math.abs(a);
       return Math.sign(a) * (m <= STALL_AOA ? m : Math.max(0.12, STALL_AOA - (m - STALL_AOA) * 0.8));
@@ -2114,15 +2134,21 @@ WorkGames.registerGame('contrail', {
       const along = d.dot(u.fwd);
       u.aoa = Math.atan2(-d.dot(u.up), along); // positive with the nose above the path
       u.slip = Math.atan2(-d.dot(right), along);
-      // Once stalled, it stays stalled until the pull eases well below the stall angle.
-      u.stalled = Math.abs(u.aoa) > (u.stalled ? STALL_AOA * 0.7 : STALL_AOA);
-      const q = LIFT * u.speed * u.speed;
+      // Stalled: pulled past the stall angle, or too slow for the wing to hold the jet up at all.
+      // It stays stalled until the pull eases well below the stall angle and the speed is back.
+      u.slowStall = u.speed < stats.stallSpeed * (u.stalled ? 1.12 : 1);
+      u.stalled = u.slowStall || Math.abs(u.aoa) > (u.stalled ? STALL_AOA * 0.7 : STALL_AOA);
+      const q = liftAt(u.speed);
       // A stalled wing gives about half its lift until it recovers.
       const cl = u.stalled ? Math.sign(u.aoa) * Math.max(0.12, Math.min(Math.abs(u.aoa), STALL_AOA) * 0.55) : liftCurve(u.aoa);
-      const acc = pathAcc.set(0, -GRAVITY, 0).addScaledVector(u.up, q * cl).addScaledVector(right, 0.5 * q * clamp(u.slip, -STALL_AOA, STALL_AOA));
+      const gMax = stats.peak * stats.corner * 1.15; // the airframe's g limit
+      const lift = clamp(q * cl, -gMax, gMax);
+      u.lift = Math.abs(lift);
+      const acc = pathAcc.set(0, -GRAVITY, 0).addScaledVector(u.up, lift).addScaledVector(right, 0.5 * q * clamp(u.slip, -STALL_AOA, STALL_AOA));
       acc.addScaledVector(d, -acc.dot(d)); // only the part across the path turns it
       d.addScaledVector(acc, dt / Math.max(u.speed, 1)).normalize();
-      if (u.stalled) nudgeNose(u, d, Math.max(0, Math.abs(u.aoa) - STALL_AOA * 0.7) * 4 + 0.3, dt); // the nose falls towards the path
+      // Stalled, the nose falls towards the path (which gravity is pulling down).
+      if (u.stalled) nudgeNose(u, d, Math.max(0, Math.abs(u.aoa) - STALL_AOA * 0.7) * 4 + (u.slowStall ? 0.8 : 0.3), dt);
       u.lastFwd = (u.lastFwd || V()).copy(u.fwd);
     }
 
@@ -2142,11 +2168,12 @@ WorkGames.registerGame('contrail', {
      * rolls until the aim point is over the canopy and pulls. Just below the nose it pushes
      * rather than rolling inverted. Rates go through the same flight model as the keys.
      */
-    function flightAssist(u, man) {
+    function flightAssist(u, noseMax) {
       // The nose goes on the aim, raised by the angle of attack that holds the flight path up
       // against gravity, so the path ends on the aim too. (Steering the path itself overshoots:
-      // it keeps turning while the angle of attack unwinds.)
-      const sag = (GRAVITY * Math.sqrt(Math.max(0, 1 - aim.dir.y * aim.dir.y))) / (LIFT * Math.max(u.speed, 100) ** 2);
+      // it keeps turning while the angle of attack unwinds.) It allows for gravity only as far
+      // as the wings are level: banked, the jet sinks below the aim unless you aim higher.
+      const sag = Math.min(STALL_AOA, (GRAVITY * Math.sqrt(Math.max(0, 1 - aim.dir.y * aim.dir.y)) * Math.max(0, u.up.y)) / liftAt(Math.max(u.speed, 40)));
       const v = tmpV.copy(UP).addScaledVector(aim.dir, -aim.dir.y).normalize().multiplyScalar(sag).add(aim.dir).normalize();
       v.applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
       const right = -v.x;
@@ -2163,9 +2190,10 @@ WorkGames.registerGame('contrail', {
       const align = Math.max(0, Math.cos(big));
       const pitchRate = 3.2 * Math.atan2(v.y, v.z) * lerp(1, align * align, w);
       // An angle-of-attack limiter, like a fly-by-wire jet's: the assist eases the pull as it
-      // nears the stall. (Flown by hand, nothing stops you stalling.)
+      // nears the stall. (Flown by hand, nothing stops you stalling, and nothing stops a stall from
+      // flying too slow.)
       const room = clamp((STALL_AOA * 0.95 - (u.aoa || 0)) / (STALL_AOA * 0.2), 0, 1);
-      const pull = clamp(pitchRate / (1.35 * man), -0.6, 1);
+      const pull = clamp(pitchRate / noseMax, -0.6, 1);
       return {
         roll: clamp(rollRate / (2.6 * (0.6 + 0.4 * stats.turn)), -1, 1),
         pitch: pull > 0 ? pull * room : pull,
@@ -2200,18 +2228,17 @@ WorkGames.registerGame('contrail', {
       if (debugStick) ({ pitch = 0, roll = 0, yaw = 0 } = debugStick);
       if (autopilot) {
         const a = autopilotSteer(dt);
-        u.throttle = a.boost ? 1 : CRUISE_THROTTLE;
+        u.throttle = a.boost || u.speed < st.corner ? 1 : CRUISE_THROTTLE;
         brake = false;
-        steer(u, a.dir, 1.25 * st.turn, dt);
+        steer(u, a.dir, Math.min(1.25 * st.turn, turnEnvelope(u.speed) * 1.05), dt);
         pitch = roll = yaw = 0;
         u.pitchRate = u.rollRate = u.yawRate = 0; // no turn drag or vapour from stale stick input
       }
       u.boosting = u.throttle > AB_ZONE && !brake;
       u.braking = brake;
-      // Pitch authority fades with speed, but less than lift does, so a slow jet can pull into a stall.
-      const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.75, 1.1);
+      const noseMax = noseRate(u.speed);
       if (!autopilot && !byHand) {
-        const a = flightAssist(u, man);
+        const a = flightAssist(u, noseMax);
         pitch = a.pitch;
         roll = a.roll;
         if (yaw) aim.yaw -= u.yawRate * dt; // the rudder swings the aim with the nose: a flat turn
@@ -2220,7 +2247,8 @@ WorkGames.registerGame('contrail', {
       }
       if (!autopilot) {
         // The flight model: pitch about the wings, roll about the nose, rudder about the roof.
-        u.pitchRate += (pitch * 1.35 * man - u.pitchRate) * Math.min(1, dt * 7);
+        // A stalled wing answers the stick only weakly: the nose drops whatever you do.
+        u.pitchRate += (pitch * noseMax * (u.stalled ? 0.35 : 1) - u.pitchRate) * Math.min(1, dt * 7);
         u.rollRate += (roll * 2.6 * (0.6 + 0.4 * st.turn) - u.rollRate) * Math.min(1, dt * 8);
         u.yawRate += (yaw * 0.55 - u.yawRate) * Math.min(1, dt * 6);
         tmpQ.setFromAxisAngle(LOCAL_RIGHT, u.pitchRate * dt);
@@ -2232,30 +2260,37 @@ WorkGames.registerGame('contrail', {
         u.quat.normalize();
         syncAxes(u);
       }
+      // Stick released (flying by hand): the jet is trimmed for level flight. The nose settles
+      // on the flight path, raised by the angle of attack that holds 1 g at this speed. Wings
+      // level, that flies straight on; banked, only part of the lift holds it up, so it drops
+      // and turns; climbing, the climb rolls over. Slow, the trim angle reaches the stall.
+      if (byHand && !autopilot && pitch === 0 && yaw === 0) {
+        const trim = Math.min(STALL_AOA * 1.1, GRAVITY / liftAt(Math.max(u.speed, 30)));
+        const tgt = tmpV3.copy(u.path).addScaledVector(u.up, Math.tan(trim)).normalize();
+        nudgeNose(u, tgt, 3 * Math.acos(clamp(u.fwd.dot(tgt), -1, 1)), dt);
+      }
       // Flown by hand (or by the test pilot), the aim point follows the nose.
       if (byHand || autopilot) aimAtNose();
       // Ceiling: push the nose down.
       if (u.pos.y > CEILING && u.fwd.y > 0) nudgeNose(u, tmpV.set(u.fwd.x, 0, u.fwd.z).normalize(), 0.8, dt);
       flyPath(u, dt);
-      // Speed follows the throttle; diving speeds you up, climbing slows you down.
-      const idle = 140 * st.speed;
+      // The engine pulls the speed towards what the throttle holds in level flight, gently
+      // enough that gravity and turning can outrun it: a steep climb bleeds speed unless the
+      // afterburner is lit, and a full pull at cruise loses about a fifth in four seconds.
+      // Idle sits below every airframe's stall speed: left closed, the throttle stalls you.
+      const idle = 50 * st.speed;
       const mil = 280 * st.speed;
-      const target = u.boosting ? 390 * st.speed * st.burner : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
-      const accel = u.speed < target ? (u.boosting ? 140 * st.burner : 60) : brake ? 160 : 55;
-      u.speed += clamp(target - u.speed, -accel * dt, accel * dt);
-      // Turning bleeds speed. A full pull at cruise throttle loses about a quarter in four
-      // seconds; afterburner about holds it.
-      u.speed -= TURN_DRAG * (Math.abs(u.pitchRate) + 0.5 * Math.abs(u.yawRate)) * u.speed * dt;
-      u.speed -= u.path.y * 85 * dt;
-      if (u.stalled) u.speed -= 30 * dt; // a stalled wing is mostly drag
-      u.speed = clamp(u.speed, 115, 560);
-      if (u.speed < 130) {
-        // Too slow: the nose drops.
-        nudgeNose(u, tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize(), 0.6, dt);
-      }
+      const target = u.boosting ? 390 * st.speed * st.burner : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE) ** 0.6;
+      const gap = target - u.speed;
+      u.speed += (gap > 0 ? Math.min(gap * 0.8, u.boosting ? 34 * st.burner : 16) : Math.max(gap * (brake ? 0.8 : 0.4), brake ? -90 : -45)) * dt;
+      u.speed -= (INDUCED_DRAG * u.lift + TURN_DRAG * 0.5 * Math.abs(u.yawRate) * u.speed) * dt;
+      u.speed -= GRAVITY * u.path.y * dt; // climbing costs speed, diving gives it
+      if (u.stalled) u.speed -= 10 * dt; // a stalled wing is mostly drag
+      u.speed = clamp(u.speed, 30, 560);
       u.vel.copy(u.path).multiplyScalar(u.speed);
       u.pos.addScaledVector(u.vel, dt);
-      u.g = Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5;
+      // How hard the jet is pulling, as a share of the most it can pull at this speed (1: full).
+      u.pull = (Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5) / noseMax;
       // Field repair mod.
       if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
       syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
@@ -2470,7 +2505,7 @@ WorkGames.registerGame('contrail', {
           u.ai.gunCd = red ? 2 + rand() * 2.5 : 1.4 + rand() * 2.2;
         }
         const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
-        fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? 1.3 : 6);
+        fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? FOE.gunDmg : 6);
       }
       // Missiles need a lock first. The player's stealth and jammer slow enemy locks.
       if (dist < ENEMY_MISSILE.range && off < 0.4 && u.ai.missileCd <= 0) {
@@ -2596,7 +2631,8 @@ WorkGames.registerGame('contrail', {
         lead: o.lead !== undefined ? o.lead : hostile ? 0.5 : 1,
         fuse: o.fuse !== undefined ? o.fuse : hostile ? 8 : 16, // proximity fuse beyond the target's radius
         // Share of its turn rate an enemy missile loses inside EVADE_RANGE of a player who is
-        // pulling hard: a hard break as it closes in makes it overshoot.
+        // pulling hard (most of what the jet can pull at its speed): a hard break as it closes in
+        // makes it overshoot.
         evade: o.evade !== undefined ? o.evade : hostile ? 0.5 : 0,
         trail: 0,
         mesh,
@@ -2646,7 +2682,7 @@ WorkGames.registerGame('contrail', {
           } else if (ang > 1e-4) {
             tmpV2.crossVectors(m.dir, tmpV).normalize();
             let turn = m.turn;
-            if (tg === player && m.evade && dist < EVADE_RANGE) turn *= 1 - m.evade * clamp((player.g - 0.7) / 0.6, 0, 1);
+            if (tg === player && m.evade && dist < EVADE_RANGE) turn *= 1 - m.evade * clamp((player.pull - 0.47) / 0.4, 0, 1);
             m.dir.applyAxisAngle(tmpV2, Math.min(ang, (m.armed > 0 ? 0.3 : 1) * turn * dt)).normalize();
           }
         }
@@ -2714,7 +2750,9 @@ WorkGames.registerGame('contrail', {
       m.dead = true;
       if (m.owner === player) sortie.hits += 1;
       explosion(m.pos, 0.7, u.vel);
-      damage(u, m.dmg, m.owner, m.kind, m.pos);
+      // An enemy aircraft always takes at least two missiles: one hit takes at most 55% of it.
+      const dmg = u.kind === 'air' && u.team === 'red' ? Math.min(m.dmg, u.maxHp * MISSILE_HIT_CAP) : m.dmg;
+      damage(u, dmg, m.owner, m.kind, m.pos);
     }
     /** Distance from point c to the segment a-b. */
     function segDist(a, b, c) {
@@ -2810,10 +2848,20 @@ WorkGames.registerGame('contrail', {
     function computeStats() {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
+      // The turn envelope (see turnEnvelope): the best turn rate, at the corner speed, and lift
+      // enough to reach it there without stalling.
+      const corner = af.corner / 3.6;
+      const peak = 1.65 * af.turn;
+      const lift = (1.1 * peak) / (STALL_AOA * corner);
       return {
         maxHp: af.hp + 20 * modLevel('plating'),
         speed: af.speed,
         turn: af.turn,
+        corner,
+        peak,
+        lift,
+        // Below this the wing can't hold the jet up even at the stall angle (lift ∝ v^2.5 here).
+        stallSpeed: ((GRAVITY * Math.sqrt(corner)) / (lift * STALL_AOA)) ** 0.4,
         missiles: Math.round(af.missiles * (1 + 0.25 * modLevel('racks'))),
         specialAmmo: Math.round(sp.ammo * (1 + 0.5 * modLevel('stock'))),
         dmg: 1 + 0.2 * modLevel('warhead'),
@@ -3061,8 +3109,9 @@ WorkGames.registerGame('contrail', {
           // Don't fly into the boss: break up and away for a moment.
           u.apBreak -= 1 / 60;
           dir.subVectors(u.pos, tg.pos).setY(0).normalize().add(V(0, 0.5, 0));
-        } else if (tg.pos.y < 300) {
-          // Ground target: dive in from about 3 km, fire, then run out and come round again.
+        } else if (tg.pos.y - groundAt(tg.pos.x, tg.pos.z) < 300) {
+          // Ground target (even on a high plateau): dive in from about 3 km, fire, then run out
+          // and come round again.
           const flat = Math.hypot(dir.x, dir.z);
           if (u.apExtend && flat > 3000) u.apExtend = false;
           else if (!u.apExtend && flat < 1300) u.apExtend = true;
@@ -3225,7 +3274,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -3891,6 +3940,7 @@ WorkGames.registerGame('contrail', {
           hg.stroke();
         }
         if (p.stalled) hudText('STALL', w / 2, hh / 2 + 70, Math.floor(simTime * 4) % 2 ? HUD_RED : '#ffffff', 16, 'center', 800);
+        else if (p.speed < stats.stallSpeed * 1.35) hudText('LOW SPEED', w / 2, hh / 2 + 70, HUD_AMBER, 13, 'center', 700);
       }
       // Aim point: the mouse puts it where you want to go, and the nose marker follows it.
       if (p.alive) {
@@ -3929,6 +3979,10 @@ WorkGames.registerGame('contrail', {
       hg.stroke();
       const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
       hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_GREEN, 9, 'right');
+      // The corner speed: lit while the jet is near it, where it turns best.
+      const corner = Math.round((stats.corner * 3.6) / 10) * 10;
+      const atCorner = Math.abs(p.speed - stats.corner) < stats.corner * 0.08;
+      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,245,194,0.55)', 9, 'right', atCorner ? 700 : 400);
       hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
       hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
 
@@ -4149,7 +4203,7 @@ WorkGames.registerGame('contrail', {
         if (u.vap < 0.04) continue;
         u.vap = 0;
         const s = u.mesh.scale.x;
-        const pull = u === player ? u.g > 1.1 : false;
+        const pull = u === player ? u.pull > 0.74 : false;
         if (pull || u.pos.y > 2900) {
           tmpV2.crossVectors(u.up, u.fwd).normalize();
           const span = (AIR[u.type] && AIR[u.type].bomber ? 13 : 6) * s;
@@ -4576,7 +4630,7 @@ WorkGames.registerGame('contrail', {
         'section',
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
-        row(`${af.name} · ${af.role}`, af.text, others.length ? btn(`Change (${fmt(AIRFRAME_SWAP)})`, () => chooseAirframe(true), run.credits < AIRFRAME_SWAP) : null),
+        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, others.length ? btn(`Change (${fmt(AIRFRAME_SWAP)})`, () => chooseAirframe(true), run.credits < AIRFRAME_SWAP) : null),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -4675,7 +4729,7 @@ WorkGames.registerGame('contrail', {
             } },
             h('strong', {}, `${af.name} · ${af.role}`),
             h('span', {}, af.text),
-            h('em', {}, locked ? `Unlocks at ${fmt(af.unlock)} reputation` : current ? 'Flying it now' : `Hull ${af.hp} · ${SPECIALS[af.special].name}`),
+            h('em', {}, locked ? `Unlocks at ${fmt(af.unlock)} reputation · best turn at ${af.corner} km/h` : current ? 'Flying it now' : `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
           );
         }),
       );
@@ -4866,7 +4920,7 @@ WorkGames.registerGame('contrail', {
       const rows = [
         ['Mouse', 'Aim: move the circle and the jet rolls and turns to follow it. Click the view to capture the mouse; Esc frees it'],
         ['W (hold)', 'Open the throttle. It stays put; the top is afterburner'],
-        ['S (hold)', 'Close the throttle. Keep holding at idle to airbrake'],
+        ['S (hold)', 'Close the throttle. Keep holding at idle to airbrake. Left at idle, the jet slows until it stalls'],
         ['A / D or ← / →', 'Rudder: yaw left / right'],
         ['Q / E, ↑ / ↓', `Fly by hand: roll, and ${prefs.pitch === 'flight' ? '↓ pulls up' : '↑ pulls up'}. The aim follows the nose`],
         ['Space', 'Fire missile or special'],
@@ -4875,7 +4929,8 @@ WorkGames.registerGame('contrail', {
         ['T or right click', 'Next target'],
         ['F', 'Flares (spoof missiles locked on you)'],
         ['MISSILE warning', 'Break hard as it closes in: missiles turn worse against a hard pull'],
-        ['Hard turns', 'Bleed speed. Afterburner holds it; a slow jet turns slowly'],
+        ['Hard turns', 'Bleed speed, and so do climbs. Each jet turns best at one speed: BEST TURN, beside the throttle'],
+        ['LOW SPEED, STALL', 'Too slow, or pulled too hard: the wing lets go. Open the throttle and let the nose drop'],
         ['C', 'Chase or nose camera'],
         ['P or Esc', 'Pause · M mutes'],
       ];
@@ -5051,6 +5106,8 @@ WorkGames.registerGame('contrail', {
         openWaterAt: (x, z) => openWaterAt(x, z),
         /** Hit the player for `amount`, landing at a world point (for the damage outline). */
         hurt: (amount, at = null) => damage(player, amount, null, 'test', at),
+        /** Land a player missile of `dmg` on unit `u`, as if it had flown there. */
+        missileHit: (u, dmg = MISSILE.dmg) => detonate({ dmg, owner: player, kind: 'player', pos: u.pos.clone() }, u),
         findSeaLane: (seed, length = 5000) => findSeaLane(rng(seed), length),
         /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
         set stick(v) {

@@ -1,6 +1,6 @@
-// Contrail: menus, the base screen, mouse-aim flight and the other controls, every contract
-// type and boss on the debug autopilot, the enemy attack limit, death and reputation, and the
-// mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
+// Contrail: menus, the base screen, mouse-aim flight and the other controls, the flight model
+// (lift, gravity, stalls, corner speed), every contract type and boss on the debug autopilot,
+// the enemy attack limit, the two-missile rule, death and reputation, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -43,6 +43,9 @@ run(
     console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
     for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
     assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
+    // Each airframe turns best at its own speed, and its card says which.
+    const corners = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => +((e.textContent.match(/best turn at (\d+) km\/h/) || [])[1] || 0)));
+    assert(corners.length === 5 && corners.every((c) => c >= 500 && c <= 1100) && new Set(corners).size === 5, `each airframe card shows its own best-turn speed (${corners})`);
     await page.locator('[data-airframe="wren"]').click();
     await page.waitForSelector('.ct-base:not([hidden])');
     // A fixed run seed, so the board, shop and contract flown below are the same every time: its
@@ -58,6 +61,7 @@ run(
     await sleep(400);
     await shot('base');
     assert((await page.locator('.ct-card').count()) === 3, 'three contracts on the board');
+    assert(/Turns best at 750 km\/h; stalls below \d+ km\/h/.test(await page.locator('.ct-base').innerText()), 'the base screen gives the best-turn and stall speeds');
     assert((await page.locator('.ct-card__terrain').count()) === 3, 'each contract says what terrain it is over');
     assert(await page.getByRole('button', { name: /Hire/ }).isDisabled(), 'cannot afford a wingman with 500 cr');
 
@@ -94,6 +98,8 @@ run(
         P.quat.set(0, 0, 0, 1);
         P.fwd.set(0, 0, 1);
         P.up.set(0, 1, 0);
+        P.path.copy(P.fwd); // the flight path too, or the jet starts out mid-turn
+        P.stalled = false;
         P.pitchRate = P.rollRate = P.yawRate = 0;
         P.pos.y = Math.max(P.pos.y, 1500);
         A.aimOff(0, 0);
@@ -152,6 +158,8 @@ run(
       A.simulate(4, { auto: false, god: true });
       out.off = (Math.acos(Math.max(-1, Math.min(1, P.fwd.dot(aim)))) * 180) / Math.PI;
       out.x = P.fwd.x;
+      out.v = Math.round(P.speed);
+      out.stalled = P.stalled;
       return out;
     });
     assert(turn.aimX < -0.3, `moving the mouse right swings the aim right (${JSON.stringify(turn)})`);
@@ -178,6 +186,8 @@ run(
         P.quat.set(0, 0, 0, 1);
         P.fwd.set(0, 0, 1);
         P.up.set(0, 1, 0);
+        P.path.copy(P.fwd);
+        P.stalled = false;
         P.speed = 250;
         P.throttle = 0.7;
         P.pitchRate = P.rollRate = P.yawRate = 0;
@@ -280,6 +290,8 @@ run(
         P.quat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank);
         P.fwd.set(0, 0, 1);
         P.up.set(0, 1, 0).applyQuaternion(P.quat);
+        P.path.copy(P.fwd);
+        P.stalled = false;
         P.speed = speed;
         P.throttle = throttle;
         P.pitchRate = P.rollRate = P.yawRate = 0;
@@ -330,6 +342,96 @@ run(
     assert(flight.recovered !== null && flight.recovered < 4, `letting go recovers from the stall (${flight.recovered}s)`);
     assert(flight.sinkSlow > flight.sinkFast * 1.3 && flight.sinkFast > 0, `a slow jet sinks faster than a fast one hands off (${f1(flight.sinkSlow)} vs ${f1(flight.sinkFast)} m in 5 s)`);
     await level();
+
+    // Gravity and lift: with the stick let go, a banked jet drops while a level one holds its
+    // height. The jet turns fastest at its airframe's corner speed and slower either side.
+    // Left at idle it slows into a stall even under the mouse assist (warning first), and full
+    // throttle with the nose down recovers it. Climbing costs speed unless the afterburner is lit.
+    const g = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const step = (s) => A.simulate(s, { auto: false, god: true });
+      const reset = (speed, throttle, bank = 0) => {
+        P.pos.set(0, 2500, 0);
+        P.quat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0).applyQuaternion(P.quat);
+        P.path.copy(P.fwd);
+        P.speed = speed;
+        P.throttle = throttle;
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        P.stalled = false;
+        A.aimOff(0, 0);
+      };
+      const drop = (bank) => {
+        reset(255, 0.7, bank);
+        A.stick = { pitch: 0, roll: 0, yaw: 0 };
+        step(5);
+        A.stick = null;
+        return 2500 - P.pos.y;
+      };
+      // Full pull, wings level, speed held: how fast the flight path turns, in degrees a second.
+      const rate = (v) => {
+        reset(v, 1);
+        A.stick = { pitch: 1, roll: 0, yaw: 0 };
+        let a0 = null;
+        for (let i = 0; i < 54; i++) {
+          P.speed = v;
+          step(1 / 60);
+          if (i === 23) a0 = P.path.clone();
+        }
+        A.stick = null;
+        return (Math.acos(Math.min(1, a0.dot(P.path))) / 0.5) * (180 / Math.PI);
+      };
+      const c = A.stats.corner;
+      const turn = { slow: rate(c * 0.6), corner: rate(c), fast: rate(c * 1.5) };
+      reset(200, 0);
+      let warned = null;
+      let stallAt = null;
+      for (let i = 0; i < 1200 && stallAt === null; i++) {
+        step(1 / 60);
+        if (warned === null && P.speed < A.stats.stallSpeed * 1.35) warned = (i + 1) / 60;
+        if (P.stalled) stallAt = (i + 1) / 60;
+      }
+      P.throttle = 1;
+      A.aimOff(0, -0.5);
+      let recovered = null;
+      for (let i = 0; i < 600 && recovered === null; i++) {
+        step(1 / 60);
+        if (!P.stalled) recovered = (i + 1) / 60;
+      }
+      const climb = (throttle) => {
+        reset(255, throttle);
+        A.aimOff(0, Math.PI / 4);
+        step(10);
+        return P.speed;
+      };
+      const out = { level: drop(0), bank: drop(Math.PI / 3), turn, warned, stallAt, recovered, climbMil: climb(0.84), climbBurner: climb(1) };
+      reset(255, 0.7);
+      return out;
+    });
+    console.log(`  gravity ${JSON.stringify(g, (k, v) => f1(v))}`);
+    assert(g.bank > 50 && g.level < g.bank / 4, `stick released, a banked jet drops and a level one holds (${f1(g.bank)} vs ${f1(g.level)} m in 5 s)`);
+    assert(g.turn.corner > g.turn.slow * 1.5 && g.turn.corner > g.turn.fast * 1.15, `the best turn is at the corner speed (${JSON.stringify(g.turn, (k, v) => f1(v))} °/s)`);
+    assert(g.stallAt !== null && g.stallAt < 20 && g.warned !== null && g.warned < g.stallAt - 0.5, `left at idle the jet warns, then stalls (${g.warned}s, ${g.stallAt}s)`);
+    assert(g.recovered !== null && g.recovered < 4, `full throttle and the nose down recover (${g.recovered}s)`);
+    assert(g.climbMil < 255 * 0.9 && g.climbBurner > g.climbMil + 60, `climbing bleeds speed; the afterburner holds more (${f1(g.climbMil)} vs ${f1(g.climbBurner)} m/s)`);
+    // The low-speed warning on the HUD.
+    await C(page, () => {
+      const P = window.__contrail.player;
+      P.speed = window.__contrail.stats.stallSpeed * 1.25;
+      P.throttle = 0;
+    });
+    await sleep(150);
+    await shot('low-speed');
+    await level();
+    await C(page, () => {
+      const P = window.__contrail.player;
+      P.speed = 255;
+      P.throttle = 0.7;
+      P.stalled = false;
+      P.path.copy(P.fwd);
+    });
 
     // The damage outline: a hit lands on the section facing it, and repairs clear the sections
     // in proportion. Then fire a missile so a rail shows refilling.
@@ -395,6 +497,10 @@ run(
           const P = A.player;
           P.pos.set(0, 2000, 0);
           P.quat.set(0, 0, 0, 1);
+          P.fwd.set(0, 0, 1);
+          P.up.set(0, 1, 0);
+          P.path.copy(P.fwd);
+          P.stalled = false;
           P.speed = 255;
           P.throttle = 0.7;
           P.pitchRate = P.rollRate = P.yawRate = 0;
@@ -505,8 +611,8 @@ run(
       }
     }
 
-    // Enemies take turns: however many are up, only a few attack the player at once (two, or
-    // three in Act III); the rest circle out of the way. Aces are exempt, so use a sweep.
+    // Enemies take turns: however many are up, only a few attack the player at once (three, or
+    // four in Act III); the rest circle out of the way. Aces are exempt, so use a sweep.
     for (const act of [0, 2]) {
       const most = await C(page, (act) => {
         const A = window.__contrail;
@@ -528,9 +634,26 @@ run(
           A.seedDice(null);
         }
       }, act);
-      const cap = act >= 2 ? 3 : 2;
+      const cap = act >= 2 ? 4 : 3;
       assert(most.up > cap + 1 && most.most <= cap, `act ${act + 1}: at most ${cap} of ${most.up} fighters attack the player at once (${most.most})`);
     }
+    // Every enemy aircraft takes at least two missiles, however hard the missile hits.
+    const twoHits = await C(page, () => {
+      const A = window.__contrail;
+      A.run.act = 0;
+      A.seedDice(1);
+      A.fly('sweep', 1, null, 'flatlands', 77);
+      A.seedDice(null);
+      return ['kite', 'talon'].map((type) => {
+        const u = A.units.find((f) => f.kind === 'air' && f.team === 'red' && f.type === type && f.alive && !f.dying && f.hp === f.maxHp);
+        if (!u) return { type, missing: true };
+        A.missileHit(u, 400);
+        const one = u.alive && !u.dying;
+        A.missileHit(u, 400);
+        return { type, one, two: u.alive && !u.dying };
+      });
+    });
+    for (const h of twoHits) assert(h.one && !h.two, `a ${h.type} survives one missile and not two (${JSON.stringify(h)})`);
     await C(page, () => window.__contrail.press('Escape'));
     await page.getByRole('button', { name: 'Abort contract' }).click();
 
