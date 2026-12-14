@@ -1638,6 +1638,9 @@ WorkGames.registerGame('contrail', {
     let stats = null; // derived from the airframe and mods for this sortie
     let simTime = 0;
     let nextId = 1;
+    // The sim's dice. Effects and sound use Math.random; anything that changes how a fight goes
+    // uses this, so the debug hook can seed it and a test sortie plays out the same every time.
+    let rand = Math.random;
     const entityGroup = new THREE.Group();
     scene.add(entityGroup);
 
@@ -1699,7 +1702,7 @@ WorkGames.registerGame('contrail', {
         flares: opts.flares ?? t.flares ?? 0,
         isTarget: !!opts.isTarget,
         mesh,
-        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: team === 'red' ? FOE.firstShot + Math.random() * 6 : 3 + Math.random() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
+        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: team === 'red' ? FOE.firstShot + rand() * 6 : 3 + rand() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
         pitchRate: 0,
         rollRate: 0,
         trail: 0,
@@ -1716,7 +1719,7 @@ WorkGames.registerGame('contrail', {
       const t = GROUND[type];
       const mesh = groundMesh(type);
       const y = t.ship ? 0 : groundAt(x, z);
-      const heading = opts.heading ?? Math.random() * Math.PI * 2;
+      const heading = opts.heading ?? rand() * Math.PI * 2;
       mesh.position.set(x, y, z);
       mesh.rotation.y = heading;
       const u = {
@@ -1736,8 +1739,8 @@ WorkGames.registerGame('contrail', {
         ship: !!t.ship,
         shipSpeed: opts.speed || 0,
         mesh,
-        cd: 6 + Math.random() * 5,
-        aaCd: 1 + Math.random(),
+        cd: 6 + rand() * 5,
+        aaCd: 1 + rand(),
       };
       return addUnit(u);
     }
@@ -1764,8 +1767,8 @@ WorkGames.registerGame('contrail', {
         skill: opts.skill ?? 0.7,
         shielded: opts.shielded || null,
         mesh,
-        cd: 2 + Math.random() * 4,
-        aaCd: Math.random(),
+        cd: 2 + rand() * 4,
+        aaCd: rand(),
       };
       updatePart(u);
       return addUnit(u);
@@ -1791,6 +1794,7 @@ WorkGames.registerGame('contrail', {
       bombs = [];
       flares = [];
       player = null;
+      nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
       entityGroup.clear();
@@ -1869,7 +1873,7 @@ WorkGames.registerGame('contrail', {
           say(`${u.name} destroyed${pay ? `  +${fmt(pay)}` : ''}`, '#7cf0a8');
         } else {
           say(`${src.name} got the ${u.name}${pay ? `  +${fmt(pay)}` : ''}`, '#9ad7ff');
-          if (Math.random() < 0.5) radio(src.name, pick(Math.random, ['Splash one.', 'Got him!', 'Target down.', 'That one’s mine.']));
+          if (rand() < 0.5) radio(src.name, pick(Math.random, ['Splash one.', 'Got him!', 'Target down.', 'That one’s mine.']));
         }
       }
       if (u.team === 'blue' && u !== player) {
@@ -2147,7 +2151,7 @@ WorkGames.registerGame('contrail', {
     const onPlayer = (u) => units.filter((f) => f !== u && f.kind === 'air' && f.team === 'red' && f.alive && !f.dying && f.ai.target === player && f.ai.state !== 'route').length;
     function chooseTarget(u) {
       const foes = airEnemiesOf(u.team);
-      if (sortie.escortee && sortie.escortee.alive && u.team === 'red' && Math.random() < 0.55) return sortie.escortee;
+      if (sortie.escortee && sortie.escortee.alive && u.team === 'red' && rand() < 0.55) return sortie.escortee;
       // Only a few enemies press home an attack on the player at once (aces always may).
       const full = u.team === 'red' && u.type !== 'ace' && onPlayer(u) >= FOE.onPlayer + (run.act >= 2 ? 1 : 0);
       let best = null;
@@ -2195,18 +2199,18 @@ WorkGames.registerGame('contrail', {
       } else {
         if (!ai.target || !ai.target.alive || ai.target.dying || ai.retarget <= 0) {
           ai.target = chooseTarget(u);
-          ai.retarget = 4 + Math.random() * 4;
+          ai.retarget = 4 + rand() * 4;
           ai.lock = 0;
         }
         const threat = nearestMissileAt(u, 1300 + u.skill * 1200);
         if (threat && !threat.seen.has(u.id)) {
           threat.seen.add(u.id);
-          if (Math.random() < (red ? FOE.evade[0] + FOE.evade[1] * u.skill : 0.15 + u.skill * 0.75)) {
+          if (rand() < (red ? FOE.evade[0] + FOE.evade[1] * u.skill : 0.15 + u.skill * 0.75)) {
             ai.state = 'evade';
-            ai.t = 1.4 + Math.random() * 1.2;
+            ai.t = 1.4 + rand() * 1.2;
             const away = V().subVectors(u.pos, threat.pos).normalize();
-            ai.evade = V().crossVectors(away, UP).normalize().multiplyScalar(Math.random() < 0.5 ? 1 : -1).addScaledVector(UP, Math.random() < 0.5 ? 0.5 : -0.3).normalize();
-            if (u.flares > 0 && Math.random() < u.skill) dropFlares(u);
+            ai.evade = V().crossVectors(away, UP).normalize().multiplyScalar(rand() < 0.5 ? 1 : -1).addScaledVector(UP, rand() < 0.5 ? 0.5 : -0.3).normalize();
+            if (u.flares > 0 && rand() < u.skill) dropFlares(u);
           }
         }
         if (ai.state === 'evade') {
@@ -2226,7 +2230,7 @@ WorkGames.registerGame('contrail', {
           const off = Math.acos(clamp(u.fwd.dot(desired), -1, 1));
           if (dist < 320 && off > 1.4 && tg.kind === 'air') {
             ai.state = 'extend';
-            ai.t = 2 + Math.random() * 2;
+            ai.t = 2 + rand() * 2;
             ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
           }
           weaponsAI(u, tg, dist, off, dt);
@@ -2294,7 +2298,7 @@ WorkGames.registerGame('contrail', {
         u.ai.burst = (u.ai.burst || 0) + 1;
         if (u.ai.burst >= (red ? FOE.burst : 12)) {
           u.ai.burst = 0;
-          u.ai.gunCd = red ? 2 + Math.random() * 2.5 : 1.4 + Math.random() * 2.2;
+          u.ai.gunCd = red ? 2 + rand() * 2.5 : 1.4 + rand() * 2.2;
         }
         const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
         fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? 1.3 : 6);
@@ -2306,12 +2310,12 @@ WorkGames.registerGame('contrail', {
         if (u.ai.lock > (red ? FOE.lock : 1.1)) {
           launchMissile(u, tg, { speed: ENEMY_MISSILE.speed, turn: (red ? ENEMY_MISSILE.turn : ALLY_MISSILE_TURN) * (0.85 + u.skill * 0.25), dmg: red ? ENEMY_MISSILE.dmg : 90, life: ENEMY_MISSILE.life, kind: red ? 'enemy' : 'ally' });
           u.ai.lock = 0;
-          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? FOE.missileCd : 1 / wingBoost) + Math.random() * 3;
-          if (!red && Math.random() < 0.35) radio(u.name, 'Fox two!');
-          if (red && tg === player && Math.random() < FOE.breakOff) {
+          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? FOE.missileCd : 1 / wingBoost) + rand() * 3;
+          if (!red && rand() < 0.35) radio(u.name, 'Fox two!');
+          if (red && tg === player && rand() < FOE.breakOff) {
             // Shot taken: break away for a few seconds before coming round again.
             u.ai.state = 'extend';
-            u.ai.t = 2.5 + Math.random() * 2;
+            u.ai.t = 2.5 + rand() * 2;
             u.ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
           }
         }
@@ -2338,8 +2342,8 @@ WorkGames.registerGame('contrail', {
       if (!u.alive) {
         if (u.wreck > 0) {
           u.wreck -= dt;
-          if (Math.random() < dt * 8) smoke.add(u.pos.x + (Math.random() - 0.5) * u.radius, u.pos.y, u.pos.z + (Math.random() - 0.5) * u.radius, 0, 18, 0, 4, 14, 60, 0.12, 0.12, 0.12, 0.7, 0.1);
-          if (Math.random() < dt * 5) fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 8, 0, 0.5, 10, 20, 1, 0.5, 0.1, 0.8);
+          if (rand() < dt * 8) smoke.add(u.pos.x + (rand() - 0.5) * u.radius, u.pos.y, u.pos.z + (rand() - 0.5) * u.radius, 0, 18, 0, 4, 14, 60, 0.12, 0.12, 0.12, 0.7, 0.1);
+          if (rand() < dt * 5) fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 8, 0, 0.5, 10, 20, 1, 0.5, 0.1, 0.8);
         }
         if (u.sinking && u.mesh.position.y > -30) u.mesh.position.y -= dt * 2.5;
         return;
@@ -2348,7 +2352,7 @@ WorkGames.registerGame('contrail', {
         u.mesh.position.addScaledVector(u.fwd, u.shipSpeed * dt);
         u.pos.addScaledVector(u.fwd, u.shipSpeed * dt);
         u.vel.copy(u.fwd).multiplyScalar(u.shipSpeed);
-        if (Math.random() < dt * 6) smoke.add(u.mesh.position.x - u.fwd.x * 40, 1, u.mesh.position.z - u.fwd.z * 40, 0, 0, 0, 3, 10, 30, 0.9, 0.95, 1, 0.5, 0);
+        if (rand() < dt * 6) smoke.add(u.mesh.position.x - u.fwd.x * 40, 1, u.mesh.position.z - u.fwd.z * 40, 0, 0, 0, 3, 10, 30, 0.9, 0.95, 1, 0.5, 0);
       }
       const spin = u.mesh.userData.spin;
       if (spin && u.type === 'radar') spin.rotation.y += dt * 1.2;
@@ -2373,17 +2377,17 @@ WorkGames.registerGame('contrail', {
       if (samLike) {
         u.cd -= dt;
         if (u.cd <= 0 && dist < SAM_MISSILE.range && tg.pos.y > groundAt(tg.pos.x, tg.pos.z) + 60) {
-          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) * FOE.samCd + Math.random() * 3;
+          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) * FOE.samCd + rand() * 3;
           launchMissile(u, tg, { speed: SAM_MISSILE.speed, turn: SAM_MISSILE.turn, dmg: SAM_MISSILE.dmg, life: SAM_MISSILE.life, kind: 'sam', from: u.pos.clone().add(V(0, 10, 0)), dir: V(0, 1, 0) });
         }
       }
       if (aaLike) {
         u.aaCd -= dt;
         if (u.aaCd <= 0 && dist < 1900) {
-          u.aaCd = FOE.flakCd[0] + Math.random() * FOE.flakCd[1];
+          u.aaCd = FOE.flakCd[0] + rand() * FOE.flakCd[1];
           const flight = dist / 900;
           const err = (1.2 - u.skill) * 110 + 35;
-          const p = tg.pos.clone().addScaledVector(tg.vel, flight).add(V((Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2));
+          const p = tg.pos.clone().addScaledVector(tg.vel, flight).add(V((rand() - 0.5) * err * 2, (rand() - 0.5) * err * 2, (rand() - 0.5) * err * 2));
           sortie.flak.push({ p, t: flight * 0.35 });
         }
       }
@@ -2393,7 +2397,7 @@ WorkGames.registerGame('contrail', {
     function fireBullet(owner, from, dir, spread, dmg) {
       if (bullets.length > TRACERS - 2) return;
       const d = dir.clone();
-      if (spread) d.add(V((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2)).normalize();
+      if (spread) d.add(V((rand() - 0.5) * spread * 2, (rand() - 0.5) * spread * 2, (rand() - 0.5) * spread * 2)).normalize();
       const v = d.multiplyScalar(BULLET_SPEED).add(owner.vel);
       bullets.push({ x: from.x, y: from.y, z: from.z, vx: v.x, vy: v.y, vz: v.z, life: 1.4, owner, team: owner.team, dmg });
     }
@@ -2440,7 +2444,7 @@ WorkGames.registerGame('contrail', {
 
     function dropFlares(u) {
       for (let i = 0; i < 6; i++) {
-        const v = u.vel.clone().multiplyScalar(0.3).add(V((Math.random() - 0.5) * 120, -40 - Math.random() * 60, (Math.random() - 0.5) * 120));
+        const v = u.vel.clone().multiplyScalar(0.3).add(V((rand() - 0.5) * 120, -40 - rand() * 60, (rand() - 0.5) * 120));
         flares.push({ pos: u.pos.clone(), vel: v, life: 2.6, alive: true });
       }
       if (u.flares !== undefined && u !== player) u.flares -= 1;
@@ -2448,7 +2452,7 @@ WorkGames.registerGame('contrail', {
       const decoy = flares[flares.length - 1];
       for (const m of missiles) {
         if (m.target !== u || m.dead) continue;
-        if (m.pos.distanceTo(u.pos) < 3200 && Math.random() < (u === player ? 0.88 : 0.6)) m.target = decoy;
+        if (m.pos.distanceTo(u.pos) < 3200 && rand() < (u === player ? 0.88 : 0.6)) m.target = decoy;
       }
     }
 
@@ -2495,7 +2499,7 @@ WorkGames.registerGame('contrail', {
             const fuse = u.radius + (u === m.target ? m.fuse : 6);
             if (segDist(prev, m.pos, u.pos) < fuse) {
               // Aces usually jink out of missiles that come at them from the front.
-              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && Math.random() < 0.25 + 0.45 * u.skill) {
+              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && rand() < 0.25 + 0.45 * u.skill) {
                 m.dodgedBy = u;
                 m.target = null;
                 if (m.owner === player) say(`${u.name} dodged — get on their tail`, '#ffd166', 1.6);
@@ -2574,7 +2578,7 @@ WorkGames.registerGame('contrail', {
           if (segDist(segA, segB, u.pos) < u.radius + 3) {
             damage(u, b.dmg, b.owner, 'gun');
             hit = true;
-            if (Math.random() < 0.4) fire.add(b.x, b.y, b.z, 0, 0, 0, 0.12, 4, 8, 1, 0.8, 0.4, 1);
+            if (rand() < 0.4) fire.add(b.x, b.y, b.z, 0, 0, 0, 0.12, 4, 8, 1, 0.8, 0.4, 1);
             break;
           }
         }
@@ -2595,7 +2599,7 @@ WorkGames.registerGame('contrail', {
         b.mesh.quaternion.setFromUnitVectors(LOCAL_FWD, tmpV.copy(b.vel).normalize());
         if (b.rocket) {
           fire.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.05, 3, 2, 1, 0.7, 0.3, 1);
-          if (Math.random() < 0.5) smoke.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.9, 2, 8, 0.8, 0.8, 0.8, 0.4, 0);
+          if (rand() < 0.5) smoke.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.9, 2, 8, 0.8, 0.8, 0.8, 0.4, 0);
           for (const u of units) {
             if (!u.alive || u.dying || u.team === 'blue') continue;
             if (segDist(prev, b.pos, u.pos) < u.radius + 6) {
@@ -2626,7 +2630,7 @@ WorkGames.registerGame('contrail', {
         f.vel.y -= 30 * dt;
         f.pos.addScaledVector(f.vel, dt);
         fire.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 0.12, 9, 5, 1, 0.85, 0.5, 1);
-        if (Math.random() < 0.5) smoke.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 1.6, 3, 10, 0.9, 0.9, 0.9, 0.5, 0);
+        if (rand() < 0.5) smoke.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 1.6, 3, 10, 0.9, 0.9, 0.9, 0.5, 0);
         if (f.life <= 0) f.alive = false;
       }
       flares = flares.filter((f) => f.alive);
@@ -2754,7 +2758,7 @@ WorkGames.registerGame('contrail', {
           tmpV2.crossVectors(p.up, p.fwd).normalize();
           const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(tmpV2, p.gunSide * 1.2);
           fireBullet(p, from, aim, 0.004, stats.gunDmg);
-          if (Math.random() < 0.35) audio.play('gun');
+          if (rand() < 0.35) audio.play('gun');
         }
       } else p.gunT = Math.max(0, p.gunT);
       if (firePressed || (autopilot && isLocked && p.weapon === 'msl' && clearShot(p, p.target))) fireSelected();
@@ -2812,7 +2816,7 @@ WorkGames.registerGame('contrail', {
         for (let i = 0; i < n; i++) {
           const mesh = new THREE.Mesh(missileGeo, missileMat);
           entityGroup.add(mesh);
-          const dir = p.fwd.clone().add(V((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.02)).normalize();
+          const dir = p.fwd.clone().add(V((rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02)).normalize();
           bombs.push({ pos: p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5), vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
         }
         audio.play('missile');
@@ -3290,7 +3294,7 @@ WorkGames.registerGame('contrail', {
           }
           if (fall) {
             boss.sink += dt * 70;
-            if (Math.random() < dt * 6) explosion(V(mesh.position.x + (Math.random() - 0.5) * 140, mesh.position.y, mesh.position.z + (Math.random() - 0.5) * 140), 2.2);
+            if (rand() < dt * 6) explosion(V(mesh.position.x + (rand() - 0.5) * 140, mesh.position.y, mesh.position.z + (rand() - 0.5) * 140), 2.2);
             const under = groundAt(mesh.position.x, mesh.position.z);
             if (mesh.position.y < under + 5 && !boss.down) {
               boss.down = true;
@@ -3354,7 +3358,7 @@ WorkGames.registerGame('contrail', {
             boss.sink += dt;
             mesh.position.y = -boss.sink * 6;
             mesh.rotation.z = boss.sink * 0.05;
-            if (Math.random() < dt * 5) explosion(V().copy(mesh.position).addScaledVector(boss.dir, (Math.random() - 0.5) * 180).setY(10), 2);
+            if (rand() < dt * 5) explosion(V().copy(mesh.position).addScaledVector(boss.dir, (rand() - 0.5) * 180).setY(10), 2);
           } else if (sortie.time > nextWave) {
             nextWave = sortie.time + 45;
             if (units.filter((u) => u.alive && u.team === 'red' && u.kind === 'air').length < 5) spawnFlight(run.act > 0 ? 'talon' : 'kite', 2, edgePoint(r() * Math.PI * 2, 7000, 2000));
@@ -4744,6 +4748,10 @@ WorkGames.registerGame('contrail', {
           }
           launch(card);
           return card;
+        },
+        /** Seed the sim's dice (null: back to Math.random). Seed before fly() to repeat a sortie exactly. */
+        seedDice(seed) {
+          rand = seed === null ? Math.random : rng(seed);
         },
         /** Run the simulation for `seconds` without rendering, optionally on autopilot. */
         simulate(seconds, { auto = true, god = false } = {}) {
