@@ -152,7 +152,8 @@ run(
       return { dy: A.player.pos.y - y, fy: A.player.fwd.y };
     });
     assert(climb.dy > 150 && climb.fy > 0.2, `moving the mouse up climbs (${JSON.stringify(climb)})`);
-    // The assist puts the nose on aim points all round, rolling to pull rather than skidding.
+    // The assist puts the nose on aim points all round, rolling to pull rather than skidding
+    // (and the flight path follows: the nose holds just enough angle of attack against gravity).
     const conv = await C(page, () => {
       const A = window.__contrail;
       const P = A.player;
@@ -251,6 +252,69 @@ run(
     });
     assert(bleed.cruise < 0.85 && bleed.cruise > 0.6, `a hard turn at cruise bleeds speed (${bleed.cruise.toFixed(2)})`);
     assert(bleed.burner > 0.95, `afterburner holds speed in a hard turn (${bleed.burner.toFixed(2)})`);
+
+    // Lift and inertia: in a hard level turn the nose leads the flight path, and the path
+    // catches up once you let go. A faster jet needs less angle of attack for the same pull,
+    // a slow one stalls in it, and hands off, a slow jet sinks faster than a fast one.
+    const flight = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const deg = 180 / Math.PI;
+      const reset = (speed, throttle, bank = 0) => {
+        P.pos.set(0, 2500, 0);
+        P.quat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0).applyQuaternion(P.quat);
+        P.speed = speed;
+        P.throttle = throttle;
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+      };
+      const turn = (speed) => {
+        reset(speed, 1, Math.PI / 2);
+        A.stick = { pitch: 1 };
+        A.simulate(1, { auto: false, god: true });
+        const pulled = { aoa: P.aoa * deg, split: Math.acos(Math.min(1, P.fwd.dot(P.path))) * deg };
+        A.stick = { pitch: 0, roll: 0, yaw: 0 };
+        A.simulate(0.5, { auto: false, god: true });
+        A.stick = null;
+        return { ...pulled, after: P.aoa * deg };
+      };
+      const slow = turn(200);
+      const fast = turn(330);
+      // Slow and at idle, a full pull reaches the stall; letting go, it recovers. (Held, the
+      // old low-speed nose drop unloads the wing, so it mushes at the edge of the stall.)
+      reset(125, 0);
+      A.stick = { pitch: 1 };
+      let stalled = false;
+      for (let i = 0; i < 180 && !stalled; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        stalled = P.stalled;
+      }
+      A.stick = { pitch: 0, roll: 0, yaw: 0 };
+      let recovered = null;
+      for (let i = 0; i < 300 && recovered === null; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        if (!P.stalled) recovered = (i + 1) / 60;
+      }
+      const sink = (speed, throttle) => {
+        reset(speed, throttle);
+        A.stick = { pitch: 0, roll: 0, yaw: 0 };
+        const y0 = P.pos.y;
+        A.simulate(5, { auto: false, god: true });
+        A.stick = null;
+        return y0 - P.pos.y;
+      };
+      return { slow, fast, stalled, recovered, sinkSlow: sink(140, 0), sinkFast: sink(260, 0.7) };
+    });
+    const f1 = (x) => (typeof x === 'number' ? +x.toFixed(1) : x);
+    console.log(`  flight ${JSON.stringify(flight, (k, v) => f1(v))}`);
+    assert(flight.slow.aoa > 6 && flight.slow.split > 5, `in a hard turn the nose leads the flight path (${JSON.stringify(flight.slow)})`);
+    assert(flight.slow.after < flight.slow.aoa * 0.4, `the path catches up after letting go (${f1(flight.slow.aoa)}° → ${f1(flight.slow.after)}°)`);
+    assert(flight.fast.aoa < flight.slow.aoa * 0.75, `more speed, more lift: less angle of attack for the same pull (${f1(flight.fast.aoa)}° vs ${f1(flight.slow.aoa)}°)`);
+    assert(flight.stalled, 'a slow full pull reaches the stall');
+    assert(flight.recovered !== null && flight.recovered < 4, `letting go recovers from the stall (${flight.recovered}s)`);
+    assert(flight.sinkSlow > flight.sinkFast * 1.3 && flight.sinkFast > 0, `a slow jet sinks faster than a fast one hands off (${f1(flight.sinkSlow)} vs ${f1(flight.sinkFast)} m in 5 s)`);
+    await level();
 
     // The damage outline: a hit lands on the section facing it, and repairs clear the sections
     // in proportion. Then fire a missile so a rail shows refilling.

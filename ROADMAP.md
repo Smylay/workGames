@@ -50,7 +50,7 @@ To do:
 - [ ] Trees and villages are scenery only; flying through a forest at 10 m does not hurt.
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
 
-### Playtest feedback, round 2 (one PR per phase, stacked in this order)
+### Playtest feedback, round 2 (one PR per phase, stacked in this order: #76, #77, then phases 3-5)
 
 - [x] **Phase 1: water and afterburner.**
   - [x] The shoreline flicker: the sea plane and land fought over the same pixels where they met. The sea now fades out over the last few metres of depth (from a depth map of the terrain), and the near plane is 3 m, not 1 m, for three times the depth precision.
@@ -64,7 +64,7 @@ To do:
   - [x] Five biomes laid over any terrain shape (a palette, tree kind and colours, forest density, snow line and water colour): temperate (the theatre's own look), tropical, desert, autumn and arctic, weighted by theatre (arctic only in the Stormwall; canyons lean desert). The card names it: "Desert river canyons". Steep slopes now show rock through the snow.
 - [x] **Phase 3: damage and missile HUD.** Bottom right, an outline of the jet from above in five sections (nose, wings, body, tail). Each hit lands on the section facing it, and a section turns amber then red as it takes its share; it flashes when hit. The sections always add up to the hull's damage, so repairs clear them in proportion. The two missile rails sit under the wings, and each missile fills from the tail up as it reloads, green when ready. An original layout, not a copy of another game's. The sections are display only: a red wing doesn't fly any differently.
 - [x] **Phase 4: airframe models.** Each airframe is modelled on a real-world type: Wren a light single-engine fighter (F-16 family), Anvil a heavy twin-engine striker with bombs under the wings (F-15E), Gale a long box-bodied interceptor with huge side intakes (MiG-31), Shrike a wide-engined dogfighter with nacelle-mounted fins and wingtip rails (Su-27 family), and Nightjar a stealth fighter with a diamond wing, fins canted out, flat nozzles and a gold canopy (F-22). Enemies borrow them: Kites fly the light shape, Talons the heavy one, aces the dogfighter. Only the shapes changed; hit sizes are unchanged.
-- [ ] **Phase 5: flight model.** Inertia (the flight path lags behind the nose, so the jet slides through hard turns) and basic lift (lift grows with speed and angle of attack; a slow jet sinks and stalls).
+- [x] **Phase 5: flight model.** The jet now flies along a flight path that lags its nose. Lift swings the path towards the nose in proportion to angle of attack and to speed squared, gravity bends it down, and past 17° of attack the wing stalls: it gives half its lift and the nose falls towards the path until you ease off. At 200 m/s a full pull holds about 11° of attack, and at 330 m/s about 8°; the path catches up within half a second of letting go. Hands off, a slow jet sinks faster than a fast one. A flight path marker shows where the jet is going, and STALL flashes. The mouse assist steers the nose with just enough angle of attack to hold the path against gravity, so it still settles a reversal in under 3 s. Steering the path directly overshot by 12°. The old low-speed nose drop stays, so a held slow pull mushes at the edge of the stall rather than staying deep in it. Arcade-scaled: lift is about 10× a real jet's, so turn rates stay where they were. Enemies still fly the old model.
 
 ## Swarmbreak
 

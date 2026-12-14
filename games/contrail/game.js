@@ -1775,6 +1775,7 @@ WorkGames.registerGame('contrail', {
         name: opts.name || t.name,
         pos: pos.clone(),
         fwd: dir.clone().normalize(),
+        path: dir.clone().normalize(), // the flight path (only the player's differs from fwd)
         up: UP.clone(),
         quat: new THREE.Quaternion(),
         vel: V(),
@@ -2084,6 +2085,40 @@ WorkGames.registerGame('contrail', {
     const CRUISE_THROTTLE = 0.7;
     const TURN_DRAG = 0.233;
 
+    // Lift and inertia (the player's jet). It flies along its flight path, u.path, not its nose.
+    // Lift swings the path towards the nose in proportion to the angle of attack and to speed
+    // squared, so a fast jet follows the nose closely and a slow one mushes and sinks. Past
+    // STALL_AOA lift falls away and the nose drops towards the path. Gravity bends the path down.
+    // Scaled for an arcade game: at 250 m/s a full pull holds about 14 degrees of attack.
+    const LIFT = 0.024; // m/s² of lift per (m/s)² of speed per radian of attack
+    const STALL_AOA = 0.3;
+    const GRAVITY = 9.81;
+    const liftCurve = (a) => {
+      const m = Math.abs(a);
+      return Math.sign(a) * (m <= STALL_AOA ? m : Math.max(0.12, STALL_AOA - (m - STALL_AOA) * 0.8));
+    };
+    const pathRight = V();
+    const pathAcc = V();
+    function flyPath(u, dt) {
+      const d = u.path;
+      // Anything that sets the nose directly (a new sortie, a test) puts the path on it.
+      if (!u.lastFwd || u.lastFwd.dot(u.fwd) < 0.99) d.copy(u.fwd);
+      const right = pathRight.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
+      const along = d.dot(u.fwd);
+      u.aoa = Math.atan2(-d.dot(u.up), along); // positive with the nose above the path
+      u.slip = Math.atan2(-d.dot(right), along);
+      // Once stalled, it stays stalled until the pull eases well below the stall angle.
+      u.stalled = Math.abs(u.aoa) > (u.stalled ? STALL_AOA * 0.7 : STALL_AOA);
+      const q = LIFT * u.speed * u.speed;
+      // A stalled wing gives about half its lift until it recovers.
+      const cl = u.stalled ? Math.sign(u.aoa) * Math.max(0.12, Math.min(Math.abs(u.aoa), STALL_AOA) * 0.55) : liftCurve(u.aoa);
+      const acc = pathAcc.set(0, -GRAVITY, 0).addScaledVector(u.up, q * cl).addScaledVector(right, 0.5 * q * clamp(u.slip, -STALL_AOA, STALL_AOA));
+      acc.addScaledVector(d, -acc.dot(d)); // only the part across the path turns it
+      d.addScaledVector(acc, dt / Math.max(u.speed, 1)).normalize();
+      if (u.stalled) nudgeNose(u, d, Math.max(0, Math.abs(u.aoa) - STALL_AOA * 0.7) * 4 + 0.3, dt); // the nose falls towards the path
+      u.lastFwd = (u.lastFwd || V()).copy(u.fwd);
+    }
+
     /** Swing the nose towards a direction without changing the roll (used on the player). */
     function nudgeNose(u, dir, rate, dt) {
       const ang = Math.acos(clamp(u.fwd.dot(dir), -1, 1));
@@ -2101,7 +2136,12 @@ WorkGames.registerGame('contrail', {
      * rather than rolling inverted. Rates go through the same flight model as the keys.
      */
     function flightAssist(u, man) {
-      const v = tmpV.copy(aim.dir).applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
+      // The nose goes on the aim, raised by the angle of attack that holds the flight path up
+      // against gravity, so the path ends on the aim too. (Steering the path itself overshoots:
+      // it keeps turning while the angle of attack unwinds.)
+      const sag = (GRAVITY * Math.sqrt(Math.max(0, 1 - aim.dir.y * aim.dir.y))) / (LIFT * Math.max(u.speed, 100) ** 2);
+      const v = tmpV.copy(UP).addScaledVector(aim.dir, -aim.dir.y).normalize().multiplyScalar(sag).add(aim.dir).normalize();
+      v.applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
       const right = -v.x;
       const off = Math.acos(clamp(v.z, -1, 1));
       const rightWing = tmpV2.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
@@ -2157,7 +2197,8 @@ WorkGames.registerGame('contrail', {
       }
       u.boosting = u.throttle > AB_ZONE && !brake;
       u.braking = brake;
-      const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.6, 1.1);
+      // Pitch authority fades with speed, but less than lift does, so a slow jet can pull into a stall.
+      const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.75, 1.1);
       if (!autopilot && !byHand) {
         const a = flightAssist(u, man);
         pitch = a.pitch;
@@ -2184,6 +2225,7 @@ WorkGames.registerGame('contrail', {
       if (byHand || autopilot) aimAtNose();
       // Ceiling: push the nose down.
       if (u.pos.y > CEILING && u.fwd.y > 0) nudgeNose(u, tmpV.set(u.fwd.x, 0, u.fwd.z).normalize(), 0.8, dt);
+      flyPath(u, dt);
       // Speed follows the throttle; diving speeds you up, climbing slows you down.
       const idle = 140 * st.speed;
       const mil = 280 * st.speed;
@@ -2193,13 +2235,14 @@ WorkGames.registerGame('contrail', {
       // Turning bleeds speed. A full pull at cruise throttle loses about a quarter in four
       // seconds; afterburner about holds it.
       u.speed -= TURN_DRAG * (Math.abs(u.pitchRate) + 0.5 * Math.abs(u.yawRate)) * u.speed * dt;
-      u.speed -= u.fwd.y * 85 * dt;
+      u.speed -= u.path.y * 85 * dt;
+      if (u.stalled) u.speed -= 30 * dt; // a stalled wing is mostly drag
       u.speed = clamp(u.speed, 115, 560);
       if (u.speed < 130) {
         // Too slow: the nose drops.
         nudgeNose(u, tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize(), 0.6, dt);
       }
-      u.vel.copy(u.fwd).multiplyScalar(u.speed);
+      u.vel.copy(u.path).multiplyScalar(u.speed);
       u.pos.addScaledVector(u.vel, dt);
       u.g = Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5;
       // Field repair mod.
@@ -3807,6 +3850,24 @@ WorkGames.registerGame('contrail', {
         }
       }
 
+      // Flight path marker: where the jet is actually going (it lags the nose in hard turns).
+      if (p.alive) {
+        const fp = toScreen(tmpV.copy(p.pos).addScaledVector(p.path, 1500), w, hh);
+        if (fp) {
+          hg.strokeStyle = p.stalled ? HUD_RED : HUD_GREEN;
+          hg.lineWidth = 1.5;
+          hg.beginPath();
+          hg.arc(fp.x, fp.y, 5, 0, Math.PI * 2);
+          hg.moveTo(fp.x - 13, fp.y);
+          hg.lineTo(fp.x - 5, fp.y);
+          hg.moveTo(fp.x + 5, fp.y);
+          hg.lineTo(fp.x + 13, fp.y);
+          hg.moveTo(fp.x, fp.y - 5);
+          hg.lineTo(fp.x, fp.y - 10);
+          hg.stroke();
+        }
+        if (p.stalled) hudText('STALL', w / 2, hh / 2 + 70, Math.floor(simTime * 4) % 2 ? HUD_RED : '#ffffff', 16, 'center', 800);
+      }
       // Aim point: the mouse puts it where you want to go, and the nose marker follows it.
       if (p.alive) {
         const at = toScreen(tmpV.copy(p.pos).addScaledVector(aim.dir, 1500), w, hh);
