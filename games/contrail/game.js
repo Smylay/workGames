@@ -2155,9 +2155,13 @@ WorkGames.registerGame('contrail', {
       // Pitch on the aim point's height above the nose, but only once rolled towards it.
       const align = Math.max(0, Math.cos(big));
       const pitchRate = 3.2 * Math.atan2(v.y, v.z) * lerp(1, align * align, w);
+      // An angle-of-attack limiter, like a fly-by-wire jet's: the assist eases the pull as it
+      // nears the stall. (Flown by hand, nothing stops you stalling.)
+      const room = clamp((STALL_AOA * 0.95 - (u.aoa || 0)) / (STALL_AOA * 0.2), 0, 1);
+      const pull = clamp(pitchRate / (1.35 * man), -0.6, 1);
       return {
         roll: clamp(rollRate / (2.6 * (0.6 + 0.4 * stats.turn)), -1, 1),
-        pitch: clamp(pitchRate / (1.35 * man), -0.6, 1),
+        pitch: pull > 0 ? pull * room : pull,
         yaw: clamp((3 * side * (1 - w)) / 0.55, -1, 1),
       };
     }
