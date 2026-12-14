@@ -82,7 +82,7 @@ WorkGames.registerGame('contrail', {
       { id: 'reload', name: 'Twin feeders', text: 'Missiles reload 30% faster.', rarity: 1, max: 2 },
       { id: 'plating', name: 'Armour plating', text: '+20 maximum hull, and repairs 20 now.', rarity: 1, max: 4 },
       { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals 35% more damage.', rarity: 1, max: 3 },
-      { id: 'burner', name: 'Afterburner tune', text: 'Boost lasts 50% longer and recovers faster.', rarity: 1, max: 2 },
+      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +6% and it pulls harder.', rarity: 1, max: 2 },
       { id: 'flarepod', name: 'Flare pod', text: '+1 flare charge.', rarity: 1, max: 3 },
       { id: 'stock', name: 'Special stock', text: '+50% special weapon ammo.', rarity: 1, max: 2 },
       { id: 'salvage', name: 'Salvage rights', text: '+15% credits from contracts and kills.', rarity: 2, max: 3 },
@@ -92,9 +92,9 @@ WorkGames.registerGame('contrail', {
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
-      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
-      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
+      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
+      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
+      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
       sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
@@ -171,7 +171,8 @@ WorkGames.registerGame('contrail', {
     const disposables = [];
     const keep = (x) => (disposables.push(x), x);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(70, 1, 1, 26000);
+    // A 3 m near plane (not 1 m) triples depth precision, which the shoreline needs.
+    const camera = new THREE.PerspectiveCamera(70, 1, 3, 26000);
     const hemi = new THREE.HemisphereLight(0xdfefff, 0x445533, 0.9);
     const sun = new THREE.DirectionalLight(0xffffff, 0.9);
     scene.add(hemi, sun);
@@ -244,10 +245,48 @@ WorkGames.registerGame('contrail', {
         g.stroke();
       }
     });
-    waveTex.repeat.set(260, 260);
-    const seaMat = keep(new THREE.MeshPhongMaterial({ color: 0x1f5f8b, map: waveTex, specular: 0x557799, shininess: 60 }));
-    const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(60000, 60000)), seaMat);
+    // One wave tile is 250 m, so moving the sea in 2000 m steps under the camera never
+    // shifts the pattern (a tile that didn't divide the step made the waves jump).
+    const SEA_SIZE = 60000;
+    const SEA_STEP = 2000;
+    waveTex.repeat.set(SEA_SIZE / 250, SEA_SIZE / 250);
+    // Shallows: a texture of water depth over the terrain grid. The sea turns a lighter
+    // colour over shallow water and fades out entirely at the shoreline, so the sea plane and
+    // the land never fight over the same pixels where they meet.
+    const seaUniforms = {
+      depthMap: { value: null },
+      depthUv: { value: new THREE.Vector3(1, 1, 1) },
+      shallow: { value: new THREE.Color(0x46b4b4) },
+    };
+    const SHALLOW_RANGE = [-10, 70]; // metres of depth the map holds (negative is dry land)
+    function setDepthMap(data, n, half) {
+      if (seaUniforms.depthMap.value) seaUniforms.depthMap.value.dispose();
+      const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+      tex.magFilter = tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      seaUniforms.depthMap.value = tex;
+      seaUniforms.depthUv.value.set(half, (n - 1) / (2 * half), n);
+    }
+    setDepthMap(new Uint8Array([255, 0, 0, 255]), 1, 1); // all deep until the terrain exists
+    const seaMat = keep(new THREE.MeshPhongMaterial({ color: 0x1f5f8b, map: waveTex, specular: 0x557799, shininess: 60, transparent: true }));
+    seaMat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, seaUniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 depthUv;\nvarying vec2 vDepthUv;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 seaWorld = modelMatrix * vec4(transformed, 1.0);\nvDepthUv = ((seaWorld.xz + depthUv.x) * depthUv.y + 0.5) / depthUv.z;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D depthMap;\nuniform vec3 shallow;\nvarying vec2 vDepthUv;')
+        .replace(
+          '#include <map_fragment>',
+          `float waterDepth = texture2D(depthMap, vDepthUv).r * ${SHALLOW_RANGE[1] - SHALLOW_RANGE[0]}.0 - ${-SHALLOW_RANGE[0]}.0;
+          diffuseColor.rgb = mix(shallow, diffuseColor.rgb, smoothstep(1.0, 38.0, waterDepth));
+          diffuseColor.a *= smoothstep(0.0, 4.0, waterDepth);
+          #include <map_fragment>`,
+        );
+    };
+    const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE)), seaMat);
     sea.rotation.x = -Math.PI / 2;
+    sea.renderOrder = -1; // the first of the see-through things, so smoke and clouds draw over it
     scene.add(sea);
 
     // ---------------------------------------------------------------- clouds
@@ -638,6 +677,10 @@ WorkGames.registerGame('contrail', {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
+      const depth = new Uint8Array(N * N * 4);
+      const span = SHALLOW_RANGE[1] - SHALLOW_RANGE[0];
+      for (let k = 0; k < N * N; k++) depth[k * 4] = Math.round(clamp((-heights[k] - SHALLOW_RANGE[0]) / span, 0, 1) * 255);
+      setDepthMap(depth, N, T_HALF);
       terrain = new THREE.Mesh(geo, terrainMat);
       scene.add(terrain);
     }
@@ -696,6 +739,7 @@ WorkGames.registerGame('contrail', {
       hemi.intensity = th.hemi * 0.62;
       sun.intensity = 0.75;
       seaMat.color.set(th.sea);
+      seaUniforms.shallow.value.set(th.shallow);
     }
 
     // ================================================================ models
@@ -1821,7 +1865,7 @@ WorkGames.registerGame('contrail', {
     let autopilot = false; // debug/test: the player flies itself
     let debugStick = null; // debug/test: { pitch, roll, yaw } in -1..1 instead of the keyboard
     // Throttle: it stays where you leave it. W opens it, S closes it, and S held at idle
-    // airbrakes. Above AB_ZONE is afterburner, which burns the boost gauge.
+    // airbrakes. Above AB_ZONE is afterburner: the top speed, for as long as you like.
     const AB_ZONE = 0.85;
     const CRUISE_THROTTLE = 0.7;
     const TURN_DRAG = 0.233;
@@ -1897,8 +1941,7 @@ WorkGames.registerGame('contrail', {
         pitch = roll = yaw = 0;
         u.pitchRate = u.rollRate = u.yawRate = 0; // no turn drag or vapour from stale stick input
       }
-      const burner = u.throttle > AB_ZONE;
-      u.boosting = burner && !brake && u.boost > 0;
+      u.boosting = u.throttle > AB_ZONE && !brake;
       u.braking = brake;
       const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.6, 1.1);
       if (!autopilot && !byHand) {
@@ -1930,17 +1973,14 @@ WorkGames.registerGame('contrail', {
       // Speed follows the throttle; diving speeds you up, climbing slows you down.
       const idle = 140 * st.speed;
       const mil = 280 * st.speed;
-      const target = u.boosting ? 390 * st.speed : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
-      const accel = u.speed < target ? (u.boosting ? 140 : 60) : brake ? 160 : 55;
+      const target = u.boosting ? 390 * st.speed * st.burner : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
+      const accel = u.speed < target ? (u.boosting ? 140 * st.burner : 60) : brake ? 160 : 55;
       u.speed += clamp(target - u.speed, -accel * dt, accel * dt);
       // Turning bleeds speed. A full pull at cruise throttle loses about a quarter in four
       // seconds; afterburner about holds it.
       u.speed -= TURN_DRAG * (Math.abs(u.pitchRate) + 0.5 * Math.abs(u.yawRate)) * u.speed * dt;
       u.speed -= u.fwd.y * 85 * dt;
       u.speed = clamp(u.speed, 115, 560);
-      // The gauge only refills with the throttle out of the afterburner zone.
-      if (u.boosting) u.boost = Math.max(0, u.boost - dt / st.boostDur);
-      else if (!burner) u.boost = Math.min(1, u.boost + dt * st.boostRegen);
       if (u.speed < 130) {
         // Too slow: the nose drops.
         nudgeNose(u, tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize(), 0.6, dt);
@@ -2513,8 +2553,7 @@ WorkGames.registerGame('contrail', {
         reach: 1 + 0.2 * modLevel('reach'),
         reload: Math.pow(0.7, modLevel('reload')),
         gunDmg: GUN_DMG * (1 + 0.35 * modLevel('cannon')),
-        boostDur: 6 * (1 + 0.5 * modLevel('burner')),
-        boostRegen: 0.11 * (1 + 0.5 * modLevel('burner')),
+        burner: 1 + 0.06 * modLevel('burner'),
         flares: 2 + modLevel('flarepod'),
         credits: 1 + 0.15 * modLevel('salvage'),
         jam: modLevel('jammer') ? 1.5 : 1,
@@ -2749,7 +2788,7 @@ WorkGames.registerGame('contrail', {
           else if (!u.apExtend && flat < 1300) u.apExtend = true;
           if (u.apExtend) dir.set(-dir.x / flat, clamp((1000 - u.pos.y + tg.pos.y) / 1500, -0.3, 0.4), -dir.z / flat);
         }
-        boost = d > 3000 && u.boost > 0.3;
+        boost = d > 3000;
       } else if (sortie.escortee && sortie.escortee.alive) {
         dir.subVectors(sortie.escortee.pos, u.pos).add(V(0, 300, 0));
       } else dir.set(-u.pos.x, 1600 - u.pos.y, -u.pos.z);
@@ -2900,7 +2939,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { boost: 1, missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -3525,8 +3564,8 @@ WorkGames.registerGame('contrail', {
       hg.moveTo(tx - 2, ty + th * (1 - AB_ZONE) + 0.5);
       hg.lineTo(tx + 7, ty + th * (1 - AB_ZONE) + 0.5);
       hg.stroke();
-      const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : p.throttle > AB_ZONE ? 'AB EMPTY' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
-      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking || (p.throttle > AB_ZONE && !p.boosting) ? HUD_AMBER : HUD_GREEN, 9, 'right');
+      const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
+      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_GREEN, 9, 'right');
       hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
       hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
 
@@ -3625,8 +3664,6 @@ WorkGames.registerGame('contrail', {
       by += 20;
       const hpFrac = p.hp / stats.maxHp;
       bar(bx, by, small ? 130 : 170, 8, hpFrac, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, `HULL ${Math.ceil(p.hp)}`);
-      by += 24;
-      bar(bx, by, small ? 130 : 170, 6, p.boost, '#7cc8ff', 'BOOST');
 
       if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
         hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
@@ -3911,8 +3948,8 @@ WorkGames.registerGame('contrail', {
         pool.upload();
       }
       sky.position.copy(camera.position);
-      sea.position.x = Math.round(camera.position.x / 2000) * 2000;
-      sea.position.z = Math.round(camera.position.z / 2000) * 2000;
+      sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
+      sea.position.z = Math.round(camera.position.z / SEA_STEP) * SEA_STEP;
       renderer.render(scene, camera);
       drawHud();
       if (state === 'flying') {

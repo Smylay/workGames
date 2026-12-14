@@ -227,7 +227,6 @@ run(
         P.pos.y = 2500;
         P.speed = 255;
         P.throttle = throttle;
-        P.boost = 1;
         P.pitchRate = P.rollRate = P.yawRate = 0;
         A.stick = { pitch: 1 };
         A.simulate(4, { auto: false, god: true });
@@ -238,6 +237,27 @@ run(
     });
     assert(bleed.cruise < 0.85 && bleed.cruise > 0.6, `a hard turn at cruise bleeds speed (${bleed.cruise.toFixed(2)})`);
     assert(bleed.burner > 0.95, `afterburner holds speed in a hard turn (${bleed.burner.toFixed(2)})`);
+
+    // The afterburner is just the top speed: no fuel gauge, no time limit. A minute at full
+    // throttle (flown in 5 s legs from the middle of the map) and it's still lit at top speed.
+    const longBurn = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      P.throttle = 1;
+      let lit = true;
+      for (let i = 0; i < 12; i++) {
+        P.pos.set(0, 2500, 0);
+        P.quat.set(0, 0, 0, 1);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0);
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        A.aimOff(0, 0);
+        A.simulate(5, { auto: false, god: true });
+        lit = lit && P.boosting;
+      }
+      return { lit, speed: P.speed, top: 390 * A.stats.speed, hasGauge: 'boost' in P };
+    });
+    assert(longBurn.lit && longBurn.speed > longBurn.top * 0.97 && !longBurn.hasGauge, `the afterburner lasts a minute at top speed (${JSON.stringify(longBurn)})`);
 
     // A missile from the side: a hard 1.8 s break at 500 m beats it, but only because missiles
     // turn worse against a hard-turning player (the same break with that switched off is hit).

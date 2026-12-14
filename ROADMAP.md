@@ -50,6 +50,22 @@ To do:
 - [ ] Trees and villages are scenery only; flying through a forest at 10 m does not hurt.
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
 
+### Playtest feedback, round 2 (one PR per phase, stacked in this order)
+
+- [x] **Phase 1: water and afterburner.**
+  - [x] The shoreline flicker: the sea plane and land fought over the same pixels where they met. The sea now fades out over the last few metres of depth (from a depth map of the terrain), and the near plane is 3 m, not 1 m, for three times the depth precision.
+  - [x] The sea's juddering: it re-centres under the camera in 2 km steps, and its 231 m wave tile didn't divide that, so the waves jumped 154 m at every step. The tile is now 250 m.
+  - [x] Lighter water over the shallows, fading into the deep-sea colour by about 40 m of depth. Each theatre has its own shallow colour.
+  - [x] The afterburner is now just the top speed: no gauge, no time limit, no recharge. The Afterburner tune part now gives +6% top speed per level instead of a longer burn.
+- [ ] **Phase 2: terrain and biomes.**
+  - [ ] Canyons three times deeper.
+  - [ ] Water basins ringed by hills or mountains, with a river out to the sea.
+  - [ ] Big ships only on water that is connected to the open sea.
+  - [ ] More biomes at little cost in code: a palette, tree type and snow line laid over the existing terrain shapes.
+- [ ] **Phase 3: damage and missile HUD.** An airframe outline that shows damage by section, and missile pylons that visibly refill after each shot (both rails). An original layout, not a copy of another game's.
+- [ ] **Phase 4: airframe models.** Each airframe modelled on a real-world type: Shrike a twin-tail heavy fighter (Su-27 family), Gale a big twin-engine interceptor (MiG-31), Nightjar a faceted stealth fighter (F-22). Wren and Anvil get their own shapes too.
+- [ ] **Phase 5: flight model.** Inertia (the flight path lags behind the nose, so the jet slides through hard turns) and basic lift (lift grows with speed and angle of attack; a slow jet sinks and stalls).
+
 ## Swarmbreak
 
 Done:
