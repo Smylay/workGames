@@ -68,7 +68,11 @@ run(
     assert(after.credits < before && after.mods === 1, `bought a part (${before} → ${after.credits})`);
 
     // Brief and launch a contract.
-    assert((await C(page, () => window.__contrail.run.board[0].type)) === 'sweep', 'the seeded board starts with an air-superiority contract');
+    const card0 = await C(page, () => {
+      const c = window.__contrail.run.board[0];
+      return { type: c.type, threat: c.threat, mod: c.mod, seed: c.seed, terrain: `${c.terrain.biome || 'temperate'}:${c.terrain.type}${c.terrain.mix ? '>' + c.terrain.mix : ''}` };
+    });
+    assert(card0.type === 'sweep', `the seeded board starts with an air-superiority contract (${JSON.stringify(card0)})`);
     await page.locator('.ct-card').first().click();
     const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
@@ -359,8 +363,23 @@ run(
     assert((await breakVs(0)) === true, 'without the hard-turn rule, the break is hit');
     assert((await breakVs(null)) === false, 'with it, the same break makes the missile miss');
 
-    // Fly it out on autopilot, then take the reward and land back at base.
-    const result = await C(page, () => window.__contrail.simulate(240, { auto: true, god: true }));
+    // Fly it out on autopilot, then take the reward and land back at base. The contract starts
+    // again first: the checks above ran partly in real time, so the world they leave varies.
+    const result = await C(
+      page,
+      (c) => {
+        const A = window.__contrail;
+        A.seedDice(1); // the fight's dice, seeded: the same fight every time
+        try {
+          A.fly(c.type, c.threat, c.mod, c.terrain, c.seed);
+          return A.simulate(240, { auto: true, god: true });
+        } finally {
+          A.seedDice(null);
+        }
+      },
+      card0,
+    );
+    console.log(`  first contract (${card0.terrain}): ${result.status} in ${Math.round(result.time)}s, ${result.kills} kills`);
     assert(result.status === 'won', `contract won on autopilot (${JSON.stringify(result)})`);
     await page.waitForSelector('.kit-overlay:not([hidden])');
     await sleep(300);
@@ -392,10 +411,15 @@ run(
           if (!A.run) A.newRun('wren');
           A.run.act = type === 'bastion' ? 1 : type === 'wraith' ? 2 : 0;
           A.run.hp = 100;
-          A.fly(type, threat);
-          const start = { units: A.units.length, targets: A.units.filter((u) => u.isTarget).length };
-          const r = A.simulate(300, { auto: true, god: true });
-          return { ...r, ...start, objective: A.sortie.objective().join(' | ') };
+          A.seedDice(1);
+          try {
+            A.fly(type, threat);
+            const start = { units: A.units.length, targets: A.units.filter((u) => u.isTarget).length };
+            const r = A.simulate(300, { auto: true, god: true });
+            return { ...r, ...start, objective: A.sortie.objective().join(' | ') };
+          } finally {
+            A.seedDice(null);
+          }
         },
         { type, threat },
       );
@@ -423,16 +447,21 @@ run(
         const A = window.__contrail;
         if (!A.run) A.newRun('wren');
         A.run.act = act;
-        A.fly('sweep', 3, 'reinforced');
-        let most = 0;
-        let up = 0;
-        for (let i = 0; i < 240 && A.sortie.status === 'active'; i++) {
-          A.simulate(0.25, { auto: true, god: true });
-          const red = A.units.filter((u) => u.kind === 'air' && u.team === 'red' && u.alive && !u.dying);
-          up = Math.max(up, red.length);
-          most = Math.max(most, red.filter((u) => u.ai.target === A.player).length);
+        A.seedDice(1);
+        try {
+          A.fly('sweep', 3, 'reinforced');
+          let most = 0;
+          let up = 0;
+          for (let i = 0; i < 240 && A.sortie.status === 'active'; i++) {
+            A.simulate(0.25, { auto: true, god: true });
+            const red = A.units.filter((u) => u.kind === 'air' && u.team === 'red' && u.alive && !u.dying);
+            up = Math.max(up, red.length);
+            most = Math.max(most, red.filter((u) => u.ai.target === A.player).length);
+          }
+          return { most, up };
+        } finally {
+          A.seedDice(null);
         }
-        return { most, up };
       }, act);
       const cap = act >= 2 ? 3 : 2;
       assert(most.up > cap + 1 && most.most <= cap, `act ${act + 1}: at most ${cap} of ${most.up} fighters attack the player at once (${most.most})`);
