@@ -2021,7 +2021,10 @@ WorkGames.registerGame('contrail', {
         if (turnV.lengthSq() < 1e-6) turnV.set(1, 0, 0);
         turnV.normalize();
         if (turnV.dot(desired) < 0) turnV.negate();
-        turnV.y += 0.3;
+        // Climb through it, unless the target is well below or we're near the ceiling: a plane
+        // above its target used to climb in circles for ever, since a target below and behind
+        // kept calling for another reversal. (avoidGround has already lifted desired if low.)
+        turnV.y += desired.y < -0.3 || u.pos.y > CEILING - 600 ? -0.3 : 0.3;
         desired = turnV.normalize();
       }
       const dot = clamp(f.dot(desired), -1, 1);
