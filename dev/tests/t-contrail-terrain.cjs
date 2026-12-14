@@ -1,4 +1,4 @@
-// Contrail terrain: the six archetypes and their blends, matched to contracts (naval work gets
+// Contrail terrain: the six archetypes, their blends and biomes, matched to contracts (naval work gets
 // more water), collisions on the drawn triangles, forests, roads and villages, and contracts
 // that still play out on the autopilot over mountains, canyons and coasts.
 const { run, sleep } = require('./harness.cjs');
@@ -126,14 +126,75 @@ run(
     assert(naval > 2 * Math.max(matched.water.strike, matched.water.bounty), `naval contracts get far more water than strikes or dogfights (${JSON.stringify(matched.water)})`);
     await abort();
 
+    // Canyons about a kilometre deep; basins ringed by hills with a river out to the sea; ships
+    // only on water joined to the open sea; biomes by theatre.
+    const shape = await C(page, () => {
+      const A = window.__contrail;
+      A.run.act = 0;
+      const out = { canyon: [], basin: [], flat: [] };
+      const pct = (list, q) => list.sort((a, b) => a - b)[Math.floor(list.length * q)];
+      for (const seed of [101, 202, 303]) {
+        A.fly('sweep', 2, null, 'canyon', seed);
+        const hs = [];
+        for (let z = -8000; z <= 8000; z += 400) for (let x = -8000; x <= 8000; x += 400) hs.push(A.heightAt(x, z));
+        out.canyon.push({ plateau: Math.round(pct(hs, 0.5)), floor: Math.round(Math.min(...hs)) });
+        A.fly('shipping', 2, null, 'basin', seed);
+        const ring = [];
+        let deep = 0;
+        let joined = 0;
+        for (let z = -9000; z <= 9000; z += 300) {
+          for (let x = -9000; x <= 9000; x += 300) {
+            const h = A.heightAt(x, z);
+            if (h > 0) ring.push(h);
+            if (h < -25 && Math.hypot(x, z) < 5000) {
+              deep += 1;
+              if (A.openWaterAt(x, z)) joined += 1;
+            }
+          }
+        }
+        const lane = A.findSeaLane(seed);
+        out.basin.push({ hills: Math.round(pct(ring, 0.75)), deep, joined, laneBad: lane.bad });
+        A.fly('sweep', 2, null, 'flatlands', seed);
+        out.flat.push(A.findSeaLane(seed).bad);
+      }
+      const biomes = [0, 1, 2].map((act) => {
+        const seen = {};
+        for (let s = 0; s < 200; s++) {
+          const b = A.pickTerrain('sweep', s * 104729 + 7, act).biome;
+          seen[b] = (seen[b] || 0) + 1;
+        }
+        return seen;
+      });
+      A.run.act = 2;
+      A.fly('sweep', 2, null, 'arctic:mountains>coast', 404);
+      const arctic = A.terrainInfo().name;
+      return { ...out, biomes, arctic };
+    });
+    console.log(`  canyons ${JSON.stringify(shape.canyon)} · basins ${JSON.stringify(shape.basin)} · flatland lanes ${shape.flat} · biomes ${JSON.stringify(shape.biomes)}`);
+    for (const c of shape.canyon) assert(c.plateau > 650 && c.floor < 0, `canyons cut about a kilometre down to the river (${JSON.stringify(c)})`);
+    for (const b of shape.basin) {
+      assert(b.hills > 250, `the basin is ringed by hills (${JSON.stringify(b)})`);
+      assert(b.deep > 50 && b.joined === b.deep, `the basin's lake is joined to the sea by its river (${JSON.stringify(b)})`);
+      assert(b.laneBad <= 3, `a convoy lane fits on the basin lake (${JSON.stringify(b)})`);
+    }
+    assert(shape.flat.every((bad) => bad > 3), `no convoy lane on flatland lakes (${shape.flat})`);
+    assert(!shape.biomes[0].arctic && !shape.biomes[1].arctic && shape.biomes[2].arctic > 40, `arctic only in the Stormwall (${JSON.stringify(shape.biomes)})`);
+    assert(shape.biomes[0].tropical > 40 && shape.biomes[1].desert > 40, `tropical and desert lead their theatres (${JSON.stringify(shape.biomes)})`);
+    assert(shape.biomes.every((b) => Object.keys(b).length >= 3), `each theatre has at least three biomes (${JSON.stringify(shape.biomes)})`);
+    assert(shape.arctic === 'Arctic mountains into coastal cliffs', `the biome names the terrain (${shape.arctic})`);
+    await shot('arctic');
+    await abort();
+    await C(page, () => (window.__contrail.run.act = 0));
+
     // Contracts over hard ground still play out: ships on open water, ground targets on land,
     // couriers and bombers routed over the peaks, and a win on the autopilot.
     const cases = [
       ['shipping', 'basin>mountains'],
+      ['shipping', 'basin'],
       ['shipping', 'coast'],
       ['bastion', 'islands>coast'],
       ['strike', 'mountains'],
-      ['strike', 'canyon>flatlands'],
+      ['strike', 'desert:canyon>flatlands'],
       ['escort', 'mountains'],
       ['intercept', 'coast>mountains'],
       ['bounty', 'canyon'],
@@ -148,32 +209,37 @@ run(
           if (!A.run) A.newRun('wren');
           A.run.act = type === 'bastion' ? 1 : 0;
           A.run.hp = 100;
-          A.fly(type, 2, null, terrain, 4242);
-          const info = A.terrainInfo();
-          const ships = A.units.filter((u) => u.ship).map((u) => A.heightAt(u.pos.x, u.pos.z));
-          const sites = A.units.filter((u) => u.kind === 'ground' && !u.ship).map((u) => A.heightAt(u.pos.x, u.pos.z));
-          const startClear = A.player.pos.y - A.ground(A.player.pos.x, A.player.pos.z);
-          let lowest = Infinity;
-          const r = A.simulate(0.5, { auto: true, god: true });
-          let res = r;
-          for (let i = 0; i < 600 && A.state === 'flying' && A.sortie.status === 'active'; i++) {
-            res = A.simulate(0.5, { auto: true, god: true });
-            const e = A.sortie.escortee;
-            if (e && e.alive) lowest = Math.min(lowest, e.pos.y - A.ground(e.pos.x, e.pos.z));
+          A.seedDice(1); // the fight's dice, seeded: the same fight every time
+          try {
+            A.fly(type, 2, null, terrain, 4242);
+            const info = A.terrainInfo();
+            const ships = A.units.filter((u) => u.ship).map((u) => (A.openWaterAt(u.pos.x, u.pos.z) ? A.heightAt(u.pos.x, u.pos.z) : 999));
+            const sites = A.units.filter((u) => u.kind === 'ground' && !u.ship).map((u) => A.heightAt(u.pos.x, u.pos.z));
+            const startClear = A.player.pos.y - A.ground(A.player.pos.x, A.player.pos.z);
+            let lowest = Infinity;
+            const r = A.simulate(0.5, { auto: true, god: true });
+            let res = r;
+            for (let i = 0; i < 600 && A.state === 'flying' && A.sortie.status === 'active'; i++) {
+              res = A.simulate(0.5, { auto: true, god: true });
+              const e = A.sortie.escortee;
+              if (e && e.alive) lowest = Math.min(lowest, e.pos.y - A.ground(e.pos.x, e.pos.z));
+            }
+            return { ...res, status: A.sortie.status, info: info.name, ships, sites, startClear, lowest };
+          } finally {
+            A.seedDice(null);
           }
-          return { ...res, status: A.sortie.status, info: info.name, ships, sites, startClear, lowest };
         },
         { type, terrain },
       );
       console.log(`  ${type} over ${out.info}: ${out.status} in ${Math.round(out.time)}s`);
-      assert(out.ships.every((h) => h < -10), `${type} over ${terrain}: ships start on open water (${out.ships.map(Math.round)})`);
+      assert(out.ships.every((h) => h < -10), `${type} over ${terrain}: ships start on open water joined to the sea (${out.ships.map(Math.round)})`);
       assert(out.sites.every((h) => h > 5), `${type} over ${terrain}: ground sites are on land (${out.sites.map(Math.round)})`);
       assert(out.startClear > 400, `${type} over ${terrain}: the player starts well clear of the ground (${Math.round(out.startClear)} m)`);
       if (type === 'escort') assert(out.lowest > 200, `the courier stays clear of the mountains (lowest ${Math.round(out.lowest)} m)`);
       assert(out.status === 'won', `${type} over ${terrain} won on autopilot (${JSON.stringify(out)})`);
       if (A_SHOTS.has(type)) {
         await sleep(300);
-        await shot(`${type}-${terrain.replace('>', '-')}`);
+        await shot(`${type}-${terrain.replace('>', '-').replace(':', '-')}`);
       }
       if (await C(page, () => window.__contrail.state === 'flying')) await abort();
       else await page.waitForSelector('.kit-overlay:not([hidden])');

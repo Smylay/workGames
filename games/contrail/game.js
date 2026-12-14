@@ -82,7 +82,7 @@ WorkGames.registerGame('contrail', {
       { id: 'reload', name: 'Twin feeders', text: 'Missiles reload 30% faster.', rarity: 1, max: 2 },
       { id: 'plating', name: 'Armour plating', text: '+20 maximum hull, and repairs 20 now.', rarity: 1, max: 4 },
       { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals 35% more damage.', rarity: 1, max: 3 },
-      { id: 'burner', name: 'Afterburner tune', text: 'Boost lasts 50% longer and recovers faster.', rarity: 1, max: 2 },
+      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +6% and it pulls harder.', rarity: 1, max: 2 },
       { id: 'flarepod', name: 'Flare pod', text: '+1 flare charge.', rarity: 1, max: 3 },
       { id: 'stock', name: 'Special stock', text: '+50% special weapon ammo.', rarity: 1, max: 2 },
       { id: 'salvage', name: 'Salvage rights', text: '+15% credits from contracts and kills.', rarity: 2, max: 3 },
@@ -92,9 +92,9 @@ WorkGames.registerGame('contrail', {
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
-      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
-      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
+      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
+      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
+      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
       sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
@@ -171,7 +171,8 @@ WorkGames.registerGame('contrail', {
     const disposables = [];
     const keep = (x) => (disposables.push(x), x);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(70, 1, 1, 26000);
+    // A 3 m near plane (not 1 m) triples depth precision, which the shoreline needs.
+    const camera = new THREE.PerspectiveCamera(70, 1, 3, 26000);
     const hemi = new THREE.HemisphereLight(0xdfefff, 0x445533, 0.9);
     const sun = new THREE.DirectionalLight(0xffffff, 0.9);
     scene.add(hemi, sun);
@@ -244,10 +245,48 @@ WorkGames.registerGame('contrail', {
         g.stroke();
       }
     });
-    waveTex.repeat.set(260, 260);
-    const seaMat = keep(new THREE.MeshPhongMaterial({ color: 0x1f5f8b, map: waveTex, specular: 0x557799, shininess: 60 }));
-    const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(60000, 60000)), seaMat);
+    // One wave tile is 250 m, so moving the sea in 2000 m steps under the camera never
+    // shifts the pattern (a tile that didn't divide the step made the waves jump).
+    const SEA_SIZE = 60000;
+    const SEA_STEP = 2000;
+    waveTex.repeat.set(SEA_SIZE / 250, SEA_SIZE / 250);
+    // Shallows: a texture of water depth over the terrain grid. The sea turns a lighter
+    // colour over shallow water and fades out entirely at the shoreline, so the sea plane and
+    // the land never fight over the same pixels where they meet.
+    const seaUniforms = {
+      depthMap: { value: null },
+      depthUv: { value: new THREE.Vector3(1, 1, 1) },
+      shallow: { value: new THREE.Color(0x46b4b4) },
+    };
+    const SHALLOW_RANGE = [-10, 70]; // metres of depth the map holds (negative is dry land)
+    function setDepthMap(data, n, half) {
+      if (seaUniforms.depthMap.value) seaUniforms.depthMap.value.dispose();
+      const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+      tex.magFilter = tex.minFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      seaUniforms.depthMap.value = tex;
+      seaUniforms.depthUv.value.set(half, (n - 1) / (2 * half), n);
+    }
+    setDepthMap(new Uint8Array([255, 0, 0, 255]), 1, 1); // all deep until the terrain exists
+    const seaMat = keep(new THREE.MeshPhongMaterial({ color: 0x1f5f8b, map: waveTex, specular: 0x557799, shininess: 60, transparent: true }));
+    seaMat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, seaUniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 depthUv;\nvarying vec2 vDepthUv;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 seaWorld = modelMatrix * vec4(transformed, 1.0);\nvDepthUv = ((seaWorld.xz + depthUv.x) * depthUv.y + 0.5) / depthUv.z;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D depthMap;\nuniform vec3 shallow;\nvarying vec2 vDepthUv;')
+        .replace(
+          '#include <map_fragment>',
+          `float waterDepth = texture2D(depthMap, vDepthUv).r * ${SHALLOW_RANGE[1] - SHALLOW_RANGE[0]}.0 - ${-SHALLOW_RANGE[0]}.0;
+          diffuseColor.rgb = mix(shallow, diffuseColor.rgb, smoothstep(1.0, 38.0, waterDepth));
+          diffuseColor.a *= smoothstep(0.0, 4.0, waterDepth);
+          #include <map_fragment>`,
+        );
+    };
+    const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE)), seaMat);
     sea.rotation.x = -Math.PI / 2;
+    sea.renderOrder = -1; // the first of the see-through things, so smoke and clouds draw over it
     scene.add(sea);
 
     // ---------------------------------------------------------------- clouds
@@ -292,6 +331,7 @@ WorkGames.registerGame('contrail', {
     let terrain = null;
     let terrainSpec = null; // { type, mix } of the terrain on show
     let forestAt = null; // forest cover (0..1) for the terrain on show
+    let openWater = null; // per grid point: 1 where ships can reach from the open sea
     const SEA_FLOOR = -70;
     const smooth01 = (t) => t * t * (3 - 2 * t);
     const sstep = (a, b, x) => smooth01(clamp((x - a) / (b - a), 0, 1));
@@ -363,29 +403,47 @@ WorkGames.registerGame('contrail', {
       },
       basin: {
         name: 'Water basin',
-        water: 0.5,
-        snow: 520,
+        water: 0.4,
+        snow: 950,
         make(c) {
           const r = c.r;
           const wob = c.noise(21);
-          const hills = c.noise(22);
+          const ridge = c.noise(22);
           const fine = c.noise(23);
+          const meander = c.noise(24);
           const cx = (r() * 2 - 1) * 1200;
           const cz = (r() * 2 - 1) * 1200;
           const R = 6200 + r() * 1300;
-          const rim = 220 + r() * 320;
+          const rim = 480 + r() * 420; // hills rising to low mountains all round
           const isles = [];
           for (let i = 2 + Math.floor(r() * 3); i > 0; i--) {
             const a = r() * Math.PI * 2;
             const d = R * (0.2 + r() * 0.45);
             isles.push({ x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, rad: 280 + r() * 420, peak: 50 + r() * 170 });
           }
+          // A river cuts through the hills from the lake to the open sea, deep enough for ships.
+          // It runs away from any blended-in terrain (c.out), give or take 35 degrees.
+          const ra = Math.atan2(c.dir.x * c.out, c.dir.z * c.out) + (r() * 2 - 1) * 0.6;
+          const o = { x: Math.sin(ra), z: Math.cos(ra) };
+          const half = 200 + r() * 70;
           return (x, z) => {
             const d = Math.hypot(x - cx, z - cz) / R + (wob(x / 3200, z / 3200) - 0.47) * 0.5;
-            let h = d < 1 ? lerp(-6, SEA_FLOOR, sstep(1, 0.88, d)) : 3 + sstep(1, 1.55, d) * rim * (0.45 + 0.9 * hills(x / 1700, z / 1700)) + (fine(x / 450, z / 450) - 0.47) * 24;
+            let h;
             if (d < 1) {
+              h = lerp(-6, SEA_FLOOR, sstep(1, 0.88, d));
               const noise = fine(x / 1400, z / 1400);
               for (const is of isles) h = Math.max(h, islandBump(is, x, z, noise));
+            } else {
+              const rd = sstep(0.4, 1, 1 - Math.abs((2 * ridge(x / 2600, z / 2600)) / 0.94 - 1));
+              h = 3 + sstep(1, 1.35, d) * rim * (0.3 + 0.7 * rd) + (fine(x / 450, z / 450) - 0.47) * 30;
+            }
+            const px = x - cx;
+            const pz = z - cz;
+            const t = px * o.x + pz * o.z;
+            if (t > R * 0.6) {
+              const cl = (meander(t / 2500, 3.7) - 0.47) * 1800 * sstep(R * 0.6, R * 1.1, t);
+              const dist = Math.abs(-px * o.z + pz * o.x - cl);
+              if (dist < half + 500) h = Math.min(h, lerp(-30, Math.max(h, -30), sstep(half, half + 500, dist)));
             }
             return h;
           };
@@ -451,7 +509,7 @@ WorkGames.registerGame('contrail', {
       canyon: {
         name: 'River canyons',
         water: 0.06,
-        snow: 600,
+        snow: 1700,
         bands: true,
         make(c) {
           const r = c.r;
@@ -459,8 +517,9 @@ WorkGames.registerGame('contrail', {
           const jag = c.noise(52);
           const mesa = c.noise(53);
           const wid = c.noise(54);
-          const plateau = 240 + r() * 140;
-          const wall = 230 + r() * 120;
+          // Walls about a kilometre deep (three times the first version), and wider to suit.
+          const plateau = 750 + r() * 400;
+          const wall = 650 + r() * 300;
           // Two meandering rivers cross the map and meet; their canyons cut into a plateau.
           const a0 = r() * Math.PI;
           const rivers = [0, 1].map((i) => {
@@ -468,8 +527,8 @@ WorkGames.registerGame('contrail', {
             return { dx: Math.sin(a), dz: Math.cos(a), off: (r() * 2 - 1) * (i ? 4000 : 1500), a1: 900 + r() * 700, l1: 2600 + r() * 1400, p1: r() * 6.3, a2: 250 + r() * 300, l2: 800 + r() * 500, p2: r() * 6.3 };
           });
           return (x, z) => {
-            const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 140 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 80;
-            const j = (jag(x / 380, z / 380) - 0.47) * 170;
+            const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 300 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 220;
+            const j = (jag(x / 380, z / 380) - 0.47) * 250;
             let h = rim;
             for (const rv of rivers) {
               const t = x * rv.dx + z * rv.dz;
@@ -523,7 +582,35 @@ WorkGames.registerGame('contrail', {
       flatlands: ['mountains', 'canyon', 'coast'],
     };
     const NAVAL = new Set(['shipping', 'bastion']); // need a long stretch of open water
-    function pickTerrain(type, seed) {
+    // Biomes: a palette, trees, snow line and water colour laid over any terrain shape.
+    // Temperate is the theatre's own look. snow scales the terrain's snow line; forest is
+    // the noise band that turns into woodland (higher means less of it).
+    const BIOMES = {
+      temperate: { name: '' },
+      tropical: { name: 'Tropical', land: ['#eadcab', '#4d9a3c', '#357a30', '#6c785a', '#e8ecef'], tree: 0x2f7a32, trees: 'crowns', forest: [0.46, 0.52], snow: 1.3, shallow: 0x38cbbd },
+      desert: { name: 'Desert', land: ['#e8d4a2', '#d2b27a', '#bb945e', '#a47c5c', '#f2e8d4'], tree: 0x707040, trees: 'crowns', forest: [0.66, 0.7], snow: 1.8, shallow: 0x4cc6b2 },
+      autumn: { name: 'Autumn', land: ['#d2c290', '#8e8a4c', '#6e6438', '#7a7068', '#e6eaee'], tree: 0x985a30, floor: 0x5f5a32, treeCols: [0x985a30, 0xa8863e, 0x7a4028, 0x55653a], forest: [0.52, 0.58] },
+      arctic: { name: 'Arctic', land: ['#c4ced3', '#8c9b92', '#74837b', '#72767d', '#f3f6f9'], tree: 0x22382c, trees: 'cones', forest: [0.55, 0.6], snow: 0.55, sea: 0x1b3346, shallow: 0x3f7f8c },
+    };
+    // Which biomes each theatre (act) gets, by weight. Canyons lean towards desert.
+    const BIOMES_FOR = [
+      { temperate: 3, tropical: 3, autumn: 1, desert: 1 },
+      { desert: 3, temperate: 2, autumn: 2 },
+      { arctic: 3, temperate: 2, autumn: 1 },
+    ];
+    const biomeOf = (spec) => BIOMES[(spec && spec.biome) || 'temperate'] || BIOMES.temperate;
+    function weighted(r, table) {
+      const list = Object.entries(table);
+      let x = r() * list.reduce((a, [, w]) => a + w, 0);
+      for (const [id, w] of list) if ((x -= w) < 0) return id;
+      return list[list.length - 1][0];
+    }
+    function pickBiome(r, act, type) {
+      const table = { ...BIOMES_FOR[clamp(act, 0, 2)] };
+      if (type === 'canyon') table.desert = (table.desert || 0) + 3;
+      return weighted(r, table);
+    }
+    function pickTerrain(type, seed, act = 0) {
       const r = rng((seed ^ 0x5bd1e995) >>> 0);
       const table = Object.entries(TERRAIN_FOR[type] || { islands: 1 });
       let x = r() * table.reduce((a, [, w]) => a + w, 0);
@@ -534,9 +621,13 @@ WorkGames.registerGame('contrail', {
       }
       let mix = null;
       if (r() < 0.45) mix = pick(r, TERRAIN_MIX[primary]);
-      return { type: primary, mix };
+      return { type: primary, mix, biome: pickBiome(r, act, primary) };
     }
-    const terrainName = (spec) => (spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name);
+    function terrainName(spec) {
+      const shape = spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name;
+      const b = biomeOf(spec).name;
+      return b ? `${b} ${shape.toLowerCase()}` : shape;
+    }
 
     /** The height function for a terrain spec, before pads and the map edge. */
     function terrainField(seed, spec, pads) {
@@ -551,7 +642,8 @@ WorkGames.registerGame('contrail', {
       if (spec.type !== 'coast') coastAt = mixAt + 2200 + shared() * 1200;
       else if (pads.length) coastAt = pads[0].x * dir.x + pads[0].z * dir.z + 400;
       else coastAt = (shared() * 2 - 1) * 1500;
-      const ctx = (k) => ({ r: rng(seed + k), noise: (j) => valueNoise(seed + j + k), dir, coastAt });
+      // out: -1 for the main terrain (a blend lies along +dir), +1 for the blended-in one.
+      const ctx = (k) => ({ r: rng(seed + k), noise: (j) => valueNoise(seed + j + k), dir, coastAt, out: k ? 1 : -1 });
       const A = TERRAINS[spec.type].make(ctx(0));
       if (!spec.mix) return A;
       const B = TERRAINS[spec.mix].make(ctx(101));
@@ -594,17 +686,19 @@ WorkGames.registerGame('contrail', {
         }
       }
       const forest = valueNoise(seed + 404);
-      const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow));
-      const treeLine = Math.min(snow - 140, 640);
+      const biome = biomeOf(spec);
+      const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow)) * (biome.snow || 1);
+      const treeLine = Math.max(120, Math.min(snow - 140, snow > 1200 ? 1300 : 640));
+      const [f0, f1] = biome.forest || [0.52, 0.58];
       // Forest cover: patches of woodland on gentle, low ground. Trees use the same test.
-      forestAt = (x, z, y, steep) => (y > 6 && y < treeLine && steep < 0.6 ? sstep(0.52, 0.58, forest(x / 1700, z / 1700)) : 0);
+      forestAt = (x, z, y, steep) => (y > 6 && y < treeLine && steep < 0.6 ? sstep(f0, f1, forest(x / 1700, z / 1700)) : 0);
       const geo = new THREE.PlaneGeometry(T_HALF * 2, T_HALF * 2, T_SEGS, T_SEGS);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
-      const pal = theatre.land.map((c) => new THREE.Color(c));
-      const seaCol = new THREE.Color(theatre.sea);
-      const treeCol = new THREE.Color(theatre.tree).multiplyScalar(0.9);
+      const pal = (biome.land || theatre.land).map((c) => new THREE.Color(c));
+      const seaCol = new THREE.Color(biome.sea || theatre.sea);
+      const treeCol = new THREE.Color(biome.floor || biome.tree || theatre.tree).multiplyScalar(0.9); // forest floor
       const bandCol = new THREE.Color(0xa0583a);
       const bands = TERRAINS[spec.type].bands || (spec.mix && TERRAINS[spec.mix].bands);
       const tmp = new THREE.Color();
@@ -626,7 +720,7 @@ WorkGames.registerGame('contrail', {
         if (y > 0) {
           // Cliffs and canyon walls are bare rock, banded in canyon country.
           const rock = sstep(0.45, 0.9, steep);
-          if (rock > 0 && y < snow) tmp.lerp(pal[3], rock * 0.85);
+          if (rock > 0) tmp.lerp(pal[3], rock * (y < snow ? 0.85 : 0.55)); // cliffs show through the snow
           if (bands && rock > 0) tmp.lerp(bandCol, rock * 0.45 * (0.5 + 0.5 * Math.sin(y / 22)));
           const f = forestAt(x, z, y, steep);
           if (f > 0) tmp.lerp(treeCol, f * 0.6);
@@ -638,6 +732,33 @@ WorkGames.registerGame('contrail', {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
+      const depth = new Uint8Array(N * N * 4);
+      const span = SHALLOW_RANGE[1] - SHALLOW_RANGE[0];
+      for (let k = 0; k < N * N; k++) depth[k * 4] = Math.round(clamp((-heights[k] - SHALLOW_RANGE[0]) / span, 0, 1) * 255);
+      setDepthMap(depth, N, T_HALF);
+      // Open water: deeper than 8 m and joined to the sea beyond the map edge (a flood fill
+      // from the edge). Ships only sail on it, so a lake needs a river out to the sea.
+      openWater = new Uint8Array(N * N);
+      const stack = [];
+      const visit = (i, j) => {
+        if (i < 0 || j < 0 || i > T_SEGS || j > T_SEGS) return;
+        const k = j * N + i;
+        if (openWater[k] || heights[k] > -8) return;
+        openWater[k] = 1;
+        stack.push(k);
+      };
+      for (let k = 0; k <= T_SEGS; k++) {
+        visit(k, 0);
+        visit(k, T_SEGS);
+        visit(0, k);
+        visit(T_SEGS, k);
+      }
+      while (stack.length) {
+        const k = stack.pop();
+        const i = k % N;
+        const j = (k - i) / N;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj) visit(i + di, j + dj);
+      }
       terrain = new THREE.Mesh(geo, terrainMat);
       scene.add(terrain);
     }
@@ -670,6 +791,15 @@ WorkGames.registerGame('contrail', {
       const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
       return heights[j * N + i];
     };
+    /** Whether a point is on open water that joins the sea (see buildTerrain). */
+    const openWaterAt = (x, z) => {
+      if (!openWater) return false;
+      const N = T_SEGS + 1;
+      const cell = (T_HALF * 2) / T_SEGS;
+      const i = clamp(Math.round((x + T_HALF) / cell), 0, T_SEGS);
+      const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
+      return openWater[j * N + i] === 1;
+    };
     /** Share of the operation area under water. */
     function waterShare() {
       let wet = 0;
@@ -683,7 +813,7 @@ WorkGames.registerGame('contrail', {
       return wet / all;
     }
 
-    function applyTheatre(th, storm) {
+    function applyTheatre(th, storm, biome = BIOMES.temperate) {
       skyUniforms.top.value.set(th.sky[0]);
       skyUniforms.horizon.value.set(th.sky[1]);
       skyUniforms.sunDir.value.set(...th.sunDir).normalize();
@@ -695,7 +825,8 @@ WorkGames.registerGame('contrail', {
       sun.position.set(...th.sunDir).multiplyScalar(1000);
       hemi.intensity = th.hemi * 0.62;
       sun.intensity = 0.75;
-      seaMat.color.set(th.sea);
+      seaMat.color.set(biome.sea || th.sea);
+      seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
 
     // ================================================================ models
@@ -738,7 +869,124 @@ WorkGames.registerGame('contrail', {
     glowTex.wrapS = glowTex.wrapT = THREE.ClampToEdgeWrapping;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
-    function fighterMesh(color, accent, style = 0) {
+    const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
+    const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
+    /** A nose cone along +z. sides 4 gives a flat diamond section with chines (squash y). */
+    function noseCone(r, len, sides = 8, squash = 1) {
+      const c = new THREE.ConeGeometry(r, len, sides);
+      c.rotateX(Math.PI / 2);
+      c.scale(1, squash, 1);
+      return c;
+    }
+    /** A canopy bubble: a stretched half-sphere. */
+    function bubble(w, hgt, len) {
+      const s = new THREE.SphereGeometry(1, 10, 6);
+      s.scale(w, hgt, len);
+      return s;
+    }
+    /** A fin in the plane x = 0: points are [height, z]. */
+    function finPlate(points, t = 0.25) {
+      const f = plate(points, t);
+      f.rotateZ(Math.PI / 2);
+      return f;
+    }
+    // Airframe shapes, each after a real-world type (from above: x right... z towards the nose).
+    // Every part is a cached geometry; colours come from the airframe.
+    const SHAPES = {
+      // A light single-engine fighter (the F-16 family): cropped delta, one fin, chin intake.
+      wren(add, body, trim) {
+        add(G('w-fus', () => cyl(0.85, 1.0, 10)), body, 0, 0, 0.4);
+        add(G('w-nose', () => noseCone(0.85, 4.2)), body, 0, 0, 7.5);
+        add(G('w-canopy', () => bubble(0.6, 0.62, 2.0)), glass, 0, 0.78, 4.2);
+        add(G('w-intake', () => box(1.3, 0.9, 2.4)), body, 0, -0.95, 2.4);
+        add(G('w-mouth', () => box(1.1, 0.7, 0.1)), dark, 0, -0.95, 3.62);
+        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.0], [-1.1, 1.0], [-0.7, 4.6], [0.7, 4.6], [1.1, 1.0], [5.4, -3.0], [5.4, -3.9]], 0.3)), body, 0, -0.15, -0.2);
+        add(G('w-stab', () => plate([[-3.4, -6.7], [-3.4, -6.0], [-0.7, -4.3], [0.7, -4.3], [3.4, -6.0], [3.4, -6.7]], 0.22)), body, 0, -0.1, 0);
+        add(G('w-fin', () => finPlate([[0, -6.9], [0, -3.1], [0.01, -3.1], [3.5, -6.2], [3.5, -7.1]])), trim, 0, 0.75, 0);
+        add(G('w-nozzle', () => cyl(0.72, 0.6, 1.3)), dark, 0, 0, -5.2);
+        return -6.2;
+      },
+      // A heavy twin-engine striker (the F-15E family): broad wing, two upright fins, box intakes, bombs.
+      anvil(add, body, trim) {
+        add(G('a-fus', () => cyl(0.95, 1.1, 7)), body, 0, 0.1, 4.2);
+        add(G('a-nose', () => noseCone(0.95, 4.2)), body, 0, 0.1, 9.8);
+        add(G('a-canopy', () => bubble(0.64, 0.6, 2.7)), glass, 0, 1.0, 5.0);
+        add(G('a-center', () => box(3.0, 1.4, 10.4)), body, 0, -0.1, -2.0);
+        for (const sx of [-1, 1]) {
+          add(G('a-intake', () => box(1.1, 1.6, 2.6)), body, sx * 1.75, -0.05, 3.6);
+          add(G('a-mouth', () => box(0.9, 1.3, 0.1)), dark, sx * 1.75, -0.05, 4.92);
+          add(G('a-bomb', () => cyl(0.32, 0.32, 3.2, 6)), dark, sx * 3.4, -0.65, -1.0);
+          add(G('a-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 0.78, -0.1, -7.8);
+        }
+        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.6], [-1.5, 1.6], [1.5, 1.6], [6.8, -3.6], [6.8, -4.8]], 0.35)), body, 0, 0.05, -0.4);
+        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.0], [-1.5, -6.2], [1.5, -6.2], [4.5, -8.0], [4.5, -8.9]], 0.25)), body, 0, -0.1, 0);
+        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.8], [0.01, -4.8], [3.3, -7.3], [3.3, -8.3]])), trim, sx * 1.35, 0.6, 0);
+        return -8.9;
+      },
+      // A big, fast interceptor (the MiG-31): a long box body, huge side intakes, high wing,
+      // a tandem canopy, fins canted slightly out.
+      gale(add, body, trim) {
+        add(G('g-center', () => box(3.0, 1.7, 12.6)), body, 0, 0, -1.2);
+        add(G('g-fus', () => cyl(0.95, 1.2, 4.2)), body, 0, 0.15, 7.0);
+        add(G('g-nose', () => noseCone(0.95, 4.6)), body, 0, 0.15, 11.4);
+        add(G('g-canopy', () => bubble(0.6, 0.55, 3.3)), glass, 0, 1.05, 6.0);
+        for (const sx of [-1, 1]) {
+          add(G('g-intake', () => box(1.25, 1.9, 3.4)), body, sx * 2.0, -0.05, 3.6);
+          add(G('g-mouth', () => box(1.05, 1.65, 0.1)), dark, sx * 2.0, -0.05, 5.32);
+          add(G('g-nozzle', () => cyl(0.86, 0.78, 1.6)), dark, sx * 0.8, 0, -8.3);
+          const fin = add(G('g-fin', () => finPlate([[0, -8.3], [0, -4.5], [0.01, -4.5], [3.4, -7.7], [3.4, -8.6]])), trim, sx * 1.25, 0.8, 0);
+          fin.rotation.z = -sx * 0.14;
+        }
+        add(G('g-wing', () => plate([[-6.6, -4.4], [-6.6, -3.5], [-1.5, 0.9], [1.5, 0.9], [6.6, -3.5], [6.6, -4.4]], 0.32)), body, 0, 0.6, -0.6);
+        add(G('g-stab', () => plate([[-4.7, -8.7], [-4.7, -7.9], [-1.5, -5.9], [1.5, -5.9], [4.7, -7.9], [4.7, -8.7]], 0.24)), body, 0, 0, 0);
+        return -9.4;
+      },
+      // An agile twin-engine dogfighter (the Su-27 family): engines set wide with a tunnel
+      // between, upright fins on the nacelles, long wing root extensions, a tail sting.
+      shrike(add, body, trim) {
+        add(G('s-fus', () => cyl(0.9, 1.1, 7)), body, 0, 0.3, 4.4);
+        const nose = add(G('s-nose', () => noseCone(0.9, 4.4)), body, 0, 0.2, 10.1);
+        nose.rotation.x = 0.05; // a slight droop
+        add(G('s-canopy', () => bubble(0.62, 0.66, 2.2)), glass, 0, 1.2, 5.4);
+        add(G('s-tunnel', () => box(2.2, 0.6, 9.5)), body, 0, 0.25, -1.4);
+        add(G('s-sting', () => noseCone(0.45, 3.2, 6)), body, 0, 0.25, -7.6).rotation.y = Math.PI;
+        for (const sx of [-1, 1]) {
+          add(G('s-nacelle', () => cyl(0.85, 0.8, 9.5)), body, sx * 1.4, -0.35, -1.9);
+          add(G('s-intake', () => box(1.4, 1.2, 2.4)), body, sx * 1.4, -0.55, 3.5);
+          add(G('s-mouth', () => box(1.2, 1.0, 0.1)), dark, sx * 1.4, -0.55, 4.72);
+          add(G('s-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 1.4, -0.35, -7.2);
+          add(G('s-fin', () => finPlate([[0, -7.7], [0, -3.8], [0.01, -3.8], [3.7, -6.9], [3.7, -7.8]])), trim, sx * 2.35, 0.3, 0);
+          add(G('s-rail', () => cyl(0.18, 0.18, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+        }
+        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.8], [-2.1, 1.6], [-0.9, 6.2], [0.9, 6.2], [2.1, 1.6], [7.4, -2.8], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.32)), body, 0, 0.05, -0.2);
+        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.6], [1.9, -5.6], [5.0, -8.0], [5.0, -8.8]], 0.24)), body, 0, -0.3, 0);
+        return -8.2;
+      },
+      // A stealth fighter (the F-22): a diamond wing and tailplanes, fins canted well out,
+      // a chined nose, caret intakes, flat nozzles and a gold canopy.
+      nightjar(add, body, trim) {
+        add(G('n-fus', () => {
+          const c = cyl(1.0, 1.45, 10.4, 6);
+          c.scale(1.25, 0.6, 1);
+          return c;
+        }), body, 0, 0, -0.1);
+        add(G('n-nose', () => noseCone(1.15, 5.0, 4, 0.55)), body, 0, 0, 7.6);
+        add(G('n-canopy', () => bubble(0.6, 0.52, 2.3)), goldGlass, 0, 0.62, 4.6);
+        for (const sx of [-1, 1]) {
+          const intake = add(G('n-intake', () => box(1.0, 1.2, 3.4)), body, sx * 1.6, -0.15, 2.0);
+          intake.rotation.y = sx * 0.12;
+          add(G('n-mouth', () => box(0.85, 1.0, 0.1)), dark, sx * 1.78, -0.15, 3.68);
+          add(G('n-nozzle', () => box(1.15, 0.6, 1.2)), dark, sx * 0.75, 0, -5.8);
+          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.8], [0.01, -3.8], [3.0, -5.9], [3.0, -7.5]], 0.2)), trim, sx * 1.55, 0.45, 0);
+          fin.rotation.z = -sx * 0.47;
+        }
+        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.8], [1.2, 2.8], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.3)), body, 0, -0.05, 0);
+        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.22)), body, 0, -0.05, 0);
+        return -6.8;
+      },
+    };
+    /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
+    function fighterMesh(color, accent, shape = 'wren') {
       const body = P(color);
       const trim = P(accent);
       const g = new THREE.Group();
@@ -748,38 +996,10 @@ WorkGames.registerGame('contrail', {
         g.add(m);
         return m;
       };
-      add(G('fus', () => cyl(0.95, 1.35, 11)), body, 0, 0, 0.5);
-      add(G('nose', () => {
-        const c = new THREE.ConeGeometry(0.95, 4.5, 8);
-        c.rotateX(Math.PI / 2);
-        return c;
-      }), body, 0, 0, 8.25);
-      add(G('canopy', () => {
-        const s = new THREE.SphereGeometry(1, 10, 6);
-        s.scale(0.62, 0.55, 2.1);
-        return s;
-      }), glass, 0, 0.85, 3.6);
-      const wing = style === 1
-        ? G('wing1', () => plate([[-9, -4.8], [-9, -3.2], [-1.2, 1.8], [1.2, 1.8], [9, -3.2], [9, -4.8]], 0.35))
-        : style === 2
-          ? G('wing2', () => plate([[-6.5, -5.2], [-6.8, -4.2], [-1.2, 3.5], [1.2, 3.5], [6.8, -4.2], [6.5, -5.2]], 0.35))
-          : G('wing0', () => plate([[-8, -4.6], [-8, -3.6], [-1.2, 2.6], [1.2, 2.6], [8, -3.6], [8, -4.6]], 0.35));
-      add(wing, body, 0, -0.2, -0.5);
-      add(G('stab', () => plate([[-4.2, -7.4], [-4.2, -6.6], [-0.8, -4.4], [0.8, -4.4], [4.2, -6.6], [4.2, -7.4]], 0.25)), body, 0, 0, 0);
-      const fin = G('fin', () => {
-        const f = plate([[0, -7.5], [0, -4.2], [0.01, -4.2], [3.2, -7.8], [3.2, -8.3]], 0.25);
-        f.rotateZ(Math.PI / 2);
-        return f;
-      });
-      const f1 = add(fin, trim, 0.7, 0.6, 0);
-      f1.rotation.z = -0.25;
-      const f2 = add(fin, trim, -0.7, 0.6, 0);
-      f2.rotation.z = 0.25;
-      add(G('stripe', () => plate([[-1.0, -1], [-1.0, 0.6], [1.0, 0.6], [1.0, -1]], 0.08)), trim, 0, 1.33, -2.5);
-      add(G('nozzle', () => cyl(0.75, 0.65, 1.4)), dark, 0.55, 0, -5.6);
-      add(G('nozzle', () => cyl(0.75, 0.65, 1.4)), dark, -0.55, 0, -5.6);
+      const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
+      add(G(`${shape}-stripe`, () => plate([[-0.7, -1], [-0.7, 0.6], [0.7, 0.6], [0.7, -1]], 0.06)), trim, 0, shape === 'nightjar' ? 0.42 : 1.0, shape === 'gale' ? -3.0 : -2.0);
       const flame = new THREE.Sprite(flameMat);
-      flame.position.set(0, 0, -6.8);
+      flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
       g.add(flame);
       g.userData.flame = flame;
@@ -1165,7 +1385,7 @@ WorkGames.registerGame('contrail', {
         const x = (r() * 2 - 1) * 8800;
         const z = (r() * 2 - 1) * 8800;
         const y = landAt(x, z);
-        if (y < 8 || y > 700) continue;
+        if (y < 8 || y > 1300) continue;
         if (Math.abs(landAt(x + 150, z) - y) + Math.abs(landAt(x, z + 150) - y) > 40) continue;
         if (nodes.concat(villages).some((n) => Math.hypot(n.x - x, n.z - z) < 2600)) continue;
         villages.push({ x, z });
@@ -1218,7 +1438,9 @@ WorkGames.registerGame('contrail', {
         return false;
       };
       const clear = all.map((n) => ({ ...n, rad: villages.includes(n) ? 200 : 300 }));
-      // Trees: cones up high, round crowns lower down.
+      // Trees: cones up high, round crowns lower down (or the biome's own kind).
+      const biome = biomeOf(terrainSpec);
+      const style = biome.trees || 'mixed';
       const spacing = low ? 150 : 100;
       const cap = low ? 5000 : 15000;
       const cones = [];
@@ -1237,11 +1459,13 @@ WorkGames.registerGame('contrail', {
             const tz = z + (r() - 0.5) * 50;
             const ty = heightAt(tx, tz);
             if (ty < 4) continue;
-            (ty > 260 || r() < 0.3 ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
+            const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
+            (cone ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
           }
         }
       }
-      const base = new THREE.Color(theatre.tree);
+      const base = new THREE.Color(biome.tree || theatre.tree);
+      const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
       const plant = (list, geo, w, hgt) => {
         if (!list.length) return;
         const mesh = new THREE.InstancedMesh(geo, P(0xffffff), list.length);
@@ -1254,7 +1478,9 @@ WorkGames.registerGame('contrail', {
           s.set(w * k, hgt * k, w * k);
           m.compose(tmpV.set(x, y, z), q, s);
           mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, c.copy(base).multiplyScalar(0.8 + ((x * 13.7 + z * 7.3) % 1 + 1) % 1 * 0.4));
+          const hash = (((x * 13.7 + z * 7.3) % 1) + 1) % 1;
+          const col = mixCols.length ? mixCols[Math.floor(hash * 997) % mixCols.length] : base;
+          mesh.setColorAt(i, c.copy(col).multiplyScalar(0.8 + hash * 0.4));
         });
         mesh.instanceMatrix.needsUpdate = true;
         mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
@@ -1501,6 +1727,9 @@ WorkGames.registerGame('contrail', {
     let stats = null; // derived from the airframe and mods for this sortie
     let simTime = 0;
     let nextId = 1;
+    // The sim's dice. Effects and sound use Math.random; anything that changes how a fight goes
+    // uses this, so the debug hook can seed it and a test sortie plays out the same every time.
+    let rand = Math.random;
     const entityGroup = new THREE.Group();
     scene.add(entityGroup);
 
@@ -1538,7 +1767,8 @@ WorkGames.registerGame('contrail', {
       const t = AIR[type];
       const isPlayer = !!opts.player;
       const af = isPlayer ? AIRFRAMES[run.airframe] : null;
-      const style = isPlayer ? { wren: 0, anvil: 2, gale: 1, shrike: 1, nightjar: 1 }[run.airframe] : type === 'talon' ? 2 : type === 'ace' ? 1 : 0;
+      // Enemies borrow shapes: Kites are light fighters, Talons heavy ones, aces dogfighters.
+      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : 'wren';
       const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style);
       mesh.scale.setScalar(t.scale);
       const u = {
@@ -1548,6 +1778,7 @@ WorkGames.registerGame('contrail', {
         name: opts.name || t.name,
         pos: pos.clone(),
         fwd: dir.clone().normalize(),
+        path: dir.clone().normalize(), // the flight path (only the player's differs from fwd)
         up: UP.clone(),
         quat: new THREE.Quaternion(),
         vel: V(),
@@ -1562,7 +1793,7 @@ WorkGames.registerGame('contrail', {
         flares: opts.flares ?? t.flares ?? 0,
         isTarget: !!opts.isTarget,
         mesh,
-        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: team === 'red' ? FOE.firstShot + Math.random() * 6 : 3 + Math.random() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
+        ai: { state: opts.route ? 'route' : 'engage', t: 0, target: null, retarget: 0, missileCd: team === 'red' ? FOE.firstShot + rand() * 6 : 3 + rand() * 5, gunCd: 0, lock: 0, route: opts.route || null, home: pos.clone() },
         pitchRate: 0,
         rollRate: 0,
         trail: 0,
@@ -1579,7 +1810,7 @@ WorkGames.registerGame('contrail', {
       const t = GROUND[type];
       const mesh = groundMesh(type);
       const y = t.ship ? 0 : groundAt(x, z);
-      const heading = opts.heading ?? Math.random() * Math.PI * 2;
+      const heading = opts.heading ?? rand() * Math.PI * 2;
       mesh.position.set(x, y, z);
       mesh.rotation.y = heading;
       const u = {
@@ -1599,8 +1830,8 @@ WorkGames.registerGame('contrail', {
         ship: !!t.ship,
         shipSpeed: opts.speed || 0,
         mesh,
-        cd: 6 + Math.random() * 5,
-        aaCd: 1 + Math.random(),
+        cd: 6 + rand() * 5,
+        aaCd: 1 + rand(),
       };
       return addUnit(u);
     }
@@ -1627,8 +1858,8 @@ WorkGames.registerGame('contrail', {
         skill: opts.skill ?? 0.7,
         shielded: opts.shielded || null,
         mesh,
-        cd: 2 + Math.random() * 4,
-        aaCd: Math.random(),
+        cd: 2 + rand() * 4,
+        aaCd: rand(),
       };
       updatePart(u);
       return addUnit(u);
@@ -1654,6 +1885,7 @@ WorkGames.registerGame('contrail', {
       bombs = [];
       flares = [];
       player = null;
+      nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
       entityGroup.clear();
@@ -1673,7 +1905,35 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ damage
-    function damage(u, amount, src, how = 'other') {
+    // Damage by section, for the HUD's airframe outline. Each hit lands on the section facing
+    // it. The sections share out the hull's damage, so repairs clear them in proportion.
+    // cap: the share of the full hull a section takes before it shows red.
+    const ZONES = { nose: 0.3, lwing: 0.35, rwing: 0.35, body: 0.5, tail: 0.35 };
+    const zoneV = V();
+    const zoneQ = new THREE.Quaternion();
+    function zoneOf(u, at) {
+      const ids = Object.keys(ZONES);
+      if (!at) return ids[Math.floor(Math.random() * ids.length)];
+      const v = zoneV.set(at.x - u.pos.x, at.y - u.pos.y, at.z - u.pos.z).applyQuaternion(zoneQ.copy(u.quat).invert()); // x left, z ahead
+      if (Math.abs(v.x) > Math.abs(v.z) * 0.9) return v.x > 0 ? 'lwing' : 'rwing';
+      if (v.z > 0) return v.z > Math.abs(v.x) * 2.5 ? 'nose' : 'body';
+      return 'tail';
+    }
+    /** Spread a hull's damage over the sections in proportion to what each can take. */
+    function freshZones(lost) {
+      const total = Object.values(ZONES).reduce((a, b) => a + b, 0);
+      const zones = {};
+      for (const [id, cap] of Object.entries(ZONES)) zones[id] = (lost * cap) / total;
+      return zones;
+    }
+    /** Keep the sections adding up to the hull's damage after repairs. */
+    function syncZones(p) {
+      const lost = Math.max(0, stats.maxHp - p.hp);
+      const sum = Object.values(p.zones).reduce((a, b) => a + b, 0);
+      if (sum > lost + 0.01) for (const id in p.zones) p.zones[id] *= sum > 0 ? lost / sum : 0;
+    }
+
+    function damage(u, amount, src, how = 'other', at = null) {
       if (!u.alive || u.dying) return;
       if (u.shielded && u.shielded()) {
         if (src === player && simTime - (u.shieldMsg || -9) > 2) {
@@ -1685,6 +1945,9 @@ WorkGames.registerGame('contrail', {
       u.hp -= amount;
       u.lastHit = simTime;
       if (u === player) {
+        const z = zoneOf(u, at || (src && src.pos));
+        u.zones[z] += amount;
+        u.zoneT[z] = simTime;
         sortie.damageTaken += amount;
         sortie.taken[how] = (sortie.taken[how] || 0) + amount;
         sortie.flash = Math.min(1, sortie.flash + amount / 40);
@@ -1732,7 +1995,7 @@ WorkGames.registerGame('contrail', {
           say(`${u.name} destroyed${pay ? `  +${fmt(pay)}` : ''}`, '#7cf0a8');
         } else {
           say(`${src.name} got the ${u.name}${pay ? `  +${fmt(pay)}` : ''}`, '#9ad7ff');
-          if (Math.random() < 0.5) radio(src.name, pick(Math.random, ['Splash one.', 'Got him!', 'Target down.', 'That one’s mine.']));
+          if (rand() < 0.5) radio(src.name, pick(Math.random, ['Splash one.', 'Got him!', 'Target down.', 'That one’s mine.']));
         }
       }
       if (u.team === 'blue' && u !== player) {
@@ -1763,7 +2026,10 @@ WorkGames.registerGame('contrail', {
         if (turnV.lengthSq() < 1e-6) turnV.set(1, 0, 0);
         turnV.normalize();
         if (turnV.dot(desired) < 0) turnV.negate();
-        turnV.y += 0.3;
+        // Climb through it, unless the target is well below or we're near the ceiling: a plane
+        // above its target used to climb in circles for ever, since a target below and behind
+        // kept calling for another reversal. (avoidGround has already lifted desired if low.)
+        turnV.y += desired.y < -0.3 || u.pos.y > CEILING - 600 ? -0.3 : 0.3;
         desired = turnV.normalize();
       }
       const dot = clamp(f.dot(desired), -1, 1);
@@ -1821,10 +2087,44 @@ WorkGames.registerGame('contrail', {
     let autopilot = false; // debug/test: the player flies itself
     let debugStick = null; // debug/test: { pitch, roll, yaw } in -1..1 instead of the keyboard
     // Throttle: it stays where you leave it. W opens it, S closes it, and S held at idle
-    // airbrakes. Above AB_ZONE is afterburner, which burns the boost gauge.
+    // airbrakes. Above AB_ZONE is afterburner: the top speed, for as long as you like.
     const AB_ZONE = 0.85;
     const CRUISE_THROTTLE = 0.7;
     const TURN_DRAG = 0.233;
+
+    // Lift and inertia (the player's jet). It flies along its flight path, u.path, not its nose.
+    // Lift swings the path towards the nose in proportion to the angle of attack and to speed
+    // squared, so a fast jet follows the nose closely and a slow one mushes and sinks. Past
+    // STALL_AOA lift falls away and the nose drops towards the path. Gravity bends the path down.
+    // Scaled for an arcade game: at 250 m/s a full pull holds about 14 degrees of attack.
+    const LIFT = 0.024; // m/s² of lift per (m/s)² of speed per radian of attack
+    const STALL_AOA = 0.3;
+    const GRAVITY = 9.81;
+    const liftCurve = (a) => {
+      const m = Math.abs(a);
+      return Math.sign(a) * (m <= STALL_AOA ? m : Math.max(0.12, STALL_AOA - (m - STALL_AOA) * 0.8));
+    };
+    const pathRight = V();
+    const pathAcc = V();
+    function flyPath(u, dt) {
+      const d = u.path;
+      // Anything that sets the nose directly (a new sortie, a test) puts the path on it.
+      if (!u.lastFwd || u.lastFwd.dot(u.fwd) < 0.99) d.copy(u.fwd);
+      const right = pathRight.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
+      const along = d.dot(u.fwd);
+      u.aoa = Math.atan2(-d.dot(u.up), along); // positive with the nose above the path
+      u.slip = Math.atan2(-d.dot(right), along);
+      // Once stalled, it stays stalled until the pull eases well below the stall angle.
+      u.stalled = Math.abs(u.aoa) > (u.stalled ? STALL_AOA * 0.7 : STALL_AOA);
+      const q = LIFT * u.speed * u.speed;
+      // A stalled wing gives about half its lift until it recovers.
+      const cl = u.stalled ? Math.sign(u.aoa) * Math.max(0.12, Math.min(Math.abs(u.aoa), STALL_AOA) * 0.55) : liftCurve(u.aoa);
+      const acc = pathAcc.set(0, -GRAVITY, 0).addScaledVector(u.up, q * cl).addScaledVector(right, 0.5 * q * clamp(u.slip, -STALL_AOA, STALL_AOA));
+      acc.addScaledVector(d, -acc.dot(d)); // only the part across the path turns it
+      d.addScaledVector(acc, dt / Math.max(u.speed, 1)).normalize();
+      if (u.stalled) nudgeNose(u, d, Math.max(0, Math.abs(u.aoa) - STALL_AOA * 0.7) * 4 + 0.3, dt); // the nose falls towards the path
+      u.lastFwd = (u.lastFwd || V()).copy(u.fwd);
+    }
 
     /** Swing the nose towards a direction without changing the roll (used on the player). */
     function nudgeNose(u, dir, rate, dt) {
@@ -1843,7 +2143,12 @@ WorkGames.registerGame('contrail', {
      * rather than rolling inverted. Rates go through the same flight model as the keys.
      */
     function flightAssist(u, man) {
-      const v = tmpV.copy(aim.dir).applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
+      // The nose goes on the aim, raised by the angle of attack that holds the flight path up
+      // against gravity, so the path ends on the aim too. (Steering the path itself overshoots:
+      // it keeps turning while the angle of attack unwinds.)
+      const sag = (GRAVITY * Math.sqrt(Math.max(0, 1 - aim.dir.y * aim.dir.y))) / (LIFT * Math.max(u.speed, 100) ** 2);
+      const v = tmpV.copy(UP).addScaledVector(aim.dir, -aim.dir.y).normalize().multiplyScalar(sag).add(aim.dir).normalize();
+      v.applyQuaternion(tmpQ.copy(u.quat).invert()); // x left, y up, z ahead
       const right = -v.x;
       const off = Math.acos(clamp(v.z, -1, 1));
       const rightWing = tmpV2.copy(LOCAL_RIGHT).applyQuaternion(u.quat);
@@ -1857,9 +2162,13 @@ WorkGames.registerGame('contrail', {
       // Pitch on the aim point's height above the nose, but only once rolled towards it.
       const align = Math.max(0, Math.cos(big));
       const pitchRate = 3.2 * Math.atan2(v.y, v.z) * lerp(1, align * align, w);
+      // An angle-of-attack limiter, like a fly-by-wire jet's: the assist eases the pull as it
+      // nears the stall. (Flown by hand, nothing stops you stalling.)
+      const room = clamp((STALL_AOA * 0.95 - (u.aoa || 0)) / (STALL_AOA * 0.2), 0, 1);
+      const pull = clamp(pitchRate / (1.35 * man), -0.6, 1);
       return {
         roll: clamp(rollRate / (2.6 * (0.6 + 0.4 * stats.turn)), -1, 1),
-        pitch: clamp(pitchRate / (1.35 * man), -0.6, 1),
+        pitch: pull > 0 ? pull * room : pull,
         yaw: clamp((3 * side * (1 - w)) / 0.55, -1, 1),
       };
     }
@@ -1897,10 +2206,10 @@ WorkGames.registerGame('contrail', {
         pitch = roll = yaw = 0;
         u.pitchRate = u.rollRate = u.yawRate = 0; // no turn drag or vapour from stale stick input
       }
-      const burner = u.throttle > AB_ZONE;
-      u.boosting = burner && !brake && u.boost > 0;
+      u.boosting = u.throttle > AB_ZONE && !brake;
       u.braking = brake;
-      const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.6, 1.1);
+      // Pitch authority fades with speed, but less than lift does, so a slow jet can pull into a stall.
+      const man = st.turn * (brake ? 1.3 : u.boosting ? 0.8 : 1) * clamp(u.speed / 200, 0.75, 1.1);
       if (!autopilot && !byHand) {
         const a = flightAssist(u, man);
         pitch = a.pitch;
@@ -1927,29 +2236,29 @@ WorkGames.registerGame('contrail', {
       if (byHand || autopilot) aimAtNose();
       // Ceiling: push the nose down.
       if (u.pos.y > CEILING && u.fwd.y > 0) nudgeNose(u, tmpV.set(u.fwd.x, 0, u.fwd.z).normalize(), 0.8, dt);
+      flyPath(u, dt);
       // Speed follows the throttle; diving speeds you up, climbing slows you down.
       const idle = 140 * st.speed;
       const mil = 280 * st.speed;
-      const target = u.boosting ? 390 * st.speed : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
-      const accel = u.speed < target ? (u.boosting ? 140 : 60) : brake ? 160 : 55;
+      const target = u.boosting ? 390 * st.speed * st.burner : idle + (mil - idle) * Math.min(1, u.throttle / AB_ZONE);
+      const accel = u.speed < target ? (u.boosting ? 140 * st.burner : 60) : brake ? 160 : 55;
       u.speed += clamp(target - u.speed, -accel * dt, accel * dt);
       // Turning bleeds speed. A full pull at cruise throttle loses about a quarter in four
       // seconds; afterburner about holds it.
       u.speed -= TURN_DRAG * (Math.abs(u.pitchRate) + 0.5 * Math.abs(u.yawRate)) * u.speed * dt;
-      u.speed -= u.fwd.y * 85 * dt;
+      u.speed -= u.path.y * 85 * dt;
+      if (u.stalled) u.speed -= 30 * dt; // a stalled wing is mostly drag
       u.speed = clamp(u.speed, 115, 560);
-      // The gauge only refills with the throttle out of the afterburner zone.
-      if (u.boosting) u.boost = Math.max(0, u.boost - dt / st.boostDur);
-      else if (!burner) u.boost = Math.min(1, u.boost + dt * st.boostRegen);
       if (u.speed < 130) {
         // Too slow: the nose drops.
         nudgeNose(u, tmpV.copy(u.fwd).add(V(0, -0.6, 0)).normalize(), 0.6, dt);
       }
-      u.vel.copy(u.fwd).multiplyScalar(u.speed);
+      u.vel.copy(u.path).multiplyScalar(u.speed);
       u.pos.addScaledVector(u.vel, dt);
       u.g = Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5;
       // Field repair mod.
       if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
+      syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
       // The ground and the sea.
       const ground = groundAt(u.pos.x, u.pos.z);
       if (u.pos.y < ground + 4) {
@@ -2011,7 +2320,7 @@ WorkGames.registerGame('contrail', {
     const onPlayer = (u) => units.filter((f) => f !== u && f.kind === 'air' && f.team === 'red' && f.alive && !f.dying && f.ai.target === player && f.ai.state !== 'route').length;
     function chooseTarget(u) {
       const foes = airEnemiesOf(u.team);
-      if (sortie.escortee && sortie.escortee.alive && u.team === 'red' && Math.random() < 0.55) return sortie.escortee;
+      if (sortie.escortee && sortie.escortee.alive && u.team === 'red' && rand() < 0.55) return sortie.escortee;
       // Only a few enemies press home an attack on the player at once (aces always may).
       const full = u.team === 'red' && u.type !== 'ace' && onPlayer(u) >= FOE.onPlayer + (run.act >= 2 ? 1 : 0);
       let best = null;
@@ -2059,18 +2368,18 @@ WorkGames.registerGame('contrail', {
       } else {
         if (!ai.target || !ai.target.alive || ai.target.dying || ai.retarget <= 0) {
           ai.target = chooseTarget(u);
-          ai.retarget = 4 + Math.random() * 4;
+          ai.retarget = 4 + rand() * 4;
           ai.lock = 0;
         }
         const threat = nearestMissileAt(u, 1300 + u.skill * 1200);
         if (threat && !threat.seen.has(u.id)) {
           threat.seen.add(u.id);
-          if (Math.random() < (red ? FOE.evade[0] + FOE.evade[1] * u.skill : 0.15 + u.skill * 0.75)) {
+          if (rand() < (red ? FOE.evade[0] + FOE.evade[1] * u.skill : 0.15 + u.skill * 0.75)) {
             ai.state = 'evade';
-            ai.t = 1.4 + Math.random() * 1.2;
+            ai.t = 1.4 + rand() * 1.2;
             const away = V().subVectors(u.pos, threat.pos).normalize();
-            ai.evade = V().crossVectors(away, UP).normalize().multiplyScalar(Math.random() < 0.5 ? 1 : -1).addScaledVector(UP, Math.random() < 0.5 ? 0.5 : -0.3).normalize();
-            if (u.flares > 0 && Math.random() < u.skill) dropFlares(u);
+            ai.evade = V().crossVectors(away, UP).normalize().multiplyScalar(rand() < 0.5 ? 1 : -1).addScaledVector(UP, rand() < 0.5 ? 0.5 : -0.3).normalize();
+            if (u.flares > 0 && rand() < u.skill) dropFlares(u);
           }
         }
         if (ai.state === 'evade') {
@@ -2090,7 +2399,7 @@ WorkGames.registerGame('contrail', {
           const off = Math.acos(clamp(u.fwd.dot(desired), -1, 1));
           if (dist < 320 && off > 1.4 && tg.kind === 'air') {
             ai.state = 'extend';
-            ai.t = 2 + Math.random() * 2;
+            ai.t = 2 + rand() * 2;
             ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
           }
           weaponsAI(u, tg, dist, off, dt);
@@ -2158,7 +2467,7 @@ WorkGames.registerGame('contrail', {
         u.ai.burst = (u.ai.burst || 0) + 1;
         if (u.ai.burst >= (red ? FOE.burst : 12)) {
           u.ai.burst = 0;
-          u.ai.gunCd = red ? 2 + Math.random() * 2.5 : 1.4 + Math.random() * 2.2;
+          u.ai.gunCd = red ? 2 + rand() * 2.5 : 1.4 + rand() * 2.2;
         }
         const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
         fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? 1.3 : 6);
@@ -2170,12 +2479,12 @@ WorkGames.registerGame('contrail', {
         if (u.ai.lock > (red ? FOE.lock : 1.1)) {
           launchMissile(u, tg, { speed: ENEMY_MISSILE.speed, turn: (red ? ENEMY_MISSILE.turn : ALLY_MISSILE_TURN) * (0.85 + u.skill * 0.25), dmg: red ? ENEMY_MISSILE.dmg : 90, life: ENEMY_MISSILE.life, kind: red ? 'enemy' : 'ally' });
           u.ai.lock = 0;
-          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? FOE.missileCd : 1 / wingBoost) + Math.random() * 3;
-          if (!red && Math.random() < 0.35) radio(u.name, 'Fox two!');
-          if (red && tg === player && Math.random() < FOE.breakOff) {
+          u.ai.missileCd = (AIR[u.type].missileCd || 8) * (1.3 - u.skill * 0.5) * (red ? FOE.missileCd : 1 / wingBoost) + rand() * 3;
+          if (!red && rand() < 0.35) radio(u.name, 'Fox two!');
+          if (red && tg === player && rand() < FOE.breakOff) {
             // Shot taken: break away for a few seconds before coming round again.
             u.ai.state = 'extend';
-            u.ai.t = 2.5 + Math.random() * 2;
+            u.ai.t = 2.5 + rand() * 2;
             u.ai.extend = u.fwd.clone().addScaledVector(UP, 0.25).normalize();
           }
         }
@@ -2202,8 +2511,8 @@ WorkGames.registerGame('contrail', {
       if (!u.alive) {
         if (u.wreck > 0) {
           u.wreck -= dt;
-          if (Math.random() < dt * 8) smoke.add(u.pos.x + (Math.random() - 0.5) * u.radius, u.pos.y, u.pos.z + (Math.random() - 0.5) * u.radius, 0, 18, 0, 4, 14, 60, 0.12, 0.12, 0.12, 0.7, 0.1);
-          if (Math.random() < dt * 5) fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 8, 0, 0.5, 10, 20, 1, 0.5, 0.1, 0.8);
+          if (rand() < dt * 8) smoke.add(u.pos.x + (rand() - 0.5) * u.radius, u.pos.y, u.pos.z + (rand() - 0.5) * u.radius, 0, 18, 0, 4, 14, 60, 0.12, 0.12, 0.12, 0.7, 0.1);
+          if (rand() < dt * 5) fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 8, 0, 0.5, 10, 20, 1, 0.5, 0.1, 0.8);
         }
         if (u.sinking && u.mesh.position.y > -30) u.mesh.position.y -= dt * 2.5;
         return;
@@ -2212,7 +2521,7 @@ WorkGames.registerGame('contrail', {
         u.mesh.position.addScaledVector(u.fwd, u.shipSpeed * dt);
         u.pos.addScaledVector(u.fwd, u.shipSpeed * dt);
         u.vel.copy(u.fwd).multiplyScalar(u.shipSpeed);
-        if (Math.random() < dt * 6) smoke.add(u.mesh.position.x - u.fwd.x * 40, 1, u.mesh.position.z - u.fwd.z * 40, 0, 0, 0, 3, 10, 30, 0.9, 0.95, 1, 0.5, 0);
+        if (rand() < dt * 6) smoke.add(u.mesh.position.x - u.fwd.x * 40, 1, u.mesh.position.z - u.fwd.z * 40, 0, 0, 0, 3, 10, 30, 0.9, 0.95, 1, 0.5, 0);
       }
       const spin = u.mesh.userData.spin;
       if (spin && u.type === 'radar') spin.rotation.y += dt * 1.2;
@@ -2237,17 +2546,17 @@ WorkGames.registerGame('contrail', {
       if (samLike) {
         u.cd -= dt;
         if (u.cd <= 0 && dist < SAM_MISSILE.range && tg.pos.y > groundAt(tg.pos.x, tg.pos.z) + 60) {
-          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) * FOE.samCd + Math.random() * 3;
+          u.cd = (t === 'launcher' ? 8.5 : 10) * (1.25 - u.skill * 0.5) * FOE.samCd + rand() * 3;
           launchMissile(u, tg, { speed: SAM_MISSILE.speed, turn: SAM_MISSILE.turn, dmg: SAM_MISSILE.dmg, life: SAM_MISSILE.life, kind: 'sam', from: u.pos.clone().add(V(0, 10, 0)), dir: V(0, 1, 0) });
         }
       }
       if (aaLike) {
         u.aaCd -= dt;
         if (u.aaCd <= 0 && dist < 1900) {
-          u.aaCd = FOE.flakCd[0] + Math.random() * FOE.flakCd[1];
+          u.aaCd = FOE.flakCd[0] + rand() * FOE.flakCd[1];
           const flight = dist / 900;
           const err = (1.2 - u.skill) * 110 + 35;
-          const p = tg.pos.clone().addScaledVector(tg.vel, flight).add(V((Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2, (Math.random() - 0.5) * err * 2));
+          const p = tg.pos.clone().addScaledVector(tg.vel, flight).add(V((rand() - 0.5) * err * 2, (rand() - 0.5) * err * 2, (rand() - 0.5) * err * 2));
           sortie.flak.push({ p, t: flight * 0.35 });
         }
       }
@@ -2257,7 +2566,7 @@ WorkGames.registerGame('contrail', {
     function fireBullet(owner, from, dir, spread, dmg) {
       if (bullets.length > TRACERS - 2) return;
       const d = dir.clone();
-      if (spread) d.add(V((Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2, (Math.random() - 0.5) * spread * 2)).normalize();
+      if (spread) d.add(V((rand() - 0.5) * spread * 2, (rand() - 0.5) * spread * 2, (rand() - 0.5) * spread * 2)).normalize();
       const v = d.multiplyScalar(BULLET_SPEED).add(owner.vel);
       bullets.push({ x: from.x, y: from.y, z: from.z, vx: v.x, vy: v.y, vz: v.z, life: 1.4, owner, team: owner.team, dmg });
     }
@@ -2304,7 +2613,7 @@ WorkGames.registerGame('contrail', {
 
     function dropFlares(u) {
       for (let i = 0; i < 6; i++) {
-        const v = u.vel.clone().multiplyScalar(0.3).add(V((Math.random() - 0.5) * 120, -40 - Math.random() * 60, (Math.random() - 0.5) * 120));
+        const v = u.vel.clone().multiplyScalar(0.3).add(V((rand() - 0.5) * 120, -40 - rand() * 60, (rand() - 0.5) * 120));
         flares.push({ pos: u.pos.clone(), vel: v, life: 2.6, alive: true });
       }
       if (u.flares !== undefined && u !== player) u.flares -= 1;
@@ -2312,7 +2621,7 @@ WorkGames.registerGame('contrail', {
       const decoy = flares[flares.length - 1];
       for (const m of missiles) {
         if (m.target !== u || m.dead) continue;
-        if (m.pos.distanceTo(u.pos) < 3200 && Math.random() < (u === player ? 0.88 : 0.6)) m.target = decoy;
+        if (m.pos.distanceTo(u.pos) < 3200 && rand() < (u === player ? 0.88 : 0.6)) m.target = decoy;
       }
     }
 
@@ -2359,7 +2668,7 @@ WorkGames.registerGame('contrail', {
             const fuse = u.radius + (u === m.target ? m.fuse : 6);
             if (segDist(prev, m.pos, u.pos) < fuse) {
               // Aces usually jink out of missiles that come at them from the front.
-              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && Math.random() < 0.25 + 0.45 * u.skill) {
+              if (u.type === 'ace' && m.dir.dot(u.fwd) < -0.3 && rand() < 0.25 + 0.45 * u.skill) {
                 m.dodgedBy = u;
                 m.target = null;
                 if (m.owner === player) say(`${u.name} dodged — get on their tail`, '#ffd166', 1.6);
@@ -2405,7 +2714,7 @@ WorkGames.registerGame('contrail', {
       m.dead = true;
       if (m.owner === player) sortie.hits += 1;
       explosion(m.pos, 0.7, u.vel);
-      damage(u, m.dmg, m.owner, m.kind);
+      damage(u, m.dmg, m.owner, m.kind, m.pos);
     }
     /** Distance from point c to the segment a-b. */
     function segDist(a, b, c) {
@@ -2436,9 +2745,9 @@ WorkGames.registerGame('contrail', {
           if (!u.alive || u.dying || u.team === b.team) continue;
           if (Math.abs(u.pos.x - b.x) > 200 || Math.abs(u.pos.z - b.z) > 200) continue;
           if (segDist(segA, segB, u.pos) < u.radius + 3) {
-            damage(u, b.dmg, b.owner, 'gun');
+            damage(u, b.dmg, b.owner, 'gun', b);
             hit = true;
-            if (Math.random() < 0.4) fire.add(b.x, b.y, b.z, 0, 0, 0, 0.12, 4, 8, 1, 0.8, 0.4, 1);
+            if (rand() < 0.4) fire.add(b.x, b.y, b.z, 0, 0, 0, 0.12, 4, 8, 1, 0.8, 0.4, 1);
             break;
           }
         }
@@ -2459,7 +2768,7 @@ WorkGames.registerGame('contrail', {
         b.mesh.quaternion.setFromUnitVectors(LOCAL_FWD, tmpV.copy(b.vel).normalize());
         if (b.rocket) {
           fire.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.05, 3, 2, 1, 0.7, 0.3, 1);
-          if (Math.random() < 0.5) smoke.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.9, 2, 8, 0.8, 0.8, 0.8, 0.4, 0);
+          if (rand() < 0.5) smoke.add(b.pos.x, b.pos.y, b.pos.z, 0, 0, 0, 0.9, 2, 8, 0.8, 0.8, 0.8, 0.4, 0);
           for (const u of units) {
             if (!u.alive || u.dying || u.team === 'blue') continue;
             if (segDist(prev, b.pos, u.pos) < u.radius + 6) {
@@ -2490,7 +2799,7 @@ WorkGames.registerGame('contrail', {
         f.vel.y -= 30 * dt;
         f.pos.addScaledVector(f.vel, dt);
         fire.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 0.12, 9, 5, 1, 0.85, 0.5, 1);
-        if (Math.random() < 0.5) smoke.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 1.6, 3, 10, 0.9, 0.9, 0.9, 0.5, 0);
+        if (rand() < 0.5) smoke.add(f.pos.x, f.pos.y, f.pos.z, 0, 0, 0, 1.6, 3, 10, 0.9, 0.9, 0.9, 0.5, 0);
         if (f.life <= 0) f.alive = false;
       }
       flares = flares.filter((f) => f.alive);
@@ -2513,8 +2822,7 @@ WorkGames.registerGame('contrail', {
         reach: 1 + 0.2 * modLevel('reach'),
         reload: Math.pow(0.7, modLevel('reload')),
         gunDmg: GUN_DMG * (1 + 0.35 * modLevel('cannon')),
-        boostDur: 6 * (1 + 0.5 * modLevel('burner')),
-        boostRegen: 0.11 * (1 + 0.5 * modLevel('burner')),
+        burner: 1 + 0.06 * modLevel('burner'),
         flares: 2 + modLevel('flarepod'),
         credits: 1 + 0.15 * modLevel('salvage'),
         jam: modLevel('jammer') ? 1.5 : 1,
@@ -2619,10 +2927,10 @@ WorkGames.registerGame('contrail', {
           tmpV2.crossVectors(p.up, p.fwd).normalize();
           const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(tmpV2, p.gunSide * 1.2);
           fireBullet(p, from, aim, 0.004, stats.gunDmg);
-          if (Math.random() < 0.35) audio.play('gun');
+          if (rand() < 0.35) audio.play('gun');
         }
       } else p.gunT = Math.max(0, p.gunT);
-      if (firePressed || (autopilot && isLocked && p.weapon === 'msl')) fireSelected();
+      if (firePressed || (autopilot && isLocked && p.weapon === 'msl' && clearShot(p, p.target))) fireSelected();
       // The test pilot flares at missiles about a second out.
       if (autopilot && p.flares >= 1 && missiles.some((m) => !m.dead && m.target === p && m.pos.distanceTo(p.pos) < 700)) playerFlares();
     }
@@ -2677,7 +2985,7 @@ WorkGames.registerGame('contrail', {
         for (let i = 0; i < n; i++) {
           const mesh = new THREE.Mesh(missileGeo, missileMat);
           entityGroup.add(mesh);
-          const dir = p.fwd.clone().add(V((Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.02, (Math.random() - 0.5) * 0.02)).normalize();
+          const dir = p.fwd.clone().add(V((rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02)).normalize();
           bombs.push({ pos: p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5), vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
         }
         audio.play('missile');
@@ -2718,6 +3026,17 @@ WorkGames.registerGame('contrail', {
       return null;
     }
 
+    /** Debug/test autopilot: no terrain on the line to a ground target, short of the last 150 m. */
+    function clearShot(u, tg) {
+      if (!tg || tg.kind === 'air') return true;
+      const n = Math.ceil(u.pos.distanceTo(tg.pos) / 100);
+      for (let i = 1; i < n; i++) {
+        const f = i / n;
+        if ((1 - f) * u.pos.distanceTo(tg.pos) < 150) break;
+        if (groundAt(lerp(u.pos.x, tg.pos.x, f), lerp(u.pos.z, tg.pos.z, f)) > lerp(u.pos.y, tg.pos.y, f)) return false;
+      }
+      return true;
+    }
     /** Debug/test autopilot: chase the selected target and fire when locked. */
     function autopilotSteer() {
       const u = player;
@@ -2747,9 +3066,11 @@ WorkGames.registerGame('contrail', {
           const flat = Math.hypot(dir.x, dir.z);
           if (u.apExtend && flat > 3000) u.apExtend = false;
           else if (!u.apExtend && flat < 1300) u.apExtend = true;
-          if (u.apExtend) dir.set(-dir.x / flat, clamp((1000 - u.pos.y + tg.pos.y) / 1500, -0.3, 0.4), -dir.z / flat);
+          // Run out 60 degrees off the line, so each pass comes in from a new bearing: a ridge
+          // that masks the target from one side doesn't from another.
+          if (u.apExtend) dir.set((-dir.x - dir.z * 1.73) / (2 * flat), clamp((1000 - u.pos.y + tg.pos.y) / 1500, -0.3, 0.4), (-dir.z + dir.x * 1.73) / (2 * flat));
         }
-        boost = d > 3000 && u.boost > 0.3;
+        boost = d > 3000;
       } else if (sortie.escortee && sortie.escortee.alive) {
         dir.subVectors(sortie.escortee.pos, u.pos).add(V(0, 300, 0));
       } else dir.set(-u.pos.x, 1600 - u.pos.y, -u.pos.z);
@@ -2766,7 +3087,7 @@ WorkGames.registerGame('contrail', {
         const x = near ? near.x + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const z = near ? near.z + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const y = landAt(x, z);
-        if (y < 15 || y > (rough ? 900 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
+        if (y < 15 || y > (rough ? 1300 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
         const slope = Math.abs(landAt(x + 60, z) - y) + Math.abs(landAt(x, z + 60) - y);
         if (slope < (rough ? 110 : 60)) return { x, z };
       }
@@ -2791,7 +3112,11 @@ WorkGames.registerGame('contrail', {
         for (let k = -2; k <= 12; k++) {
           const px = x + (dir.x * length * k) / 10;
           const pz = z + (dir.z * length * k) / 10;
-          for (const off of [-260, 0, 260]) if (landAt(px + dir.z * off, pz - dir.x * off) > -25) bad += 1;
+          for (const off of [-260, 0, 260]) {
+            const ox = px + dir.z * off;
+            const oz = pz - dir.x * off;
+            if (landAt(ox, oz) > -25 || !openWaterAt(ox, oz)) bad += 1;
+          }
           if (Math.abs(px) > 8600 || Math.abs(pz) > 8600) bad += 1;
         }
         if (bad < bestBad) {
@@ -2850,18 +3175,18 @@ WorkGames.registerGame('contrail', {
         cityAt = { x: (r() * 2 - 1) * 2500, z: -4200 };
         pads.push({ x: cityAt.x, z: cityAt.z, rad: 1100, flat: 22 });
       }
-      let spec = card.terrain || pickTerrain(card.type, card.seed);
+      let spec = card.terrain || pickTerrain(card.type, card.seed, run.act);
       buildTerrain(card.seed, th, spec, pads);
       if (NAVAL.has(card.type) && spec.mix) {
         // The convoy needs a long stretch of open water; if the blend took it, drop the blend.
         const lane = findSeaLane(rng(card.seed + 7), 5000);
         if (!lane || lane.bad > 3) {
-          spec = { type: spec.type, mix: null };
+          spec = { ...spec, mix: null };
           buildTerrain(card.seed, th, spec, pads);
         }
       }
       card.terrain = spec;
-      applyTheatre(th, storm);
+      applyTheatre(th, storm, biomeOf(spec));
       buildClouds(card.seed + 1, storm ? 90 : 55, storm ? 0x9aa4ae : 0xffffff);
       const contract = CONTRACTS[card.type];
       sortie = {
@@ -2900,7 +3225,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { boost: 1, missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, g: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -3138,7 +3463,7 @@ WorkGames.registerGame('contrail', {
           }
           if (fall) {
             boss.sink += dt * 70;
-            if (Math.random() < dt * 6) explosion(V(mesh.position.x + (Math.random() - 0.5) * 140, mesh.position.y, mesh.position.z + (Math.random() - 0.5) * 140), 2.2);
+            if (rand() < dt * 6) explosion(V(mesh.position.x + (rand() - 0.5) * 140, mesh.position.y, mesh.position.z + (rand() - 0.5) * 140), 2.2);
             const under = groundAt(mesh.position.x, mesh.position.z);
             if (mesh.position.y < under + 5 && !boss.down) {
               boss.down = true;
@@ -3202,7 +3527,7 @@ WorkGames.registerGame('contrail', {
             boss.sink += dt;
             mesh.position.y = -boss.sink * 6;
             mesh.rotation.z = boss.sink * 0.05;
-            if (Math.random() < dt * 5) explosion(V().copy(mesh.position).addScaledVector(boss.dir, (Math.random() - 0.5) * 180).setY(10), 2);
+            if (rand() < dt * 5) explosion(V().copy(mesh.position).addScaledVector(boss.dir, (rand() - 0.5) * 180).setY(10), 2);
           } else if (sortie.time > nextWave) {
             nextWave = sortie.time + 45;
             if (units.filter((u) => u.alive && u.team === 'red' && u.kind === 'air').length < 5) spawnFlight(run.act > 0 ? 'talon' : 'kite', 2, edgePoint(r() * Math.PI * 2, 7000, 2000));
@@ -3270,7 +3595,7 @@ WorkGames.registerGame('contrail', {
         for (const u of units) {
           if (!u.alive || u.dying || u.team !== 'blue' || u.kind !== 'air') continue;
           const d = u.pos.distanceTo(f.p);
-          if (d < 70) damage(u, 11 * (1 - d / 70) + 3, null, 'flak');
+          if (d < 70) damage(u, 11 * (1 - d / 70) + 3, null, 'flak', f.p);
         }
       }
       sortie.flak = sortie.flak.filter((f) => f.t > 0);
@@ -3287,6 +3612,65 @@ WorkGames.registerGame('contrail', {
       proj.copy(p).project(camera);
       if (proj.z > 1 || proj.z < -1) return null;
       return { x: (proj.x * 0.5 + 0.5) * w, y: (-proj.y * 0.5 + 0.5) * hh };
+    }
+    // The HUD's airframe outline, seen from above with the nose up, in units of half its size.
+    // Drawn back to front: tail, wings, body, nose.
+    const OUTLINE = {
+      tail: [[-0.13, 0.5], [-0.46, 0.82], [-0.46, 0.96], [0.46, 0.96], [0.46, 0.82], [0.13, 0.5]],
+      lwing: [[-0.1, -0.2], [-0.9, 0.32], [-0.9, 0.46], [-0.12, 0.42]],
+      rwing: [[0.1, -0.2], [0.9, 0.32], [0.9, 0.46], [0.12, 0.42]],
+      body: [[-0.1, -0.42], [0.1, -0.42], [0.14, 0.1], [0.13, 0.82], [-0.13, 0.82], [-0.14, 0.1]],
+      nose: [[0, -1], [0.08, -0.7], [0.1, -0.42], [-0.1, -0.42], [-0.08, -0.7]],
+    };
+    const RAIL_AT = [-0.56, 0.56]; // the missile rails, under each wing
+    function drawAirframe(p, cx, cy, S) {
+      const k = S / 2;
+      hg.save();
+      hg.lineJoin = 'round';
+      for (const [id, pts] of Object.entries(OUTLINE)) {
+        const f = clamp(p.zones[id] / (stats.maxHp * ZONES[id]), 0, 1);
+        const flash = simTime - (p.zoneT[id] ?? -9) < 0.6 && Math.floor(simTime * 10) % 2 === 0;
+        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,245,194,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
+        hg.strokeStyle = 'rgba(233,245,238,0.75)';
+        hg.lineWidth = 1.2;
+        hg.beginPath();
+        pts.forEach(([x, y], i) => (i ? hg.lineTo(cx + x * k, cy + y * k) : hg.moveTo(cx + x * k, cy + y * k)));
+        hg.closePath();
+        hg.fill();
+        hg.stroke();
+      }
+      // The two rails: each missile fills from the tail up as it reloads, solid when ready.
+      const reload = MISSILE.reload * stats.reload;
+      const mw = Math.max(4, S * 0.07);
+      const top = cy - k * 0.12;
+      const len = k * 0.66;
+      p.rails.forEach((t, i) => {
+        const x = cx + RAIL_AT[i] * k - mw / 2;
+        const fill = p.missiles > 0 ? clamp(1 - t / reload, 0, 1) : 0;
+        const ready = fill >= 1;
+        hg.fillStyle = 'rgba(0,0,0,0.45)';
+        hg.fillRect(x, top, mw, len);
+        hg.fillStyle = ready ? HUD_GREEN : HUD_AMBER;
+        hg.fillRect(x, top + len * (1 - fill), mw, len * fill);
+        // Nose cone and fins.
+        hg.beginPath();
+        hg.moveTo(x, top);
+        hg.lineTo(x + mw / 2, top - mw * 1.3);
+        hg.lineTo(x + mw, top);
+        hg.closePath();
+        hg.fillStyle = ready ? HUD_GREEN : 'rgba(0,0,0,0.45)';
+        hg.fill();
+        hg.strokeStyle = ready ? HUD_GREEN : 'rgba(233,245,238,0.8)';
+        hg.lineWidth = 1;
+        hg.strokeRect(x + 0.5, top + 0.5, mw - 1, len - 1);
+        hg.beginPath();
+        hg.moveTo(x - mw * 0.6, top + len);
+        hg.lineTo(x, top + len - mw * 1.4);
+        hg.moveTo(x + mw * 1.6, top + len);
+        hg.lineTo(x + mw, top + len - mw * 1.4);
+        hg.stroke();
+      });
+      hg.restore();
     }
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
       hg.font = `${weight} ${size}px ui-monospace, Consolas, monospace`;
@@ -3490,6 +3874,24 @@ WorkGames.registerGame('contrail', {
         }
       }
 
+      // Flight path marker: where the jet is actually going (it lags the nose in hard turns).
+      if (p.alive) {
+        const fp = toScreen(tmpV.copy(p.pos).addScaledVector(p.path, 1500), w, hh);
+        if (fp) {
+          hg.strokeStyle = p.stalled ? HUD_RED : HUD_GREEN;
+          hg.lineWidth = 1.5;
+          hg.beginPath();
+          hg.arc(fp.x, fp.y, 5, 0, Math.PI * 2);
+          hg.moveTo(fp.x - 13, fp.y);
+          hg.lineTo(fp.x - 5, fp.y);
+          hg.moveTo(fp.x + 5, fp.y);
+          hg.lineTo(fp.x + 13, fp.y);
+          hg.moveTo(fp.x, fp.y - 5);
+          hg.lineTo(fp.x, fp.y - 10);
+          hg.stroke();
+        }
+        if (p.stalled) hudText('STALL', w / 2, hh / 2 + 70, Math.floor(simTime * 4) % 2 ? HUD_RED : '#ffffff', 16, 'center', 800);
+      }
       // Aim point: the mouse puts it where you want to go, and the nose marker follows it.
       if (p.alive) {
         const at = toScreen(tmpV.copy(p.pos).addScaledVector(aim.dir, 1500), w, hh);
@@ -3525,8 +3927,8 @@ WorkGames.registerGame('contrail', {
       hg.moveTo(tx - 2, ty + th * (1 - AB_ZONE) + 0.5);
       hg.lineTo(tx + 7, ty + th * (1 - AB_ZONE) + 0.5);
       hg.stroke();
-      const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : p.throttle > AB_ZONE ? 'AB EMPTY' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
-      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking || (p.throttle > AB_ZONE && !p.boosting) ? HUD_AMBER : HUD_GREEN, 9, 'right');
+      const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
+      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_GREEN, 9, 'right');
       hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
       hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
 
@@ -3608,25 +4010,27 @@ WorkGames.registerGame('contrail', {
       hg.closePath();
       hg.fill();
 
-      // Weapons and hull (bottom right).
-      const bx = w - (small ? 150 : 190);
-      let by = hh - (small ? 118 : 132);
+      // Weapons and hull (bottom right): the airframe outline, damage by section, with the two
+      // missile rails under the wings refilling; the counts beside it.
+      const S = small ? 78 : 108;
+      const acx = w - 18 - S / 2;
+      const acy = hh - 22 - S / 2;
+      drawAirframe(p, acx, acy, S);
+      const tx2 = acx - S / 2 - 12;
+      let by = acy - S / 2 + 8;
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const sel = (on) => (on ? HUD_GREEN : 'rgba(233,245,238,0.55)');
-      hudText(af.name.toUpperCase(), bx, by, '#e9f5ee', 11, 'left', 700);
+      hudText(af.name.toUpperCase(), tx2, by, '#e9f5ee', 11, 'right', 700);
       by += 18;
-      const rails = p.rails.map((t) => (t <= 0 ? '■' : '□')).join('');
-      hudText(`${p.weapon === 'msl' ? '▶' : ' '} MSL  ${String(p.missiles).padStart(3)}  ${rails}`, bx, by, sel(p.weapon === 'msl'), 12);
+      hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
-      hudText(`${p.weapon === 'sp' ? '▶' : ' '} ${sp.short}  ${String(p.special).padStart(3)}${p.spT > 0 ? '  …' : ''}`, bx, by, sel(p.weapon === 'sp'), 12);
+      hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
-      hudText(`  FLR  ${p.flares}/${stats.flares}`, bx, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12);
-      by += 20;
+      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12, 'right');
+      by += 18;
       const hpFrac = p.hp / stats.maxHp;
-      bar(bx, by, small ? 130 : 170, 8, hpFrac, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, `HULL ${Math.ceil(p.hp)}`);
-      by += 24;
-      bar(bx, by, small ? 130 : 170, 6, p.boost, '#7cc8ff', 'BOOST');
+      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
 
       if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
         hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
@@ -3848,16 +4252,18 @@ WorkGames.registerGame('contrail', {
       const th = THEATRES[act];
       const seed = (run ? run.seed : 4242) + act * 7919;
       // Behind the menus: only terrain the circling jet clears.
-      buildTerrain(seed, th, { type: ['islands', 'coast', 'basin', 'flatlands'][seed % 4], mix: null });
+      const type = ['islands', 'coast', 'flatlands', 'islands'][seed % 4];
+      const spec = { type, mix: null, biome: pickBiome(rng(seed + 9), act, type) };
+      buildTerrain(seed, th, spec);
       buildDetails(seed, th);
-      applyTheatre(th, false);
+      applyTheatre(th, false, biomeOf(spec));
       buildClouds(seed + 1, 55, 0xffffff);
       const id = run ? run.airframe : 'wren';
       const af = AIRFRAMES[id];
-      const mesh = fighterMesh(af.color, af.accent, { wren: 0, anvil: 2, gale: 1, shrike: 1, nightjar: 1 }[id]);
+      const mesh = fighterMesh(af.color, af.accent, id);
       entityGroup.add(mesh);
       const wings = (run ? run.wingmen : []).map(() => {
-        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 0);
+        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 'wren');
         entityGroup.add(m);
         return m;
       });
@@ -3911,8 +4317,8 @@ WorkGames.registerGame('contrail', {
         pool.upload();
       }
       sky.position.copy(camera.position);
-      sea.position.x = Math.round(camera.position.x / 2000) * 2000;
-      sea.position.z = Math.round(camera.position.z / 2000) * 2000;
+      sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
+      sea.position.z = Math.round(camera.position.z / SEA_STEP) * SEA_STEP;
       renderer.render(scene, camera);
       drawHud();
       if (state === 'flying') {
@@ -4071,7 +4477,7 @@ WorkGames.registerGame('contrail', {
       if (run.step >= STEPS_PER_ACT - 1) {
         const type = BOSS_OF[run.act];
         const s = seed();
-        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: s, terrain: pickTerrain(type, s) }];
+        return [{ type, threat: 3, mod: null, pay: round10(CONTRACTS[type].base * actScale), seed: s, terrain: pickTerrain(type, s, run.act) }];
       }
       const types = ['sweep', 'intercept', 'strike', 'escort', 'shipping', 'bounty'];
       for (let i = types.length - 1; i > 0; i--) {
@@ -4083,7 +4489,7 @@ WorkGames.registerGame('contrail', {
         const mod = r() < 0.4 ? pick(r, ['storm', 'reinforced', 'ace']) : null;
         const modPay = mod === 'reinforced' ? 1.3 : mod === 'storm' ? 1.15 : 1;
         const s = seed();
-        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: s, terrain: pickTerrain(type, s) };
+        return { type, threat, mod, pay: round10(CONTRACTS[type].base * actScale * (0.7 + 0.3 * threat) * modPay), seed: s, terrain: pickTerrain(type, s, run.act) };
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
@@ -4154,7 +4560,7 @@ WorkGames.registerGame('contrail', {
             { class: `ct-card${c.boss ? ' ct-card--boss' : ''}`, type: 'button', 'data-type': card.type, onclick: () => brief(card) },
             h('span', { class: 'ct-card__top' }, h('strong', {}, c.name), h('span', { class: 'ct-threat', title: `Threat ${card.threat} of 3` }, '▲'.repeat(card.threat) + '△'.repeat(3 - card.threat))),
             h('span', { class: 'ct-card__text' }, c.text),
-            h('span', { class: 'ct-card__terrain' }, terrainName(card.terrain || pickTerrain(card.type, card.seed))),
+            h('span', { class: 'ct-card__terrain' }, terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))),
             card.mod ? h('span', { class: `ct-tag ct-tag--${card.mod}` }, MOD_TEXT[card.mod]) : null,
             h('span', { class: 'ct-card__pay' }, `${fmt(card.pay * computeStats().credits)} cr`),
           );
@@ -4298,7 +4704,7 @@ WorkGames.registerGame('contrail', {
       const lines = [
         ['Pay', `${fmt(card.pay * st.credits)} cr plus bounties`],
         ['Threat', ['Low', 'Medium', 'High'][card.threat - 1]],
-        ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed))],
+        ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))],
         ['Hull', `${run.hp}/${st.maxHp}`],
         ['Loadout', `${st.missiles} missiles · ${st.specialAmmo} ${SPECIALS[run.special].name}`],
       ];
@@ -4577,6 +4983,7 @@ WorkGames.registerGame('contrail', {
           return stats;
         },
         renderer,
+        fighterMesh,
         newRun,
         enterBase,
         /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
@@ -4585,11 +4992,17 @@ WorkGames.registerGame('contrail', {
           if (!run) newRun('wren');
           const card = { type, threat, mod, pay: CONTRACTS[type].base, seed };
           if (terrain) {
-            const [t, mix] = terrain.split('>');
-            card.terrain = { type: t, mix: mix || null };
+            // 'canyon', 'mountains>coast' or with a biome, 'desert:canyon>mountains'.
+            const [biome, shape] = terrain.includes(':') ? terrain.split(':') : ['temperate', terrain];
+            const [t, mix] = shape.split('>');
+            card.terrain = { type: t, mix: mix || null, biome };
           }
           launch(card);
           return card;
+        },
+        /** Seed the sim's dice (null: back to Math.random). Seed before fly() to repeat a sortie exactly. */
+        seedDice(seed) {
+          rand = seed === null ? Math.random : rng(seed);
         },
         /** Run the simulation for `seconds` without rendering, optionally on autopilot. */
         simulate(seconds, { auto = true, god = false } = {}) {
@@ -4635,6 +5048,10 @@ WorkGames.registerGame('contrail', {
           return detailGroup;
         },
         pickTerrain,
+        openWaterAt: (x, z) => openWaterAt(x, z),
+        /** Hit the player for `amount`, landing at a world point (for the damage outline). */
+        hurt: (amount, at = null) => damage(player, amount, null, 'test', at),
+        findSeaLane: (seed, length = 5000) => findSeaLane(rng(seed), length),
         /** Override the keyboard: { pitch, roll, yaw } in -1..1 (pitch +1 raises the nose), or null. */
         set stick(v) {
           debugStick = v;

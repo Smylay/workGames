@@ -29,8 +29,32 @@ run(
     assert(await page.locator('[data-airframe="wren"]').isEnabled(), 'wren available');
     assert(await page.locator('[data-airframe="nightjar"]').isDisabled(), 'nightjar locked');
     await shot('airframes');
+    // Each airframe has its own model, all about a real fighter's size (the hit radius assumes it).
+    const models = await C(page, () => {
+      const A = window.__contrail;
+      return ['wren', 'anvil', 'gale', 'shrike', 'nightjar'].map((id) => {
+        const m = A.fighterMesh(0xffffff, 0xff0000, id);
+        const b = new THREE.Box3().setFromObject(m);
+        const geos = new Set();
+        m.traverse((o) => o.isMesh && geos.add(o.geometry.uuid));
+        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join() };
+      });
+    });
+    console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
+    for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
+    assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
     await page.locator('[data-airframe="wren"]').click();
     await page.waitForSelector('.ct-base:not([hidden])');
+    // A fixed run seed, so the board, shop and contract flown below are the same every time: its
+    // first card is an air-superiority sortie over flatlands. (A random board sometimes put an
+    // escort or intercept first, which the long hands-off control checks below lose.)
+    await C(page, () => {
+      const A = window.__contrail;
+      A.run.seed = 10000;
+      A.run.board = null;
+      A.run.shop = null; // stocked from the old seed when the base opened
+      A.enterBase();
+    });
     await sleep(400);
     await shot('base');
     assert((await page.locator('.ct-card').count()) === 3, 'three contracts on the board');
@@ -45,6 +69,11 @@ run(
     assert(after.credits < before && after.mods === 1, `bought a part (${before} → ${after.credits})`);
 
     // Brief and launch a contract.
+    const card0 = await C(page, () => {
+      const c = window.__contrail.run.board[0];
+      return { type: c.type, threat: c.threat, mod: c.mod, seed: c.seed, terrain: `${c.terrain.biome ? c.terrain.biome + ':' : ''}${c.terrain.type}${c.terrain.mix ? '>' + c.terrain.mix : ''}` };
+    });
+    assert(card0.type === 'sweep', `the seeded board starts with an air-superiority contract (${JSON.stringify(card0)})`);
     await page.locator('.ct-card').first().click();
     const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
@@ -138,7 +167,8 @@ run(
       return { dy: A.player.pos.y - y, fy: A.player.fwd.y };
     });
     assert(climb.dy > 150 && climb.fy > 0.2, `moving the mouse up climbs (${JSON.stringify(climb)})`);
-    // The assist puts the nose on aim points all round, rolling to pull rather than skidding.
+    // The assist puts the nose on aim points all round, rolling to pull rather than skidding
+    // (and the flight path follows: the nose holds just enough angle of attack against gravity).
     const conv = await C(page, () => {
       const A = window.__contrail;
       const P = A.player;
@@ -227,7 +257,6 @@ run(
         P.pos.y = 2500;
         P.speed = 255;
         P.throttle = throttle;
-        P.boost = 1;
         P.pitchRate = P.rollRate = P.yawRate = 0;
         A.stick = { pitch: 1 };
         A.simulate(4, { auto: false, god: true });
@@ -238,6 +267,123 @@ run(
     });
     assert(bleed.cruise < 0.85 && bleed.cruise > 0.6, `a hard turn at cruise bleeds speed (${bleed.cruise.toFixed(2)})`);
     assert(bleed.burner > 0.95, `afterburner holds speed in a hard turn (${bleed.burner.toFixed(2)})`);
+
+    // Lift and inertia: in a hard level turn the nose leads the flight path, and the path
+    // catches up once you let go. A faster jet needs less angle of attack for the same pull,
+    // a slow one stalls in it, and hands off, a slow jet sinks faster than a fast one.
+    const flight = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const deg = 180 / Math.PI;
+      const reset = (speed, throttle, bank = 0) => {
+        P.pos.set(0, 2500, 0);
+        P.quat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), bank);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0).applyQuaternion(P.quat);
+        P.speed = speed;
+        P.throttle = throttle;
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+      };
+      const turn = (speed) => {
+        reset(speed, 1, Math.PI / 2);
+        A.stick = { pitch: 1 };
+        A.simulate(1, { auto: false, god: true });
+        const pulled = { aoa: P.aoa * deg, split: Math.acos(Math.min(1, P.fwd.dot(P.path))) * deg };
+        A.stick = { pitch: 0, roll: 0, yaw: 0 };
+        A.simulate(0.5, { auto: false, god: true });
+        A.stick = null;
+        return { ...pulled, after: P.aoa * deg };
+      };
+      const slow = turn(200);
+      const fast = turn(330);
+      // Slow and at idle, a full pull reaches the stall; letting go, it recovers. (Held, the
+      // old low-speed nose drop unloads the wing, so it mushes at the edge of the stall.)
+      reset(125, 0);
+      A.stick = { pitch: 1 };
+      let stalled = false;
+      for (let i = 0; i < 180 && !stalled; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        stalled = P.stalled;
+      }
+      A.stick = { pitch: 0, roll: 0, yaw: 0 };
+      let recovered = null;
+      for (let i = 0; i < 300 && recovered === null; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        if (!P.stalled) recovered = (i + 1) / 60;
+      }
+      const sink = (speed, throttle) => {
+        reset(speed, throttle);
+        A.stick = { pitch: 0, roll: 0, yaw: 0 };
+        const y0 = P.pos.y;
+        A.simulate(5, { auto: false, god: true });
+        A.stick = null;
+        return y0 - P.pos.y;
+      };
+      return { slow, fast, stalled, recovered, sinkSlow: sink(140, 0), sinkFast: sink(260, 0.7) };
+    });
+    const f1 = (x) => (typeof x === 'number' ? +x.toFixed(1) : x);
+    console.log(`  flight ${JSON.stringify(flight, (k, v) => f1(v))}`);
+    assert(flight.slow.aoa > 6 && flight.slow.split > 5, `in a hard turn the nose leads the flight path (${JSON.stringify(flight.slow)})`);
+    assert(flight.slow.after < flight.slow.aoa * 0.4, `the path catches up after letting go (${f1(flight.slow.aoa)}° → ${f1(flight.slow.after)}°)`);
+    assert(flight.fast.aoa < flight.slow.aoa * 0.75, `more speed, more lift: less angle of attack for the same pull (${f1(flight.fast.aoa)}° vs ${f1(flight.slow.aoa)}°)`);
+    assert(flight.stalled, 'a slow full pull reaches the stall');
+    assert(flight.recovered !== null && flight.recovered < 4, `letting go recovers from the stall (${flight.recovered}s)`);
+    assert(flight.sinkSlow > flight.sinkFast * 1.3 && flight.sinkFast > 0, `a slow jet sinks faster than a fast one hands off (${f1(flight.sinkSlow)} vs ${f1(flight.sinkFast)} m in 5 s)`);
+    await level();
+
+    // The damage outline: a hit lands on the section facing it, and repairs clear the sections
+    // in proportion. Then fire a missile so a rail shows refilling.
+    await level();
+    const zones = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const at = (x, y, z) => P.pos.clone().add(new THREE.Vector3(x, y, z));
+      const max = A.stats.maxHp;
+      P.hp = max;
+      for (const k in P.zones) P.zones[k] = 0;
+      A.hurt(12, at(30, 0, 2)); // left (body x is left)
+      A.hurt(10, at(-30, 0, -2)); // right
+      A.hurt(8, at(0, 1, -30)); // behind
+      A.hurt(6, at(0, 0, 40)); // ahead
+      const hit = { ...P.zones };
+      P.hp = max - 18; // half repaired
+      A.simulate(0.05, { auto: false });
+      const sum = Object.values(P.zones).reduce((a, b) => a + b, 0);
+      return { hit, sum, lost: max - P.hp };
+    });
+    assert(zones.hit.lwing === 12 && zones.hit.rwing === 10 && zones.hit.tail === 8 && zones.hit.nose === 6, `hits land on the section facing them (${JSON.stringify(zones.hit)})`);
+    assert(Math.abs(zones.sum - zones.lost) < 0.5, `repairs clear the sections in proportion (${zones.sum.toFixed(1)} vs ${zones.lost})`);
+    const rails = await C(page, () => {
+      const A = window.__contrail;
+      A.player.weapon = 'msl';
+      A.press('Space');
+      A.simulate(0.3, { auto: false });
+      return A.player.rails.slice();
+    });
+    assert(rails.some((t) => t > 0) && rails.some((t) => t <= 0), `one rail reloads while the other stays ready (${rails})`);
+    await sleep(100);
+    await shot('damage-outline');
+
+    // The afterburner is just the top speed: no fuel gauge, no time limit. A minute at full
+    // throttle (flown in 5 s legs from the middle of the map) and it's still lit at top speed.
+    const longBurn = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      P.throttle = 1;
+      let lit = true;
+      for (let i = 0; i < 12; i++) {
+        P.pos.set(0, 2500, 0);
+        P.quat.set(0, 0, 0, 1);
+        P.fwd.set(0, 0, 1);
+        P.up.set(0, 1, 0);
+        P.pitchRate = P.rollRate = P.yawRate = 0;
+        A.aimOff(0, 0);
+        A.simulate(5, { auto: false, god: true });
+        lit = lit && P.boosting;
+      }
+      return { lit, speed: P.speed, top: 390 * A.stats.speed, hasGauge: 'boost' in P };
+    });
+    assert(longBurn.lit && longBurn.speed > longBurn.top * 0.97 && !longBurn.hasGauge, `the afterburner lasts a minute at top speed (${JSON.stringify(longBurn)})`);
 
     // A missile from the side: a hard 1.8 s break at 500 m beats it, but only because missiles
     // turn worse against a hard-turning player (the same break with that switched off is hit).
@@ -282,8 +428,23 @@ run(
     assert((await breakVs(0)) === true, 'without the hard-turn rule, the break is hit');
     assert((await breakVs(null)) === false, 'with it, the same break makes the missile miss');
 
-    // Fly it out on autopilot, then take the reward and land back at base.
-    const result = await C(page, () => window.__contrail.simulate(240, { auto: true, god: true }));
+    // Fly it out on autopilot, then take the reward and land back at base. The contract starts
+    // again first: the checks above ran partly in real time, so the world they leave varies.
+    const result = await C(
+      page,
+      (c) => {
+        const A = window.__contrail;
+        A.seedDice(1); // the fight's dice, seeded: the same fight every time
+        try {
+          A.fly(c.type, c.threat, c.mod, c.terrain, c.seed);
+          return A.simulate(240, { auto: true, god: true });
+        } finally {
+          A.seedDice(null);
+        }
+      },
+      card0,
+    );
+    console.log(`  first contract (${card0.terrain}): ${result.status} in ${Math.round(result.time)}s, ${result.kills} kills`);
     assert(result.status === 'won', `contract won on autopilot (${JSON.stringify(result)})`);
     await page.waitForSelector('.kit-overlay:not([hidden])');
     await sleep(300);
@@ -315,10 +476,15 @@ run(
           if (!A.run) A.newRun('wren');
           A.run.act = type === 'bastion' ? 1 : type === 'wraith' ? 2 : 0;
           A.run.hp = 100;
-          A.fly(type, threat);
-          const start = { units: A.units.length, targets: A.units.filter((u) => u.isTarget).length };
-          const r = A.simulate(300, { auto: true, god: true });
-          return { ...r, ...start, objective: A.sortie.objective().join(' | ') };
+          A.seedDice(1);
+          try {
+            A.fly(type, threat);
+            const start = { units: A.units.length, targets: A.units.filter((u) => u.isTarget).length };
+            const r = A.simulate(300, { auto: true, god: true });
+            return { ...r, ...start, objective: A.sortie.objective().join(' | ') };
+          } finally {
+            A.seedDice(null);
+          }
         },
         { type, threat },
       );
@@ -346,16 +512,21 @@ run(
         const A = window.__contrail;
         if (!A.run) A.newRun('wren');
         A.run.act = act;
-        A.fly('sweep', 3, 'reinforced');
-        let most = 0;
-        let up = 0;
-        for (let i = 0; i < 240 && A.sortie.status === 'active'; i++) {
-          A.simulate(0.25, { auto: true, god: true });
-          const red = A.units.filter((u) => u.kind === 'air' && u.team === 'red' && u.alive && !u.dying);
-          up = Math.max(up, red.length);
-          most = Math.max(most, red.filter((u) => u.ai.target === A.player).length);
+        A.seedDice(1);
+        try {
+          A.fly('sweep', 3, 'reinforced');
+          let most = 0;
+          let up = 0;
+          for (let i = 0; i < 240 && A.sortie.status === 'active'; i++) {
+            A.simulate(0.25, { auto: true, god: true });
+            const red = A.units.filter((u) => u.kind === 'air' && u.team === 'red' && u.alive && !u.dying);
+            up = Math.max(up, red.length);
+            most = Math.max(most, red.filter((u) => u.ai.target === A.player).length);
+          }
+          return { most, up };
+        } finally {
+          A.seedDice(null);
         }
-        return { most, up };
       }, act);
       const cap = act >= 2 ? 3 : 2;
       assert(most.up > cap + 1 && most.most <= cap, `act ${act + 1}: at most ${cap} of ${most.up} fighters attack the player at once (${most.most})`);
