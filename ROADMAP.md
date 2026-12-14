@@ -266,6 +266,22 @@ To do:
 - [ ] **Weakness: Ctrl does not fire.** Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is a click or F.
 - [ ] **Touch and more levels.** There are no touch controls, and only four levels are built.
 
+## Copy That
+
+Done:
+
+- [x] Crowd lane battler: aim a bank of printers that fire paper people up a corridor; a copier bar multiplies every sheet that walks through it (×5 to ×12), and two side bays turn sheets into more printers (left, up to 16) or upgrade a printer into a three-shot press (right)
+- [x] Crowds are counts, drawn as pre-rendered rows on a perspective lane, so 15,000 units stay at 60 fps; melee is a tug of war where the bigger front pushes the line
+- [x] Ten floors, each with a shredder boss behind the ink that eats paper, plus Overtime (endless waves, the copier grows every two waves)
+- [x] Mouse, A / D or arrow keys, and touch drag; all art drawn in code and synthesised sound (off by default, M toggles)
+- [x] Balance checked with autopilots: the bot clears all ten floors (76–137 s), a slower bot that aims 20 units off and decides every 1.5 s also clears all ten, copy-only play loses from floor 3, and always feeding the bays loses every floor. `t-copy-that.cjs` covers the floor picker, buying a printer and copying through real mouse aim, pause, win and unlock, a loss, every floor, Overtime and a phone touch drag
+
+To do:
+
+- [ ] **Human playtest.** The floor numbers are tuned against the autopilot only. Nobody has played it by hand yet.
+- [ ] **Sound check.** The synthesised sound has never been listened to by a person.
+- [ ] **Phone layout.** In portrait the lane leaves an empty strip at the bottom of the screen.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -277,6 +293,7 @@ To do:
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
+- [x] Crowd lane battler: Copy That (printers fire paper people through a copier that multiplies them, against a flood of living ink and a shredder boss)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones

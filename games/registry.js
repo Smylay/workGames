@@ -33,6 +33,18 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'copy-that',
+    title: 'Copy That',
+    description:
+      'Living ink is flooding the office. Aim a bank of printers that fire paper people up the floor: run them through the copier to multiply them into a crowd, or feed the side bays to unbox more printers and presses. Wash the horde away and jam the shredder behind it before the ink reaches your desk.',
+    genre: 'arcade',
+    tags: ['Crowd battle', 'Strategy', 'Quick'],
+    players: '1 Player',
+    playtime: '1–4 min a floor',
+    controls: 'Mouse, A / D or ← → to aim the printers (touch: drag). Esc or P pause, M sound',
+    isNew: true,
+  },
+  {
     id: 'blackseam',
     title: 'Blackseam',
     description:
