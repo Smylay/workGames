@@ -2137,7 +2137,7 @@ WorkGames.registerGame('contrail', {
     const airEnemiesOf = (team) => units.filter((u) => u.alive && u.team !== team && u.kind === 'air' && !u.dying);
 
     // ================================================================ messages
-    function say(text, color = '#e9f5ee', time = 2.6) {
+    function say(text, color = '#e8f2fa', time = 2.6) {
       if (!sortie) return;
       sortie.msgs.push({ text, color, t: time, max: time });
       if (sortie.msgs.length > 5) sortie.msgs.shift();
@@ -3891,10 +3891,10 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ HUD
-    const HUD_GREEN = '#9ff5c2';
-    const HUD_RED = '#ff5d5d';
-    const HUD_BLUE = '#7cc8ff';
-    const HUD_AMBER = '#ffd166';
+    const HUD_MAIN = '#9fe9ff';
+    const HUD_RED = '#ff5466';
+    const HUD_BLUE = '#a0a8ff';
+    const HUD_AMBER = '#ffc44d';
     const proj = V();
     /** World point → CSS pixels on the HUD canvas, or null if behind the camera. */
     function toScreen(p, w, hh) {
@@ -3919,8 +3919,8 @@ WorkGames.registerGame('contrail', {
       for (const [id, pts] of Object.entries(OUTLINE)) {
         const f = clamp(p.zones[id] / (stats.maxHp * ZONES[id]), 0, 1);
         const flash = simTime - (p.zoneT[id] ?? -9) < 0.6 && Math.floor(simTime * 10) % 2 === 0;
-        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,245,194,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
-        hg.strokeStyle = 'rgba(233,245,238,0.75)';
+        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,233,255,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
+        hg.strokeStyle = 'rgba(232,242,250,0.75)';
         hg.lineWidth = 1.2;
         hg.beginPath();
         pts.forEach(([x, y], i) => (i ? hg.lineTo(cx + x * k, cy + y * k) : hg.moveTo(cx + x * k, cy + y * k)));
@@ -3939,7 +3939,7 @@ WorkGames.registerGame('contrail', {
         const ready = fill >= 1;
         hg.fillStyle = 'rgba(0,0,0,0.45)';
         hg.fillRect(x, top, mw, len);
-        hg.fillStyle = ready ? HUD_GREEN : HUD_AMBER;
+        hg.fillStyle = ready ? HUD_MAIN : HUD_AMBER;
         hg.fillRect(x, top + len * (1 - fill), mw, len * fill);
         // Nose cone and fins.
         hg.beginPath();
@@ -3947,9 +3947,9 @@ WorkGames.registerGame('contrail', {
         hg.lineTo(x + mw / 2, top - mw * 1.3);
         hg.lineTo(x + mw, top);
         hg.closePath();
-        hg.fillStyle = ready ? HUD_GREEN : 'rgba(0,0,0,0.45)';
+        hg.fillStyle = ready ? HUD_MAIN : 'rgba(0,0,0,0.45)';
         hg.fill();
-        hg.strokeStyle = ready ? HUD_GREEN : 'rgba(233,245,238,0.8)';
+        hg.strokeStyle = ready ? HUD_MAIN : 'rgba(232,242,250,0.8)';
         hg.lineWidth = 1;
         hg.strokeRect(x + 0.5, top + 0.5, mw - 1, len - 1);
         hg.beginPath();
@@ -3961,13 +3961,126 @@ WorkGames.registerGame('contrail', {
       });
       hg.restore();
     }
+    // HUD lettering: Contrail's own 5×7 pixel font, capitals only, drawn in whole pixels from a
+    // strip of glyphs cached per colour. Each glyph is seven rows, five bits a row (16 is the
+    // leftmost pixel).
+    const GLYPHS = {
+      ' ': [0, 0, 0, 0, 0, 0, 0],
+      A: [31, 17, 17, 31, 17, 17, 17],
+      B: [30, 17, 17, 30, 17, 17, 30],
+      C: [31, 16, 16, 16, 16, 16, 31],
+      D: [30, 17, 17, 17, 17, 17, 30],
+      E: [31, 16, 16, 30, 16, 16, 31],
+      F: [31, 16, 16, 30, 16, 16, 16],
+      G: [31, 16, 16, 23, 17, 17, 31],
+      H: [17, 17, 17, 31, 17, 17, 17],
+      I: [31, 4, 4, 4, 4, 4, 31],
+      J: [1, 1, 1, 1, 1, 17, 31],
+      K: [17, 18, 20, 24, 20, 18, 17],
+      L: [16, 16, 16, 16, 16, 16, 31],
+      M: [17, 27, 21, 21, 17, 17, 17],
+      N: [17, 25, 21, 19, 17, 17, 17],
+      O: [31, 17, 17, 17, 17, 17, 31],
+      P: [31, 17, 17, 31, 16, 16, 16],
+      Q: [31, 17, 17, 17, 21, 18, 13],
+      R: [31, 17, 17, 31, 20, 18, 17],
+      S: [15, 16, 16, 14, 1, 1, 30],
+      T: [31, 4, 4, 4, 4, 4, 4],
+      U: [17, 17, 17, 17, 17, 17, 31],
+      V: [17, 17, 17, 17, 17, 10, 4],
+      W: [17, 17, 17, 21, 21, 21, 10],
+      X: [17, 17, 10, 4, 10, 17, 17],
+      Y: [17, 17, 10, 4, 4, 4, 4],
+      Z: [31, 1, 2, 4, 8, 16, 31],
+      0: [31, 17, 19, 21, 25, 17, 31],
+      1: [4, 12, 4, 4, 4, 4, 14],
+      2: [31, 1, 1, 31, 16, 16, 31],
+      3: [31, 1, 1, 15, 1, 1, 31],
+      4: [17, 17, 17, 31, 1, 1, 1],
+      5: [31, 16, 16, 31, 1, 1, 31],
+      6: [31, 16, 16, 31, 17, 17, 31],
+      7: [31, 1, 1, 2, 4, 4, 4],
+      8: [31, 17, 17, 31, 17, 17, 31],
+      9: [31, 17, 17, 31, 1, 1, 31],
+      '.': [0, 0, 0, 0, 0, 0, 4],
+      ',': [0, 0, 0, 0, 0, 4, 8],
+      ':': [0, 0, 4, 0, 0, 4, 0],
+      ';': [0, 0, 4, 0, 0, 4, 8],
+      "'": [4, 4, 8, 0, 0, 0, 0],
+      '"': [10, 10, 0, 0, 0, 0, 0],
+      '!': [4, 4, 4, 4, 4, 0, 4],
+      '?': [31, 1, 1, 7, 4, 0, 4],
+      '-': [0, 0, 0, 14, 0, 0, 0],
+      '+': [0, 4, 4, 31, 4, 4, 0],
+      '=': [0, 0, 31, 0, 31, 0, 0],
+      '/': [1, 1, 2, 4, 8, 16, 16],
+      '%': [25, 26, 2, 4, 8, 11, 19],
+      '(': [2, 4, 8, 8, 8, 4, 2],
+      ')': [8, 4, 2, 2, 2, 4, 8],
+      '<': [2, 4, 8, 16, 8, 4, 2],
+      '>': [8, 4, 2, 1, 2, 4, 8],
+      '#': [10, 31, 10, 10, 31, 10, 0],
+      '*': [0, 21, 14, 31, 14, 21, 0],
+      _: [0, 0, 0, 0, 0, 0, 31],
+      '&': [12, 18, 20, 8, 21, 18, 13],
+      '·': [0, 0, 0, 4, 0, 0, 0],
+      '…': [0, 0, 0, 0, 0, 0, 21],
+      '×': [0, 17, 10, 4, 10, 17, 0],
+      '°': [14, 10, 14, 0, 0, 0, 0],
+      '▶': [16, 24, 28, 30, 28, 24, 16],
+      '↑': [4, 14, 21, 4, 4, 4, 4],
+      '↓': [4, 4, 4, 4, 21, 14, 4],
+      '→': [0, 4, 2, 31, 2, 4, 0],
+      '←': [0, 4, 8, 31, 8, 4, 0],
+    };
+    const GLYPH_ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-' };
+    const glyphKeys = Object.keys(GLYPHS);
+    const glyphAt = new Map(glyphKeys.map((c, i) => [c, i]));
+    const glyphStrips = new Map();
+    function glyphStrip(color) {
+      let c = glyphStrips.get(color);
+      if (c) return c;
+      if (glyphStrips.size > 48) glyphStrips.clear();
+      c = document.createElement('canvas');
+      c.width = glyphKeys.length * 6;
+      c.height = 7;
+      const g = c.getContext('2d');
+      g.fillStyle = color;
+      glyphKeys.forEach((key, i) => GLYPHS[key].forEach((row, y) => {
+        for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(i * 6 + b, y, 1, 1);
+      }));
+      glyphStrips.set(color, c);
+      return c;
+    }
+    const TEXT_EDGE = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]];
+    /** Pixel size of HUD text drawn at a nominal font size. */
+    const textScale = (size) => Math.max(1, Math.round(size / 9));
+    function textWidth(text, size) {
+      const k = textScale(size);
+      return Math.max(0, String(text).length * 6 * k - k);
+    }
+    function glyphRun(str, x, y, color, k) {
+      const strip = glyphStrip(color);
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === ' ') continue;
+        const gi = glyphAt.get(ch) ?? glyphAt.get(GLYPH_ALIAS[ch]) ?? glyphAt.get('?');
+        hg.drawImage(strip, gi * 6, 0, 5, 7, x + i * 6 * k, y, 5 * k, 7 * k);
+      }
+    }
+    /** Text on the HUD with a dark outline; y is the baseline. Weight 800 and over is bold. */
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
-      hg.font = `${weight} ${size}px ui-monospace, Consolas, monospace`;
-      hg.textAlign = align;
-      hg.fillStyle = 'rgba(0,0,0,0.55)';
-      hg.fillText(text, x + 1, y + 1);
-      hg.fillStyle = color;
-      hg.fillText(text, x, y);
+      const str = String(text).toUpperCase();
+      if (!str) return;
+      const k = textScale(size);
+      const wide = textWidth(str, size);
+      const x0 = Math.round(align === 'center' ? x - wide / 2 : align === 'right' ? x - wide : x);
+      const y0 = Math.round(y - 7 * k);
+      hg.imageSmoothingEnabled = false;
+      // A dark outline one pixel all round, then the lettering.
+      for (const [dx, dy] of TEXT_EDGE) glyphRun(str, x0 + dx, y0 + dy, 'rgba(2,10,24,0.7)', k);
+      glyphRun(str, x0, y0, color, k);
+      if (weight >= 800) glyphRun(str, x0 + 1, y0, color, k);
     }
     function bar(x, y, w, hh, frac, color, label) {
       hg.fillStyle = 'rgba(0,0,0,0.4)';
@@ -3977,7 +4090,7 @@ WorkGames.registerGame('contrail', {
       hg.strokeStyle = 'rgba(255,255,255,0.35)';
       hg.lineWidth = 1;
       hg.strokeRect(x + 0.5, y + 0.5, w - 1, hh - 1);
-      if (label) hudText(label, x, y - 4, '#e9f5ee', 11);
+      if (label) hudText(label, x, y - 4, '#e8f2fa', 11);
     }
 
     function drawHud() {
@@ -4026,14 +4139,14 @@ WorkGames.registerGame('contrail', {
             const t = d / BULLET_SPEED;
             const lead = toScreen(tmpV.copy(u.pos).addScaledVector(u.vel, t).addScaledVector(p.vel, -t), w, hh);
             if (lead) {
-              hg.strokeStyle = HUD_GREEN;
+              hg.strokeStyle = HUD_MAIN;
               hg.lineWidth = 1.5;
               hg.beginPath();
               hg.arc(lead.x, lead.y, 9, 0, Math.PI * 2);
               hg.stroke();
               hg.beginPath();
               hg.arc(lead.x, lead.y, 1.5, 0, Math.PI * 2);
-              hg.fillStyle = HUD_GREEN;
+              hg.fillStyle = HUD_MAIN;
               hg.fill();
             }
           }
@@ -4118,7 +4231,7 @@ WorkGames.registerGame('contrail', {
           }
           const gap = small ? 34 : 50;
           const seg = small ? 46 : 80;
-          hg.strokeStyle = 'rgba(70, 211, 105, 0.6)';
+          hg.strokeStyle = 'rgba(120, 220, 255, 0.6)';
           hg.lineWidth = 1.5;
           hg.beginPath();
           for (const sgn of [-1, 1]) {
@@ -4138,7 +4251,7 @@ WorkGames.registerGame('contrail', {
       if (p.alive) {
         const nose = toScreen(tmpV.copy(p.pos).addScaledVector(p.fwd, 1500), w, hh);
         if (nose) {
-          hg.strokeStyle = HUD_GREEN;
+          hg.strokeStyle = HUD_MAIN;
           hg.lineWidth = 1.5;
           hg.beginPath();
           hg.moveTo(nose.x - 16, nose.y);
@@ -4167,7 +4280,7 @@ WorkGames.registerGame('contrail', {
       if (p.alive) {
         const fp = toScreen(tmpV.copy(p.pos).addScaledVector(p.path, 1500), w, hh);
         if (fp) {
-          hg.strokeStyle = p.stalled ? HUD_RED : HUD_GREEN;
+          hg.strokeStyle = p.stalled ? HUD_RED : HUD_MAIN;
           hg.lineWidth = 1.5;
           hg.beginPath();
           hg.arc(fp.x, fp.y, 5, 0, Math.PI * 2);
@@ -4200,15 +4313,15 @@ WorkGames.registerGame('contrail', {
       const alt = Math.round(p.pos.y);
       const spd = Math.round(p.speed * 3.6);
       const midY = hh / 2;
-      hudText(`${spd}`, w / 2 - (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'right', 700);
-      hudText('KM/H', w / 2 - (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'right');
+      hudText(`${spd}`, w / 2 - (small ? 90 : 150), midY + 4, HUD_MAIN, 15, 'right', 700);
+      hudText('KM/H', w / 2 - (small ? 90 : 150), midY + 18, HUD_MAIN, 9, 'right');
       // Throttle gauge: a vertical bar beside the speed, with the afterburner zone marked.
       const tx = w / 2 - (small ? 90 : 150) + 8;
       const th = 64;
       const ty = midY - th / 2;
       hg.fillStyle = 'rgba(0,0,0,0.4)';
       hg.fillRect(tx, ty, 5, th);
-      hg.fillStyle = p.boosting ? HUD_BLUE : p.throttle > AB_ZONE ? HUD_AMBER : HUD_GREEN;
+      hg.fillStyle = p.boosting ? HUD_BLUE : p.throttle > AB_ZONE ? HUD_AMBER : HUD_MAIN;
       hg.fillRect(tx, ty + th * (1 - p.throttle), 5, th * p.throttle);
       hg.strokeStyle = 'rgba(255,255,255,0.45)';
       hg.lineWidth = 1;
@@ -4218,24 +4331,24 @@ WorkGames.registerGame('contrail', {
       hg.lineTo(tx + 7, ty + th * (1 - AB_ZONE) + 0.5);
       hg.stroke();
       const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
-      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_GREEN, 9, 'right');
+      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_MAIN, 9, 'right');
       // The corner speed: lit while the jet is near it, where it turns best.
       const corner = Math.round((stats.corner * 3.6) / 10) * 10;
       const atCorner = Math.abs(p.speed - stats.corner) < stats.corner * 0.08;
-      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,245,194,0.55)', 9, 'right', atCorner ? 700 : 400);
-      hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
-      hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
+      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,233,255,0.55)', 9, 'right', atCorner ? 700 : 400);
+      hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_MAIN, 15, 'left', 700);
+      hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_MAIN, 9, 'left');
 
       // Radar (bottom left).
       const R = small ? 56 : 74;
       const rx = 16 + R;
       const ry = hh - 16 - R;
       const range = 7000;
-      hg.fillStyle = 'rgba(6, 20, 14, 0.55)';
+      hg.fillStyle = 'rgba(4, 14, 30, 0.6)';
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
       hg.fill();
-      hg.strokeStyle = 'rgba(159,245,194,0.45)';
+      hg.strokeStyle = 'rgba(159,233,255,0.45)';
       hg.lineWidth = 1;
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
@@ -4296,7 +4409,7 @@ WorkGames.registerGame('contrail', {
         hg.fillStyle = '#ffffff';
         hg.fillRect(q.x - 1.5, q.y - 1.5, 3, 3);
       }
-      hg.fillStyle = HUD_GREEN;
+      hg.fillStyle = HUD_MAIN;
       hg.beginPath();
       hg.moveTo(rx, ry - 6);
       hg.lineTo(rx + 4, ry + 4);
@@ -4314,17 +4427,17 @@ WorkGames.registerGame('contrail', {
       let by = acy - S / 2 + 8;
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
-      const sel = (on) => (on ? HUD_GREEN : 'rgba(233,245,238,0.55)');
-      hudText(af.name.toUpperCase(), tx2, by, '#e9f5ee', 11, 'right', 700);
+      const sel = (on) => (on ? HUD_MAIN : 'rgba(232,242,250,0.55)');
+      hudText(af.name.toUpperCase(), tx2, by, '#e8f2fa', 11, 'right', 700);
       by += 18;
       hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
       hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
-      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12, 'right');
+      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(232,242,250,0.8)' : HUD_AMBER, 12, 'right');
       by += 18;
       const hpFrac = p.hp / stats.maxHp;
-      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
+      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_MAIN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
 
       if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
         hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
@@ -4335,7 +4448,7 @@ WorkGames.registerGame('contrail', {
       hudText(sortie.contract.name.toUpperCase() + (sortie.storm ? '  · STORM' : ''), 16, oy, HUD_AMBER, 12, 'left', 700);
       for (const line of sortie.objective()) {
         oy += 17;
-        hudText(line, 16, oy, '#e9f5ee', 12);
+        hudText(line, 16, oy, '#e8f2fa', 12);
       }
 
       // Messages and radio (upper middle).
@@ -4372,7 +4485,7 @@ WorkGames.registerGame('contrail', {
           wy += 26;
         }
       }
-      if (sortie.status === 'won') hudText('CONTRACT COMPLETE', w / 2, hh * 0.42, HUD_GREEN, 24, 'center', 800);
+      if (sortie.status === 'won') hudText('CONTRACT COMPLETE', w / 2, hh * 0.42, HUD_MAIN, 24, 'center', 800);
       else if (sortie.status === 'failed') hudText('CONTRACT FAILED', w / 2, hh * 0.42, HUD_RED, 24, 'center', 800);
       if (sortie.six && p.alive) hudText('BANDIT ON YOUR SIX', w / 2, wy, HUD_AMBER, 15, 'center', 800);
       if (!p.alive) hudText(sortie.downReason ? sortie.downReason.toUpperCase() : 'SHOT DOWN', w / 2, hh * 0.42, HUD_RED, 24, 'center', 800);
