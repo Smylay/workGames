@@ -95,9 +95,9 @@ WorkGames.registerGame('contrail', {
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
-      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
-      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
+      { name: 'The Saltglass Isles', sky: [0x1d56b0, 0xaed3f0], fog: 0xaed3f0, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
+      { name: 'The Cinder Coast', sky: [0x2a2d6e, 0xf09c55], fog: 0xe39a68, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
+      { name: 'The Stormwall', sky: [0x1b2433, 0x71839a], fog: 0x71839a, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], flare: 0.35, sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
       sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
@@ -134,7 +134,7 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', ...storage.get('prefs', {}) };
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     let run = storage.get('run', null); // the run in progress, saved between sorties
@@ -191,6 +191,7 @@ WorkGames.registerGame('contrail', {
       renderer.setSize(w, hh, false);
       camera.aspect = w / hh;
       camera.updateProjectionMatrix();
+      sizeRetro();
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       hudCanvas.width = Math.round(w * ratio);
       hudCanvas.height = Math.round(hh * ratio);
@@ -198,6 +199,71 @@ WorkGames.registerGame('contrail', {
     }
     const observer = new ResizeObserver(() => resize());
     observer.observe(app);
+
+    // ---------------------------------------------------------------- screen filter
+    // The look of a late-90s console: the 3D view is drawn at about 250-300 lines into a small
+    // buffer, then blown up in whole, square pixels, with colour cut to 15 bits (32 levels a
+    // channel) and an ordered 4×4 dither over the steps, and a slight darkening at the corners.
+    // Off, the view is drawn straight to the screen at full resolution.
+    const RETRO_LINES = 280;
+    const bufSize = new THREE.Vector2();
+    const retroTarget = keep(
+      new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, stencilBuffer: false }),
+    );
+    const retroUniforms = { tex: { value: retroTarget.texture }, px: { value: 2 }, texSize: { value: new THREE.Vector2(1, 1) }, screen: { value: new THREE.Vector2(1, 1) } };
+    const retroScene = new THREE.Scene();
+    const retroCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    retroScene.add(
+      new THREE.Mesh(
+        keep(new THREE.PlaneGeometry(2, 2)),
+        keep(
+          new THREE.ShaderMaterial({
+            uniforms: retroUniforms,
+            depthTest: false,
+            depthWrite: false,
+            vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: `uniform sampler2D tex; uniform float px; uniform vec2 texSize; uniform vec2 screen;
+              float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+              void main(){
+                vec2 cell = floor(gl_FragCoord.xy / px);
+                vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
+                float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
+                c = floor(c * 31.0 + d) / 31.0;
+                vec2 q = gl_FragCoord.xy / screen - 0.5;
+                c *= 1.0 - 0.32 * dot(q, q);
+                gl_FragColor = vec4(c, 1.0);
+              }`,
+          }),
+        ),
+      ),
+    );
+    const retroOn = () => prefs.filter !== 'off';
+    /** Whole screen pixels per filtered pixel: about RETRO_LINES lines, never fewer than one. */
+    function sizeRetro() {
+      renderer.getDrawingBufferSize(bufSize);
+      const px = Math.max(1, Math.round(bufSize.y / RETRO_LINES));
+      retroUniforms.px.value = px;
+      retroUniforms.screen.value.copy(bufSize);
+      const tw = Math.ceil(bufSize.x / px);
+      const th = Math.ceil(bufSize.y / px);
+      retroUniforms.texSize.value.set(tw, th);
+      retroTarget.setSize(tw, th);
+    }
+    /** Height in pixels of what the 3D scene is drawn into (particle sizes depend on it). */
+    const viewLines = () => (retroOn() ? retroUniforms.texSize.value.y : bufSize.y);
+    function drawScene() {
+      const into = retroOn() ? retroTarget : null;
+      renderer.setRenderTarget(into);
+      renderer.render(scene, camera);
+      if (flare.on) {
+        renderer.autoClear = false;
+        renderer.render(flareScene, flareCam);
+        renderer.autoClear = true;
+      }
+      if (!into) return;
+      renderer.setRenderTarget(null);
+      renderer.render(retroScene, retroCam);
+    }
 
     // ---------------------------------------------------------------- sky
     const skyUniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: V(0, 1, 0) }, sunColor: { value: new THREE.Color() } };
@@ -214,13 +280,69 @@ WorkGames.registerGame('contrail', {
             void main(){ float y = max(vDir.y, 0.0); vec3 c = mix(horizon, top, pow(y, 0.55));
               if (vDir.y < 0.0) c = horizon;
               float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-              c += sunColor * (pow(s, 600.0) * 1.2 + pow(s, 12.0) * 0.25);
+              c += sunColor * (step(0.99935, s) * 1.3 + step(0.9965, s) * 0.12 + pow(s, 12.0) * 0.25);
               gl_FragColor = vec4(c, 1.0); }`,
         }),
       ),
     );
     sky.renderOrder = -1;
     scene.add(sky);
+
+    // ---------------------------------------------------------------- lens flare
+    // A string of flat hexagons and rings from the sun through the middle of the view, drawn over
+    // the 3D scene and under the screen filter. It fades out near the screen edge and while
+    // terrain hides the sun; storms and overcast theatres turn it down or off.
+    const flareScene = new THREE.Scene();
+    const flareCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+    const hexGeo = keep(new THREE.CircleGeometry(1, 6));
+    const flareRingGeo = keep(new THREE.RingGeometry(0.86, 1, 24));
+    // [place along sun → centre, size as a share of half the view height, colour, opacity, shape]
+    const flareParts = [
+      [0, 0.15, 0xfff4d8, 0.2, 'ring'],
+      [0, 0.05, 0xffffff, 0.35, 'hex'],
+      [0.3, 0.03, 0xffd27a, 0.2, 'hex'],
+      [0.55, 0.05, 0x7cf0d8, 0.12, 'hex'],
+      [0.8, 0.02, 0xffffff, 0.2, 'hex'],
+      [1.2, 0.08, 0x6aa8ff, 0.1, 'hex'],
+      [1.5, 0.15, 0xffb36a, 0.09, 'ring'],
+      [1.85, 0.045, 0xd58cff, 0.12, 'hex'],
+    ].map(([t, size, color, opacity, shape]) => {
+      const m = new THREE.Mesh(shape === 'hex' ? hexGeo : flareRingGeo, keep(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false })));
+      m.scale.setScalar(size);
+      flareScene.add(m);
+      return { m, t, opacity };
+    });
+    const flare = { gain: 1, seen: 0, on: false };
+    const flareSun = V();
+    const flareFwd = V();
+    function sunHidden(dir) {
+      const p = camera.position;
+      for (let d = 40; d < 7000; d *= 1.35) if (heightAt(p.x + dir.x * d, p.z + dir.z * d) > p.y + dir.y * d) return true;
+      return false;
+    }
+    function updateFlare(dt) {
+      const dir = skyUniforms.sunDir.value;
+      camera.getWorldDirection(flareFwd);
+      flareSun.copy(camera.position).addScaledVector(dir, 1000).project(camera);
+      let want = 0;
+      if (flare.gain > 0 && flareFwd.dot(dir) > 0 && flareSun.z < 1) {
+        want = flare.gain * clamp((1.15 - Math.max(Math.abs(flareSun.x), Math.abs(flareSun.y))) / 0.3, 0, 1);
+        if (want > 0 && sunHidden(dir)) want = 0;
+      }
+      flare.seen += (want - flare.seen) * Math.min(1, dt * 8);
+      flare.on = flare.seen > 0.01;
+      if (!flare.on) return;
+      const a = camera.aspect;
+      if (flareCam.right !== a) {
+        flareCam.left = -a;
+        flareCam.right = a;
+        flareCam.updateProjectionMatrix();
+      }
+      for (const f of flareParts) {
+        f.m.position.set(flareSun.x * a * (1 - f.t), flareSun.y * (1 - f.t), 0);
+        f.m.material.opacity = f.opacity * flare.seen;
+      }
+    }
 
     // ---------------------------------------------------------------- sea
     function canvasTexture(draw, size = 256) {
@@ -232,22 +354,21 @@ WorkGames.registerGame('contrail', {
       tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return tex;
     }
+    // Waves: short light and dark dashes on a small tile, blown up in square texels.
     const waveTex = canvasTexture((g, s) => {
       g.fillStyle = '#808080';
       g.fillRect(0, 0, s, s);
       const r = rng(7);
-      for (let i = 0; i < 380; i++) {
-        const x = r() * s;
-        const y = r() * s;
-        const w = 6 + r() * 22;
-        g.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '20,40,60'},${0.08 + r() * 0.14})`;
-        g.lineWidth = 1 + r() * 1.5;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.quadraticCurveTo(x + w / 2, y - 2, x + w, y);
-        g.stroke();
+      for (let i = 0; i < 70; i++) {
+        const x = Math.floor(r() * s);
+        const y = Math.floor(r() * s);
+        const w = 3 + Math.floor(r() * 8);
+        g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(20,40,60,0.2)';
+        g.fillRect(x, y, w, 1);
+        if (x + w > s) g.fillRect(x - s, y, w, 1); // wrap, so the tile has no seam
       }
-    });
+    }, 64);
+    waveTex.magFilter = THREE.NearestFilter;
     // One wave tile is 250 m, so moving the sea in 2000 m steps under the camera never
     // shifts the pattern (a tile that didn't divide the step made the waves jump).
     const SEA_SIZE = 60000;
@@ -293,20 +414,29 @@ WorkGames.registerGame('contrail', {
     scene.add(sea);
 
     // ---------------------------------------------------------------- clouds
+    // Clouds: a cluster of hard-edged puffs in three flat tones, shaded underneath.
     const cloudTex = canvasTexture((g, s) => {
       const r = rng(3);
-      for (let i = 0; i < 26; i++) {
-        const x = s * (0.25 + r() * 0.5);
-        const y = s * (0.35 + r() * 0.3);
-        const rad = s * (0.12 + r() * 0.16);
-        const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-        grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-        grad.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = grad;
-        g.fillRect(0, 0, s, s);
+      const puffs = [];
+      for (let i = 0; i < 16; i++) {
+        const x = s * (0.24 + r() * 0.52);
+        const y = s * (0.42 + r() * 0.2);
+        puffs.push([x, y, s * (0.08 + r() * 0.12) * (1 - Math.abs(x / s - 0.5))]);
       }
-    });
+      const layer = (fill, dy, grow) => {
+        g.fillStyle = fill;
+        for (const [x, y, rad] of puffs) {
+          g.beginPath();
+          g.arc(x, y + dy * s, rad * grow, 0, Math.PI * 2);
+          g.fill();
+        }
+      };
+      layer('rgba(176,188,206,0.95)', 0.03, 1);
+      layer('rgba(226,232,240,1)', 0, 0.92);
+      layer('rgba(255,255,255,1)', -0.035, 0.7);
+    }, 128);
     cloudTex.wrapS = cloudTex.wrapT = THREE.ClampToEdgeWrapping;
+    cloudTex.magFilter = THREE.NearestFilter;
     const cloudGroup = new THREE.Group();
     scene.add(cloudGroup);
     function buildClouds(seed, count, tint) {
@@ -765,7 +895,35 @@ WorkGames.registerGame('contrail', {
       terrain = new THREE.Mesh(geo, terrainMat);
       scene.add(terrain);
     }
-    const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    // Ground detail: a small tile of posterised noise (four tones) repeated every 120 m and
+    // blown up in square texels, so low passes show texture rather than smooth shading.
+    const groundTex = canvasTexture((g, s) => {
+      const r = rng(11);
+      const grid = Array.from({ length: 8 * 8 }, () => r());
+      const at = (x, y) => grid[(((y % 8) + 8) % 8) * 8 + (((x % 8) + 8) % 8)];
+      const img = g.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const fx = (x / s) * 8;
+          const fy = (y / s) * 8;
+          const i = Math.floor(fx);
+          const j = Math.floor(fy);
+          const tx = fx - i;
+          const ty = fy - j;
+          const smooth = (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - ty) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * ty;
+          const v = smooth * 0.7 + r() * 0.3;
+          const tone = [0.76, 0.86, 0.94, 1][Math.min(3, Math.floor(v * 4))];
+          const o = (y * s + x) * 4;
+          img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(tone * 255);
+          img.data[o + 3] = 255;
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }, 64);
+    groundTex.magFilter = THREE.NearestFilter;
+    groundTex.repeat.set((T_HALF * 2) / 120, (T_HALF * 2) / 120);
+    // The tile averages about 0.9, so the colour is lifted to keep the palette's brightness.
+    const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, color: new THREE.Color(1.11, 1.11, 1.11) }));
     /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
     function heightAt(x, z) {
       if (!heights) return SEA_FLOOR;
@@ -828,6 +986,7 @@ WorkGames.registerGame('contrail', {
       sun.position.set(...th.sunDir).multiplyScalar(1000);
       hemi.intensity = th.hemi * 0.62;
       sun.intensity = 0.75;
+      flare.gain = storm ? 0 : th.flare ?? 1;
       seaMat.color.set(biome.sea || th.sea);
       seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
@@ -861,131 +1020,168 @@ WorkGames.registerGame('contrail', {
       g.rotateX(Math.PI / 2); // top towards +z
       return g;
     }
+    // Engine glow: three flat rings (white core, yellow, orange), blown up in square texels.
     const glowTex = canvasTexture((g, s) => {
-      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-      grad.addColorStop(0, 'rgba(255,255,255,1)');
-      grad.addColorStop(0.25, 'rgba(255,220,160,0.8)');
-      grad.addColorStop(1, 'rgba(255,140,40,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, s, s);
-    }, 64);
+      for (const [r, fill] of [
+        [0.9, 'rgba(255,120,40,0.12)'],
+        [0.6, 'rgba(255,190,90,0.7)'],
+        [0.32, 'rgba(255,248,225,1)'],
+      ]) {
+        g.fillStyle = fill;
+        g.beginPath();
+        g.arc(s / 2, s / 2, (r * s) / 2, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, 32);
     glowTex.wrapS = glowTex.wrapT = THREE.ClampToEdgeWrapping;
+    glowTex.magFilter = THREE.NearestFilter;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
     const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
     const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
-    /** A nose cone along +z. sides 4 gives a flat diamond section with chines (squash y). */
-    function noseCone(r, len, sides = 8, squash = 1) {
-      const c = new THREE.ConeGeometry(r, len, sides);
-      c.rotateX(Math.PI / 2);
-      c.scale(1, squash, 1);
-      return c;
+    /**
+     * A body lofted through cross-sections, listed nose first: each is [z, half width, half
+     * height, centre y]. Every section is a `sides`-gon, rounder or squarer by `square` (0-1),
+     * turned by `turn` (0 puts corners at the sides: chines). `rake` slides the front section's
+     * top forward and its bottom back, by that many metres, for a swept intake lip. The geometry
+     * has three groups (sides, front cap, back cap), so an intake can paint its mouth dark.
+     */
+    function loft(sections, { sides = 8, square = 0.3, turn = 0.5, rake = 0 } = {}) {
+      const e = 1 - square * 0.75;
+      const rings = sections.map(([z, hw, hh, y = 0], i) => {
+        const ring = [];
+        for (let k = 0; k < sides; k++) {
+          const a = ((k + turn) / sides) * Math.PI * 2;
+          const c = Math.cos(a);
+          const s = Math.sin(a);
+          const sy = Math.sign(s) * Math.abs(s) ** e;
+          ring.push([Math.sign(c) * Math.abs(c) ** e * hw, y + sy * hh, z + (i === 0 ? rake * sy : 0)]);
+        }
+        return ring;
+      });
+      const v = [];
+      const tri = (a, b, c) => v.push(...a, ...b, ...c);
+      for (let i = 0; i < rings.length - 1; i++) {
+        const A = rings[i];
+        const B = rings[i + 1];
+        for (let k = 0; k < sides; k++) {
+          const k2 = (k + 1) % sides;
+          tri(A[k], B[k], B[k2]);
+          tri(A[k], B[k2], A[k2]);
+        }
+      }
+      const sideCount = v.length / 3;
+      const cap = (ring, back) => {
+        const c = [0, 1, 2].map((d) => ring.reduce((sum, p) => sum + p[d], 0) / sides);
+        for (let k = 0; k < sides; k++) (back ? tri(c, ring[(k + 1) % sides], ring[k]) : tri(c, ring[k], ring[(k + 1) % sides]));
+      };
+      cap(rings[0], false);
+      cap(rings[rings.length - 1], true);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      g.computeVertexNormals();
+      g.addGroup(0, sideCount, 0);
+      g.addGroup(sideCount, sides * 3, 1);
+      g.addGroup(sideCount + sides * 3, sides * 3, 2);
+      return g;
     }
-    /** A canopy bubble: a stretched half-sphere. */
+    /** A slim intake duct: a lofted tube whose raked front face is the dark mouth. */
+    function intake(z, len, hw, hh, y, { rake = 0.25, sides = 6, square = 0.6, turn = 0.5, taper = 0.8 } = {}) {
+      return loft([[z, hw, hh, y], [z - len * 0.4, hw * 1.05, hh * 1.04, y], [z - len, hw * taper, hh * taper, y * 0.7]], { sides, square, turn, rake });
+    }
+    /** A low-poly canopy: a stretched, faceted half-egg. */
     function bubble(w, hgt, len) {
-      const s = new THREE.SphereGeometry(1, 10, 6);
+      const s = new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
       s.scale(w, hgt, len);
       return s;
     }
     /** A fin in the plane x = 0: points are [height, z]. */
-    function finPlate(points, t = 0.25) {
+    function finPlate(points, t = 0.22) {
       const f = plate(points, t);
       f.rotateZ(Math.PI / 2);
       return f;
     }
-    // Airframe shapes, each after a real-world type (from above: x right... z towards the nose).
-    // Every part is a cached geometry; colours come from the airframe.
+    /** A delta of foreplanes either side of the nose (an outline mirrored across x = 0). */
+    function canards(span, root, z, sweep) {
+      return plate([[-span, z - sweep - root * 0.3], [-span, z - sweep], [-0.5, z + root * 0.5], [0.5, z + root * 0.5], [span, z - sweep], [span, z - sweep - root * 0.3], [0.5, z - root * 0.5], [-0.5, z - root * 0.5]], 0.16);
+    }
+    // Airframe shapes: original near-future designs, built low-poly and faceted like a late-90s
+    // console game's (100-350 triangles each). Nose along +z, x across, y up. Intakes are slim
+    // raked ducts blended into the body; the Gale and the Shrike fly with canards.
     const SHAPES = {
-      // A light single-engine fighter (the F-16 family): cropped delta, one fin, chin intake.
+      // A light single-engine fighter: a slim blended body, a shallow chin scoop, cropped delta.
       wren(add, body, trim) {
-        add(G('w-fus', () => cyl(0.85, 1.0, 10)), body, 0, 0, 0.4);
-        add(G('w-nose', () => noseCone(0.85, 4.2)), body, 0, 0, 7.5);
-        add(G('w-canopy', () => bubble(0.6, 0.62, 2.0)), glass, 0, 0.78, 4.2);
-        add(G('w-intake', () => box(1.3, 0.9, 2.4)), body, 0, -0.95, 2.4);
-        add(G('w-mouth', () => box(1.1, 0.7, 0.1)), dark, 0, -0.95, 3.62);
-        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.0], [-1.1, 1.0], [-0.7, 4.6], [0.7, 4.6], [1.1, 1.0], [5.4, -3.0], [5.4, -3.9]], 0.3)), body, 0, -0.15, -0.2);
-        add(G('w-stab', () => plate([[-3.4, -6.7], [-3.4, -6.0], [-0.7, -4.3], [0.7, -4.3], [3.4, -6.0], [3.4, -6.7]], 0.22)), body, 0, -0.1, 0);
-        add(G('w-fin', () => finPlate([[0, -6.9], [0, -3.1], [0.01, -3.1], [3.5, -6.2], [3.5, -7.1]])), trim, 0, 0.75, 0);
-        add(G('w-nozzle', () => cyl(0.72, 0.6, 1.3)), dark, 0, 0, -5.2);
-        return -6.2;
+        add(G('w-body', () => loft([[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]])), body);
+        add(G('w-canopy', () => bubble(0.46, 0.58, 1.7)), glass, 0, 0.68, 4.6);
+        add(G('w-intake', () => intake(3.4, 4.2, 0.46, 0.3, -0.82, { rake: 0.3 })), [body, dark, body]);
+        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.2], [-1.2, 0.8], [-0.55, 4.6], [0.55, 4.6], [1.2, 0.8], [5.4, -3.2], [5.4, -3.9]], 0.22)), body, 0, -0.12, -0.2);
+        add(G('w-stab', () => plate([[-3.3, -6.6], [-3.3, -6.0], [-0.6, -4.2], [0.6, -4.2], [3.3, -6.0], [3.3, -6.6]], 0.18)), body, 0, -0.08, 0);
+        add(G('w-fin', () => finPlate([[0, -6.8], [0, -3.0], [0.01, -3.0], [3.4, -6.1], [3.4, -7.0]])), trim, 0, 0.6, 0);
+        add(G('w-tips', () => plate([[-5.5, -3.9], [-5.5, -2.3], [-5.3, -2.3], [-5.3, -3.9]], 0.24)), trim, 0, -0.12, -0.2);
+        add(G('w-nozzle', () => loft([[-5.2, 0.62, 0.6], [-6.5, 0.52, 0.5]], { sides: 8 })), dark);
+        return -6.5;
       },
-      // A heavy twin-engine striker (the F-15E family): broad wing, two upright fins, box intakes, bombs.
+      // A heavy twin-engine striker: a broad lifting body, slim raked side intakes, two fins, bombs.
       anvil(add, body, trim) {
-        add(G('a-fus', () => cyl(0.95, 1.1, 7)), body, 0, 0.1, 4.2);
-        add(G('a-nose', () => noseCone(0.95, 4.2)), body, 0, 0.1, 9.8);
-        add(G('a-canopy', () => bubble(0.64, 0.6, 2.7)), glass, 0, 1.0, 5.0);
-        add(G('a-center', () => box(3.0, 1.4, 10.4)), body, 0, -0.1, -2.0);
+        add(G('a-body', () => loft([[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]], { square: 0.5 })), body);
+        add(G('a-canopy', () => bubble(0.52, 0.6, 2.0)), glass, 0, 0.9, 6.2);
         for (const sx of [-1, 1]) {
-          add(G('a-intake', () => box(1.1, 1.6, 2.6)), body, sx * 1.75, -0.05, 3.6);
-          add(G('a-mouth', () => box(0.9, 1.3, 0.1)), dark, sx * 1.75, -0.05, 4.92);
-          add(G('a-bomb', () => cyl(0.32, 0.32, 3.2, 6)), dark, sx * 3.4, -0.65, -1.0);
-          add(G('a-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 0.78, -0.1, -7.8);
+          add(G('a-intake', () => intake(4.7, 3.6, 0.4, 0.58, -0.08, { rake: 0.45, taper: 0.9 })), [body, dark, body], sx * 1.45, 0, 0);
+          add(G('a-bomb', () => cyl(0.3, 0.3, 3.0, 6)), dark, sx * 3.4, -0.6, -1.0);
+          add(G('a-nozzle', () => loft([[-7.5, 0.66, 0.6], [-8.7, 0.58, 0.52]], { sides: 8 })), dark, sx * 0.8, -0.05, 0);
         }
-        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.6], [-1.5, 1.6], [1.5, 1.6], [6.8, -3.6], [6.8, -4.8]], 0.35)), body, 0, 0.05, -0.4);
-        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.0], [-1.5, -6.2], [1.5, -6.2], [4.5, -8.0], [4.5, -8.9]], 0.25)), body, 0, -0.1, 0);
-        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.8], [0.01, -4.8], [3.3, -7.3], [3.3, -8.3]])), trim, sx * 1.35, 0.6, 0);
-        return -8.9;
+        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.7], [-1.6, 1.6], [1.6, 1.6], [6.8, -3.7], [6.8, -4.8]], 0.26)), body, 0, 0.05, -0.4);
+        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.1], [-1.5, -6.3], [1.5, -6.3], [4.5, -8.1], [4.5, -8.9]], 0.2)), body, 0, -0.1, 0);
+        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.9], [0.01, -4.9], [3.2, -7.3], [3.2, -8.3]])), trim, sx * 1.35, 0.55, 0);
+        return -8.7;
       },
-      // A big, fast interceptor (the MiG-31): a long box body, huge side intakes, high wing,
-      // a tandem canopy, fins canted slightly out.
+      // A long, fast interceptor: a slim body, slim raked side intakes, canards, a high wing and
+      // twin fins canted out.
       gale(add, body, trim) {
-        add(G('g-center', () => box(3.0, 1.7, 12.6)), body, 0, 0, -1.2);
-        add(G('g-fus', () => cyl(0.95, 1.2, 4.2)), body, 0, 0.15, 7.0);
-        add(G('g-nose', () => noseCone(0.95, 4.6)), body, 0, 0.15, 11.4);
-        add(G('g-canopy', () => bubble(0.6, 0.55, 3.3)), glass, 0, 1.05, 6.0);
+        add(G('g-body', () => loft([[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]], { square: 0.5 })), body);
+        add(G('g-canopy', () => bubble(0.5, 0.56, 2.1)), glass, 0, 0.94, 7.8);
+        add(G('g-canards', () => canards(2.9, 1.6, 6.4, 1.1)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
-          add(G('g-intake', () => box(1.25, 1.9, 3.4)), body, sx * 2.0, -0.05, 3.6);
-          add(G('g-mouth', () => box(1.05, 1.65, 0.1)), dark, sx * 2.0, -0.05, 5.32);
-          add(G('g-nozzle', () => cyl(0.86, 0.78, 1.6)), dark, sx * 0.8, 0, -8.3);
-          const fin = add(G('g-fin', () => finPlate([[0, -8.3], [0, -4.5], [0.01, -4.5], [3.4, -7.7], [3.4, -8.6]])), trim, sx * 1.25, 0.8, 0);
-          fin.rotation.z = -sx * 0.14;
+          add(G('g-intake', () => intake(5.4, 3.8, 0.42, 0.7, -0.1, { rake: 0.55, taper: 0.9 })), [body, dark, body], sx * 1.5, 0, 0);
+          add(G('g-nozzle', () => loft([[-8.4, 0.74, 0.68], [-9.8, 0.66, 0.6]], { sides: 8 })), dark, sx * 0.85, 0, 0);
+          const fin = add(G('g-fin', () => finPlate([[0, -8.4], [0, -4.7], [0.01, -4.7], [3.3, -7.8], [3.3, -8.7]])), trim, sx * 1.25, 0.7, 0);
+          fin.rotation.z = -sx * 0.2;
         }
-        add(G('g-wing', () => plate([[-6.6, -4.4], [-6.6, -3.5], [-1.5, 0.9], [1.5, 0.9], [6.6, -3.5], [6.6, -4.4]], 0.32)), body, 0, 0.6, -0.6);
-        add(G('g-stab', () => plate([[-4.7, -8.7], [-4.7, -7.9], [-1.5, -5.9], [1.5, -5.9], [4.7, -7.9], [4.7, -8.7]], 0.24)), body, 0, 0, 0);
-        return -9.4;
+        add(G('g-wing', () => plate([[-6.6, -4.5], [-6.6, -3.6], [-1.5, 0.7], [1.5, 0.7], [6.6, -3.6], [6.6, -4.5]], 0.24)), body, 0, 0.55, -0.6);
+        add(G('g-stab', () => plate([[-4.6, -8.8], [-4.6, -8.0], [-1.5, -6.0], [1.5, -6.0], [4.6, -8.0], [4.6, -8.8]], 0.2)), body, 0, 0, 0);
+        return -9.8;
       },
-      // An agile twin-engine dogfighter (the Su-27 family): engines set wide with a tunnel
-      // between, upright fins on the nacelles, long wing root extensions, a tail sting.
+      // An agile twin-engine dogfighter: engines in nacelles set apart, their intake lips slim and
+      // raked, canards at the wing roots, fins on the nacelles, a tail sting and wingtip rails.
       shrike(add, body, trim) {
-        add(G('s-fus', () => cyl(0.9, 1.1, 7)), body, 0, 0.3, 4.4);
-        const nose = add(G('s-nose', () => noseCone(0.9, 4.4)), body, 0, 0.2, 10.1);
-        nose.rotation.x = 0.05; // a slight droop
-        add(G('s-canopy', () => bubble(0.62, 0.66, 2.2)), glass, 0, 1.2, 5.4);
-        add(G('s-tunnel', () => box(2.2, 0.6, 9.5)), body, 0, 0.25, -1.4);
-        add(G('s-sting', () => noseCone(0.45, 3.2, 6)), body, 0, 0.25, -7.6).rotation.y = Math.PI;
+        add(G('s-body', () => loft([[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]])), body);
+        add(G('s-canopy', () => bubble(0.5, 0.62, 1.8)), glass, 0, 1.12, 5.7);
+        add(G('s-canards', () => canards(2.5, 1.3, 3.6, 0.9)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
-          add(G('s-nacelle', () => cyl(0.85, 0.8, 9.5)), body, sx * 1.4, -0.35, -1.9);
-          add(G('s-intake', () => box(1.4, 1.2, 2.4)), body, sx * 1.4, -0.55, 3.5);
-          add(G('s-mouth', () => box(1.2, 1.0, 0.1)), dark, sx * 1.4, -0.55, 4.72);
-          add(G('s-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 1.4, -0.35, -7.2);
-          add(G('s-fin', () => finPlate([[0, -7.7], [0, -3.8], [0.01, -3.8], [3.7, -6.9], [3.7, -7.8]])), trim, sx * 2.35, 0.3, 0);
-          add(G('s-rail', () => cyl(0.18, 0.18, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+          add(G('s-nacelle', () => loft([[3.6, 0.5, 0.56, -0.5], [2.0, 0.72, 0.68, -0.42], [-4.0, 0.76, 0.7, -0.36], [-7.0, 0.66, 0.62, -0.36]], { square: 0.45, rake: -0.4 })), [body, dark, body], sx * 1.35, 0, 0);
+          add(G('s-nozzle', () => loft([[-7.0, 0.62, 0.58], [-8.0, 0.56, 0.52]], { sides: 8 })), dark, sx * 1.35, -0.36, 0);
+          add(G('s-fin', () => finPlate([[0, -7.6], [0, -3.8], [0.01, -3.8], [3.6, -6.9], [3.6, -7.8]])), trim, sx * 2.25, 0.25, 0);
+          add(G('s-rail', () => cyl(0.16, 0.16, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
         }
-        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.8], [-2.1, 1.6], [-0.9, 6.2], [0.9, 6.2], [2.1, 1.6], [7.4, -2.8], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.32)), body, 0, 0.05, -0.2);
-        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.6], [1.9, -5.6], [5.0, -8.0], [5.0, -8.8]], 0.24)), body, 0, -0.3, 0);
-        return -8.2;
+        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.9], [-2.1, 1.5], [-0.9, 6.0], [0.9, 6.0], [2.1, 1.5], [7.4, -2.9], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.24)), body, 0, 0.05, -0.2);
+        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.7], [1.9, -5.7], [5.0, -8.0], [5.0, -8.8]], 0.2)), body, 0, -0.3, 0);
+        return -8.0;
       },
-      // A stealth fighter (the F-22): a diamond wing and tailplanes, fins canted well out,
-      // a chined nose, caret intakes, flat nozzles and a gold canopy.
+      // A stealth fighter: a chined diamond body, slim caret intakes, a diamond wing, fins canted
+      // well out, flat nozzles and a gold canopy.
       nightjar(add, body, trim) {
-        add(G('n-fus', () => {
-          const c = cyl(1.0, 1.45, 10.4, 6);
-          c.scale(1.25, 0.6, 1);
-          return c;
-        }), body, 0, 0, -0.1);
-        add(G('n-nose', () => noseCone(1.15, 5.0, 4, 0.55)), body, 0, 0, 7.6);
-        add(G('n-canopy', () => bubble(0.6, 0.52, 2.3)), goldGlass, 0, 0.62, 4.6);
+        add(G('n-body', () => loft([[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]], { sides: 6, turn: 0, square: 0.15 })), body);
+        add(G('n-canopy', () => bubble(0.5, 0.48, 1.9)), goldGlass, 0, 0.5, 4.7);
         for (const sx of [-1, 1]) {
-          const intake = add(G('n-intake', () => box(1.0, 1.2, 3.4)), body, sx * 1.6, -0.15, 2.0);
-          intake.rotation.y = sx * 0.12;
-          add(G('n-mouth', () => box(0.85, 1.0, 0.1)), dark, sx * 1.78, -0.15, 3.68);
-          add(G('n-nozzle', () => box(1.15, 0.6, 1.2)), dark, sx * 0.75, 0, -5.8);
-          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.8], [0.01, -3.8], [3.0, -5.9], [3.0, -7.5]], 0.2)), trim, sx * 1.55, 0.45, 0);
+          const duct = add(G('n-intake', () => intake(3.3, 3.6, 0.36, 0.46, -0.12, { rake: 0.5, sides: 4, square: 0, turn: 0.5, taper: 0.85 })), [body, dark, body], sx * 1.42, 0, 0);
+          duct.rotation.y = sx * 0.08;
+          add(G('n-nozzle', () => box(1.1, 0.42, 1.1)), dark, sx * 0.72, 0, -6.4);
+          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.9], [0.01, -3.9], [2.9, -5.9], [2.9, -7.5]], 0.18)), trim, sx * 1.5, 0.35, 0);
           fin.rotation.z = -sx * 0.47;
         }
-        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.8], [1.2, 2.8], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.3)), body, 0, -0.05, 0);
-        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.22)), body, 0, -0.05, 0);
-        return -6.8;
+        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.6], [1.2, 2.6], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.22)), body, 0, -0.05, 0);
+        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.18)), body, 0, -0.05, 0);
+        return -6.9;
       },
     };
     /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
@@ -1000,7 +1196,6 @@ WorkGames.registerGame('contrail', {
         return m;
       };
       const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
-      add(G(`${shape}-stripe`, () => plate([[-0.7, -1], [-0.7, 0.6], [0.7, 0.6], [0.7, -1]], 0.06)), trim, 0, shape === 'nightjar' ? 0.42 : 1.0, shape === 'gale' ? -3.0 : -2.0);
       const flame = new THREE.Sprite(flameMat);
       flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
@@ -1019,27 +1214,17 @@ WorkGames.registerGame('contrail', {
         g.add(m);
         return m;
       };
-      add(G('bfus', () => cyl(1.3, 1.5, 16, 10)), body, 0, 0, 0);
-      add(G('bnose', () => {
-        const c = new THREE.SphereGeometry(1.3, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        c.rotateX(Math.PI / 2);
-        c.scale(1, 1, 2);
-        return c;
-      }), body, 0, 0, 8);
-      add(G('btail', () => {
-        const c = new THREE.ConeGeometry(1.5, 5, 10);
-        c.rotateX(-Math.PI / 2);
-        return c;
-      }), body, 0, 0.2, -10.5);
-      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.6], [-1, 2.5], [1, 2.5], [14, -0.6], [14, -2.4]], 0.4)), body, 0, 0.3, 0);
-      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.4], [0, -9.5], [5, -11.4], [5, -12.5]], 0.3)), body, 0, 0.4, 0);
+      add(G('bfus', () => loft([[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]], { sides: 8, square: 0.2 })), body);
+      add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
+      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
+      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
       const fin = add(G('bfin', () => {
-        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.3);
+        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26);
         f.rotateZ(Math.PI / 2);
         return f;
       }), trim, 0, 0.8, 0);
       fin.position.y = 1;
-      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => cyl(0.55, 0.65, 3.2)), dark, x, -0.4, 0.4);
+      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
       return g;
     }
 
@@ -1519,9 +1704,20 @@ WorkGames.registerGame('contrail', {
             varying vec4 vColor; varying float vFog;
             void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
               gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+          // Hard-edged discs in flat bands, not soft gradients: fire has a white-hot core and two
+          // dimmer rings; smoke is a cel-shaded puff, lit on its upper left with a darker rim.
           fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog;
-            void main(){ vec2 c = gl_PointCoord - 0.5; float d = dot(c, c) * 4.0; if (d > 1.0) discard; float a = 1.0 - d; a *= a;
-              ${additive ? 'gl_FragColor = vec4(vColor.rgb, vColor.a * a * (1.0 - vFog));' : 'gl_FragColor = vec4(mix(vColor.rgb, fogColor, vFog), vColor.a * a);'} }`,
+            void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0; if (d > 1.0) discard;
+              ${
+                additive
+                  ? `float a = d < 0.4 ? 0.85 : (d < 0.7 ? 0.45 : 0.14);
+              vec3 col = d < 0.4 ? mix(vColor.rgb, vec3(1.0), 0.6) : vColor.rgb;
+              gl_FragColor = vec4(col, vColor.a * a * (1.0 - vFog));`
+                  : `float rim = step(0.78, d);
+              float lit = 1.0 - step(0.55, length(c + vec2(0.14, 0.16)) * 2.0);
+              vec3 col = vColor.rgb * (1.0 + 0.2 * lit - 0.2 * rim);
+              gl_FragColor = vec4(mix(col, fogColor, vFog), vColor.a * (0.5 - 0.2 * rim));`
+              } }`,
         }),
       );
       const points = new THREE.Points(geo, mat);
@@ -1605,6 +1801,7 @@ WorkGames.registerGame('contrail', {
       const vy = vel ? vel.y * 0.3 : 0;
       const vz = vel ? vel.z * 0.3 : 0;
       fire.add(p.x, p.y, p.z, vx, vy, vz, 0.35, 30 * scale, 90 * scale, 1, 0.95, 0.8, 1);
+      if (scale >= 0.8) shock.add(p, 40 * scale, 0.35 + 0.15 * Math.min(2, scale));
       for (let i = 0; i < 18 * Math.min(2, scale); i++) {
         const a = Math.random() * Math.PI * 2;
         const b = Math.random() * 2 - 1;
@@ -1614,6 +1811,48 @@ WorkGames.registerGame('contrail', {
         smoke.add(p.x, p.y, p.z, vx + Math.cos(a) * c * s * 0.5, vy + b * s * 0.5 + 10, vz + Math.sin(a) * c * s * 0.5, 2.5 + Math.random() * 2, 18 * scale, 70 * scale, 0.18, 0.17, 0.16, 0.75, 1.2);
       }
     }
+
+    // Shock rings: a flat, low-poly ring that faces the camera, bursts outwards and fades.
+    const shock = (() => {
+      const geo = keep(new THREE.RingGeometry(0.8, 1, 20));
+      const list = [];
+      for (let i = 0; i < 12; i++) {
+        const m = new THREE.Mesh(geo, keep(new THREE.MeshBasicMaterial({ color: 0xfff0d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+        m.visible = false;
+        m.renderOrder = 3;
+        m.frustumCulled = false;
+        scene.add(m);
+        list.push({ m, t: 0, life: 1, r: 1 });
+      }
+      return {
+        add(p, radius, life = 0.5) {
+          const ring = list.find((q) => !q.m.visible) || list.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
+          ring.m.position.copy(p);
+          ring.t = 0;
+          ring.life = life;
+          ring.r = radius;
+          ring.m.visible = true;
+        },
+        update(dt) {
+          for (const q of list) if (q.m.visible && (q.t += dt) >= q.life) q.m.visible = false;
+        },
+        draw() {
+          for (const q of list) {
+            if (!q.m.visible) continue;
+            const k = q.t / q.life;
+            q.m.scale.setScalar(q.r * (0.12 + 0.88 * (1 - (1 - k) * (1 - k))));
+            q.m.material.opacity = 0.5 * (1 - k);
+            q.m.quaternion.copy(camera.quaternion);
+          }
+        },
+        clear() {
+          for (const q of list) q.m.visible = false;
+        },
+        get count() {
+          return list.filter((q) => q.m.visible).length;
+        },
+      };
+    })();
     function flak(p) {
       fire.add(p.x, p.y, p.z, 0, 0, 0, 0.18, 10, 28, 1, 0.8, 0.5, 1);
       for (let i = 0; i < 4; i++) smoke.add(p.x + (Math.random() - 0.5) * 12, p.y + (Math.random() - 0.5) * 12, p.z + (Math.random() - 0.5) * 12, 0, 2, 0, 2.2, 14, 34, 0.12, 0.12, 0.12, 0.85, 0.5);
@@ -1891,13 +2130,14 @@ WorkGames.registerGame('contrail', {
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
+      shock.clear();
       entityGroup.clear();
     }
 
     const airEnemiesOf = (team) => units.filter((u) => u.alive && u.team !== team && u.kind === 'air' && !u.dying);
 
     // ================================================================ messages
-    function say(text, color = '#e9f5ee', time = 2.6) {
+    function say(text, color = '#e8f2fa', time = 2.6) {
       if (!sortie) return;
       sortie.msgs.push({ text, color, t: time, max: time });
       if (sortie.msgs.length > 5) sortie.msgs.shift();
@@ -3651,10 +3891,10 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ HUD
-    const HUD_GREEN = '#9ff5c2';
-    const HUD_RED = '#ff5d5d';
-    const HUD_BLUE = '#7cc8ff';
-    const HUD_AMBER = '#ffd166';
+    const HUD_MAIN = '#9fe9ff';
+    const HUD_RED = '#ff5466';
+    const HUD_BLUE = '#a0a8ff';
+    const HUD_AMBER = '#ffc44d';
     const proj = V();
     /** World point → CSS pixels on the HUD canvas, or null if behind the camera. */
     function toScreen(p, w, hh) {
@@ -3679,8 +3919,8 @@ WorkGames.registerGame('contrail', {
       for (const [id, pts] of Object.entries(OUTLINE)) {
         const f = clamp(p.zones[id] / (stats.maxHp * ZONES[id]), 0, 1);
         const flash = simTime - (p.zoneT[id] ?? -9) < 0.6 && Math.floor(simTime * 10) % 2 === 0;
-        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,245,194,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
-        hg.strokeStyle = 'rgba(233,245,238,0.75)';
+        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,233,255,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
+        hg.strokeStyle = 'rgba(232,242,250,0.75)';
         hg.lineWidth = 1.2;
         hg.beginPath();
         pts.forEach(([x, y], i) => (i ? hg.lineTo(cx + x * k, cy + y * k) : hg.moveTo(cx + x * k, cy + y * k)));
@@ -3699,7 +3939,7 @@ WorkGames.registerGame('contrail', {
         const ready = fill >= 1;
         hg.fillStyle = 'rgba(0,0,0,0.45)';
         hg.fillRect(x, top, mw, len);
-        hg.fillStyle = ready ? HUD_GREEN : HUD_AMBER;
+        hg.fillStyle = ready ? HUD_MAIN : HUD_AMBER;
         hg.fillRect(x, top + len * (1 - fill), mw, len * fill);
         // Nose cone and fins.
         hg.beginPath();
@@ -3707,9 +3947,9 @@ WorkGames.registerGame('contrail', {
         hg.lineTo(x + mw / 2, top - mw * 1.3);
         hg.lineTo(x + mw, top);
         hg.closePath();
-        hg.fillStyle = ready ? HUD_GREEN : 'rgba(0,0,0,0.45)';
+        hg.fillStyle = ready ? HUD_MAIN : 'rgba(0,0,0,0.45)';
         hg.fill();
-        hg.strokeStyle = ready ? HUD_GREEN : 'rgba(233,245,238,0.8)';
+        hg.strokeStyle = ready ? HUD_MAIN : 'rgba(232,242,250,0.8)';
         hg.lineWidth = 1;
         hg.strokeRect(x + 0.5, top + 0.5, mw - 1, len - 1);
         hg.beginPath();
@@ -3721,13 +3961,126 @@ WorkGames.registerGame('contrail', {
       });
       hg.restore();
     }
+    // HUD lettering: Contrail's own 5×7 pixel font, capitals only, drawn in whole pixels from a
+    // strip of glyphs cached per colour. Each glyph is seven rows, five bits a row (16 is the
+    // leftmost pixel).
+    const GLYPHS = {
+      ' ': [0, 0, 0, 0, 0, 0, 0],
+      A: [31, 17, 17, 31, 17, 17, 17],
+      B: [30, 17, 17, 30, 17, 17, 30],
+      C: [31, 16, 16, 16, 16, 16, 31],
+      D: [30, 17, 17, 17, 17, 17, 30],
+      E: [31, 16, 16, 30, 16, 16, 31],
+      F: [31, 16, 16, 30, 16, 16, 16],
+      G: [31, 16, 16, 23, 17, 17, 31],
+      H: [17, 17, 17, 31, 17, 17, 17],
+      I: [31, 4, 4, 4, 4, 4, 31],
+      J: [1, 1, 1, 1, 1, 17, 31],
+      K: [17, 18, 20, 24, 20, 18, 17],
+      L: [16, 16, 16, 16, 16, 16, 31],
+      M: [17, 27, 21, 21, 17, 17, 17],
+      N: [17, 25, 21, 19, 17, 17, 17],
+      O: [31, 17, 17, 17, 17, 17, 31],
+      P: [31, 17, 17, 31, 16, 16, 16],
+      Q: [31, 17, 17, 17, 21, 18, 13],
+      R: [31, 17, 17, 31, 20, 18, 17],
+      S: [15, 16, 16, 14, 1, 1, 30],
+      T: [31, 4, 4, 4, 4, 4, 4],
+      U: [17, 17, 17, 17, 17, 17, 31],
+      V: [17, 17, 17, 17, 17, 10, 4],
+      W: [17, 17, 17, 21, 21, 21, 10],
+      X: [17, 17, 10, 4, 10, 17, 17],
+      Y: [17, 17, 10, 4, 4, 4, 4],
+      Z: [31, 1, 2, 4, 8, 16, 31],
+      0: [31, 17, 19, 21, 25, 17, 31],
+      1: [4, 12, 4, 4, 4, 4, 14],
+      2: [31, 1, 1, 31, 16, 16, 31],
+      3: [31, 1, 1, 15, 1, 1, 31],
+      4: [17, 17, 17, 31, 1, 1, 1],
+      5: [31, 16, 16, 31, 1, 1, 31],
+      6: [31, 16, 16, 31, 17, 17, 31],
+      7: [31, 1, 1, 2, 4, 4, 4],
+      8: [31, 17, 17, 31, 17, 17, 31],
+      9: [31, 17, 17, 31, 1, 1, 31],
+      '.': [0, 0, 0, 0, 0, 0, 4],
+      ',': [0, 0, 0, 0, 0, 4, 8],
+      ':': [0, 0, 4, 0, 0, 4, 0],
+      ';': [0, 0, 4, 0, 0, 4, 8],
+      "'": [4, 4, 8, 0, 0, 0, 0],
+      '"': [10, 10, 0, 0, 0, 0, 0],
+      '!': [4, 4, 4, 4, 4, 0, 4],
+      '?': [31, 1, 1, 7, 4, 0, 4],
+      '-': [0, 0, 0, 14, 0, 0, 0],
+      '+': [0, 4, 4, 31, 4, 4, 0],
+      '=': [0, 0, 31, 0, 31, 0, 0],
+      '/': [1, 1, 2, 4, 8, 16, 16],
+      '%': [25, 26, 2, 4, 8, 11, 19],
+      '(': [2, 4, 8, 8, 8, 4, 2],
+      ')': [8, 4, 2, 2, 2, 4, 8],
+      '<': [2, 4, 8, 16, 8, 4, 2],
+      '>': [8, 4, 2, 1, 2, 4, 8],
+      '#': [10, 31, 10, 10, 31, 10, 0],
+      '*': [0, 21, 14, 31, 14, 21, 0],
+      _: [0, 0, 0, 0, 0, 0, 31],
+      '&': [12, 18, 20, 8, 21, 18, 13],
+      '·': [0, 0, 0, 4, 0, 0, 0],
+      '…': [0, 0, 0, 0, 0, 0, 21],
+      '×': [0, 17, 10, 4, 10, 17, 0],
+      '°': [14, 10, 14, 0, 0, 0, 0],
+      '▶': [16, 24, 28, 30, 28, 24, 16],
+      '↑': [4, 14, 21, 4, 4, 4, 4],
+      '↓': [4, 4, 4, 4, 21, 14, 4],
+      '→': [0, 4, 2, 31, 2, 4, 0],
+      '←': [0, 4, 8, 31, 8, 4, 0],
+    };
+    const GLYPH_ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-' };
+    const glyphKeys = Object.keys(GLYPHS);
+    const glyphAt = new Map(glyphKeys.map((c, i) => [c, i]));
+    const glyphStrips = new Map();
+    function glyphStrip(color) {
+      let c = glyphStrips.get(color);
+      if (c) return c;
+      if (glyphStrips.size > 48) glyphStrips.clear();
+      c = document.createElement('canvas');
+      c.width = glyphKeys.length * 6;
+      c.height = 7;
+      const g = c.getContext('2d');
+      g.fillStyle = color;
+      glyphKeys.forEach((key, i) => GLYPHS[key].forEach((row, y) => {
+        for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(i * 6 + b, y, 1, 1);
+      }));
+      glyphStrips.set(color, c);
+      return c;
+    }
+    const TEXT_EDGE = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]];
+    /** Pixel size of HUD text drawn at a nominal font size. */
+    const textScale = (size) => Math.max(1, Math.round(size / 9));
+    function textWidth(text, size) {
+      const k = textScale(size);
+      return Math.max(0, String(text).length * 6 * k - k);
+    }
+    function glyphRun(str, x, y, color, k) {
+      const strip = glyphStrip(color);
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === ' ') continue;
+        const gi = glyphAt.get(ch) ?? glyphAt.get(GLYPH_ALIAS[ch]) ?? glyphAt.get('?');
+        hg.drawImage(strip, gi * 6, 0, 5, 7, x + i * 6 * k, y, 5 * k, 7 * k);
+      }
+    }
+    /** Text on the HUD with a dark outline; y is the baseline. Weight 800 and over is bold. */
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
-      hg.font = `${weight} ${size}px ui-monospace, Consolas, monospace`;
-      hg.textAlign = align;
-      hg.fillStyle = 'rgba(0,0,0,0.55)';
-      hg.fillText(text, x + 1, y + 1);
-      hg.fillStyle = color;
-      hg.fillText(text, x, y);
+      const str = String(text).toUpperCase();
+      if (!str) return;
+      const k = textScale(size);
+      const wide = textWidth(str, size);
+      const x0 = Math.round(align === 'center' ? x - wide / 2 : align === 'right' ? x - wide : x);
+      const y0 = Math.round(y - 7 * k);
+      hg.imageSmoothingEnabled = false;
+      // A dark outline one pixel all round, then the lettering.
+      for (const [dx, dy] of TEXT_EDGE) glyphRun(str, x0 + dx, y0 + dy, 'rgba(2,10,24,0.7)', k);
+      glyphRun(str, x0, y0, color, k);
+      if (weight >= 800) glyphRun(str, x0 + 1, y0, color, k);
     }
     function bar(x, y, w, hh, frac, color, label) {
       hg.fillStyle = 'rgba(0,0,0,0.4)';
@@ -3737,7 +4090,7 @@ WorkGames.registerGame('contrail', {
       hg.strokeStyle = 'rgba(255,255,255,0.35)';
       hg.lineWidth = 1;
       hg.strokeRect(x + 0.5, y + 0.5, w - 1, hh - 1);
-      if (label) hudText(label, x, y - 4, '#e9f5ee', 11);
+      if (label) hudText(label, x, y - 4, '#e8f2fa', 11);
     }
 
     function drawHud() {
@@ -3786,14 +4139,14 @@ WorkGames.registerGame('contrail', {
             const t = d / BULLET_SPEED;
             const lead = toScreen(tmpV.copy(u.pos).addScaledVector(u.vel, t).addScaledVector(p.vel, -t), w, hh);
             if (lead) {
-              hg.strokeStyle = HUD_GREEN;
+              hg.strokeStyle = HUD_MAIN;
               hg.lineWidth = 1.5;
               hg.beginPath();
               hg.arc(lead.x, lead.y, 9, 0, Math.PI * 2);
               hg.stroke();
               hg.beginPath();
               hg.arc(lead.x, lead.y, 1.5, 0, Math.PI * 2);
-              hg.fillStyle = HUD_GREEN;
+              hg.fillStyle = HUD_MAIN;
               hg.fill();
             }
           }
@@ -3878,7 +4231,7 @@ WorkGames.registerGame('contrail', {
           }
           const gap = small ? 34 : 50;
           const seg = small ? 46 : 80;
-          hg.strokeStyle = 'rgba(70, 211, 105, 0.6)';
+          hg.strokeStyle = 'rgba(120, 220, 255, 0.6)';
           hg.lineWidth = 1.5;
           hg.beginPath();
           for (const sgn of [-1, 1]) {
@@ -3898,7 +4251,7 @@ WorkGames.registerGame('contrail', {
       if (p.alive) {
         const nose = toScreen(tmpV.copy(p.pos).addScaledVector(p.fwd, 1500), w, hh);
         if (nose) {
-          hg.strokeStyle = HUD_GREEN;
+          hg.strokeStyle = HUD_MAIN;
           hg.lineWidth = 1.5;
           hg.beginPath();
           hg.moveTo(nose.x - 16, nose.y);
@@ -3927,7 +4280,7 @@ WorkGames.registerGame('contrail', {
       if (p.alive) {
         const fp = toScreen(tmpV.copy(p.pos).addScaledVector(p.path, 1500), w, hh);
         if (fp) {
-          hg.strokeStyle = p.stalled ? HUD_RED : HUD_GREEN;
+          hg.strokeStyle = p.stalled ? HUD_RED : HUD_MAIN;
           hg.lineWidth = 1.5;
           hg.beginPath();
           hg.arc(fp.x, fp.y, 5, 0, Math.PI * 2);
@@ -3960,15 +4313,15 @@ WorkGames.registerGame('contrail', {
       const alt = Math.round(p.pos.y);
       const spd = Math.round(p.speed * 3.6);
       const midY = hh / 2;
-      hudText(`${spd}`, w / 2 - (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'right', 700);
-      hudText('KM/H', w / 2 - (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'right');
+      hudText(`${spd}`, w / 2 - (small ? 90 : 150), midY + 4, HUD_MAIN, 15, 'right', 700);
+      hudText('KM/H', w / 2 - (small ? 90 : 150), midY + 18, HUD_MAIN, 9, 'right');
       // Throttle gauge: a vertical bar beside the speed, with the afterburner zone marked.
       const tx = w / 2 - (small ? 90 : 150) + 8;
       const th = 64;
       const ty = midY - th / 2;
       hg.fillStyle = 'rgba(0,0,0,0.4)';
       hg.fillRect(tx, ty, 5, th);
-      hg.fillStyle = p.boosting ? HUD_BLUE : p.throttle > AB_ZONE ? HUD_AMBER : HUD_GREEN;
+      hg.fillStyle = p.boosting ? HUD_BLUE : p.throttle > AB_ZONE ? HUD_AMBER : HUD_MAIN;
       hg.fillRect(tx, ty + th * (1 - p.throttle), 5, th * p.throttle);
       hg.strokeStyle = 'rgba(255,255,255,0.45)';
       hg.lineWidth = 1;
@@ -3978,24 +4331,24 @@ WorkGames.registerGame('contrail', {
       hg.lineTo(tx + 7, ty + th * (1 - AB_ZONE) + 0.5);
       hg.stroke();
       const thrLabel = p.braking ? 'AIRBRAKE' : p.boosting ? 'AFTERBURNER' : `THR ${Math.round((p.throttle / AB_ZONE) * 100)}%`;
-      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_GREEN, 9, 'right');
+      hudText(thrLabel, w / 2 - (small ? 90 : 150), midY + 31, p.braking ? HUD_AMBER : HUD_MAIN, 9, 'right');
       // The corner speed: lit while the jet is near it, where it turns best.
       const corner = Math.round((stats.corner * 3.6) / 10) * 10;
       const atCorner = Math.abs(p.speed - stats.corner) < stats.corner * 0.08;
-      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,245,194,0.55)', 9, 'right', atCorner ? 700 : 400);
-      hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_GREEN, 15, 'left', 700);
-      hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_GREEN, 9, 'left');
+      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,233,255,0.55)', 9, 'right', atCorner ? 700 : 400);
+      hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_MAIN, 15, 'left', 700);
+      hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_MAIN, 9, 'left');
 
       // Radar (bottom left).
       const R = small ? 56 : 74;
       const rx = 16 + R;
       const ry = hh - 16 - R;
       const range = 7000;
-      hg.fillStyle = 'rgba(6, 20, 14, 0.55)';
+      hg.fillStyle = 'rgba(4, 14, 30, 0.6)';
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
       hg.fill();
-      hg.strokeStyle = 'rgba(159,245,194,0.45)';
+      hg.strokeStyle = 'rgba(159,233,255,0.45)';
       hg.lineWidth = 1;
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
@@ -4056,7 +4409,7 @@ WorkGames.registerGame('contrail', {
         hg.fillStyle = '#ffffff';
         hg.fillRect(q.x - 1.5, q.y - 1.5, 3, 3);
       }
-      hg.fillStyle = HUD_GREEN;
+      hg.fillStyle = HUD_MAIN;
       hg.beginPath();
       hg.moveTo(rx, ry - 6);
       hg.lineTo(rx + 4, ry + 4);
@@ -4074,17 +4427,17 @@ WorkGames.registerGame('contrail', {
       let by = acy - S / 2 + 8;
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
-      const sel = (on) => (on ? HUD_GREEN : 'rgba(233,245,238,0.55)');
-      hudText(af.name.toUpperCase(), tx2, by, '#e9f5ee', 11, 'right', 700);
+      const sel = (on) => (on ? HUD_MAIN : 'rgba(232,242,250,0.55)');
+      hudText(af.name.toUpperCase(), tx2, by, '#e8f2fa', 11, 'right', 700);
       by += 18;
       hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
       hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
-      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(233,245,238,0.8)' : HUD_AMBER, 12, 'right');
+      hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(232,242,250,0.8)' : HUD_AMBER, 12, 'right');
       by += 18;
       const hpFrac = p.hp / stats.maxHp;
-      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_GREEN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
+      hudText(`HULL ${Math.ceil(hpFrac * 100)}%`, tx2, by, hpFrac > 0.5 ? HUD_MAIN : hpFrac > 0.25 ? HUD_AMBER : HUD_RED, 12, 'right', 700);
 
       if (state === 'flying' && !pointerLocked() && canvas.requestPointerLock) {
         hudText('Click the view to fly with the mouse', w / 2, hh - (small ? 150 : 110), HUD_AMBER, 12, 'center', 700);
@@ -4095,7 +4448,7 @@ WorkGames.registerGame('contrail', {
       hudText(sortie.contract.name.toUpperCase() + (sortie.storm ? '  · STORM' : ''), 16, oy, HUD_AMBER, 12, 'left', 700);
       for (const line of sortie.objective()) {
         oy += 17;
-        hudText(line, 16, oy, '#e9f5ee', 12);
+        hudText(line, 16, oy, '#e8f2fa', 12);
       }
 
       // Messages and radio (upper middle).
@@ -4132,7 +4485,7 @@ WorkGames.registerGame('contrail', {
           wy += 26;
         }
       }
-      if (sortie.status === 'won') hudText('CONTRACT COMPLETE', w / 2, hh * 0.42, HUD_GREEN, 24, 'center', 800);
+      if (sortie.status === 'won') hudText('CONTRACT COMPLETE', w / 2, hh * 0.42, HUD_MAIN, 24, 'center', 800);
       else if (sortie.status === 'failed') hudText('CONTRACT FAILED', w / 2, hh * 0.42, HUD_RED, 24, 'center', 800);
       if (sortie.six && p.alive) hudText('BANDIT ON YOUR SIX', w / 2, wy, HUD_AMBER, 15, 'center', 800);
       if (!p.alive) hudText(sortie.downReason ? sortie.downReason.toUpperCase() : 'SHOT DOWN', w / 2, hh * 0.42, HUD_RED, 24, 'center', 800);
@@ -4165,6 +4518,7 @@ WorkGames.registerGame('contrail', {
       vapour(dt);
       fire.update(dt);
       smoke.update(dt);
+      shock.update(dt);
       if (units.some((u) => u.gone)) units = units.filter((u) => !u.gone);
       // Warnings, messages and the end of the sortie.
       sortie.warn = player.alive && missiles.some((m) => !m.dead && m.target === player && m.pos.distanceTo(player.pos) < 3200) ? 1 : 0;
@@ -4222,7 +4576,6 @@ WorkGames.registerGame('contrail', {
     const camUp = V(0, 1, 0);
     let camMode = 'chase';
     const flipY = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
-    const bufSize = new THREE.Vector2();
     function syncMeshes() {
       for (const u of units) {
         if (u.kind !== 'air' || u.gone) continue;
@@ -4230,7 +4583,7 @@ WorkGames.registerGame('contrail', {
         u.mesh.quaternion.copy(u.quat);
         const flame = u.mesh.userData.flame;
         if (flame) {
-          const big = u === player ? (u.boosting ? 6.5 : 3.2) : 3;
+          const big = u === player ? (u.boosting ? 4.5 : 2.8) : 2.8;
           flame.scale.set(big * (0.9 + Math.random() * 0.2), big * (0.9 + Math.random() * 0.2), 1);
           flame.visible = !u.dying;
         }
@@ -4355,6 +4708,7 @@ WorkGames.registerGame('contrail', {
       show.mesh.userData.flame.scale.set(3, 3, 1);
       fire.update(dt);
       smoke.update(dt);
+      shock.update(dt);
     }
 
     function render(dt) {
@@ -4363,17 +4717,19 @@ WorkGames.registerGame('contrail', {
         updateCamera(dt);
       } else showcaseStep(dt);
       renderer.getDrawingBufferSize(bufSize);
-      const scale = bufSize.y / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      const scale = viewLines() / (2 * Math.tan((camera.fov * Math.PI) / 360));
       for (const pool of [fire, smoke]) {
         pool.uniforms.scale.value = scale;
         pool.uniforms.fogNear.value = scene.fog.near;
         pool.uniforms.fogFar.value = scene.fog.far;
         pool.upload();
       }
+      shock.draw();
+      updateFlare(dt);
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
       sea.position.z = Math.round(camera.position.z / SEA_STEP) * SEA_STEP;
-      renderer.render(scene, camera);
+      drawScene();
       drawHud();
       if (state === 'flying') {
         hud.set('credits', fmt(run.credits + sortie.earned));
@@ -4466,7 +4822,7 @@ WorkGames.registerGame('contrail', {
       if (sortie) say(`Sound ${prefs.sound}`, '#c9d1d9', 1);
     }
     function applyPrefs(values) {
-      const qualityChanged = values.quality && values.quality !== prefs.quality;
+      const qualityChanged = (values.quality && values.quality !== prefs.quality) || (values.filter && values.filter !== prefs.filter);
       Object.assign(prefs, values);
       storage.set('prefs', prefs);
       if (prefs.sound === 'on') audio.start();
@@ -4478,6 +4834,7 @@ WorkGames.registerGame('contrail', {
       { id: 'pitch', label: 'Arrow keys', value: prefs.pitch, choices: [{ value: 'flight', label: '↓ pulls up' }, { value: 'arcade', label: '↑ pulls up' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
+      { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
     function pause() {
@@ -5130,6 +5487,14 @@ WorkGames.registerGame('contrail', {
         setCamera(mode) {
           camMode = mode;
         },
+        /** Effects, for screenshots and tests. */
+        fx: { explosion, flak, shock, flare, aim, sunDir: skyUniforms.sunDir.value },
+        /** The screen filter: whether it is on and how many lines the 3D view is drawn at. */
+        get view() {
+          return { filter: retroOn(), lines: viewLines(), screen: bufSize.y };
+        },
+        hudText,
+        textWidth,
       };
     }
 

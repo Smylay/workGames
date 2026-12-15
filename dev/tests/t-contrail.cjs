@@ -1,6 +1,7 @@
 // Contrail: menus, the base screen, mouse-aim flight and the other controls, the flight model
 // (lift, gravity, stalls, corner speed), every contract type and boss on the debug autopilot,
-// the enemy attack limit, the two-missile rule, death and reputation, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
+// the enemy attack limit, the two-missile rule, the retro look (screen filter, pixel font, low-poly
+// models, shock rings, lens flare), death and reputation, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -17,7 +18,31 @@ run(
     await page.waitForSelector('.kit-overlay:not([hidden])', { timeout: 60000 });
     await sleep(600);
     await shot('title');
-    assert((await page.locator('.kit-title').innerText()) === 'Contrail', 'title screen');
+    assert((await page.locator('.kit-title').textContent()) === 'Contrail', 'title screen');
+
+    // The retro screen filter: on by default, the 3D view drawn at about 280 lines in whole
+    // screen pixels; off, at the full resolution of the screen. Title options apply when a
+    // button is pressed, so each choice is followed by How to fly and Back.
+    const filtered = await C(page, () => window.__contrail.view);
+    assert(filtered.filter && filtered.lines >= 200 && filtered.lines <= 400 && filtered.lines < filtered.screen, `filter on by default (${filtered.lines} of ${filtered.screen} lines)`);
+    const pickFilter = async (label) => {
+      await page.locator('.kit-option', { hasText: 'Retro filter' }).getByRole('radio', { name: label }).click();
+      await page.getByRole('button', { name: 'How to fly' }).click();
+      await sleep(200);
+      const view = await C(page, () => window.__contrail.view);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      return view;
+    };
+    const unfiltered = await pickFilter('Off');
+    assert(!unfiltered.filter && unfiltered.lines === unfiltered.screen, `filter off draws at full resolution (${unfiltered.lines} of ${unfiltered.screen})`);
+    assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).filter)) === 'off', 'filter choice saved');
+    assert((await pickFilter('On')).filter, 'filter back on');
+    // HUD lettering is the game's own pixel font: every character the HUD can show has a glyph.
+    const font = await C(page, () => {
+      const A = window.__contrail;
+      return { w: A.textWidth('MSL 60', 12), big: A.textWidth('MSL 60', 24), ok: (() => { try { A.hudText('Lantern: ‘hold’ — 3× ↑ ▶ … 100% · ?', 10, 20, '#fff', 12); return true; } catch { return false; } })() };
+    });
+    assert(font.w === 35 && font.big === 6 * 6 * 3 - 3 && font.ok, `pixel font widths and fallbacks (${JSON.stringify(font)})`);
 
     // How to fly, then back.
     await page.getByRole('button', { name: 'How to fly' }).click();
@@ -36,13 +61,20 @@ run(
         const m = A.fighterMesh(0xffffff, 0xff0000, id);
         const b = new THREE.Box3().setFromObject(m);
         const geos = new Set();
-        m.traverse((o) => o.isMesh && geos.add(o.geometry.uuid));
-        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join() };
+        let tris = 0;
+        m.traverse((o) => {
+          if (!o.isMesh) return;
+          geos.add(o.geometry.uuid);
+          tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        });
+        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join(), tris };
       });
     });
     console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
     for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
     assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
+    // Late-90s detail: a few hundred triangles an airframe.
+    for (const m of models) assert(m.tris > 150 && m.tris < 800, `${m.id}: a low-poly model (${m.tris} triangles)`);
     // Each airframe turns best at its own speed, and its card says which.
     const corners = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => +((e.textContent.match(/best turn at (\d+) km\/h/) || [])[1] || 0)));
     assert(corners.length === 5 && corners.every((c) => c >= 500 && c <= 1100) && new Set(corners).size === 5, `each airframe card shows its own best-turn speed (${corners})`);
@@ -654,6 +686,37 @@ run(
       });
     });
     for (const h of twoHits) assert(h.one && !h.two, `a ${h.type} survives one missile and not two (${JSON.stringify(h)})`);
+    // Effects: a kill-sized explosion throws a shock ring and a flak burst doesn't; the lens
+    // flare shows while facing the sun and fades facing away.
+    const rings = await C(page, () => {
+      const A = window.__contrail;
+      A.fx.shock.clear();
+      const p = A.player.pos.clone().addScaledVector(A.player.fwd, 400);
+      A.fx.flak(p);
+      const flak = A.fx.shock.count;
+      A.fx.explosion(p, 1.3);
+      return { flak, boom: A.fx.shock.count };
+    });
+    assert(rings.flak === 0 && rings.boom === 1, `shock rings (${JSON.stringify(rings)})`);
+    const flareFacing = async (toSun) => {
+      await C(page, (toSun) => {
+        const A = window.__contrail;
+        const P = A.player;
+        const s = A.fx.sunDir;
+        P.pos.y = Math.max(P.pos.y, 2000);
+        if (toSun) P.fwd.copy(s);
+        else P.fwd.set(-s.x, 0.1, -s.z).normalize();
+        P.path.copy(P.fwd);
+        A.fx.aim.dir.copy(P.fwd);
+        A.fx.aim.yaw = Math.atan2(P.fwd.x, P.fwd.z);
+        A.fx.aim.pitch = Math.asin(P.fwd.y);
+      }, toSun);
+      await sleep(900);
+      return C(page, () => window.__contrail.fx.flare.seen);
+    };
+    const sunward = await flareFacing(true);
+    const away = await flareFacing(false);
+    assert(sunward > 0.5 && away < 0.1, `lens flare facing the sun ${sunward.toFixed(2)}, away ${away.toFixed(2)}`);
     await C(page, () => window.__contrail.press('Escape'));
     await page.getByRole('button', { name: 'Abort contract' }).click();
 

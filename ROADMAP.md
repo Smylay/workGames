@@ -79,6 +79,18 @@ To do:
 - [x] **Two missiles per enemy aircraft.** One missile hit takes at most 55% of an enemy aircraft's hull, whatever the weapon, so every fighter takes two; guns can finish one off. Before, any missile killed a Kite and a Lance killed a Talon.
 - [x] **Harder fighters.** SAMs, flak and every missile's tracking are untouched. In the `FOE` table: missile lock 1.9 → 1.4 s, missile cooldowns ×1.5 → ×1.15, first shot after 9 → 6 s, breaking away after firing 50% → 30% of the time, fighters on you at once 2 → 3 (3 → 4 in Act III), gun bursts 8 → 12 rounds, gun damage 1.3 → 1.7 a round, enemy missile damage 30 → 38, turn rates up 0.1. On the never-dodging test autopilot over 24 seeded sorties, damage taken per sortie went from 53 to 103 (fighter guns 24 → 65, enemy missiles 16 → 25, SAMs 13 → 13), and it won all 24. The new flight model alone accounts for 53 → 68 of that (main's fighter settings on the new model): the autopilot flies 5-9% slower now that turns and climbs cost energy, so fighters get more gun time. Anti-shipping is the worst case: the autopilot's straight bombing runs took 250-860 damage a sortie in god mode (180 a sortie on main).
 
+### Visual retouch
+
+One look across the game, set in the late-90s console era: a cool near-future palette, sleek jets, crisp flat effects and a clean HUD, at that era's level of detail. Everything is original: no other game's HUD layout, fonts, logos or aircraft designs.
+
+- [x] **Screen filter.** The 3D view is drawn at about 280 lines into a small buffer, then blown up in whole square pixels, with colour cut to 15 bits (32 levels a channel), a 4×4 ordered dither and slightly darker corners. A new title-screen option, Retro filter (on by default), turns it off and draws at full resolution. The HUD and menus are never filtered.
+- [x] **Airframe models.** Fuselages are now lofted from cross-sections (low-poly, 316-548 triangles an airframe) instead of boxes and cylinders. The big box intakes with flat black faces are gone: each jet has slim raked ducts with dark mouths, the Gale and Shrike get canards, and canopies are low-poly bubbles. The bomber's fuselage and engines are rebuilt the same way. Sizes and hit radii are unchanged.
+- [x] **Effects.** Fire and smoke are hard-edged discs in flat bands (fire has a white-hot core; smoke is cel-shaded, lit on its upper side) instead of soft gradients. The engine glow is three flat rings. Kill-sized explosions throw a low-poly shock ring. A lens flare of flat hexagons and rings runs from the sun through the middle of the view; it fades at the screen edge and while terrain hides the sun, is weaker in the Stormwall and off in storms.
+- [x] **World.** Cooler, cleaner skies with a hard sun disc. The ground has a small posterised detail texture blown up in square texels, the sea has blocky wave dashes, and clouds are clusters of hard-edged puffs in three flat tones.
+- [x] **HUD.** All HUD lettering uses Contrail's own 5×7 pixel font (capitals, digits and the symbols the HUD uses), drawn in whole pixels with a dark outline. The palette moves from green to cyan, with periwinkle for friendlies, amber for warnings and red for threats.
+- [x] **Menus and base screen.** Square navy panels with cyan corner brackets and faint scanlines, condensed capitals for titles and buttons (Bahnschrift on Windows, a system sans elsewhere), cyan for choices and amber for prices. The styles apply only inside Contrail.
+- Left out on purpose: the wobbling vertices and warped textures of real PlayStation hardware. At jet speeds they make the view swim, and doing them means patching three.js's shared shaders, which would reach the other 3D games. Not yet checked on a real GPU.
+
 ## Swarmbreak
 
 Done:

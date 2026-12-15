@@ -1,4 +1,20 @@
-/* Contrail. Everything is scoped under .ct / ct- classes. */
+/* Contrail. Everything is scoped under .ct / ct- classes, and the kit's overlay, HUD and
+   toast are styled only where they follow a .ct (they are its siblings in the stage). */
+.ct,
+.ct ~ .kit-overlay,
+.ct ~ .kit-hud,
+.ct ~ .kit-toast {
+  --ct-ink: #e6f3fb;
+  --ct-muted: #8ea3b6;
+  --ct-cyan: #8fe3ff;
+  --ct-amber: #ffc44d;
+  --ct-red: #ff5466;
+  --ct-panel: rgba(5, 14, 28, 0.9);
+  --ct-line: rgba(143, 227, 255, 0.32);
+  --ct-font: "Bahnschrift", "DIN Alternate", "DIN Condensed", "Eurostile", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--ct-font);
+}
+
 .ct {
   position: absolute;
   inset: 0;
@@ -40,8 +56,10 @@
   gap: 14px;
   padding: 64px max(16px, 3vw) 16px;
   overflow: auto;
-  background: linear-gradient(90deg, rgba(6, 12, 20, 0.9), rgba(6, 12, 20, 0.62) 55%, rgba(6, 12, 20, 0.86));
-  color: #e9f0f5;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, rgba(4, 12, 26, 0.92), rgba(4, 12, 26, 0.6) 55%, rgba(4, 12, 26, 0.88));
+  color: var(--ct-ink);
   user-select: text;
   -webkit-user-select: text;
 }
@@ -60,7 +78,7 @@
 
 .ct-kicker {
   margin: 0;
-  color: #ffd166;
+  color: var(--ct-cyan);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.25em;
@@ -70,7 +88,9 @@
 .ct-title {
   margin: 2px 0 0;
   font-size: clamp(1.4rem, 3vw, 2rem);
-  font-weight: 900;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .ct-steps {
@@ -84,7 +104,7 @@
 .ct-step {
   padding: 4px 10px;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
+  border-radius: 0;
   color: #9aa7b2;
   font-size: 0.78rem;
   font-weight: 600;
@@ -92,13 +112,13 @@
 
 .ct-step.is-done {
   border-color: transparent;
-  background: rgba(124, 240, 168, 0.18);
-  color: #9ff5c2;
+  background: rgba(143, 227, 255, 0.16);
+  color: #8fe3ff;
 }
 
 .ct-step.is-now {
-  border-color: #ffd166;
-  color: #ffd166;
+  border-color: var(--ct-amber);
+  color: var(--ct-amber);
 }
 
 .ct-wallet {
@@ -140,16 +160,20 @@
   display: grid;
   gap: 10px;
   padding: 16px;
-  border-radius: 10px;
-  background: rgba(14, 24, 36, 0.78);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  border-radius: 0;
+  background: var(--ct-brackets), rgba(5, 14, 28, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(143, 227, 255, 0.14);
 }
 
 .ct-h3 {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ct-line);
+  color: var(--ct-cyan);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .ct-h4 {
@@ -173,7 +197,7 @@
 }
 
 .ct-note--good {
-  color: #9ff5c2;
+  color: #8fe3ff;
   font-weight: 700;
 }
 
@@ -182,7 +206,7 @@
   gap: 6px;
   padding: 12px 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  border-radius: 2px;
   background: rgba(255, 255, 255, 0.04);
   color: inherit;
   font: inherit;
@@ -193,8 +217,8 @@
 
 .ct-card:hover,
 .ct-card:focus-visible {
-  border-color: #ffd166;
-  background: rgba(255, 209, 102, 0.08);
+  border-color: var(--ct-cyan);
+  background: rgba(143, 227, 255, 0.08);
   transform: translateY(-1px);
 }
 
@@ -232,7 +256,7 @@
 }
 
 .ct-card__pay {
-  color: #9ff5c2;
+  color: var(--ct-amber);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -240,7 +264,7 @@
 .ct-tag {
   justify-self: start;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(124, 200, 255, 0.15);
   color: #a9dcff;
   font-size: 0.75rem;
@@ -299,9 +323,9 @@
 
 .ct-chip {
   padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(159, 245, 194, 0.12);
-  color: #bdf7d3;
+  border-radius: 0;
+  background: rgba(143, 227, 255, 0.12);
+  color: #c6f1ff;
   font-size: 0.76rem;
   font-weight: 600;
 }
@@ -335,7 +359,7 @@
   gap: 6px;
   padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
+  border-radius: 2px;
   background: rgba(255, 255, 255, 0.04);
   color: inherit;
   font: inherit;
@@ -345,8 +369,8 @@
 
 .ct-pickcard:hover:not([disabled]),
 .ct-pickcard:focus-visible {
-  border-color: #ffd166;
-  background: rgba(255, 209, 102, 0.08);
+  border-color: var(--ct-cyan);
+  background: rgba(143, 227, 255, 0.08);
 }
 
 .ct-pickcard[disabled] {
@@ -361,7 +385,7 @@
 }
 
 .ct-pickcard em {
-  color: #ffd166;
+  color: var(--ct-amber);
   font-size: 0.78rem;
   font-style: normal;
   font-weight: 700;
@@ -397,4 +421,134 @@
 .ct-keys dt {
   font-family: ui-monospace, Consolas, monospace;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ the Contrail look */
+/* Square navy panels with cyan corner brackets, condensed capitals, cyan for what you can
+   pick and amber for what it costs. */
+.ct,
+.ct ~ .kit-overlay {
+  --ct-brackets:
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) top left / 16px 2px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) top left / 2px 16px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) top right / 16px 2px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) top right / 2px 16px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) bottom left / 16px 2px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) bottom left / 2px 16px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) bottom right / 16px 2px no-repeat,
+    linear-gradient(var(--ct-cyan), var(--ct-cyan)) bottom right / 2px 16px no-repeat;
+}
+
+.ct ~ .kit-overlay {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px),
+    rgba(2, 8, 20, 0.5);
+  backdrop-filter: none;
+  color: var(--ct-ink);
+}
+
+.ct ~ .kit-overlay .kit-panel {
+  border-radius: 0;
+  background: var(--ct-brackets), var(--ct-panel);
+  box-shadow: inset 0 0 0 1px var(--ct-line), 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+
+.ct ~ .kit-overlay .kit-kicker {
+  color: var(--ct-cyan);
+}
+
+.ct ~ .kit-overlay .kit-title {
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.ct ~ .kit-overlay .kit-text {
+  color: #b8c8d6;
+}
+
+.ct ~ .kit-overlay .kit-stat dt,
+.ct ~ .kit-overlay .kit-option__label {
+  color: var(--ct-muted);
+  letter-spacing: 0.18em;
+}
+
+.ct ~ .kit-overlay .kit-stat dd {
+  color: var(--ct-cyan);
+  font-weight: 700;
+}
+
+.ct ~ .kit-overlay .kit-seg__btn {
+  border-color: var(--ct-line);
+  border-radius: 0;
+  color: var(--ct-ink);
+  font-family: inherit;
+  letter-spacing: 0.04em;
+}
+
+.ct ~ .kit-overlay .kit-seg__btn:hover {
+  border-color: var(--ct-cyan);
+}
+
+.ct ~ .kit-overlay .kit-seg__btn[aria-checked="true"] {
+  border-color: var(--ct-cyan);
+  background: var(--ct-cyan);
+  color: #041224;
+}
+
+.ct ~ .kit-overlay .btn,
+.ct .btn {
+  border-radius: 0;
+  font-family: inherit;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.ct ~ .kit-overlay .btn--primary {
+  background: var(--ct-cyan);
+  color: #041224;
+}
+
+.ct ~ .kit-overlay .btn--primary:hover {
+  background: #c6f1ff;
+}
+
+.ct ~ .kit-overlay .btn--secondary,
+.ct .btn--secondary {
+  background: rgba(143, 227, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--ct-line);
+  color: var(--ct-ink);
+}
+
+.ct ~ .kit-overlay .btn--secondary:hover,
+.ct .btn--secondary:hover:not([disabled]) {
+  background: rgba(143, 227, 255, 0.2);
+}
+
+.ct .ct-btn--danger {
+  background: rgba(255, 84, 102, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 84, 102, 0.6);
+}
+
+.ct ~ .kit-hud {
+  text-shadow: 0 0 0 transparent, 1px 1px 0 rgba(2, 10, 24, 0.9);
+}
+
+.ct ~ .kit-hud .kit-hud__label {
+  color: var(--ct-cyan);
+  letter-spacing: 0.2em;
+}
+
+.ct ~ .kit-hud .kit-hud__value {
+  color: var(--ct-ink);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ct ~ .kit-toast {
+  border-radius: 0;
+  background: var(--ct-cyan);
+  color: #041224;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
