@@ -134,7 +134,7 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', ...storage.get('prefs', {}) };
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     let run = storage.get('run', null); // the run in progress, saved between sorties
@@ -191,6 +191,7 @@ WorkGames.registerGame('contrail', {
       renderer.setSize(w, hh, false);
       camera.aspect = w / hh;
       camera.updateProjectionMatrix();
+      sizeRetro();
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       hudCanvas.width = Math.round(w * ratio);
       hudCanvas.height = Math.round(hh * ratio);
@@ -198,6 +199,69 @@ WorkGames.registerGame('contrail', {
     }
     const observer = new ResizeObserver(() => resize());
     observer.observe(app);
+
+    // ---------------------------------------------------------------- screen filter
+    // The look of a late-90s console: the 3D view is drawn at about 250-300 lines into a small
+    // buffer, then blown up in whole, square pixels, with colour cut to 15 bits (32 levels a
+    // channel) and an ordered 4×4 dither over the steps, and a slight darkening at the corners.
+    // Off, the view is drawn straight to the screen at full resolution.
+    const RETRO_LINES = 280;
+    const bufSize = new THREE.Vector2();
+    const retroTarget = keep(
+      new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, stencilBuffer: false }),
+    );
+    const retroUniforms = { tex: { value: retroTarget.texture }, px: { value: 2 }, texSize: { value: new THREE.Vector2(1, 1) }, screen: { value: new THREE.Vector2(1, 1) } };
+    const retroScene = new THREE.Scene();
+    const retroCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    retroScene.add(
+      new THREE.Mesh(
+        keep(new THREE.PlaneGeometry(2, 2)),
+        keep(
+          new THREE.ShaderMaterial({
+            uniforms: retroUniforms,
+            depthTest: false,
+            depthWrite: false,
+            vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: `uniform sampler2D tex; uniform float px; uniform vec2 texSize; uniform vec2 screen;
+              float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+              void main(){
+                vec2 cell = floor(gl_FragCoord.xy / px);
+                vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
+                float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
+                c = floor(c * 31.0 + d) / 31.0;
+                vec2 q = gl_FragCoord.xy / screen - 0.5;
+                c *= 1.0 - 0.32 * dot(q, q);
+                gl_FragColor = vec4(c, 1.0);
+              }`,
+          }),
+        ),
+      ),
+    );
+    const retroOn = () => prefs.filter !== 'off';
+    /** Whole screen pixels per filtered pixel: about RETRO_LINES lines, never fewer than one. */
+    function sizeRetro() {
+      renderer.getDrawingBufferSize(bufSize);
+      const px = Math.max(1, Math.round(bufSize.y / RETRO_LINES));
+      retroUniforms.px.value = px;
+      retroUniforms.screen.value.copy(bufSize);
+      const tw = Math.ceil(bufSize.x / px);
+      const th = Math.ceil(bufSize.y / px);
+      retroUniforms.texSize.value.set(tw, th);
+      retroTarget.setSize(tw, th);
+    }
+    /** Height in pixels of what the 3D scene is drawn into (particle sizes depend on it). */
+    const viewLines = () => (retroOn() ? retroUniforms.texSize.value.y : bufSize.y);
+    function drawScene() {
+      if (!retroOn()) {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+        return;
+      }
+      renderer.setRenderTarget(retroTarget);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(retroScene, retroCam);
+    }
 
     // ---------------------------------------------------------------- sky
     const skyUniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: V(0, 1, 0) }, sunColor: { value: new THREE.Color() } };
@@ -874,118 +938,149 @@ WorkGames.registerGame('contrail', {
 
     const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
     const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
-    /** A nose cone along +z. sides 4 gives a flat diamond section with chines (squash y). */
-    function noseCone(r, len, sides = 8, squash = 1) {
-      const c = new THREE.ConeGeometry(r, len, sides);
-      c.rotateX(Math.PI / 2);
-      c.scale(1, squash, 1);
-      return c;
+    /**
+     * A body lofted through cross-sections, listed nose first: each is [z, half width, half
+     * height, centre y]. Every section is a `sides`-gon, rounder or squarer by `square` (0-1),
+     * turned by `turn` (0 puts corners at the sides: chines). `rake` slides the front section's
+     * top forward and its bottom back, by that many metres, for a swept intake lip. The geometry
+     * has three groups (sides, front cap, back cap), so an intake can paint its mouth dark.
+     */
+    function loft(sections, { sides = 8, square = 0.3, turn = 0.5, rake = 0 } = {}) {
+      const e = 1 - square * 0.75;
+      const rings = sections.map(([z, hw, hh, y = 0], i) => {
+        const ring = [];
+        for (let k = 0; k < sides; k++) {
+          const a = ((k + turn) / sides) * Math.PI * 2;
+          const c = Math.cos(a);
+          const s = Math.sin(a);
+          const sy = Math.sign(s) * Math.abs(s) ** e;
+          ring.push([Math.sign(c) * Math.abs(c) ** e * hw, y + sy * hh, z + (i === 0 ? rake * sy : 0)]);
+        }
+        return ring;
+      });
+      const v = [];
+      const tri = (a, b, c) => v.push(...a, ...b, ...c);
+      for (let i = 0; i < rings.length - 1; i++) {
+        const A = rings[i];
+        const B = rings[i + 1];
+        for (let k = 0; k < sides; k++) {
+          const k2 = (k + 1) % sides;
+          tri(A[k], B[k], B[k2]);
+          tri(A[k], B[k2], A[k2]);
+        }
+      }
+      const sideCount = v.length / 3;
+      const cap = (ring, back) => {
+        const c = [0, 1, 2].map((d) => ring.reduce((sum, p) => sum + p[d], 0) / sides);
+        for (let k = 0; k < sides; k++) (back ? tri(c, ring[(k + 1) % sides], ring[k]) : tri(c, ring[k], ring[(k + 1) % sides]));
+      };
+      cap(rings[0], false);
+      cap(rings[rings.length - 1], true);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      g.computeVertexNormals();
+      g.addGroup(0, sideCount, 0);
+      g.addGroup(sideCount, sides * 3, 1);
+      g.addGroup(sideCount + sides * 3, sides * 3, 2);
+      return g;
     }
-    /** A canopy bubble: a stretched half-sphere. */
+    /** A slim intake duct: a lofted tube whose raked front face is the dark mouth. */
+    function intake(z, len, hw, hh, y, { rake = 0.25, sides = 6, square = 0.6, turn = 0.5, taper = 0.8 } = {}) {
+      return loft([[z, hw, hh, y], [z - len * 0.4, hw * 1.05, hh * 1.04, y], [z - len, hw * taper, hh * taper, y * 0.7]], { sides, square, turn, rake });
+    }
+    /** A low-poly canopy: a stretched, faceted half-egg. */
     function bubble(w, hgt, len) {
-      const s = new THREE.SphereGeometry(1, 10, 6);
+      const s = new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
       s.scale(w, hgt, len);
       return s;
     }
     /** A fin in the plane x = 0: points are [height, z]. */
-    function finPlate(points, t = 0.25) {
+    function finPlate(points, t = 0.22) {
       const f = plate(points, t);
       f.rotateZ(Math.PI / 2);
       return f;
     }
-    // Airframe shapes, each after a real-world type (from above: x right... z towards the nose).
-    // Every part is a cached geometry; colours come from the airframe.
+    /** A delta of foreplanes either side of the nose (an outline mirrored across x = 0). */
+    function canards(span, root, z, sweep) {
+      return plate([[-span, z - sweep - root * 0.3], [-span, z - sweep], [-0.5, z + root * 0.5], [0.5, z + root * 0.5], [span, z - sweep], [span, z - sweep - root * 0.3], [0.5, z - root * 0.5], [-0.5, z - root * 0.5]], 0.16);
+    }
+    // Airframe shapes: original near-future designs, built low-poly and faceted like a late-90s
+    // console game's (100-350 triangles each). Nose along +z, x across, y up. Intakes are slim
+    // raked ducts blended into the body; the Gale and the Shrike fly with canards.
     const SHAPES = {
-      // A light single-engine fighter (the F-16 family): cropped delta, one fin, chin intake.
+      // A light single-engine fighter: a slim blended body, a shallow chin scoop, cropped delta.
       wren(add, body, trim) {
-        add(G('w-fus', () => cyl(0.85, 1.0, 10)), body, 0, 0, 0.4);
-        add(G('w-nose', () => noseCone(0.85, 4.2)), body, 0, 0, 7.5);
-        add(G('w-canopy', () => bubble(0.6, 0.62, 2.0)), glass, 0, 0.78, 4.2);
-        add(G('w-intake', () => box(1.3, 0.9, 2.4)), body, 0, -0.95, 2.4);
-        add(G('w-mouth', () => box(1.1, 0.7, 0.1)), dark, 0, -0.95, 3.62);
-        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.0], [-1.1, 1.0], [-0.7, 4.6], [0.7, 4.6], [1.1, 1.0], [5.4, -3.0], [5.4, -3.9]], 0.3)), body, 0, -0.15, -0.2);
-        add(G('w-stab', () => plate([[-3.4, -6.7], [-3.4, -6.0], [-0.7, -4.3], [0.7, -4.3], [3.4, -6.0], [3.4, -6.7]], 0.22)), body, 0, -0.1, 0);
-        add(G('w-fin', () => finPlate([[0, -6.9], [0, -3.1], [0.01, -3.1], [3.5, -6.2], [3.5, -7.1]])), trim, 0, 0.75, 0);
-        add(G('w-nozzle', () => cyl(0.72, 0.6, 1.3)), dark, 0, 0, -5.2);
-        return -6.2;
+        add(G('w-body', () => loft([[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]])), body);
+        add(G('w-canopy', () => bubble(0.46, 0.58, 1.7)), glass, 0, 0.68, 4.6);
+        add(G('w-intake', () => intake(3.4, 4.2, 0.46, 0.3, -0.82, { rake: 0.3 })), [body, dark, body]);
+        add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.2], [-1.2, 0.8], [-0.55, 4.6], [0.55, 4.6], [1.2, 0.8], [5.4, -3.2], [5.4, -3.9]], 0.22)), body, 0, -0.12, -0.2);
+        add(G('w-stab', () => plate([[-3.3, -6.6], [-3.3, -6.0], [-0.6, -4.2], [0.6, -4.2], [3.3, -6.0], [3.3, -6.6]], 0.18)), body, 0, -0.08, 0);
+        add(G('w-fin', () => finPlate([[0, -6.8], [0, -3.0], [0.01, -3.0], [3.4, -6.1], [3.4, -7.0]])), trim, 0, 0.6, 0);
+        add(G('w-tips', () => plate([[-5.5, -3.9], [-5.5, -2.3], [-5.3, -2.3], [-5.3, -3.9]], 0.24)), trim, 0, -0.12, -0.2);
+        add(G('w-nozzle', () => loft([[-5.2, 0.62, 0.6], [-6.5, 0.52, 0.5]], { sides: 8 })), dark);
+        return -6.5;
       },
-      // A heavy twin-engine striker (the F-15E family): broad wing, two upright fins, box intakes, bombs.
+      // A heavy twin-engine striker: a broad lifting body, slim raked side intakes, two fins, bombs.
       anvil(add, body, trim) {
-        add(G('a-fus', () => cyl(0.95, 1.1, 7)), body, 0, 0.1, 4.2);
-        add(G('a-nose', () => noseCone(0.95, 4.2)), body, 0, 0.1, 9.8);
-        add(G('a-canopy', () => bubble(0.64, 0.6, 2.7)), glass, 0, 1.0, 5.0);
-        add(G('a-center', () => box(3.0, 1.4, 10.4)), body, 0, -0.1, -2.0);
+        add(G('a-body', () => loft([[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]], { square: 0.5 })), body);
+        add(G('a-canopy', () => bubble(0.52, 0.6, 2.0)), glass, 0, 0.9, 6.2);
         for (const sx of [-1, 1]) {
-          add(G('a-intake', () => box(1.1, 1.6, 2.6)), body, sx * 1.75, -0.05, 3.6);
-          add(G('a-mouth', () => box(0.9, 1.3, 0.1)), dark, sx * 1.75, -0.05, 4.92);
-          add(G('a-bomb', () => cyl(0.32, 0.32, 3.2, 6)), dark, sx * 3.4, -0.65, -1.0);
-          add(G('a-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 0.78, -0.1, -7.8);
+          add(G('a-intake', () => intake(4.7, 3.6, 0.4, 0.58, -0.08, { rake: 0.45, taper: 0.9 })), [body, dark, body], sx * 1.45, 0, 0);
+          add(G('a-bomb', () => cyl(0.3, 0.3, 3.0, 6)), dark, sx * 3.4, -0.6, -1.0);
+          add(G('a-nozzle', () => loft([[-7.5, 0.66, 0.6], [-8.7, 0.58, 0.52]], { sides: 8 })), dark, sx * 0.8, -0.05, 0);
         }
-        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.6], [-1.5, 1.6], [1.5, 1.6], [6.8, -3.6], [6.8, -4.8]], 0.35)), body, 0, 0.05, -0.4);
-        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.0], [-1.5, -6.2], [1.5, -6.2], [4.5, -8.0], [4.5, -8.9]], 0.25)), body, 0, -0.1, 0);
-        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.8], [0.01, -4.8], [3.3, -7.3], [3.3, -8.3]])), trim, sx * 1.35, 0.6, 0);
-        return -8.9;
+        add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.7], [-1.6, 1.6], [1.6, 1.6], [6.8, -3.7], [6.8, -4.8]], 0.26)), body, 0, 0.05, -0.4);
+        add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.1], [-1.5, -6.3], [1.5, -6.3], [4.5, -8.1], [4.5, -8.9]], 0.2)), body, 0, -0.1, 0);
+        for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.9], [0.01, -4.9], [3.2, -7.3], [3.2, -8.3]])), trim, sx * 1.35, 0.55, 0);
+        return -8.7;
       },
-      // A big, fast interceptor (the MiG-31): a long box body, huge side intakes, high wing,
-      // a tandem canopy, fins canted slightly out.
+      // A long, fast interceptor: a slim body, slim raked side intakes, canards, a high wing and
+      // twin fins canted out.
       gale(add, body, trim) {
-        add(G('g-center', () => box(3.0, 1.7, 12.6)), body, 0, 0, -1.2);
-        add(G('g-fus', () => cyl(0.95, 1.2, 4.2)), body, 0, 0.15, 7.0);
-        add(G('g-nose', () => noseCone(0.95, 4.6)), body, 0, 0.15, 11.4);
-        add(G('g-canopy', () => bubble(0.6, 0.55, 3.3)), glass, 0, 1.05, 6.0);
+        add(G('g-body', () => loft([[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]], { square: 0.5 })), body);
+        add(G('g-canopy', () => bubble(0.5, 0.56, 2.1)), glass, 0, 0.94, 7.8);
+        add(G('g-canards', () => canards(2.9, 1.6, 6.4, 1.1)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
-          add(G('g-intake', () => box(1.25, 1.9, 3.4)), body, sx * 2.0, -0.05, 3.6);
-          add(G('g-mouth', () => box(1.05, 1.65, 0.1)), dark, sx * 2.0, -0.05, 5.32);
-          add(G('g-nozzle', () => cyl(0.86, 0.78, 1.6)), dark, sx * 0.8, 0, -8.3);
-          const fin = add(G('g-fin', () => finPlate([[0, -8.3], [0, -4.5], [0.01, -4.5], [3.4, -7.7], [3.4, -8.6]])), trim, sx * 1.25, 0.8, 0);
-          fin.rotation.z = -sx * 0.14;
+          add(G('g-intake', () => intake(5.4, 3.8, 0.42, 0.7, -0.1, { rake: 0.55, taper: 0.9 })), [body, dark, body], sx * 1.5, 0, 0);
+          add(G('g-nozzle', () => loft([[-8.4, 0.74, 0.68], [-9.8, 0.66, 0.6]], { sides: 8 })), dark, sx * 0.85, 0, 0);
+          const fin = add(G('g-fin', () => finPlate([[0, -8.4], [0, -4.7], [0.01, -4.7], [3.3, -7.8], [3.3, -8.7]])), trim, sx * 1.25, 0.7, 0);
+          fin.rotation.z = -sx * 0.2;
         }
-        add(G('g-wing', () => plate([[-6.6, -4.4], [-6.6, -3.5], [-1.5, 0.9], [1.5, 0.9], [6.6, -3.5], [6.6, -4.4]], 0.32)), body, 0, 0.6, -0.6);
-        add(G('g-stab', () => plate([[-4.7, -8.7], [-4.7, -7.9], [-1.5, -5.9], [1.5, -5.9], [4.7, -7.9], [4.7, -8.7]], 0.24)), body, 0, 0, 0);
-        return -9.4;
+        add(G('g-wing', () => plate([[-6.6, -4.5], [-6.6, -3.6], [-1.5, 0.7], [1.5, 0.7], [6.6, -3.6], [6.6, -4.5]], 0.24)), body, 0, 0.55, -0.6);
+        add(G('g-stab', () => plate([[-4.6, -8.8], [-4.6, -8.0], [-1.5, -6.0], [1.5, -6.0], [4.6, -8.0], [4.6, -8.8]], 0.2)), body, 0, 0, 0);
+        return -9.8;
       },
-      // An agile twin-engine dogfighter (the Su-27 family): engines set wide with a tunnel
-      // between, upright fins on the nacelles, long wing root extensions, a tail sting.
+      // An agile twin-engine dogfighter: engines in nacelles set apart, their intake lips slim and
+      // raked, canards at the wing roots, fins on the nacelles, a tail sting and wingtip rails.
       shrike(add, body, trim) {
-        add(G('s-fus', () => cyl(0.9, 1.1, 7)), body, 0, 0.3, 4.4);
-        const nose = add(G('s-nose', () => noseCone(0.9, 4.4)), body, 0, 0.2, 10.1);
-        nose.rotation.x = 0.05; // a slight droop
-        add(G('s-canopy', () => bubble(0.62, 0.66, 2.2)), glass, 0, 1.2, 5.4);
-        add(G('s-tunnel', () => box(2.2, 0.6, 9.5)), body, 0, 0.25, -1.4);
-        add(G('s-sting', () => noseCone(0.45, 3.2, 6)), body, 0, 0.25, -7.6).rotation.y = Math.PI;
+        add(G('s-body', () => loft([[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]])), body);
+        add(G('s-canopy', () => bubble(0.5, 0.62, 1.8)), glass, 0, 1.12, 5.7);
+        add(G('s-canards', () => canards(2.5, 1.3, 3.6, 0.9)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
-          add(G('s-nacelle', () => cyl(0.85, 0.8, 9.5)), body, sx * 1.4, -0.35, -1.9);
-          add(G('s-intake', () => box(1.4, 1.2, 2.4)), body, sx * 1.4, -0.55, 3.5);
-          add(G('s-mouth', () => box(1.2, 1.0, 0.1)), dark, sx * 1.4, -0.55, 4.72);
-          add(G('s-nozzle', () => cyl(0.74, 0.66, 1.3)), dark, sx * 1.4, -0.35, -7.2);
-          add(G('s-fin', () => finPlate([[0, -7.7], [0, -3.8], [0.01, -3.8], [3.7, -6.9], [3.7, -7.8]])), trim, sx * 2.35, 0.3, 0);
-          add(G('s-rail', () => cyl(0.18, 0.18, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+          add(G('s-nacelle', () => loft([[3.6, 0.5, 0.56, -0.5], [2.0, 0.72, 0.68, -0.42], [-4.0, 0.76, 0.7, -0.36], [-7.0, 0.66, 0.62, -0.36]], { square: 0.45, rake: -0.4 })), [body, dark, body], sx * 1.35, 0, 0);
+          add(G('s-nozzle', () => loft([[-7.0, 0.62, 0.58], [-8.0, 0.56, 0.52]], { sides: 8 })), dark, sx * 1.35, -0.36, 0);
+          add(G('s-fin', () => finPlate([[0, -7.6], [0, -3.8], [0.01, -3.8], [3.6, -6.9], [3.6, -7.8]])), trim, sx * 2.25, 0.25, 0);
+          add(G('s-rail', () => cyl(0.16, 0.16, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
         }
-        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.8], [-2.1, 1.6], [-0.9, 6.2], [0.9, 6.2], [2.1, 1.6], [7.4, -2.8], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.32)), body, 0, 0.05, -0.2);
-        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.6], [1.9, -5.6], [5.0, -8.0], [5.0, -8.8]], 0.24)), body, 0, -0.3, 0);
-        return -8.2;
+        add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.9], [-2.1, 1.5], [-0.9, 6.0], [0.9, 6.0], [2.1, 1.5], [7.4, -2.9], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.24)), body, 0, 0.05, -0.2);
+        add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.7], [1.9, -5.7], [5.0, -8.0], [5.0, -8.8]], 0.2)), body, 0, -0.3, 0);
+        return -8.0;
       },
-      // A stealth fighter (the F-22): a diamond wing and tailplanes, fins canted well out,
-      // a chined nose, caret intakes, flat nozzles and a gold canopy.
+      // A stealth fighter: a chined diamond body, slim caret intakes, a diamond wing, fins canted
+      // well out, flat nozzles and a gold canopy.
       nightjar(add, body, trim) {
-        add(G('n-fus', () => {
-          const c = cyl(1.0, 1.45, 10.4, 6);
-          c.scale(1.25, 0.6, 1);
-          return c;
-        }), body, 0, 0, -0.1);
-        add(G('n-nose', () => noseCone(1.15, 5.0, 4, 0.55)), body, 0, 0, 7.6);
-        add(G('n-canopy', () => bubble(0.6, 0.52, 2.3)), goldGlass, 0, 0.62, 4.6);
+        add(G('n-body', () => loft([[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]], { sides: 6, turn: 0, square: 0.15 })), body);
+        add(G('n-canopy', () => bubble(0.5, 0.48, 1.9)), goldGlass, 0, 0.5, 4.7);
         for (const sx of [-1, 1]) {
-          const intake = add(G('n-intake', () => box(1.0, 1.2, 3.4)), body, sx * 1.6, -0.15, 2.0);
-          intake.rotation.y = sx * 0.12;
-          add(G('n-mouth', () => box(0.85, 1.0, 0.1)), dark, sx * 1.78, -0.15, 3.68);
-          add(G('n-nozzle', () => box(1.15, 0.6, 1.2)), dark, sx * 0.75, 0, -5.8);
-          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.8], [0.01, -3.8], [3.0, -5.9], [3.0, -7.5]], 0.2)), trim, sx * 1.55, 0.45, 0);
+          const duct = add(G('n-intake', () => intake(3.3, 3.6, 0.36, 0.46, -0.12, { rake: 0.5, sides: 4, square: 0, turn: 0.5, taper: 0.85 })), [body, dark, body], sx * 1.42, 0, 0);
+          duct.rotation.y = sx * 0.08;
+          add(G('n-nozzle', () => box(1.1, 0.42, 1.1)), dark, sx * 0.72, 0, -6.4);
+          const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.9], [0.01, -3.9], [2.9, -5.9], [2.9, -7.5]], 0.18)), trim, sx * 1.5, 0.35, 0);
           fin.rotation.z = -sx * 0.47;
         }
-        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.8], [1.2, 2.8], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.3)), body, 0, -0.05, 0);
-        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.22)), body, 0, -0.05, 0);
-        return -6.8;
+        add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.6], [1.2, 2.6], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.22)), body, 0, -0.05, 0);
+        add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.18)), body, 0, -0.05, 0);
+        return -6.9;
       },
     };
     /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
@@ -1000,7 +1095,6 @@ WorkGames.registerGame('contrail', {
         return m;
       };
       const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
-      add(G(`${shape}-stripe`, () => plate([[-0.7, -1], [-0.7, 0.6], [0.7, 0.6], [0.7, -1]], 0.06)), trim, 0, shape === 'nightjar' ? 0.42 : 1.0, shape === 'gale' ? -3.0 : -2.0);
       const flame = new THREE.Sprite(flameMat);
       flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
@@ -1019,27 +1113,17 @@ WorkGames.registerGame('contrail', {
         g.add(m);
         return m;
       };
-      add(G('bfus', () => cyl(1.3, 1.5, 16, 10)), body, 0, 0, 0);
-      add(G('bnose', () => {
-        const c = new THREE.SphereGeometry(1.3, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        c.rotateX(Math.PI / 2);
-        c.scale(1, 1, 2);
-        return c;
-      }), body, 0, 0, 8);
-      add(G('btail', () => {
-        const c = new THREE.ConeGeometry(1.5, 5, 10);
-        c.rotateX(-Math.PI / 2);
-        return c;
-      }), body, 0, 0.2, -10.5);
-      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.6], [-1, 2.5], [1, 2.5], [14, -0.6], [14, -2.4]], 0.4)), body, 0, 0.3, 0);
-      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.4], [0, -9.5], [5, -11.4], [5, -12.5]], 0.3)), body, 0, 0.4, 0);
+      add(G('bfus', () => loft([[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]], { sides: 8, square: 0.2 })), body);
+      add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
+      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
+      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
       const fin = add(G('bfin', () => {
-        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.3);
+        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26);
         f.rotateZ(Math.PI / 2);
         return f;
       }), trim, 0, 0.8, 0);
       fin.position.y = 1;
-      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => cyl(0.55, 0.65, 3.2)), dark, x, -0.4, 0.4);
+      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
       return g;
     }
 
@@ -4222,7 +4306,6 @@ WorkGames.registerGame('contrail', {
     const camUp = V(0, 1, 0);
     let camMode = 'chase';
     const flipY = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
-    const bufSize = new THREE.Vector2();
     function syncMeshes() {
       for (const u of units) {
         if (u.kind !== 'air' || u.gone) continue;
@@ -4363,7 +4446,7 @@ WorkGames.registerGame('contrail', {
         updateCamera(dt);
       } else showcaseStep(dt);
       renderer.getDrawingBufferSize(bufSize);
-      const scale = bufSize.y / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      const scale = viewLines() / (2 * Math.tan((camera.fov * Math.PI) / 360));
       for (const pool of [fire, smoke]) {
         pool.uniforms.scale.value = scale;
         pool.uniforms.fogNear.value = scene.fog.near;
@@ -4373,7 +4456,7 @@ WorkGames.registerGame('contrail', {
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
       sea.position.z = Math.round(camera.position.z / SEA_STEP) * SEA_STEP;
-      renderer.render(scene, camera);
+      drawScene();
       drawHud();
       if (state === 'flying') {
         hud.set('credits', fmt(run.credits + sortie.earned));
@@ -4466,7 +4549,7 @@ WorkGames.registerGame('contrail', {
       if (sortie) say(`Sound ${prefs.sound}`, '#c9d1d9', 1);
     }
     function applyPrefs(values) {
-      const qualityChanged = values.quality && values.quality !== prefs.quality;
+      const qualityChanged = (values.quality && values.quality !== prefs.quality) || (values.filter && values.filter !== prefs.filter);
       Object.assign(prefs, values);
       storage.set('prefs', prefs);
       if (prefs.sound === 'on') audio.start();
@@ -4478,6 +4561,7 @@ WorkGames.registerGame('contrail', {
       { id: 'pitch', label: 'Arrow keys', value: prefs.pitch, choices: [{ value: 'flight', label: '↓ pulls up' }, { value: 'arcade', label: '↑ pulls up' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
+      { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
     function pause() {
