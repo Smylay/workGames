@@ -94,7 +94,7 @@ run(
     // Every model is textured: the jets and the ground units, ships, bomber and bosses.
     const textured = await C(page, () => {
       const A = window.__contrail;
-      const built = { wren: A.fighterMesh(0xffffff, 0xff0000, 'wren'), bomber: A.models.bomberMesh(), leviathan: A.models.leviathanMesh(), bastion: A.models.bastionMesh() };
+      const built = { wren: A.fighterMesh(0xffffff, 0xff0000, 'wren'), bomber: A.models.bomberMesh(0x59606b, 0xd64545), leviathan: A.models.leviathanMesh(), bastion: A.models.bastionMesh() };
       for (const kind of ['sam', 'aa', 'radar', 'depot']) built[kind] = A.models.groundMesh(kind);
       const out = {};
       for (const [id, g] of Object.entries(built)) {
@@ -756,7 +756,9 @@ run(
         A.fx.aim.yaw = Math.atan2(P.fwd.x, P.fwd.z);
         A.fx.aim.pitch = Math.asin(P.fwd.y);
       }, toSun);
-      await sleep(900);
+      // The flare eases in and out per rendered frame, and software rendering is slow, so wait
+      // for it to settle rather than a fixed time.
+      await page.waitForFunction((toSun) => (toSun ? window.__contrail.fx.flare.seen > 0.9 : window.__contrail.fx.flare.seen < 0.05), toSun, { timeout: 8000 }).catch(() => {});
       return C(page, () => window.__contrail.fx.flare.seen);
     };
     const sunward = await flareFacing(true);
