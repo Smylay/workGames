@@ -116,7 +116,7 @@ WorkGames.games = [
     genre: 'arcade',
     tags: ['Flight combat', 'Roguelite', '3D'],
     players: '1 Player',
-    playtime: '5–45 min',
+    playtime: '5–90 min',
     controls: 'Mouse to aim (click to capture): the jet rolls and turns to follow. W/S throttle (hold S at idle to airbrake), A/D rudder, Q/E and arrows fly by hand, Space missile, J or left click gun, right click or T target, R special, F flares',
     isNew: true,
   },

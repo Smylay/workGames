@@ -1,7 +1,7 @@
 // Contrail: an arcade jet-combat roguelite. You fly contracts for a mercenary outfit across
 // three theatres: pick a contract from the board, fly it, get paid, refit, and push on to
-// each theatre's boss. Getting shot down ends the run; reputation from every run unlocks
-// new airframes. Uses three.js (games/_shared/vendor, MIT).
+// each theatre's boss. A run starts with credits for a better airframe or the basic one and
+// upgrades; getting shot down ends it. Uses three.js (games/_shared/vendor, MIT).
 WorkGames.registerGame('contrail', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
@@ -46,11 +46,11 @@ WorkGames.registerGame('contrail', {
 
     // ================================================================ data
     const AIRFRAMES = {
-      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, unlock: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
-      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, unlock: 150, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
-      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, unlock: 350, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, unlock: 650, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, unlock: 1100, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
+      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, price: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
+      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, price: 3500, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
+      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, price: 5000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, price: 5000, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
+      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, price: 6500, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
     };
     const SPECIALS = {
       swarm: { name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
@@ -76,22 +76,24 @@ WorkGames.registerGame('contrail', {
       corvette: { name: 'Corvette', hp: 450, bounty: 400, radius: 42, ship: true },
       freighter: { name: 'Freighter', hp: 320, bounty: 260, radius: 48, ship: true },
     };
+    // Upgrades: each is bought once and makes a big difference, and costs about a sortie's pay
+    // or more, so you can rarely afford two at once (see modPrice).
     const MODS = [
-      { id: 'warhead', name: 'Shaped warheads', text: 'Missiles and specials deal 20% more damage.', rarity: 1, max: 3 },
-      { id: 'seeker', name: 'Sharper seekers', text: 'Missiles turn 20% tighter.', rarity: 1, max: 3 },
-      { id: 'quicklock', name: 'Fast lock', text: 'Lock on 30% faster.', rarity: 1, max: 2 },
-      { id: 'reach', name: 'Long-range radar', text: 'Lock range +20%.', rarity: 1, max: 2 },
-      { id: 'racks', name: 'Extra racks', text: '+25% missiles each sortie.', rarity: 1, max: 3 },
-      { id: 'reload', name: 'Twin feeders', text: 'Missiles reload 30% faster.', rarity: 1, max: 2 },
-      { id: 'plating', name: 'Armour plating', text: '+20 maximum hull, and repairs 20 now.', rarity: 1, max: 4 },
-      { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals 35% more damage.', rarity: 1, max: 3 },
-      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +6% and it pulls harder.', rarity: 1, max: 2 },
-      { id: 'flarepod', name: 'Flare pod', text: '+1 flare charge.', rarity: 1, max: 3 },
-      { id: 'stock', name: 'Special stock', text: '+50% special weapon ammo.', rarity: 1, max: 2 },
-      { id: 'salvage', name: 'Salvage rights', text: '+15% credits from contracts and kills.', rarity: 2, max: 3 },
-      { id: 'jammer', name: 'Jammer', text: 'Enemies take 50% longer to lock on to you.', rarity: 2, max: 1 },
-      { id: 'repair', name: 'Field repair', text: 'Repairs 1 hull per second after 5 seconds without damage.', rarity: 2, max: 1 },
-      { id: 'wingtrain', name: 'Wing training', text: 'Wingmen get 50% more hull and fire twice as often.', rarity: 2, max: 1 },
+      { id: 'warhead', name: 'Shaped warheads', text: 'Missiles and specials deal 50% more damage. Aircraft still take two missiles.', rarity: 1 },
+      { id: 'seeker', name: 'Sharper seekers', text: 'Missiles turn 50% tighter.', rarity: 1 },
+      { id: 'quicklock', name: 'Fast lock', text: 'Lock on twice as fast.', rarity: 1 },
+      { id: 'reach', name: 'Long-range radar', text: 'Lock range +40%.', rarity: 1 },
+      { id: 'racks', name: 'Extra racks', text: '+75% missiles each sortie.', rarity: 1 },
+      { id: 'reload', name: 'Twin feeders', text: 'Missiles reload twice as fast.', rarity: 1 },
+      { id: 'plating', name: 'Armour plating', text: '+50 maximum hull, and repairs 50 now.', rarity: 1 },
+      { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals double damage.', rarity: 1 },
+      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +15%, and it pulls much harder.', rarity: 1 },
+      { id: 'flarepod', name: 'Flare pod', text: '+2 flare charges.', rarity: 1 },
+      { id: 'stock', name: 'Special stock', text: 'Double the special weapon ammo.', rarity: 1 },
+      { id: 'salvage', name: 'Salvage rights', text: '+40% credits from contracts and kills.', rarity: 2 },
+      { id: 'jammer', name: 'Jammer', text: 'Enemies take twice as long to lock on to you.', rarity: 2 },
+      { id: 'repair', name: 'Field repair', text: 'Repairs 2 hull a second after 4 seconds without damage.', rarity: 2 },
+      { id: 'wingtrain', name: 'Wing training', text: 'Wingmen get double hull and fire twice as often.', rarity: 2 },
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
@@ -113,7 +115,9 @@ WorkGames.registerGame('contrail', {
     const BOSS_OF = ['leviathan', 'bastion', 'wraith'];
     const ACE_NAMES = ['Halcyon', 'Mordant', 'Sable', 'Vesper', 'Cinder', 'Thorn', 'Gallows', 'Pike', 'Quill', 'Rook'];
     const WING_NAMES = ['Bishop', 'Lark', 'Tern', 'Moth', 'Ash', 'Reed', 'Fable', 'Sorrel'];
-    const STEPS_PER_ACT = 4; // three contracts, then the boss
+    const STEPS_PER_ACT = 8; // seven contracts, then the boss
+    // A run starts with enough to buy any airframe outright, or to fly the Wren with two upgrades.
+    const START_CREDITS = 6500;
 
     // ================================================================ helpers
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -134,9 +138,11 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, ...storage.get('prefs', {}) };
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
-    let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
+    let meta = { runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
+    delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
+    delete meta.unlocked;
     let run = storage.get('run', null); // the run in progress, saved between sorties
     let state = 'menu'; // menu | base | brief | flying | paused | over
     let sortie = null; // the sortie being flown
@@ -201,68 +207,131 @@ WorkGames.registerGame('contrail', {
     observer.observe(app);
 
     // ---------------------------------------------------------------- screen filter
-    // The look of a late-90s console: the 3D view is drawn at about 250-300 lines into a small
-    // buffer, then blown up in whole, square pixels, with colour cut to 15 bits (32 levels a
-    // channel) and an ordered 4×4 dither over the steps, and a slight darkening at the corners.
+    // The look of a late-90s console on a CRT. The 3D view is drawn into a small buffer (360
+    // lines by default, 160-720 on the title screen's slider). A pass at that size cuts colour
+    // to 15 bits (32 levels a channel) with an ordered 4×4 dither, then blends each pixel with
+    // its neighbours across the line, as a composite signal did, so the dither softens instead
+    // of showing as a grid. Bright areas are blurred into a half-size glow buffer. The last
+    // pass scales the result to the screen with sharp edges between pixels at any ratio, adds
+    // faint scanlines, the glow (a phosphor bloom) and slightly darker corners.
     // Off, the view is drawn straight to the screen at full resolution.
-    const RETRO_LINES = 280;
+    const LINES_MIN = 160;
+    const LINES_MAX = 720;
+    const LINES_DEFAULT = 360;
     const bufSize = new THREE.Vector2();
-    const retroTarget = keep(
-      new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, stencilBuffer: false }),
-    );
-    const retroUniforms = { tex: { value: retroTarget.texture }, px: { value: 2 }, texSize: { value: new THREE.Vector2(1, 1) }, screen: { value: new THREE.Vector2(1, 1) } };
-    const retroScene = new THREE.Scene();
+    const lowRes = new THREE.Vector2(1, 1);
+    const retroTarget = (depth) =>
+      keep(new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: depth, stencilBuffer: false }));
+    const sceneTarget = retroTarget(true);
+    const glowTarget = retroTarget(false);
+    const ditherTarget = retroTarget(false);
     const retroCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    retroScene.add(
-      new THREE.Mesh(
-        keep(new THREE.PlaneGeometry(2, 2)),
-        keep(
-          new THREE.ShaderMaterial({
-            uniforms: retroUniforms,
-            depthTest: false,
-            depthWrite: false,
-            vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
-            fragmentShader: `uniform sampler2D tex; uniform float px; uniform vec2 texSize; uniform vec2 screen;
-              float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
-              void main(){
-                vec2 cell = floor(gl_FragCoord.xy / px);
-                vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
-                float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
-                c = floor(c * 31.0 + d) / 31.0;
-                vec2 q = gl_FragCoord.xy / screen - 0.5;
-                c *= 1.0 - 0.32 * dot(q, q);
-                gl_FragColor = vec4(c, 1.0);
-              }`,
-          }),
-        ),
-      ),
+    const quadGeo = keep(new THREE.PlaneGeometry(2, 2));
+    function screenPass(uniforms, fragmentShader) {
+      const passScene = new THREE.Scene();
+      const mat = keep(
+        new THREE.ShaderMaterial({
+          uniforms,
+          depthTest: false,
+          depthWrite: false,
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+          fragmentShader,
+        }),
+      );
+      passScene.add(new THREE.Mesh(quadGeo, mat));
+      return passScene;
+    }
+    const lowSize = { value: lowRes };
+    const glowPass = screenPass(
+      { tex: { value: sceneTarget.texture }, texSize: lowSize },
+      `uniform sampler2D tex; uniform vec2 texSize; varying vec2 vUv;
+      vec3 bright(vec2 uv){ vec3 c = texture2D(tex, uv).rgb; return c * smoothstep(0.76, 1.0, dot(c, vec3(0.3, 0.59, 0.11))); }
+      void main(){
+        vec2 t = 1.0 / texSize;
+        vec3 g = bright(vUv) * 0.2;
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.7854;
+          vec2 o = vec2(cos(a), sin(a)) * t;
+          g += bright(vUv + o * 2.0) * 0.07 + bright(vUv + o * 4.5) * 0.03;
+        }
+        gl_FragColor = vec4(g, 1.0);
+      }`,
+    );
+    const ditherPass = screenPass(
+      { tex: { value: sceneTarget.texture }, texSize: lowSize },
+      `uniform sampler2D tex; uniform vec2 texSize;
+      float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+      vec3 quant(vec2 cell){
+        vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
+        float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
+        return floor(c * 31.0 + d) / 31.0;
+      }
+      void main(){
+        vec2 cell = floor(gl_FragCoord.xy);
+        vec3 c = quant(cell) * 0.5 + (quant(cell - vec2(1.0, 0.0)) + quant(cell + vec2(1.0, 0.0))) * 0.25;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+    );
+    const outUniforms = {
+      tex: { value: ditherTarget.texture },
+      glow: { value: glowTarget.texture },
+      texSize: lowSize,
+      screen: { value: new THREE.Vector2(1, 1) },
+      scan: { value: 0 },
+      glowAmt: { value: 0.55 },
+    };
+    const outPass = screenPass(
+      outUniforms,
+      `uniform sampler2D tex; uniform sampler2D glow; uniform vec2 texSize; uniform vec2 screen; uniform float scan; uniform float glowAmt;
+      void main(){
+        vec2 uv = gl_FragCoord.xy / screen;
+        vec2 texel = uv * texSize;
+        vec2 scale = screen / texSize;
+        // Sharp bilinear: flat inside each pixel, a one-screen-pixel blend at its edges.
+        vec2 s = fract(texel) - 0.5;
+        vec2 range = 0.5 - 0.5 / scale;
+        vec2 f = (s - clamp(s, -range, range)) * scale + 0.5;
+        vec3 c = texture2D(tex, (floor(texel) + f) / texSize).rgb;
+        float gap = abs(fract(texel.y) - 0.5) * 2.0;
+        c *= (1.0 - scan * gap * gap) * (1.0 + scan / 3.0);
+        c += texture2D(glow, uv).rgb * glowAmt;
+        vec2 q = uv - 0.5;
+        c *= 1.0 - 0.32 * dot(q, q);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
     );
     const retroOn = () => prefs.filter !== 'off';
-    /** Whole screen pixels per filtered pixel: about RETRO_LINES lines, never fewer than one. */
+    const retroLines = () => clamp(Math.round(+prefs.lines || LINES_DEFAULT), LINES_MIN, LINES_MAX);
     function sizeRetro() {
       renderer.getDrawingBufferSize(bufSize);
-      const px = Math.max(1, Math.round(bufSize.y / RETRO_LINES));
-      retroUniforms.px.value = px;
-      retroUniforms.screen.value.copy(bufSize);
-      const tw = Math.ceil(bufSize.x / px);
-      const th = Math.ceil(bufSize.y / px);
-      retroUniforms.texSize.value.set(tw, th);
-      retroTarget.setSize(tw, th);
+      const th = Math.max(1, Math.min(bufSize.y, retroLines()));
+      const tw = Math.max(1, Math.round((bufSize.x * th) / bufSize.y));
+      lowRes.set(tw, th);
+      sceneTarget.setSize(tw, th);
+      ditherTarget.setSize(tw, th);
+      glowTarget.setSize(Math.ceil(tw / 2), Math.ceil(th / 2));
+      outUniforms.screen.value.copy(bufSize);
+      // Scanlines only once a line is a couple of screen pixels tall; finer, they would shimmer.
+      outUniforms.scan.value = 0.28 * clamp((bufSize.y / th - 1.4) / 1.2, 0, 1);
     }
     /** Height in pixels of what the 3D scene is drawn into (particle sizes depend on it). */
-    const viewLines = () => (retroOn() ? retroUniforms.texSize.value.y : bufSize.y);
+    const viewLines = () => (retroOn() ? lowRes.y : bufSize.y);
     function drawScene() {
-      const into = retroOn() ? retroTarget : null;
-      renderer.setRenderTarget(into);
+      const filtered = retroOn();
+      renderer.setRenderTarget(filtered ? sceneTarget : null);
       renderer.render(scene, camera);
       if (flare.on) {
         renderer.autoClear = false;
         renderer.render(flareScene, flareCam);
         renderer.autoClear = true;
       }
-      if (!into) return;
+      if (!filtered) return;
+      renderer.setRenderTarget(glowTarget);
+      renderer.render(glowPass, retroCam);
+      renderer.setRenderTarget(ditherTarget);
+      renderer.render(ditherPass, retroCam);
       renderer.setRenderTarget(null);
-      renderer.render(retroScene, retroCam);
+      renderer.render(outPass, retroCam);
     }
 
     // ---------------------------------------------------------------- sky
@@ -998,13 +1067,106 @@ WorkGames.registerGame('contrail', {
       if (!geoCache.has(key)) geoCache.set(key, keep(make()));
       return geoCache.get(key);
     };
+    // Surface textures. Models have no UVs to speak of, so the texture is box-mapped: projected
+    // along whichever of the model's own axes the face points along most, in metres, and blown
+    // up in square texels. Hulls get panels (panel lines, rivets, hatches and vents); trees get
+    // mottled leaves.
+    const panelTex = canvasTexture((g, s) => {
+      const r = rng(21);
+      const img = g.createImageData(s, s);
+      const px = (x, y, v) => {
+        const o = (((y + s) % s) * s + ((x + s) % s)) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+        img.data[o + 3] = 255;
+      };
+      const rect = (x, y, w, h, v) => {
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, v);
+      };
+      const panels = [];
+      const split = (x, y, w, h, depth) => {
+        const wide = w >= h;
+        const size = wide ? w : h;
+        if (size < 22 || depth > 3 || (depth > 1 && r() < 0.3)) return panels.push([x, y, w, h]);
+        const cut = 9 + Math.floor(r() * (size - 18));
+        if (wide) {
+          split(x, y, cut, h, depth + 1);
+          split(x + cut, y, w - cut, h, depth + 1);
+        } else {
+          split(x, y, w, cut, depth + 1);
+          split(x, y + cut, w, h - cut, depth + 1);
+        }
+      };
+      split(0, 0, s, s, 0);
+      for (const [x, y, w, h] of panels) {
+        rect(x, y, w, h, 238 + Math.floor(r() * 18));
+        for (let i = 0; i < w; i++) px(x + i, y, 150); // panel lines on the top and left edges;
+        for (let j = 0; j < h; j++) px(x, y + j, 150); // the next panel draws the others
+        if (r() < 0.5) for (let i = 3; i < w - 2; i += 4) px(x + i, y + 2, 200); // rivets
+        if (w >= 14 && h >= 12 && r() < 0.35) {
+          // An access hatch: an inset outline with fasteners at the corners.
+          const hx = x + 3;
+          const hy = y + 3;
+          const hw = Math.min(w - 6, 6 + Math.floor(r() * 8));
+          const hh = Math.min(h - 6, 5 + Math.floor(r() * 6));
+          for (let i = 0; i < hw; i++) px(hx + i, hy, 175), px(hx + i, hy + hh - 1, 175);
+          for (let j = 0; j < hh; j++) px(hx, hy + j, 175), px(hx + hw - 1, hy + j, 175);
+          for (const [cx, cy] of [[1, 1], [hw - 2, 1], [1, hh - 2], [hw - 2, hh - 2]]) px(hx + cx, hy + cy, 130);
+        } else if (w >= 12 && h >= 10 && r() < 0.25) {
+          // A vent grille.
+          for (let j = 3; j < Math.min(h - 2, 11); j += 2) for (let i = 3; i < w - 3; i++) px(x + i, y + j, 120);
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }, 64);
+    panelTex.magFilter = THREE.NearestFilter;
+    const leafTex = canvasTexture((g, s) => {
+      const r = rng(23);
+      const img = g.createImageData(s, s);
+      for (let k = 0; k < s * s; k++) {
+        const v = [190, 220, 245][Math.min(2, Math.floor(r() * r() * 3.6))];
+        img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
+        img.data[k * 4 + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    }, 16);
+    leafTex.magFilter = THREE.NearestFilter;
+    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 }, leaf: { tex: { value: leafTex }, metres: 1.5 } };
+    function boxMapped(mat, kind) {
+      const surf = SURFACES[kind];
+      mat.userData.surface = kind;
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.surfTex = surf.tex;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vSurfPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfPos = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D surfTex;\nvarying vec3 vSurfPos;').replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          vec3 surfN = abs(normalize(cross(dFdx(vSurfPos), dFdy(vSurfPos))));
+          vec2 surfUv = surfN.x > surfN.y && surfN.x > surfN.z ? vSurfPos.zy : (surfN.y > surfN.z ? vSurfPos.xz : vSurfPos.xy);
+          diffuseColor.rgb *= texture2D(surfTex, surfUv / ${surf.metres.toFixed(2)}).rgb;`,
+        );
+      };
+      mat.customProgramCacheKey = () => `surf-${kind}`;
+      return mat;
+    }
     const matCache = new Map();
-    const P = (color, extra = {}) => {
-      const k = `${color}:${JSON.stringify(extra)}`;
-      if (!matCache.has(k)) matCache.set(k, keep(new THREE.MeshPhongMaterial({ color, shininess: 40, specular: 0x333333, flatShading: true, ...extra })));
+    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default), 'leaf' or 'none'. */
+    const P = (color, { tex = 'panel', ...extra } = {}) => {
+      const k = `${color}:${tex}:${JSON.stringify(extra)}`;
+      if (!matCache.has(k)) {
+        const mat = keep(new THREE.MeshPhongMaterial({ color, shininess: 40, specular: 0x333333, flatShading: true, ...extra }));
+        matCache.set(k, tex === 'none' ? mat : boxMapped(mat, tex));
+      }
       return matCache.get(k);
     };
-    const glass = P(0x15202e, { shininess: 90, specular: 0x99aabb });
+    /** An unlit colour: lights and glowing trim strips. */
+    const B = (color) => {
+      const k = `basic:${color}`;
+      if (!matCache.has(k)) matCache.set(k, keep(new THREE.MeshBasicMaterial({ color })));
+      return matCache.get(k);
+    };
+    const glass = P(0x15202e, { tex: 'none', shininess: 90, specular: 0x99aabb });
     const dark = P(0x22262c);
 
     /** A flat plate from an outline of [x, z] points (nose = +z), `t` thick. */
@@ -1037,7 +1199,7 @@ WorkGames.registerGame('contrail', {
     glowTex.magFilter = THREE.NearestFilter;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
-    const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
+    const goldGlass = P(0x6e5a2c, { tex: 'none', shininess: 90, specular: 0xd8c08a });
     const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
     /**
      * A body lofted through cross-sections, listed nose first: each is [z, half width, half
@@ -1105,13 +1267,207 @@ WorkGames.registerGame('contrail', {
     function canards(span, root, z, sweep) {
       return plate([[-span, z - sweep - root * 0.3], [-span, z - sweep], [-0.5, z + root * 0.5], [0.5, z + root * 0.5], [span, z - sweep], [span, z - sweep - root * 0.3], [0.5, z - root * 0.5], [-0.5, z - root * 0.5]], 0.16);
     }
+    // ---------------------------------------------------------------- decals and detail
+    // Markings come from one small atlas drawn on first use, in the HUD's pixel font: tail
+    // numbers and the emblem in white (their material tints them), caution stripes and
+    // stencils in their own colours. Cells are [x, y, w, h] in atlas pixels.
+    const DECAL_CELLS = {
+      n0: [0, 0, 24, 16], n1: [24, 0, 24, 16], n2: [48, 0, 24, 16], n3: [72, 0, 24, 16], n4: [96, 0, 24, 16],
+      stripes: [0, 16, 64, 8],
+      caution: [64, 16, 64, 8],
+      emblem: [0, 24, 16, 16],
+      rescue: [16, 24, 48, 8],
+      nostep: [64, 24, 48, 8],
+    };
+    const TAIL_NUMBERS = { wren: ['n0', '07'], anvil: ['n1', '21'], gale: ['n2', '13'], shrike: ['n3', '42'], nightjar: ['n4', '00'] };
+    let decalTex = null;
+    function decalAtlas() {
+      if (decalTex) return decalTex;
+      decalTex = canvasTexture((g) => {
+        const text = (str, x, y, k, color) => {
+          g.fillStyle = color;
+          [...str].forEach((ch, i) => (GLYPHS[ch] || []).forEach((row, j) => {
+            for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(x + (i * 6 + b) * k, y + j * k, k, k);
+          }));
+        };
+        for (const [cell, num] of Object.values(TAIL_NUMBERS)) text(num, DECAL_CELLS[cell][0] + 1, 1, 2, '#ffffff');
+        // Hazard stripes, yellow and black on the diagonal.
+        for (let x = 0; x < 64; x++) for (let y = 16; y < 24; y++) {
+          g.fillStyle = Math.floor((x + y) / 4) % 2 ? '#15171b' : '#f2c230';
+          g.fillRect(x, y, 1, 1);
+        }
+        g.fillStyle = '#f2c230';
+        g.fillRect(64, 16, 64, 8);
+        text('CAUTION', 66, 16.5, 1, '#15171b');
+        // The outfit's emblem: a ring round a swept chevron, like a jet trailing a contrail.
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(8, 32, 7.5, 0, Math.PI * 2);
+        g.arc(8, 32, 5.5, 0, Math.PI * 2, true);
+        g.fill();
+        g.beginPath();
+        g.moveTo(8, 27);
+        g.lineTo(12, 36);
+        g.lineTo(8, 34);
+        g.lineTo(4, 36);
+        g.closePath();
+        g.fill();
+        text('▶ RESCUE', 17, 24.5, 1, '#f2c230');
+        text('NO STEP', 65, 24.5, 1, '#e8ecef');
+      }, 128);
+      decalTex.magFilter = THREE.NearestFilter;
+      decalTex.minFilter = THREE.NearestFilter;
+      decalTex.generateMipmaps = false;
+      decalTex.wrapS = decalTex.wrapT = THREE.ClampToEdgeWrapping;
+      return decalTex;
+    }
+    /** A decal material: the atlas cut out at its alpha, drawn just in front of the surface. */
+    function decalMat(tint) {
+      const k = `decal:${tint}`;
+      if (!matCache.has(k)) {
+        matCache.set(k, keep(new THREE.MeshPhongMaterial({ color: tint, map: decalAtlas(), alphaTest: 0.5, flatShading: true, shininess: 30, specular: 0x222222, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
+      }
+      return matCache.get(k);
+    }
+    /** A quad showing one atlas cell, facing +z, `w` by `h` metres; `flip` mirrors it. */
+    function decalQuad(cell, w, h, flip = false) {
+      const [x, y, cw, ch] = DECAL_CELLS[cell];
+      const q = new THREE.PlaneGeometry(w, h);
+      const uv = q.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const u = flip ? 1 - uv.getX(i) : uv.getX(i);
+        uv.setXY(i, (x + u * cw) / 128, 1 - (y + (1 - uv.getY(i)) * ch) / 128);
+      }
+      return q;
+    }
+    /** Luminance 0-1 of a hex colour, to pick dark or light markings over it. */
+    const lum = (hex) => (0.3 * ((hex >> 16) & 255) + 0.59 * ((hex >> 8) & 255) + 0.11 * (hex & 255)) / 255;
+    /**
+     * Hard-surface detail for an airframe, in the mecha style: missiles on pylons, sensors,
+     * antenna blades, armour plates in the trim colour, glowing trim lines, wingtip lights and
+     * markings. Positions are in the airframe's own metres (nose +z, x across, y up).
+     */
+    function detailKit(add, body, trim, color, accent, shape) {
+      const white = P(0xdfe3e8);
+      const metal = P(0x4a515b);
+      const ink = decalMat(lum(color) > 0.45 ? 0x1b1f26 : 0xe8ecef);
+      const plain = decalMat(0xffffff);
+      const crest = decalMat(accent);
+      const on = (parent, mesh) => {
+        if (parent) {
+          mesh.removeFromParent();
+          parent.add(mesh);
+        }
+        return mesh;
+      };
+      /** A side decal at x (both sides when `both`), facing out from the body. */
+      const sideDecal = (cell, mat, x, y, z, w, h, parent = null, both = true) => {
+        for (const sx of both ? [-1, 1] : [Math.sign(x) || 1]) {
+          const m = on(parent, add(G(`dq-${cell}-${w}-${h}-${sx}`, () => decalQuad(cell, w, h, false)), mat, sx * Math.abs(x), y, z));
+          m.rotation.y = (sx * Math.PI) / 2;
+        }
+      };
+      return {
+        missile(x, y, z, len = 2.9) {
+          add(G(`m-body-${len}`, () => cyl(0.14, 0.14, len, 6)), white, x, y, z);
+          add(G('m-nose', () => cyl(0, 0.14, 0.55, 6)), metal, x, y, z + len / 2 + 0.27);
+          add(G('m-fins', () => {
+            const f = plate([[-0.42, -0.5], [-0.42, -0.15], [0.42, -0.15], [0.42, -0.5]], 0.04);
+            const v = f.clone().rotateZ(Math.PI / 2);
+            const geo = new THREE.BufferGeometry();
+            const pa = f.attributes.position.array; // extruded plates are not indexed
+            const pb = v.attributes.position.array;
+            const all = new Float32Array(pa.length + pb.length);
+            all.set(pa);
+            all.set(pb, pa.length);
+            geo.setAttribute('position', new THREE.BufferAttribute(all, 3));
+            geo.computeVertexNormals();
+            return geo;
+          }), metal, x, y, z - len / 2 + 0.2);
+          add(G(`m-pylon-${len}`, () => box(0.1, 0.26, len * 0.55)), metal, x, y + 0.24, z + 0.1);
+        },
+        pitot(y, z, len) {
+          add(G(`pitot-${len}`, () => cyl(0.03, 0.05, len, 4)), metal, 0, y, z + len / 2);
+        },
+        sensor(y, z, r = 0.2) {
+          add(G(`sensor-${r}`, () => new THREE.SphereGeometry(r, 6, 4)), glass, 0, y, z);
+        },
+        blade(y, z, h = 0.5, x = 0) {
+          add(G(`blade-${h}`, () => finPlate([[0, -0.25], [0, 0.25], [h, 0.05], [h, -0.2]], 0.05)), metal, x, y, z);
+        },
+        hump(w, h, len, y, z) {
+          add(G(`hump-${w}-${h}-${len}`, () => loft([[len / 2, w * 0.3, h * 0.4, 0], [len * 0.3, w, h, 0], [-len / 2, w * 0.8, h * 0.7, 0]], { sides: 6, square: 0.6 })), body, 0, y, z);
+        },
+        armour(x, y, z, w, h, len, mat = trim) {
+          for (const sx of x ? [-1, 1] : [1]) add(G(`arm-${w}-${h}-${len}`, () => box(w, h, len)), mat, sx * x, y, z);
+        },
+        vents(y, z, n = 3) {
+          for (let i = 0; i < n; i++) add(G('vent', () => box(0.36, 0.06, 0.12)), dark, 0, y, z - i * 0.26);
+        },
+        strip(x, y, z, len) {
+          for (const sx of [-1, 1]) add(G(`strip-${len}`, () => box(0.05, 0.07, len)), B(accent), sx * x, y, z);
+        },
+        lights(x, y, z) {
+          add(G('light', () => box(0.12, 0.12, 0.3)), B(0xff3b3b), -x, y, z);
+          add(G('light', () => box(0.12, 0.12, 0.3)), B(0x39ff88), x, y, z);
+        },
+        number(x, y, z, w, h, parent = null) {
+          const [cell] = TAIL_NUMBERS[shape] || TAIL_NUMBERS.wren;
+          for (const sx of [-1, 1]) {
+            const m = on(parent, add(G(`dq-${cell}-${w}-${h}`, () => decalQuad(cell, w, h)), ink, sx * x, y, z));
+            m.rotation.y = (sx * Math.PI) / 2;
+          }
+        },
+        stripes: (x, y, z, w, h, parent) => sideDecal('stripes', plain, x, y, z, w, h, parent),
+        caution: (x, y, z, w, h) => sideDecal('caution', plain, x, y, z, w, h),
+        rescue: (x, y, z, w, h) => sideDecal('rescue', plain, x, y, z, w, h),
+        /** The emblem on top of each wing. */
+        emblem(x, y, z, size) {
+          for (const sx of [-1, 1]) {
+            const m = add(G(`dq-emblem-${size}`, () => decalQuad('emblem', size, size)), crest, sx * x, y, z);
+            m.rotation.x = -Math.PI / 2;
+          }
+        },
+        nostep(x, y, z, w, h) {
+          for (const sx of [-1, 1]) {
+            const m = add(G(`dq-nostep-${w}-${h}`, () => decalQuad('nostep', w, h)), plain, sx * x, y, z);
+            m.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+          }
+        },
+      };
+    }
+
+    /** Where a lofted body's flat side face is at z: x of the face, centre y, half its height. */
+    function sideAt(sections, z, { sides = 8, square = 0.3 } = {}) {
+      const e = 1 - square * 0.75;
+      let i = 0;
+      while (i < sections.length - 2 && sections[i + 1][0] > z) i += 1;
+      const [z0, w0, h0, y0 = 0] = sections[i];
+      const [z1, w1, h1, y1 = 0] = sections[i + 1];
+      const t = clamp((z0 - z) / (z0 - z1), 0, 1);
+      return {
+        x: lerp(w0, w1, t) * Math.cos(Math.PI / sides) ** e + 0.012,
+        y: lerp(y0, y1, t),
+        h: lerp(h0, h1, t) * Math.sin(Math.PI / sides) ** e,
+      };
+    }
     // Airframe shapes: original near-future designs, built low-poly and faceted like a late-90s
-    // console game's (100-350 triangles each). Nose along +z, x across, y up. Intakes are slim
-    // raked ducts blended into the body; the Gale and the Shrike fly with canards.
+    // console game's, then dressed in mecha-style hard-surface detail (see detailKit): missiles
+    // on pylons, sensors, antenna blades, armour plates, glowing trim lines, wingtip lights and
+    // markings. Nose along +z, x across, y up. Intakes are slim raked ducts blended into the
+    // body; the Gale and the Shrike fly with canards.
+    const BODY = {
+      wren: [[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]],
+      anvil: [[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]],
+      gale: [[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]],
+      shrike: [[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]],
+      nightjar: [[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]],
+      bomber: [[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]],
+    };
     const SHAPES = {
       // A light single-engine fighter: a slim blended body, a shallow chin scoop, cropped delta.
-      wren(add, body, trim) {
-        add(G('w-body', () => loft([[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]])), body);
+      wren(add, body, trim, D) {
+        add(G('w-body', () => loft(BODY.wren)), body);
         add(G('w-canopy', () => bubble(0.46, 0.58, 1.7)), glass, 0, 0.68, 4.6);
         add(G('w-intake', () => intake(3.4, 4.2, 0.46, 0.3, -0.82, { rake: 0.3 })), [body, dark, body]);
         add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.2], [-1.2, 0.8], [-0.55, 4.6], [0.55, 4.6], [1.2, 0.8], [5.4, -3.2], [5.4, -3.9]], 0.22)), body, 0, -0.12, -0.2);
@@ -1119,26 +1475,63 @@ WorkGames.registerGame('contrail', {
         add(G('w-fin', () => finPlate([[0, -6.8], [0, -3.0], [0.01, -3.0], [3.4, -6.1], [3.4, -7.0]])), trim, 0, 0.6, 0);
         add(G('w-tips', () => plate([[-5.5, -3.9], [-5.5, -2.3], [-5.3, -2.3], [-5.3, -3.9]], 0.24)), trim, 0, -0.12, -0.2);
         add(G('w-nozzle', () => loft([[-5.2, 0.62, 0.6], [-6.5, 0.52, 0.5]], { sides: 8 })), dark);
+        D.pitot(0.05, 9.5, 1.1);
+        D.sensor(0.62, 6.7, 0.18);
+        D.hump(0.42, 0.3, 4.4, 0.72, 0.7);
+        D.vents(1.0, 0.4);
+        D.blade(0.98, -1.4, 0.45);
+        D.armour(0.5, -0.82, 1.9, 0.08, 0.34, 2.4);
+        const mid = sideAt(BODY.wren, -0.8);
+        D.strip(mid.x, mid.y + 0.12, -0.8, 3.4);
+        for (const sx of [-1, 1]) {
+          D.missile(sx * 2.6, -0.62, -2.0);
+          D.missile(sx * 4.1, -0.58, -3.0);
+        }
+        D.lights(5.52, -0.12, -2.3);
+        D.number(0.13, 2.2, -5.7, 1.5, 1.0);
+        const cock = sideAt(BODY.wren, 2.4);
+        D.stripes(cock.x, cock.y + 0.18, 2.4, 1.2, 0.18);
+        const nose = sideAt(BODY.wren, 5.6);
+        D.rescue(nose.x, nose.y, 5.6, 0.9, 0.15);
+        D.emblem(3.3, 0.0, -2.4, 1.1);
+        D.nostep(1.7, 0.0, -1.2, 1.0, 0.17);
         return -6.5;
       },
       // A heavy twin-engine striker: a broad lifting body, slim raked side intakes, two fins, bombs.
-      anvil(add, body, trim) {
-        add(G('a-body', () => loft([[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]], { square: 0.5 })), body);
+      anvil(add, body, trim, D) {
+        add(G('a-body', () => loft(BODY.anvil, { square: 0.5 })), body);
         add(G('a-canopy', () => bubble(0.52, 0.6, 2.0)), glass, 0, 0.9, 6.2);
         for (const sx of [-1, 1]) {
           add(G('a-intake', () => intake(4.7, 3.6, 0.4, 0.58, -0.08, { rake: 0.45, taper: 0.9 })), [body, dark, body], sx * 1.45, 0, 0);
           add(G('a-bomb', () => cyl(0.3, 0.3, 3.0, 6)), dark, sx * 3.4, -0.6, -1.0);
           add(G('a-nozzle', () => loft([[-7.5, 0.66, 0.6], [-8.7, 0.58, 0.52]], { sides: 8 })), dark, sx * 0.8, -0.05, 0);
+          D.missile(sx * 5.0, -0.46, -3.6);
         }
         add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.7], [-1.6, 1.6], [1.6, 1.6], [6.8, -3.7], [6.8, -4.8]], 0.26)), body, 0, 0.05, -0.4);
         add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.1], [-1.5, -6.3], [1.5, -6.3], [4.5, -8.1], [4.5, -8.9]], 0.2)), body, 0, -0.1, 0);
         for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.9], [0.01, -4.9], [3.2, -7.3], [3.2, -8.3]])), trim, sx * 1.35, 0.55, 0);
+        D.pitot(0.12, 11.1, 0.9);
+        D.sensor(0.62, 8.3, 0.2);
+        D.hump(0.6, 0.34, 5.0, 0.7, 1.2);
+        D.vents(1.02, 0.6);
+        D.blade(1.0, -2.2, 0.5);
+        D.blade(1.0, 3.1, 0.35);
+        D.armour(1.86, -0.36, 3.6, 0.08, 0.3, 2.4);
+        const mid = sideAt(BODY.anvil, -1.5, { square: 0.5 });
+        D.strip(mid.x, mid.y + 0.2, -1.5, 4.6);
+        D.lights(6.85, 0.05, -4.2);
+        D.number(1.48, 2.05, -7.1, 1.4, 0.9);
+        D.stripes(1.86, 0.1, 4.0, 1.2, 0.22);
+        const nose = sideAt(BODY.anvil, 8.6, { square: 0.5 });
+        D.rescue(nose.x, nose.y, 8.6, 0.9, 0.15);
+        D.emblem(4.0, 0.19, -2.8, 1.3);
+        D.nostep(2.3, 0.19, -0.7, 1.0, 0.17);
         return -8.7;
       },
       // A long, fast interceptor: a slim body, slim raked side intakes, canards, a high wing and
       // twin fins canted out.
-      gale(add, body, trim) {
-        add(G('g-body', () => loft([[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]], { square: 0.5 })), body);
+      gale(add, body, trim, D) {
+        add(G('g-body', () => loft(BODY.gale, { square: 0.5 })), body);
         add(G('g-canopy', () => bubble(0.5, 0.56, 2.1)), glass, 0, 0.94, 7.8);
         add(G('g-canards', () => canards(2.9, 1.6, 6.4, 1.1)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
@@ -1146,15 +1539,30 @@ WorkGames.registerGame('contrail', {
           add(G('g-nozzle', () => loft([[-8.4, 0.74, 0.68], [-9.8, 0.66, 0.6]], { sides: 8 })), dark, sx * 0.85, 0, 0);
           const fin = add(G('g-fin', () => finPlate([[0, -8.4], [0, -4.7], [0.01, -4.7], [3.3, -7.8], [3.3, -8.7]])), trim, sx * 1.25, 0.7, 0);
           fin.rotation.z = -sx * 0.2;
+          D.number(0.13, 1.6, -7.4, 1.4, 0.9, fin);
+          D.missile(sx * 3.0, 0.05, -2.6);
+          D.missile(sx * 4.8, 0.05, -3.8);
         }
         add(G('g-wing', () => plate([[-6.6, -4.5], [-6.6, -3.6], [-1.5, 0.7], [1.5, 0.7], [6.6, -3.6], [6.6, -4.5]], 0.24)), body, 0, 0.55, -0.6);
         add(G('g-stab', () => plate([[-4.6, -8.8], [-4.6, -8.0], [-1.5, -6.0], [1.5, -6.0], [4.6, -8.0], [4.6, -8.8]], 0.2)), body, 0, 0, 0);
+        D.sensor(0.78, 10.0, 0.2);
+        D.hump(0.55, 0.32, 5.5, 0.8, 1.0);
+        D.vents(1.1, 0.4);
+        D.blade(1.08, -2.8, 0.5);
+        const mid = sideAt(BODY.gale, -2.5, { square: 0.5 });
+        D.strip(mid.x, mid.y + 0.15, -2.5, 4.0);
+        D.lights(6.65, 0.55, -4.0);
+        D.stripes(1.9, -0.1, 4.4, 1.2, 0.26);
+        const nose = sideAt(BODY.gale, 10.4, { square: 0.5 });
+        D.rescue(nose.x, nose.y, 10.4, 0.9, 0.15);
+        D.emblem(3.9, 0.68, -2.8, 1.2);
+        D.nostep(2.1, 0.68, -0.9, 1.0, 0.17);
         return -9.8;
       },
       // An agile twin-engine dogfighter: engines in nacelles set apart, their intake lips slim and
       // raked, canards at the wing roots, fins on the nacelles, a tail sting and wingtip rails.
-      shrike(add, body, trim) {
-        add(G('s-body', () => loft([[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]])), body);
+      shrike(add, body, trim, D) {
+        add(G('s-body', () => loft(BODY.shrike)), body);
         add(G('s-canopy', () => bubble(0.5, 0.62, 1.8)), glass, 0, 1.12, 5.7);
         add(G('s-canards', () => canards(2.5, 1.3, 3.6, 0.9)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
@@ -1162,15 +1570,31 @@ WorkGames.registerGame('contrail', {
           add(G('s-nozzle', () => loft([[-7.0, 0.62, 0.58], [-8.0, 0.56, 0.52]], { sides: 8 })), dark, sx * 1.35, -0.36, 0);
           add(G('s-fin', () => finPlate([[0, -7.6], [0, -3.8], [0.01, -3.8], [3.6, -6.9], [3.6, -7.8]])), trim, sx * 2.25, 0.25, 0);
           add(G('s-rail', () => cyl(0.16, 0.16, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+          D.missile(sx * 7.45, -0.25, -2.6, 2.6);
+          D.missile(sx * 4.2, -0.4, -2.0);
+          D.missile(sx * 1.35, -1.44, -1.0);
         }
         add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.9], [-2.1, 1.5], [-0.9, 6.0], [0.9, 6.0], [2.1, 1.5], [7.4, -2.9], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.24)), body, 0, 0.05, -0.2);
         add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.7], [1.9, -5.7], [5.0, -8.0], [5.0, -8.8]], 0.2)), body, 0, -0.3, 0);
+        D.pitot(0.1, 10.8, 0.8);
+        D.sensor(0.98, 7.2, 0.2);
+        D.hump(0.5, 0.3, 5.0, 0.95, 1.4);
+        D.vents(1.22, 0.6);
+        D.blade(1.2, -2.4, 0.45);
+        D.strip(2.06, -0.3, -1.0, 3.6);
+        D.lights(7.45, 0.05, -1.15);
+        D.number(2.38, 1.85, -6.4, 1.5, 0.9);
+        D.stripes(2.05, -0.42, 1.0, 1.2, 0.24);
+        const nose = sideAt(BODY.shrike, 8.4);
+        D.rescue(nose.x, nose.y, 8.4, 0.9, 0.15);
+        D.emblem(4.6, 0.18, -2.0, 1.2);
+        D.nostep(3.0, 0.18, -0.4, 1.0, 0.17);
         return -8.0;
       },
       // A stealth fighter: a chined diamond body, slim caret intakes, a diamond wing, fins canted
-      // well out, flat nozzles and a gold canopy.
-      nightjar(add, body, trim) {
-        add(G('n-body', () => loft([[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]], { sides: 6, turn: 0, square: 0.15 })), body);
+      // well out, flat nozzles and a gold canopy. Its weapons ride inside, behind bay doors.
+      nightjar(add, body, trim, D) {
+        add(G('n-body', () => loft(BODY.nightjar, { sides: 6, turn: 0, square: 0.15 })), body);
         add(G('n-canopy', () => bubble(0.5, 0.48, 1.9)), goldGlass, 0, 0.5, 4.7);
         for (const sx of [-1, 1]) {
           const duct = add(G('n-intake', () => intake(3.3, 3.6, 0.36, 0.46, -0.12, { rake: 0.5, sides: 4, square: 0, turn: 0.5, taper: 0.85 })), [body, dark, body], sx * 1.42, 0, 0);
@@ -1178,24 +1602,82 @@ WorkGames.registerGame('contrail', {
           add(G('n-nozzle', () => box(1.1, 0.42, 1.1)), dark, sx * 0.72, 0, -6.4);
           const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.9], [0.01, -3.9], [2.9, -5.9], [2.9, -7.5]], 0.18)), trim, sx * 1.5, 0.35, 0);
           fin.rotation.z = -sx * 0.47;
+          D.number(0.1, 1.3, -6.0, 1.4, 0.8, fin);
         }
         add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.6], [1.2, 2.6], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.22)), body, 0, -0.05, 0);
         add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.18)), body, 0, -0.05, 0);
+        D.sensor(-0.32, 6.0, 0.16);
+        D.armour(0.55, -0.5, -0.6, 0.7, 0.05, 3.2, P(0x2c3038));
+        D.vents(0.55, -1.0, 2);
+        D.strip(1.64, 0, -2.6, 2.8);
+        D.lights(6.75, -0.05, -3.2);
+        D.emblem(3.6, 0.07, -2.4, 1.1);
+        D.nostep(2.4, 0.07, -1.4, 1.0, 0.17);
         return -6.9;
       },
     };
+    /**
+     * Builds a model once per shape and colours, then merges its parts into one mesh per
+     * material, so all the detail costs a handful of draw calls. Returns a fresh group each call.
+     */
+    const baked = new Map();
+    function bakedModel(key, build) {
+      if (!baked.has(key)) {
+        const src = new THREE.Group();
+        const add = (geo, mat, x = 0, y = 0, z = 0) => {
+          const m = new THREE.Mesh(geo, mat);
+          m.position.set(x, y, z);
+          src.add(m);
+          return m;
+        };
+        const info = build(add);
+        src.updateMatrixWorld(true);
+        const buckets = new Map();
+        src.traverse((m) => {
+          if (!m.isMesh) return;
+          const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          const groups = geo.groups.length ? geo.groups : [{ start: 0, count: geo.attributes.position.count, materialIndex: 0 }];
+          for (const gr of groups) {
+            const mat = mats[gr.materialIndex] || mats[0];
+            if (!buckets.has(mat)) buckets.set(mat, []);
+            buckets.get(mat).push([geo, gr.start, gr.count]);
+          }
+        });
+        let i = 0;
+        const parts = [...buckets].map(([mat, list]) => {
+          const n = list.reduce((sum, [, , c]) => sum + c, 0);
+          const withUv = list.every(([g]) => g.attributes.uv);
+          const pos = new Float32Array(n * 3);
+          const nor = new Float32Array(n * 3);
+          const uv = withUv ? new Float32Array(n * 2) : null;
+          let o = 0;
+          for (const [g, start, count] of list) {
+            pos.set(g.attributes.position.array.subarray(start * 3, (start + count) * 3), o * 3);
+            if (g.attributes.normal) nor.set(g.attributes.normal.array.subarray(start * 3, (start + count) * 3), o * 3);
+            if (uv) uv.set(g.attributes.uv.array.subarray(start * 2, (start + count) * 2), o * 2);
+            o += count;
+          }
+          const geo = G(`bake:${key}:${i++}`, () => {
+            const out = new THREE.BufferGeometry();
+            out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+            if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+            return out;
+          });
+          return [geo, mat];
+        });
+        baked.set(key, { parts, info });
+      }
+      const { parts, info } = baked.get(key);
+      const g = new THREE.Group();
+      for (const [geo, mat] of parts) g.add(new THREE.Mesh(geo, mat));
+      return { g, info };
+    }
     /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
     function fighterMesh(color, accent, shape = 'wren') {
-      const body = P(color);
-      const trim = P(accent);
-      const g = new THREE.Group();
-      const add = (geo, mat, x = 0, y = 0, z = 0) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        g.add(m);
-        return m;
-      };
-      const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
+      const kind = SHAPES[shape] ? shape : 'wren';
+      const { g, info: tail } = bakedModel(`${kind}:${color}:${accent}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind)));
       const flame = new THREE.Sprite(flameMat);
       flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
@@ -1205,27 +1687,33 @@ WorkGames.registerGame('contrail', {
     }
 
     function bomberMesh(color, accent) {
-      const body = P(color);
-      const trim = P(accent);
-      const g = new THREE.Group();
-      const add = (geo, mat, x = 0, y = 0, z = 0) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        g.add(m);
-        return m;
-      };
-      add(G('bfus', () => loft([[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]], { sides: 8, square: 0.2 })), body);
-      add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
-      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
-      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
-      const fin = add(G('bfin', () => {
-        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26);
-        f.rotateZ(Math.PI / 2);
-        return f;
-      }), trim, 0, 0.8, 0);
-      fin.position.y = 1;
-      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
-      return g;
+      return bakedModel(`bomber:${color}:${accent}`, (add) => {
+        const body = P(color);
+        const trim = P(accent);
+        const D = detailKit(add, body, trim, color, accent, 'bomber');
+        add(G('bfus', () => loft(BODY.bomber, { sides: 8, square: 0.2 })), body);
+        add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
+        add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
+        add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
+        add(G('bfin', () => finPlate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26)), trim, 0, 1, 0);
+        for (const x of [-8, -4.2, 4.2, 8]) {
+          add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
+          add(G('bpylon', () => box(0.16, 0.5, 2.0)), P(0x4a515b), x, -0.05, 0.6);
+        }
+        D.sensor(-1.0, 9.0, 0.3);
+        D.hump(0.7, 0.4, 6.0, 1.35, 1.0);
+        D.blade(1.72, 3.6, 0.6);
+        D.blade(1.72, -4.0, 0.6);
+        D.vents(1.75, -0.6, 4);
+        const mid = sideAt(BODY.bomber, -3.0, { square: 0.2 });
+        D.strip(mid.x, mid.y + 0.35, -3.0, 6.0);
+        D.lights(14.05, 0.3, -1.6);
+        D.number(0.14, 3.0, -11.6, 2.4, 1.4);
+        const nose = sideAt(BODY.bomber, 6.0, { square: 0.2 });
+        D.stripes(nose.x, nose.y - 0.3, 6.0, 1.8, 0.3);
+        D.emblem(8.5, 0.48, -0.6, 2.0);
+        return null;
+      }).g;
     }
 
     function groundMesh(type) {
@@ -1656,7 +2144,7 @@ WorkGames.registerGame('contrail', {
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
       const plant = (list, geo, w, hgt) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, P(0xffffff), list.length);
+        const mesh = new THREE.InstancedMesh(geo, P(0xffffff, { tex: 'leaf' }), list.length);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const s = V();
@@ -2532,7 +3020,7 @@ WorkGames.registerGame('contrail', {
       // How hard the jet is pulling, as a share of the most it can pull at this speed (1: full).
       u.pull = (Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5) / noseMax;
       // Field repair mod.
-      if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
+      if (st.repair && simTime - u.lastHit > 4 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + 2 * dt);
       syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
       // The ground and the sea.
       const ground = groundAt(u.pos.x, u.pos.z);
@@ -3084,7 +3572,9 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ run stats
-    const modLevel = (id) => (run && run.mods[id]) || 0;
+    /** Whether the run owns an upgrade (older saves counted levels; any level counts). */
+    const owns = (id) => Boolean(run && run.mods[id]);
+    const PLATING = 50;
     function computeStats() {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
@@ -3094,7 +3584,7 @@ WorkGames.registerGame('contrail', {
       const peak = 1.65 * af.turn;
       const lift = (1.1 * peak) / (STALL_AOA * corner);
       return {
-        maxHp: af.hp + 20 * modLevel('plating'),
+        maxHp: af.hp + (owns('plating') ? PLATING : 0),
         speed: af.speed,
         turn: af.turn,
         corner,
@@ -3102,21 +3592,21 @@ WorkGames.registerGame('contrail', {
         lift,
         // Below this the wing can't hold the jet up even at the stall angle (lift ∝ v^2.5 here).
         stallSpeed: ((GRAVITY * Math.sqrt(corner)) / (lift * STALL_AOA)) ** 0.4,
-        missiles: Math.round(af.missiles * (1 + 0.25 * modLevel('racks'))),
-        specialAmmo: Math.round(sp.ammo * (1 + 0.5 * modLevel('stock'))),
-        dmg: 1 + 0.2 * modLevel('warhead'),
-        seeker: 1 + 0.2 * modLevel('seeker'),
-        lockTime: Math.pow(0.7, modLevel('quicklock')),
-        reach: 1 + 0.2 * modLevel('reach'),
-        reload: Math.pow(0.7, modLevel('reload')),
-        gunDmg: GUN_DMG * (1 + 0.35 * modLevel('cannon')),
-        burner: 1 + 0.06 * modLevel('burner'),
-        flares: 2 + modLevel('flarepod'),
-        credits: 1 + 0.15 * modLevel('salvage'),
-        jam: modLevel('jammer') ? 1.5 : 1,
+        missiles: Math.round(af.missiles * (owns('racks') ? 1.75 : 1)),
+        specialAmmo: Math.round(sp.ammo * (owns('stock') ? 2 : 1)),
+        dmg: owns('warhead') ? 1.5 : 1,
+        seeker: owns('seeker') ? 1.5 : 1,
+        lockTime: owns('quicklock') ? 0.5 : 1,
+        reach: owns('reach') ? 1.4 : 1,
+        reload: owns('reload') ? 0.5 : 1,
+        gunDmg: GUN_DMG * (owns('cannon') ? 2 : 1),
+        burner: owns('burner') ? 1.15 : 1,
+        flares: 2 + (owns('flarepod') ? 2 : 0),
+        credits: owns('salvage') ? 1.4 : 1,
+        jam: owns('jammer') ? 2 : 1,
         stealth: af.stealth ? 2 : 1,
-        repair: modLevel('repair') > 0,
-        wingTrain: modLevel('wingtrain') > 0,
+        repair: owns('repair'),
+        wingTrain: owns('wingtrain'),
       };
     }
 
@@ -3445,7 +3935,7 @@ WorkGames.registerGame('contrail', {
       run.wingmen.forEach((w, i) => {
         const side = i === 0 ? 1 : -1;
         const pos = player.pos.clone().add(V(side * 70, -10, -50 - i * 20));
-        const u = spawnAir('wing', 'blue', pos, player.fwd, { name: w.name, skill: 0.75, hp: AIR.wing.hp * (stats.wingTrain ? 1.5 : 1) });
+        const u = spawnAir('wing', 'blue', pos, player.fwd, { name: w.name, skill: 0.75, hp: AIR.wing.hp * (stats.wingTrain ? 2 : 1) });
         u.wingIndex = i;
         sortie.wings.push(u);
       });
@@ -4837,6 +5327,41 @@ WorkGames.registerGame('contrail', {
       { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
+    // The Retro filter option applies at once (the 3D view behind the panel shows it), and gets
+    // a resolution slider: lines the view is drawn at, 160-720.
+    function addFilterControls() {
+      const option = [...overlay.el.querySelectorAll('.kit-option')].find((o) => o.querySelector('.kit-option__label')?.textContent === 'Retro filter');
+      if (!option) return;
+      const lines = h('output', { class: 'ct-lines__value' });
+      const range = h('input', {
+        class: 'ct-lines__range',
+        type: 'range',
+        min: LINES_MIN,
+        max: LINES_MAX,
+        step: 20,
+        value: retroLines(),
+        'aria-label': 'Retro filter resolution',
+        oninput: () => {
+          prefs.lines = +range.value;
+          storage.set('prefs', prefs);
+          sizeRetro();
+          show();
+        },
+      });
+      const show = () => {
+        lines.textContent = `${retroLines()} lines`;
+        range.disabled = !retroOn();
+      };
+      for (const btn of option.querySelectorAll('.kit-seg__btn')) {
+        btn.addEventListener('click', () => {
+          applyPrefs({ filter: btn.textContent === 'Off' ? 'off' : 'on' });
+          show();
+        });
+      }
+      option.append(h('div', { class: 'ct-lines' }, range, lines));
+      show();
+    }
+
     function pause() {
       if (state !== 'flying') return;
       state = 'paused';
@@ -4858,6 +5383,7 @@ WorkGames.registerGame('contrail', {
           { label: 'Abort contract', onClick: (v) => (applyPrefs(v), abortSortie()) },
         ],
       });
+      addFilterControls();
     }
     function resume() {
       if (state !== 'paused') return;
@@ -4904,9 +5430,10 @@ WorkGames.registerGame('contrail', {
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
-    const modPrice = (m) => round10((m.rarity > 1 ? 650 : 380) * (1 + 0.3 * modLevel(m.id)) * (1 + 0.15 * run.act));
+    /** About a sortie's pay or more: 3,200 cr (rare parts 4,200) in Act I, up by half each act. */
+    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act));
     function offerMods(r, n) {
-      const pool = MODS.filter((m) => modLevel(m.id) < m.max);
+      const pool = MODS.filter((m) => !owns(m.id));
       const out = [];
       while (out.length < n && pool.length) {
         const weights = pool.map((m) => (m.rarity > 1 ? 0.45 : 1));
@@ -4919,11 +5446,12 @@ WorkGames.registerGame('contrail', {
     }
     const repairCost = () => 3 + run.act;
     const wingCost = () => 700 + run.act * 250;
-    const AIRFRAME_SWAP = 1200;
+    /** Changing airframe mid-run: its price, less half what the current one cost. */
+    const swapCost = (id) => Math.max(0, AIRFRAMES[id].price - Math.round(AIRFRAMES[run.airframe].price / 2));
 
     function newRun(airframe) {
       const af = AIRFRAMES[airframe];
-      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: 500, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
+      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
       meta.runs += 1;
       saveMeta();
       enterBase();
@@ -4949,14 +5477,18 @@ WorkGames.registerGame('contrail', {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const steps = Array.from({ length: STEPS_PER_ACT }, (_, i) =>
-        h('li', { class: `ct-step${i < run.step ? ' is-done' : i === run.step ? ' is-now' : ''}` }, i === STEPS_PER_ACT - 1 ? 'Boss' : `Contract ${i + 1}`),
+        h(
+          'li',
+          { class: `ct-step${i < run.step ? ' is-done' : i === run.step ? ' is-now' : ''}`, title: i === STEPS_PER_ACT - 1 ? 'Boss' : `Contract ${i + 1}` },
+          i === STEPS_PER_ACT - 1 ? 'Boss' : String(i + 1),
+        ),
       );
       const head = h(
         'header',
         { class: 'ct-head' },
         h('div', {}, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
         h('ol', { class: 'ct-steps' }, steps),
-        h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Reputation', fmt(meta.rep))),
+        h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Upgrades', `${Object.keys(run.mods).length}/${MODS.length}`)),
       );
       const boss = run.step >= STEPS_PER_ACT - 1;
       const board = h(
@@ -4979,7 +5511,7 @@ WorkGames.registerGame('contrail', {
       );
       const missing = st.maxHp - run.hp;
       const canRepair = Math.min(missing, Math.floor(run.credits / repairCost()));
-      const others = meta.unlocked.filter((id) => id !== run.airframe && AIRFRAMES[id]);
+      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe).map(swapCost));
       const row = (title, detail, button) => h('div', { class: 'ct-row' }, h('div', {}, h('strong', {}, title), h('span', { class: 'ct-row__detail' }, detail)), button);
       const btn = (label, onClick, disabled = false, extra = '') => h('button', { class: `btn btn--secondary ct-btn ${extra}`, type: 'button', disabled: disabled || null, onclick: onClick }, label);
       const modsOwned = Object.entries(run.mods).filter(([, n]) => n > 0);
@@ -4987,7 +5519,7 @@ WorkGames.registerGame('contrail', {
         'section',
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
-        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, others.length ? btn(`Change (${fmt(AIRFRAME_SWAP)})`, () => chooseAirframe(true), run.credits < AIRFRAME_SWAP) : null),
+        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(true), run.credits < cheapest)),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -5004,11 +5536,10 @@ WorkGames.registerGame('contrail', {
         ...run.shop.map((id) => {
           const m = MOD[id];
           const price = modPrice(m);
-          const lvl = modLevel(id);
-          return row(`${m.name}${lvl ? ` (${lvl}/${m.max})` : ''}`, m.text, btn(`${fmt(price)} cr`, () => buyMod(id, price), run.credits < price));
+          return row(m.name, m.text, btn(`${fmt(price)} cr`, () => buyMod(id, price), run.credits < price));
         }),
         run.shop.length ? null : h('p', { class: 'ct-note' }, 'Sold out until the next contract.'),
-        modsOwned.length ? h('div', { class: 'ct-mods' }, modsOwned.map(([id, n]) => h('span', { class: 'ct-chip', title: MOD[id].text }, `${MOD[id].name}${n > 1 ? ` ×${n}` : ''}`))) : null,
+        modsOwned.length ? h('div', { class: 'ct-mods' }, modsOwned.map(([id]) => h('span', { class: 'ct-chip', title: MOD[id].text }, MOD[id].name))) : null,
       );
       const foot = h(
         'footer',
@@ -5028,8 +5559,9 @@ WorkGames.registerGame('contrail', {
       renderBase();
     }
     function applyMod(id) {
-      run.mods[id] = modLevel(id) + 1;
-      if (id === 'plating') run.hp += 20;
+      if (owns(id)) return;
+      run.mods[id] = 1;
+      if (id === 'plating') run.hp += PLATING;
     }
     function hireWingman() {
       if (run.wingmen.length >= 2 || run.credits < wingCost()) return;
@@ -5069,13 +5601,14 @@ WorkGames.registerGame('contrail', {
         'div',
         { class: 'ct-pick' },
         Object.entries(AIRFRAMES).map(([id, af]) => {
-          const locked = !meta.unlocked.includes(id);
+          const cost = swap ? swapCost(id) : af.price;
+          const locked = cost > (swap ? run.credits : START_CREDITS);
           const current = swap && id === run.airframe;
           return h(
             'button',
             { class: 'ct-pickcard', type: 'button', 'data-airframe': id, disabled: locked || current || null, onclick: () => {
               if (!swap) return newRun(id);
-              run.credits -= AIRFRAME_SWAP;
+              run.credits -= cost;
               run.airframe = id;
               run.special = af.special;
               run.hp = computeStats().maxHp;
@@ -5086,14 +5619,15 @@ WorkGames.registerGame('contrail', {
             } },
             h('strong', {}, `${af.name} · ${af.role}`),
             h('span', {}, af.text),
-            h('em', {}, locked ? `Unlocks at ${fmt(af.unlock)} reputation · best turn at ${af.corner} km/h` : current ? 'Flying it now' : `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
+            h('em', { class: 'ct-price' }, current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : swap ? 'Free swap' : 'Free'),
+            h('span', { class: 'ct-pickcard__stats' }, `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
           );
         }),
       );
       overlay.show({
-        kicker: swap ? `Swap costs ${fmt(AIRFRAME_SWAP)} cr and comes fully repaired` : 'New run',
+        kicker: swap ? `Credits ${fmt(run.credits)} · half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in` : 'New run',
         title: 'Choose an airframe',
-        text: swap ? '' : `Reputation ${fmt(meta.rep)}. Every run earns more, and unlocks new airframes.`,
+        text: swap ? 'The new airframe comes fully repaired, with its own special weapon.' : `You start with ${fmt(START_CREDITS)} cr. Spend it on a better airframe, or fly the Wren and put it into upgrades at the base.`,
         content: list,
         buttons: [{ label: 'Back', onClick: () => (swap ? overlay.hide() : showTitle()) }],
       });
@@ -5101,7 +5635,7 @@ WorkGames.registerGame('contrail', {
     function confirmAbandon() {
       overlay.show({
         title: 'Abandon this run?',
-        text: 'You keep the reputation it has earned so far, but the run is gone.',
+        text: 'The run, its airframe and its upgrades are gone for good.',
         buttons: [
           { label: 'Keep flying', primary: true, onClick: () => overlay.hide() },
           { label: 'Abandon run', onClick: () => endRun(false, 'You abandoned the run') },
@@ -5191,7 +5725,7 @@ WorkGames.registerGame('contrail', {
       const victory = run.act >= 3;
       const next = () => {
         if (victory) return endRun(true);
-        if (won) return rewardPick(actDone);
+        if (won && actDone) return rewardPick();
         enterBase();
       };
       overlay.show({
@@ -5205,14 +5739,17 @@ WorkGames.registerGame('contrail', {
           ['Credits', fmt(run.credits)],
         ],
         content: lost.length ? h('p', { class: 'ct-note ct-note--bad' }, `Lost: ${lost.join(' and ')}.`) : null,
-        buttons: [{ label: won ? 'Choose a reward' : 'Back to base', primary: true, onClick: next }],
+        buttons: [{ label: victory ? 'Finish' : won && actDone ? 'Choose a reward' : 'Back to base', primary: true, onClick: next }],
       });
     }
 
-    function rewardPick(actDone) {
+    /** After each boss: the hull is repaired and one upgrade of three is free. */
+    function rewardPick() {
       const r = rng(run.seed + run.sorties * 131 + 77);
       const offers = offerMods(r, 3);
-      const after = () => enterBase(actDone ? `Act ${ACT_NAMES[run.act]}: ${THEATRES[run.act].name}` : null);
+      const after = () => enterBase(`Act ${ACT_NAMES[run.act]}: ${THEATRES[run.act].name}`);
+      run.hp = computeStats().maxHp;
+      save();
       if (!offers.length) return after();
       const list = h(
         'div',
@@ -5225,17 +5762,13 @@ WorkGames.registerGame('contrail', {
               save();
               after();
             } },
-            h('strong', {}, `${MOD[id].name}${modLevel(id) ? ` (${modLevel(id) + 1}/${MOD[id].max})` : ''}`),
+            h('strong', {}, MOD[id].name),
             h('span', {}, MOD[id].text),
             MOD[id].rarity > 1 ? h('em', {}, 'Rare') : null,
           ),
         ),
       );
-      if (actDone) {
-        run.hp = computeStats().maxHp;
-        save();
-      }
-      overlay.show({ kicker: actDone ? 'Act complete · hull fully repaired' : 'Salvage', title: 'Pick one upgrade', content: list, buttons: [{ label: 'Skip', onClick: after }] });
+      overlay.show({ kicker: 'Act complete · hull fully repaired', title: 'Pick a free upgrade', content: list, buttons: [{ label: 'Skip', onClick: after }] });
     }
 
     function endRun(victory, reason) {
@@ -5243,17 +5776,12 @@ WorkGames.registerGame('contrail', {
       state = 'over';
       baseEl.hidden = true;
       hud.el.hidden = true;
-      const gained = Math.round(r.earned / 100) + r.act * 40 + r.step * 8 + (victory ? 250 : 0);
-      const before = new Set(meta.unlocked);
-      meta.rep += gained;
       if (victory) meta.wins += 1;
       meta.bestEarned = Math.max(meta.bestEarned, r.earned);
       meta.bestAct = Math.max(meta.bestAct, Math.min(3, r.act + (victory ? 0 : 1)));
-      for (const [id, af] of Object.entries(AIRFRAMES)) if (meta.rep >= af.unlock && !meta.unlocked.includes(id)) meta.unlocked.push(id);
       saveMeta();
       run = null;
       storage.remove('run');
-      const fresh = meta.unlocked.filter((id) => !before.has(id)).map((id) => AIRFRAMES[id].name);
       if (!show) setShowcase();
       overlay.show({
         kicker: victory ? 'Campaign complete' : 'Run over',
@@ -5263,9 +5791,8 @@ WorkGames.registerGame('contrail', {
           ['Earned', fmt(r.earned)],
           ['Kills', r.kills],
           ['Contracts', r.sorties],
-          ['Reputation', `+${gained}`],
+          ['Upgrades', Object.keys(r.mods).length],
         ],
-        content: fresh.length ? h('p', { class: 'ct-note ct-note--good' }, `New airframe${fresh.length > 1 ? 's' : ''} unlocked: ${fresh.join(', ')}`) : null,
         buttons: [
           { label: 'New run', primary: true, onClick: () => chooseAirframe(false) },
           { label: 'Menu', onClick: () => showTitle() },
@@ -5299,7 +5826,7 @@ WorkGames.registerGame('contrail', {
         h(
           'p',
           { class: 'ct-note' },
-          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act ends with a boss. Get shot down and the run is over, but the reputation you earned unlocks new airframes.',
+          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar, and spend the rest on upgrades: each is a big step, and rarely can you afford two at once. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
         ),
       );
       overlay.show({ title: 'How to fly', content: rules, buttons: [{ label: 'Back', primary: true, onClick: back }] });
@@ -5339,13 +5866,14 @@ WorkGames.registerGame('contrail', {
         title: 'Contrail',
         text: 'Fly mercenary contracts across three theatres, refit between sorties and take down each act’s boss. One life per run.',
         stats: [
-          ['Reputation', fmt(meta.rep)],
+          ['Best earned', fmt(meta.bestEarned)],
           ['Runs', meta.runs],
           ['Wins', meta.wins],
         ],
         options: prefOptions(),
         buttons,
       });
+      addFilterControls();
     }
 
     // ================================================================ start
@@ -5396,6 +5924,8 @@ WorkGames.registerGame('contrail', {
         },
         renderer,
         fighterMesh,
+        /** The other model builders, for screenshots. */
+        models: { bomberMesh, groundMesh, leviathanMesh, bastionMesh },
         newRun,
         enterBase,
         /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
