@@ -552,3 +552,30 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+/* The Retro filter's resolution slider, under its On / Off choice. */
+.ct-lines {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ct-lines__range {
+  width: min(220px, 60%);
+  accent-color: var(--ct-cyan);
+}
+
+.ct-lines__range:disabled {
+  opacity: 0.4;
+}
+
+.ct-lines__value {
+  min-width: 6.5em;
+  color: var(--ct-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}

@@ -134,7 +134,7 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, ...storage.get('prefs', {}) };
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     let run = storage.get('run', null); // the run in progress, saved between sorties
@@ -201,68 +201,131 @@ WorkGames.registerGame('contrail', {
     observer.observe(app);
 
     // ---------------------------------------------------------------- screen filter
-    // The look of a late-90s console: the 3D view is drawn at about 250-300 lines into a small
-    // buffer, then blown up in whole, square pixels, with colour cut to 15 bits (32 levels a
-    // channel) and an ordered 4×4 dither over the steps, and a slight darkening at the corners.
+    // The look of a late-90s console on a CRT. The 3D view is drawn into a small buffer (360
+    // lines by default, 160-720 on the title screen's slider). A pass at that size cuts colour
+    // to 15 bits (32 levels a channel) with an ordered 4×4 dither, then blends each pixel with
+    // its neighbours across the line, as a composite signal did, so the dither softens instead
+    // of showing as a grid. Bright areas are blurred into a half-size glow buffer. The last
+    // pass scales the result to the screen with sharp edges between pixels at any ratio, adds
+    // faint scanlines, the glow (a phosphor bloom) and slightly darker corners.
     // Off, the view is drawn straight to the screen at full resolution.
-    const RETRO_LINES = 280;
+    const LINES_MIN = 160;
+    const LINES_MAX = 720;
+    const LINES_DEFAULT = 360;
     const bufSize = new THREE.Vector2();
-    const retroTarget = keep(
-      new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true, stencilBuffer: false }),
-    );
-    const retroUniforms = { tex: { value: retroTarget.texture }, px: { value: 2 }, texSize: { value: new THREE.Vector2(1, 1) }, screen: { value: new THREE.Vector2(1, 1) } };
-    const retroScene = new THREE.Scene();
+    const lowRes = new THREE.Vector2(1, 1);
+    const retroTarget = (depth) =>
+      keep(new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: depth, stencilBuffer: false }));
+    const sceneTarget = retroTarget(true);
+    const glowTarget = retroTarget(false);
+    const ditherTarget = retroTarget(false);
     const retroCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    retroScene.add(
-      new THREE.Mesh(
-        keep(new THREE.PlaneGeometry(2, 2)),
-        keep(
-          new THREE.ShaderMaterial({
-            uniforms: retroUniforms,
-            depthTest: false,
-            depthWrite: false,
-            vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
-            fragmentShader: `uniform sampler2D tex; uniform float px; uniform vec2 texSize; uniform vec2 screen;
-              float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
-              void main(){
-                vec2 cell = floor(gl_FragCoord.xy / px);
-                vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
-                float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
-                c = floor(c * 31.0 + d) / 31.0;
-                vec2 q = gl_FragCoord.xy / screen - 0.5;
-                c *= 1.0 - 0.32 * dot(q, q);
-                gl_FragColor = vec4(c, 1.0);
-              }`,
-          }),
-        ),
-      ),
+    const quadGeo = keep(new THREE.PlaneGeometry(2, 2));
+    function screenPass(uniforms, fragmentShader) {
+      const passScene = new THREE.Scene();
+      const mat = keep(
+        new THREE.ShaderMaterial({
+          uniforms,
+          depthTest: false,
+          depthWrite: false,
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+          fragmentShader,
+        }),
+      );
+      passScene.add(new THREE.Mesh(quadGeo, mat));
+      return passScene;
+    }
+    const lowSize = { value: lowRes };
+    const glowPass = screenPass(
+      { tex: { value: sceneTarget.texture }, texSize: lowSize },
+      `uniform sampler2D tex; uniform vec2 texSize; varying vec2 vUv;
+      vec3 bright(vec2 uv){ vec3 c = texture2D(tex, uv).rgb; return c * smoothstep(0.76, 1.0, dot(c, vec3(0.3, 0.59, 0.11))); }
+      void main(){
+        vec2 t = 1.0 / texSize;
+        vec3 g = bright(vUv) * 0.2;
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 0.7854;
+          vec2 o = vec2(cos(a), sin(a)) * t;
+          g += bright(vUv + o * 2.0) * 0.07 + bright(vUv + o * 4.5) * 0.03;
+        }
+        gl_FragColor = vec4(g, 1.0);
+      }`,
+    );
+    const ditherPass = screenPass(
+      { tex: { value: sceneTarget.texture }, texSize: lowSize },
+      `uniform sampler2D tex; uniform vec2 texSize;
+      float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+      vec3 quant(vec2 cell){
+        vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
+        float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
+        return floor(c * 31.0 + d) / 31.0;
+      }
+      void main(){
+        vec2 cell = floor(gl_FragCoord.xy);
+        vec3 c = quant(cell) * 0.5 + (quant(cell - vec2(1.0, 0.0)) + quant(cell + vec2(1.0, 0.0))) * 0.25;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+    );
+    const outUniforms = {
+      tex: { value: ditherTarget.texture },
+      glow: { value: glowTarget.texture },
+      texSize: lowSize,
+      screen: { value: new THREE.Vector2(1, 1) },
+      scan: { value: 0 },
+      glowAmt: { value: 0.55 },
+    };
+    const outPass = screenPass(
+      outUniforms,
+      `uniform sampler2D tex; uniform sampler2D glow; uniform vec2 texSize; uniform vec2 screen; uniform float scan; uniform float glowAmt;
+      void main(){
+        vec2 uv = gl_FragCoord.xy / screen;
+        vec2 texel = uv * texSize;
+        vec2 scale = screen / texSize;
+        // Sharp bilinear: flat inside each pixel, a one-screen-pixel blend at its edges.
+        vec2 s = fract(texel) - 0.5;
+        vec2 range = 0.5 - 0.5 / scale;
+        vec2 f = (s - clamp(s, -range, range)) * scale + 0.5;
+        vec3 c = texture2D(tex, (floor(texel) + f) / texSize).rgb;
+        float gap = abs(fract(texel.y) - 0.5) * 2.0;
+        c *= (1.0 - scan * gap * gap) * (1.0 + scan / 3.0);
+        c += texture2D(glow, uv).rgb * glowAmt;
+        vec2 q = uv - 0.5;
+        c *= 1.0 - 0.32 * dot(q, q);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
     );
     const retroOn = () => prefs.filter !== 'off';
-    /** Whole screen pixels per filtered pixel: about RETRO_LINES lines, never fewer than one. */
+    const retroLines = () => clamp(Math.round(+prefs.lines || LINES_DEFAULT), LINES_MIN, LINES_MAX);
     function sizeRetro() {
       renderer.getDrawingBufferSize(bufSize);
-      const px = Math.max(1, Math.round(bufSize.y / RETRO_LINES));
-      retroUniforms.px.value = px;
-      retroUniforms.screen.value.copy(bufSize);
-      const tw = Math.ceil(bufSize.x / px);
-      const th = Math.ceil(bufSize.y / px);
-      retroUniforms.texSize.value.set(tw, th);
-      retroTarget.setSize(tw, th);
+      const th = Math.max(1, Math.min(bufSize.y, retroLines()));
+      const tw = Math.max(1, Math.round((bufSize.x * th) / bufSize.y));
+      lowRes.set(tw, th);
+      sceneTarget.setSize(tw, th);
+      ditherTarget.setSize(tw, th);
+      glowTarget.setSize(Math.ceil(tw / 2), Math.ceil(th / 2));
+      outUniforms.screen.value.copy(bufSize);
+      // Scanlines only once a line is a couple of screen pixels tall; finer, they would shimmer.
+      outUniforms.scan.value = 0.28 * clamp((bufSize.y / th - 1.4) / 1.2, 0, 1);
     }
     /** Height in pixels of what the 3D scene is drawn into (particle sizes depend on it). */
-    const viewLines = () => (retroOn() ? retroUniforms.texSize.value.y : bufSize.y);
+    const viewLines = () => (retroOn() ? lowRes.y : bufSize.y);
     function drawScene() {
-      const into = retroOn() ? retroTarget : null;
-      renderer.setRenderTarget(into);
+      const filtered = retroOn();
+      renderer.setRenderTarget(filtered ? sceneTarget : null);
       renderer.render(scene, camera);
       if (flare.on) {
         renderer.autoClear = false;
         renderer.render(flareScene, flareCam);
         renderer.autoClear = true;
       }
-      if (!into) return;
+      if (!filtered) return;
+      renderer.setRenderTarget(glowTarget);
+      renderer.render(glowPass, retroCam);
+      renderer.setRenderTarget(ditherTarget);
+      renderer.render(ditherPass, retroCam);
       renderer.setRenderTarget(null);
-      renderer.render(retroScene, retroCam);
+      renderer.render(outPass, retroCam);
     }
 
     // ---------------------------------------------------------------- sky
@@ -4837,6 +4900,41 @@ WorkGames.registerGame('contrail', {
       { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
+    // The Retro filter option applies at once (the 3D view behind the panel shows it), and gets
+    // a resolution slider: lines the view is drawn at, 160-720.
+    function addFilterControls() {
+      const option = [...overlay.el.querySelectorAll('.kit-option')].find((o) => o.querySelector('.kit-option__label')?.textContent === 'Retro filter');
+      if (!option) return;
+      const lines = h('output', { class: 'ct-lines__value' });
+      const range = h('input', {
+        class: 'ct-lines__range',
+        type: 'range',
+        min: LINES_MIN,
+        max: LINES_MAX,
+        step: 20,
+        value: retroLines(),
+        'aria-label': 'Retro filter resolution',
+        oninput: () => {
+          prefs.lines = +range.value;
+          storage.set('prefs', prefs);
+          sizeRetro();
+          show();
+        },
+      });
+      const show = () => {
+        lines.textContent = `${retroLines()} lines`;
+        range.disabled = !retroOn();
+      };
+      for (const btn of option.querySelectorAll('.kit-seg__btn')) {
+        btn.addEventListener('click', () => {
+          applyPrefs({ filter: btn.textContent === 'Off' ? 'off' : 'on' });
+          show();
+        });
+      }
+      option.append(h('div', { class: 'ct-lines' }, range, lines));
+      show();
+    }
+
     function pause() {
       if (state !== 'flying') return;
       state = 'paused';
@@ -4858,6 +4956,7 @@ WorkGames.registerGame('contrail', {
           { label: 'Abort contract', onClick: (v) => (applyPrefs(v), abortSortie()) },
         ],
       });
+      addFilterControls();
     }
     function resume() {
       if (state !== 'paused') return;
@@ -5346,6 +5445,7 @@ WorkGames.registerGame('contrail', {
         options: prefOptions(),
         buttons,
       });
+      addFilterControls();
     }
 
     // ================================================================ start
