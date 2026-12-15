@@ -1,7 +1,7 @@
 // Contrail: an arcade jet-combat roguelite. You fly contracts for a mercenary outfit across
 // three theatres: pick a contract from the board, fly it, get paid, refit, and push on to
-// each theatre's boss. Getting shot down ends the run; reputation from every run unlocks
-// new airframes. Uses three.js (games/_shared/vendor, MIT).
+// each theatre's boss. A run starts with credits for a better airframe or the basic one and
+// upgrades; getting shot down ends it. Uses three.js (games/_shared/vendor, MIT).
 WorkGames.registerGame('contrail', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
@@ -46,11 +46,11 @@ WorkGames.registerGame('contrail', {
 
     // ================================================================ data
     const AIRFRAMES = {
-      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, unlock: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
-      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, unlock: 150, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
-      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, unlock: 350, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, unlock: 650, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, unlock: 1100, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
+      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, price: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
+      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, price: 3500, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
+      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, price: 5000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, price: 5000, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
+      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, price: 6500, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
     };
     const SPECIALS = {
       swarm: { name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
@@ -76,22 +76,24 @@ WorkGames.registerGame('contrail', {
       corvette: { name: 'Corvette', hp: 450, bounty: 400, radius: 42, ship: true },
       freighter: { name: 'Freighter', hp: 320, bounty: 260, radius: 48, ship: true },
     };
+    // Upgrades: each is bought once and makes a big difference, and costs about a sortie's pay
+    // or more, so you can rarely afford two at once (see modPrice).
     const MODS = [
-      { id: 'warhead', name: 'Shaped warheads', text: 'Missiles and specials deal 20% more damage.', rarity: 1, max: 3 },
-      { id: 'seeker', name: 'Sharper seekers', text: 'Missiles turn 20% tighter.', rarity: 1, max: 3 },
-      { id: 'quicklock', name: 'Fast lock', text: 'Lock on 30% faster.', rarity: 1, max: 2 },
-      { id: 'reach', name: 'Long-range radar', text: 'Lock range +20%.', rarity: 1, max: 2 },
-      { id: 'racks', name: 'Extra racks', text: '+25% missiles each sortie.', rarity: 1, max: 3 },
-      { id: 'reload', name: 'Twin feeders', text: 'Missiles reload 30% faster.', rarity: 1, max: 2 },
-      { id: 'plating', name: 'Armour plating', text: '+20 maximum hull, and repairs 20 now.', rarity: 1, max: 4 },
-      { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals 35% more damage.', rarity: 1, max: 3 },
-      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +6% and it pulls harder.', rarity: 1, max: 2 },
-      { id: 'flarepod', name: 'Flare pod', text: '+1 flare charge.', rarity: 1, max: 3 },
-      { id: 'stock', name: 'Special stock', text: '+50% special weapon ammo.', rarity: 1, max: 2 },
-      { id: 'salvage', name: 'Salvage rights', text: '+15% credits from contracts and kills.', rarity: 2, max: 3 },
-      { id: 'jammer', name: 'Jammer', text: 'Enemies take 50% longer to lock on to you.', rarity: 2, max: 1 },
-      { id: 'repair', name: 'Field repair', text: 'Repairs 1 hull per second after 5 seconds without damage.', rarity: 2, max: 1 },
-      { id: 'wingtrain', name: 'Wing training', text: 'Wingmen get 50% more hull and fire twice as often.', rarity: 2, max: 1 },
+      { id: 'warhead', name: 'Shaped warheads', text: 'Missiles and specials deal 50% more damage. Aircraft still take two missiles.', rarity: 1 },
+      { id: 'seeker', name: 'Sharper seekers', text: 'Missiles turn 50% tighter.', rarity: 1 },
+      { id: 'quicklock', name: 'Fast lock', text: 'Lock on twice as fast.', rarity: 1 },
+      { id: 'reach', name: 'Long-range radar', text: 'Lock range +40%.', rarity: 1 },
+      { id: 'racks', name: 'Extra racks', text: '+75% missiles each sortie.', rarity: 1 },
+      { id: 'reload', name: 'Twin feeders', text: 'Missiles reload twice as fast.', rarity: 1 },
+      { id: 'plating', name: 'Armour plating', text: '+50 maximum hull, and repairs 50 now.', rarity: 1 },
+      { id: 'cannon', name: 'Heavy cannon', text: 'The gun deals double damage.', rarity: 1 },
+      { id: 'burner', name: 'Afterburner tune', text: 'Afterburner top speed +15%, and it pulls much harder.', rarity: 1 },
+      { id: 'flarepod', name: 'Flare pod', text: '+2 flare charges.', rarity: 1 },
+      { id: 'stock', name: 'Special stock', text: 'Double the special weapon ammo.', rarity: 1 },
+      { id: 'salvage', name: 'Salvage rights', text: '+40% credits from contracts and kills.', rarity: 2 },
+      { id: 'jammer', name: 'Jammer', text: 'Enemies take twice as long to lock on to you.', rarity: 2 },
+      { id: 'repair', name: 'Field repair', text: 'Repairs 2 hull a second after 4 seconds without damage.', rarity: 2 },
+      { id: 'wingtrain', name: 'Wing training', text: 'Wingmen get double hull and fire twice as often.', rarity: 2 },
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
@@ -113,7 +115,9 @@ WorkGames.registerGame('contrail', {
     const BOSS_OF = ['leviathan', 'bastion', 'wraith'];
     const ACE_NAMES = ['Halcyon', 'Mordant', 'Sable', 'Vesper', 'Cinder', 'Thorn', 'Gallows', 'Pike', 'Quill', 'Rook'];
     const WING_NAMES = ['Bishop', 'Lark', 'Tern', 'Moth', 'Ash', 'Reed', 'Fable', 'Sorrel'];
-    const STEPS_PER_ACT = 4; // three contracts, then the boss
+    const STEPS_PER_ACT = 8; // seven contracts, then the boss
+    // A run starts with enough to buy any airframe outright, or to fly the Wren with two upgrades.
+    const START_CREDITS = 6500;
 
     // ================================================================ helpers
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -136,7 +140,9 @@ WorkGames.registerGame('contrail', {
     // ================================================================ state
     let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, ...storage.get('prefs', {}) };
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
-    let meta = { rep: 0, unlocked: ['wren'], runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
+    let meta = { runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
+    delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
+    delete meta.unlocked;
     let run = storage.get('run', null); // the run in progress, saved between sorties
     let state = 'menu'; // menu | base | brief | flying | paused | over
     let sortie = null; // the sortie being flown
@@ -3013,7 +3019,7 @@ WorkGames.registerGame('contrail', {
       // How hard the jet is pulling, as a share of the most it can pull at this speed (1: full).
       u.pull = (Math.abs(u.pitchRate) + Math.abs(u.yawRate) * 0.5) / noseMax;
       // Field repair mod.
-      if (st.repair && simTime - u.lastHit > 5 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + dt);
+      if (st.repair && simTime - u.lastHit > 4 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + 2 * dt);
       syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
       // The ground and the sea.
       const ground = groundAt(u.pos.x, u.pos.z);
@@ -3565,7 +3571,9 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ run stats
-    const modLevel = (id) => (run && run.mods[id]) || 0;
+    /** Whether the run owns an upgrade (older saves counted levels; any level counts). */
+    const owns = (id) => Boolean(run && run.mods[id]);
+    const PLATING = 50;
     function computeStats() {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
@@ -3575,7 +3583,7 @@ WorkGames.registerGame('contrail', {
       const peak = 1.65 * af.turn;
       const lift = (1.1 * peak) / (STALL_AOA * corner);
       return {
-        maxHp: af.hp + 20 * modLevel('plating'),
+        maxHp: af.hp + (owns('plating') ? PLATING : 0),
         speed: af.speed,
         turn: af.turn,
         corner,
@@ -3583,21 +3591,21 @@ WorkGames.registerGame('contrail', {
         lift,
         // Below this the wing can't hold the jet up even at the stall angle (lift ∝ v^2.5 here).
         stallSpeed: ((GRAVITY * Math.sqrt(corner)) / (lift * STALL_AOA)) ** 0.4,
-        missiles: Math.round(af.missiles * (1 + 0.25 * modLevel('racks'))),
-        specialAmmo: Math.round(sp.ammo * (1 + 0.5 * modLevel('stock'))),
-        dmg: 1 + 0.2 * modLevel('warhead'),
-        seeker: 1 + 0.2 * modLevel('seeker'),
-        lockTime: Math.pow(0.7, modLevel('quicklock')),
-        reach: 1 + 0.2 * modLevel('reach'),
-        reload: Math.pow(0.7, modLevel('reload')),
-        gunDmg: GUN_DMG * (1 + 0.35 * modLevel('cannon')),
-        burner: 1 + 0.06 * modLevel('burner'),
-        flares: 2 + modLevel('flarepod'),
-        credits: 1 + 0.15 * modLevel('salvage'),
-        jam: modLevel('jammer') ? 1.5 : 1,
+        missiles: Math.round(af.missiles * (owns('racks') ? 1.75 : 1)),
+        specialAmmo: Math.round(sp.ammo * (owns('stock') ? 2 : 1)),
+        dmg: owns('warhead') ? 1.5 : 1,
+        seeker: owns('seeker') ? 1.5 : 1,
+        lockTime: owns('quicklock') ? 0.5 : 1,
+        reach: owns('reach') ? 1.4 : 1,
+        reload: owns('reload') ? 0.5 : 1,
+        gunDmg: GUN_DMG * (owns('cannon') ? 2 : 1),
+        burner: owns('burner') ? 1.15 : 1,
+        flares: 2 + (owns('flarepod') ? 2 : 0),
+        credits: owns('salvage') ? 1.4 : 1,
+        jam: owns('jammer') ? 2 : 1,
         stealth: af.stealth ? 2 : 1,
-        repair: modLevel('repair') > 0,
-        wingTrain: modLevel('wingtrain') > 0,
+        repair: owns('repair'),
+        wingTrain: owns('wingtrain'),
       };
     }
 
@@ -3926,7 +3934,7 @@ WorkGames.registerGame('contrail', {
       run.wingmen.forEach((w, i) => {
         const side = i === 0 ? 1 : -1;
         const pos = player.pos.clone().add(V(side * 70, -10, -50 - i * 20));
-        const u = spawnAir('wing', 'blue', pos, player.fwd, { name: w.name, skill: 0.75, hp: AIR.wing.hp * (stats.wingTrain ? 1.5 : 1) });
+        const u = spawnAir('wing', 'blue', pos, player.fwd, { name: w.name, skill: 0.75, hp: AIR.wing.hp * (stats.wingTrain ? 2 : 1) });
         u.wingIndex = i;
         sortie.wings.push(u);
       });
@@ -5421,9 +5429,10 @@ WorkGames.registerGame('contrail', {
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
-    const modPrice = (m) => round10((m.rarity > 1 ? 650 : 380) * (1 + 0.3 * modLevel(m.id)) * (1 + 0.15 * run.act));
+    /** About a sortie's pay or more: 3,200 cr (rare parts 4,200) in Act I, up by half each act. */
+    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act));
     function offerMods(r, n) {
-      const pool = MODS.filter((m) => modLevel(m.id) < m.max);
+      const pool = MODS.filter((m) => !owns(m.id));
       const out = [];
       while (out.length < n && pool.length) {
         const weights = pool.map((m) => (m.rarity > 1 ? 0.45 : 1));
@@ -5436,11 +5445,12 @@ WorkGames.registerGame('contrail', {
     }
     const repairCost = () => 3 + run.act;
     const wingCost = () => 700 + run.act * 250;
-    const AIRFRAME_SWAP = 1200;
+    /** Changing airframe mid-run: its price, less half what the current one cost. */
+    const swapCost = (id) => Math.max(0, AIRFRAMES[id].price - Math.round(AIRFRAMES[run.airframe].price / 2));
 
     function newRun(airframe) {
       const af = AIRFRAMES[airframe];
-      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: 500, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
+      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
       meta.runs += 1;
       saveMeta();
       enterBase();
@@ -5466,14 +5476,18 @@ WorkGames.registerGame('contrail', {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const steps = Array.from({ length: STEPS_PER_ACT }, (_, i) =>
-        h('li', { class: `ct-step${i < run.step ? ' is-done' : i === run.step ? ' is-now' : ''}` }, i === STEPS_PER_ACT - 1 ? 'Boss' : `Contract ${i + 1}`),
+        h(
+          'li',
+          { class: `ct-step${i < run.step ? ' is-done' : i === run.step ? ' is-now' : ''}`, title: i === STEPS_PER_ACT - 1 ? 'Boss' : `Contract ${i + 1}` },
+          i === STEPS_PER_ACT - 1 ? 'Boss' : String(i + 1),
+        ),
       );
       const head = h(
         'header',
         { class: 'ct-head' },
         h('div', {}, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
         h('ol', { class: 'ct-steps' }, steps),
-        h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Reputation', fmt(meta.rep))),
+        h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Upgrades', `${Object.keys(run.mods).length}/${MODS.length}`)),
       );
       const boss = run.step >= STEPS_PER_ACT - 1;
       const board = h(
@@ -5496,7 +5510,7 @@ WorkGames.registerGame('contrail', {
       );
       const missing = st.maxHp - run.hp;
       const canRepair = Math.min(missing, Math.floor(run.credits / repairCost()));
-      const others = meta.unlocked.filter((id) => id !== run.airframe && AIRFRAMES[id]);
+      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe).map(swapCost));
       const row = (title, detail, button) => h('div', { class: 'ct-row' }, h('div', {}, h('strong', {}, title), h('span', { class: 'ct-row__detail' }, detail)), button);
       const btn = (label, onClick, disabled = false, extra = '') => h('button', { class: `btn btn--secondary ct-btn ${extra}`, type: 'button', disabled: disabled || null, onclick: onClick }, label);
       const modsOwned = Object.entries(run.mods).filter(([, n]) => n > 0);
@@ -5504,7 +5518,7 @@ WorkGames.registerGame('contrail', {
         'section',
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
-        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, others.length ? btn(`Change (${fmt(AIRFRAME_SWAP)})`, () => chooseAirframe(true), run.credits < AIRFRAME_SWAP) : null),
+        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(true), run.credits < cheapest)),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -5521,11 +5535,10 @@ WorkGames.registerGame('contrail', {
         ...run.shop.map((id) => {
           const m = MOD[id];
           const price = modPrice(m);
-          const lvl = modLevel(id);
-          return row(`${m.name}${lvl ? ` (${lvl}/${m.max})` : ''}`, m.text, btn(`${fmt(price)} cr`, () => buyMod(id, price), run.credits < price));
+          return row(m.name, m.text, btn(`${fmt(price)} cr`, () => buyMod(id, price), run.credits < price));
         }),
         run.shop.length ? null : h('p', { class: 'ct-note' }, 'Sold out until the next contract.'),
-        modsOwned.length ? h('div', { class: 'ct-mods' }, modsOwned.map(([id, n]) => h('span', { class: 'ct-chip', title: MOD[id].text }, `${MOD[id].name}${n > 1 ? ` ×${n}` : ''}`))) : null,
+        modsOwned.length ? h('div', { class: 'ct-mods' }, modsOwned.map(([id]) => h('span', { class: 'ct-chip', title: MOD[id].text }, MOD[id].name))) : null,
       );
       const foot = h(
         'footer',
@@ -5545,8 +5558,9 @@ WorkGames.registerGame('contrail', {
       renderBase();
     }
     function applyMod(id) {
-      run.mods[id] = modLevel(id) + 1;
-      if (id === 'plating') run.hp += 20;
+      if (owns(id)) return;
+      run.mods[id] = 1;
+      if (id === 'plating') run.hp += PLATING;
     }
     function hireWingman() {
       if (run.wingmen.length >= 2 || run.credits < wingCost()) return;
@@ -5586,13 +5600,14 @@ WorkGames.registerGame('contrail', {
         'div',
         { class: 'ct-pick' },
         Object.entries(AIRFRAMES).map(([id, af]) => {
-          const locked = !meta.unlocked.includes(id);
+          const cost = swap ? swapCost(id) : af.price;
+          const locked = cost > (swap ? run.credits : START_CREDITS);
           const current = swap && id === run.airframe;
           return h(
             'button',
             { class: 'ct-pickcard', type: 'button', 'data-airframe': id, disabled: locked || current || null, onclick: () => {
               if (!swap) return newRun(id);
-              run.credits -= AIRFRAME_SWAP;
+              run.credits -= cost;
               run.airframe = id;
               run.special = af.special;
               run.hp = computeStats().maxHp;
@@ -5603,14 +5618,15 @@ WorkGames.registerGame('contrail', {
             } },
             h('strong', {}, `${af.name} · ${af.role}`),
             h('span', {}, af.text),
-            h('em', {}, locked ? `Unlocks at ${fmt(af.unlock)} reputation · best turn at ${af.corner} km/h` : current ? 'Flying it now' : `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
+            h('em', { class: 'ct-price' }, current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : swap ? 'Free swap' : 'Free'),
+            h('span', { class: 'ct-pickcard__stats' }, `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
           );
         }),
       );
       overlay.show({
-        kicker: swap ? `Swap costs ${fmt(AIRFRAME_SWAP)} cr and comes fully repaired` : 'New run',
+        kicker: swap ? `Credits ${fmt(run.credits)} · half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in` : 'New run',
         title: 'Choose an airframe',
-        text: swap ? '' : `Reputation ${fmt(meta.rep)}. Every run earns more, and unlocks new airframes.`,
+        text: swap ? 'The new airframe comes fully repaired, with its own special weapon.' : `You start with ${fmt(START_CREDITS)} cr. Spend it on a better airframe, or fly the Wren and put it into upgrades at the base.`,
         content: list,
         buttons: [{ label: 'Back', onClick: () => (swap ? overlay.hide() : showTitle()) }],
       });
@@ -5618,7 +5634,7 @@ WorkGames.registerGame('contrail', {
     function confirmAbandon() {
       overlay.show({
         title: 'Abandon this run?',
-        text: 'You keep the reputation it has earned so far, but the run is gone.',
+        text: 'The run, its airframe and its upgrades are gone for good.',
         buttons: [
           { label: 'Keep flying', primary: true, onClick: () => overlay.hide() },
           { label: 'Abandon run', onClick: () => endRun(false, 'You abandoned the run') },
@@ -5708,7 +5724,7 @@ WorkGames.registerGame('contrail', {
       const victory = run.act >= 3;
       const next = () => {
         if (victory) return endRun(true);
-        if (won) return rewardPick(actDone);
+        if (won && actDone) return rewardPick();
         enterBase();
       };
       overlay.show({
@@ -5722,14 +5738,17 @@ WorkGames.registerGame('contrail', {
           ['Credits', fmt(run.credits)],
         ],
         content: lost.length ? h('p', { class: 'ct-note ct-note--bad' }, `Lost: ${lost.join(' and ')}.`) : null,
-        buttons: [{ label: won ? 'Choose a reward' : 'Back to base', primary: true, onClick: next }],
+        buttons: [{ label: victory ? 'Finish' : won && actDone ? 'Choose a reward' : 'Back to base', primary: true, onClick: next }],
       });
     }
 
-    function rewardPick(actDone) {
+    /** After each boss: the hull is repaired and one upgrade of three is free. */
+    function rewardPick() {
       const r = rng(run.seed + run.sorties * 131 + 77);
       const offers = offerMods(r, 3);
-      const after = () => enterBase(actDone ? `Act ${ACT_NAMES[run.act]}: ${THEATRES[run.act].name}` : null);
+      const after = () => enterBase(`Act ${ACT_NAMES[run.act]}: ${THEATRES[run.act].name}`);
+      run.hp = computeStats().maxHp;
+      save();
       if (!offers.length) return after();
       const list = h(
         'div',
@@ -5742,17 +5761,13 @@ WorkGames.registerGame('contrail', {
               save();
               after();
             } },
-            h('strong', {}, `${MOD[id].name}${modLevel(id) ? ` (${modLevel(id) + 1}/${MOD[id].max})` : ''}`),
+            h('strong', {}, MOD[id].name),
             h('span', {}, MOD[id].text),
             MOD[id].rarity > 1 ? h('em', {}, 'Rare') : null,
           ),
         ),
       );
-      if (actDone) {
-        run.hp = computeStats().maxHp;
-        save();
-      }
-      overlay.show({ kicker: actDone ? 'Act complete · hull fully repaired' : 'Salvage', title: 'Pick one upgrade', content: list, buttons: [{ label: 'Skip', onClick: after }] });
+      overlay.show({ kicker: 'Act complete · hull fully repaired', title: 'Pick a free upgrade', content: list, buttons: [{ label: 'Skip', onClick: after }] });
     }
 
     function endRun(victory, reason) {
@@ -5760,17 +5775,12 @@ WorkGames.registerGame('contrail', {
       state = 'over';
       baseEl.hidden = true;
       hud.el.hidden = true;
-      const gained = Math.round(r.earned / 100) + r.act * 40 + r.step * 8 + (victory ? 250 : 0);
-      const before = new Set(meta.unlocked);
-      meta.rep += gained;
       if (victory) meta.wins += 1;
       meta.bestEarned = Math.max(meta.bestEarned, r.earned);
       meta.bestAct = Math.max(meta.bestAct, Math.min(3, r.act + (victory ? 0 : 1)));
-      for (const [id, af] of Object.entries(AIRFRAMES)) if (meta.rep >= af.unlock && !meta.unlocked.includes(id)) meta.unlocked.push(id);
       saveMeta();
       run = null;
       storage.remove('run');
-      const fresh = meta.unlocked.filter((id) => !before.has(id)).map((id) => AIRFRAMES[id].name);
       if (!show) setShowcase();
       overlay.show({
         kicker: victory ? 'Campaign complete' : 'Run over',
@@ -5780,9 +5790,8 @@ WorkGames.registerGame('contrail', {
           ['Earned', fmt(r.earned)],
           ['Kills', r.kills],
           ['Contracts', r.sorties],
-          ['Reputation', `+${gained}`],
+          ['Upgrades', Object.keys(r.mods).length],
         ],
-        content: fresh.length ? h('p', { class: 'ct-note ct-note--good' }, `New airframe${fresh.length > 1 ? 's' : ''} unlocked: ${fresh.join(', ')}`) : null,
         buttons: [
           { label: 'New run', primary: true, onClick: () => chooseAirframe(false) },
           { label: 'Menu', onClick: () => showTitle() },
@@ -5816,7 +5825,7 @@ WorkGames.registerGame('contrail', {
         h(
           'p',
           { class: 'ct-note' },
-          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act ends with a boss. Get shot down and the run is over, but the reputation you earned unlocks new airframes.',
+          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar, and spend the rest on upgrades: each is a big step, and rarely can you afford two at once. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
         ),
       );
       overlay.show({ title: 'How to fly', content: rules, buttons: [{ label: 'Back', primary: true, onClick: back }] });
@@ -5856,7 +5865,7 @@ WorkGames.registerGame('contrail', {
         title: 'Contrail',
         text: 'Fly mercenary contracts across three theatres, refit between sorties and take down each act’s boss. One life per run.',
         stats: [
-          ['Reputation', fmt(meta.rep)],
+          ['Best earned', fmt(meta.bestEarned)],
           ['Runs', meta.runs],
           ['Wins', meta.wins],
         ],
