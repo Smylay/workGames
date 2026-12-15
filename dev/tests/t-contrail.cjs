@@ -1,7 +1,8 @@
 // Contrail: menus, the base screen, mouse-aim flight and the other controls, the flight model
 // (lift, gravity, stalls, corner speed), every contract type and boss on the debug autopilot,
-// the enemy attack limit, the two-missile rule, the retro look (screen filter, pixel font, low-poly
-// models, shock rings, lens flare), death and reputation, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
+// the enemy attack limit, the two-missile rule, the retro look (screen filter and its resolution
+// slider, pixel font, textured models, shock rings, lens flare), the run economy (airframe prices,
+// single-level upgrades, seven contracts and a boss per act), death, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -20,11 +21,19 @@ run(
     await shot('title');
     assert((await page.locator('.kit-title').textContent()) === 'Contrail', 'title screen');
 
-    // The retro screen filter: on by default, the 3D view drawn at about 280 lines in whole
-    // screen pixels; off, at the full resolution of the screen. Title options apply when a
-    // button is pressed, so each choice is followed by How to fly and Back.
+    // The retro screen filter: on by default, the 3D view drawn at 360 lines and scaled up to the
+    // screen; off, at the full resolution of the screen. Title options apply when a button is
+    // pressed, so each choice is followed by How to fly and Back.
     const filtered = await C(page, () => window.__contrail.view);
-    assert(filtered.filter && filtered.lines >= 200 && filtered.lines <= 400 && filtered.lines < filtered.screen, `filter on by default (${filtered.lines} of ${filtered.screen} lines)`);
+    assert(filtered.filter && filtered.lines === 360 && filtered.lines < filtered.screen, `filter on by default at 360 lines (${filtered.lines} of ${filtered.screen} lines)`);
+    // The slider under it sets the resolution straight away, and it is saved.
+    const slider = page.locator('.ct-lines__range');
+    await slider.fill('200');
+    const low = await C(page, () => ({ lines: window.__contrail.view.lines, saved: JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).lines, label: document.querySelector('.ct-lines__value').textContent }));
+    assert(low.lines === 200 && low.saved === 200 && low.label === '200 lines', `resolution slider (${JSON.stringify(low)})`);
+    await slider.fill('720');
+    assert((await C(page, () => window.__contrail.view.lines)) === 720, 'slider at its top end');
+    await slider.fill('360');
     const pickFilter = async (label) => {
       await page.locator('.kit-option', { hasText: 'Retro filter' }).getByRole('radio', { name: label }).click();
       await page.getByRole('button', { name: 'How to fly' }).click();
@@ -35,6 +44,7 @@ run(
     };
     const unfiltered = await pickFilter('Off');
     assert(!unfiltered.filter && unfiltered.lines === unfiltered.screen, `filter off draws at full resolution (${unfiltered.lines} of ${unfiltered.screen})`);
+    assert(await slider.isDisabled(), 'the resolution slider is greyed out with the filter off');
     assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).filter)) === 'off', 'filter choice saved');
     assert((await pickFilter('On')).filter, 'filter back on');
     // HUD lettering is the game's own pixel font: every character the HUD can show has a glyph.
@@ -49,10 +59,13 @@ run(
     assert(await page.getByText('Fire missile or special').isVisible() && (await page.getByText('Rudder: yaw left / right').isVisible()), 'controls list');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // New run: only the Wren is unlocked at first.
+    // New run: every airframe can be bought with the starting credits, and each card says its price.
     await page.getByRole('button', { name: 'New run' }).click();
-    assert(await page.locator('[data-airframe="wren"]').isEnabled(), 'wren available');
-    assert(await page.locator('[data-airframe="nightjar"]').isDisabled(), 'nightjar locked');
+    const prices = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => [e.dataset.airframe, e.disabled, e.querySelector('.ct-price').textContent]));
+    assert(
+      prices.length === 5 && prices.every(([, off]) => !off) && prices[0][0] === 'wren' && prices[0][2] === 'Free' && prices.slice(1).every(([, , p]) => /^\d,\d00 cr$/.test(p)),
+      `airframes priced, none locked (${JSON.stringify(prices)})`,
+    );
     await shot('airframes');
     // Each airframe has its own model, all about a real fighter's size (the hit radius assumes it).
     const models = await C(page, () => {
@@ -62,19 +75,44 @@ run(
         const b = new THREE.Box3().setFromObject(m);
         const geos = new Set();
         let tris = 0;
+        let meshes = 0;
         m.traverse((o) => {
           if (!o.isMesh) return;
+          meshes++;
           geos.add(o.geometry.uuid);
           tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
         });
-        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join(), tris };
+        return { id, len: +(b.max.z - b.min.z).toFixed(1), span: +(b.max.x - b.min.x).toFixed(1), geos: [...geos].sort().join(), tris, meshes };
       });
     });
     console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
     for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
     assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
-    // Late-90s detail: a few hundred triangles an airframe.
-    for (const m of models) assert(m.tris > 150 && m.tris < 800, `${m.id}: a low-poly model (${m.tris} triangles)`);
+    // Late-90s polygon budget with mecha-style detail: hundreds of triangles, not thousands, and
+    // the whole jet baked into a few meshes (one per material), so the detail costs no draw calls.
+    for (const m of models) assert(m.tris > 300 && m.tris < 2000 && m.meshes <= 8, `${m.id}: a low-poly model (${m.tris} triangles in ${m.meshes} meshes)`);
+    // Every model is textured: the jets and the ground units, ships, bomber and bosses.
+    const textured = await C(page, () => {
+      const A = window.__contrail;
+      const built = { wren: A.fighterMesh(0xffffff, 0xff0000, 'wren'), bomber: A.models.bomberMesh(), leviathan: A.models.leviathanMesh(), bastion: A.models.bastionMesh() };
+      for (const kind of ['sam', 'aa', 'radar', 'depot']) built[kind] = A.models.groundMesh(kind);
+      const out = {};
+      for (const [id, g] of Object.entries(built)) {
+        let lit = 0;
+        let mapped = 0;
+        g.traverse((o) => {
+          if (!o.isMesh) return;
+          for (const m of [].concat(o.material)) {
+            if (!m.isMeshLambertMaterial && !m.isMeshPhongMaterial && !m.isMeshStandardMaterial) continue;
+            lit++;
+            if (m.userData.surface) mapped++;
+          }
+        });
+        out[id] = `${mapped}/${lit}`;
+      }
+      return out;
+    });
+    assert(Object.values(textured).every((v) => +v.split('/')[0] > 0), `every model has surface textures (${JSON.stringify(textured)})`);
     // Each airframe turns best at its own speed, and its card says which.
     const corners = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => +((e.textContent.match(/best turn at (\d+) km\/h/) || [])[1] || 0)));
     assert(corners.length === 5 && corners.every((c) => c >= 500 && c <= 1100) && new Set(corners).size === 5, `each airframe card shows its own best-turn speed (${corners})`);
@@ -95,14 +133,23 @@ run(
     assert((await page.locator('.ct-card').count()) === 3, 'three contracts on the board');
     assert(/Turns best at 750 km\/h; stalls below \d+ km\/h/.test(await page.locator('.ct-base').innerText()), 'the base screen gives the best-turn and stall speeds');
     assert((await page.locator('.ct-card__terrain').count()) === 3, 'each contract says what terrain it is over');
-    assert(await page.getByRole('button', { name: /Hire/ }).isDisabled(), 'cannot afford a wingman with 500 cr');
+    // Seven contracts and a boss to an act.
+    assert((await page.locator('.ct-step').allTextContents()).join() === '1,2,3,4,5,6,7,Boss', 'seven contracts, then the boss');
 
-    // Buy a part: credits go down and the part shows as owned.
+    // The Wren is free, so the run starts with all 6,500 cr. Parts are bought once, cost a
+    // sortie's pay or more, and the second one empties the wallet.
     const before = await C(page, () => window.__contrail.run.credits);
+    assert(before === 6500, `the Wren leaves every starting credit (${before})`);
     const buy = page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).first();
     await buy.click();
-    const after = await C(page, () => ({ credits: window.__contrail.run.credits, mods: Object.keys(window.__contrail.run.mods).length }));
-    assert(after.credits < before && after.mods === 1, `bought a part (${before} → ${after.credits})`);
+    const after = await C(page, () => ({ credits: window.__contrail.run.credits, mods: Object.entries(window.__contrail.run.mods) }));
+    assert(after.credits <= before - 3200 && after.mods.length === 1 && after.mods[0][1] === 1, `bought a part (${before} → ${after.credits}, ${JSON.stringify(after.mods)})`);
+    const owned = after.mods[0][0];
+    assert(!(await page.locator('.ct-hangar .ct-row button', { hasText: 'cr' }).allTextContents()).some((t) => t === owned), 'an owned part is not for sale again');
+    const second = page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).first();
+    await second.click();
+    const broke = await C(page, () => ({ credits: window.__contrail.run.credits, mods: Object.keys(window.__contrail.run.mods).length }));
+    assert(broke.mods === 2 && broke.credits < 3200 && (await page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).count()) === 0, `two parts and the wallet is empty (${JSON.stringify(broke)})`);
 
     // Brief and launch a contract.
     const card0 = await C(page, () => {
@@ -566,7 +613,7 @@ run(
     assert((await breakVs(0)) === true, 'without the hard-turn rule, the break is hit');
     assert((await breakVs(null)) === false, 'with it, the same break makes the missile miss');
 
-    // Fly it out on autopilot, then take the reward and land back at base. The contract starts
+    // Fly it out on autopilot, then land back at base: only a boss gives a free upgrade. The contract starts
     // again first: the checks above ran partly in real time, so the world they leave varies.
     const result = await C(
       page,
@@ -587,9 +634,7 @@ run(
     await page.waitForSelector('.kit-overlay:not([hidden])');
     await sleep(300);
     await shot('results');
-    await page.getByRole('button', { name: 'Choose a reward' }).click();
-    await shot('reward');
-    await page.locator('[data-mod]').first().click();
+    await page.getByRole('button', { name: 'Back to base' }).click();
     await page.waitForSelector('.ct-base:not([hidden])');
     const step = await C(page, () => ({ step: window.__contrail.run.step, saved: JSON.parse(localStorage.getItem('workgames:game:contrail:run')).step }));
     assert(step.step === 1 && step.saved === 1, `on to contract 2 (${JSON.stringify(step)})`);
@@ -720,8 +765,37 @@ run(
     await C(page, () => window.__contrail.press('Escape'));
     await page.getByRole('button', { name: 'Abort contract' }).click();
 
-    // Death ends the run and pays reputation.
-    const rep0 = await C(page, () => window.__contrail.meta.rep);
+    // Beating a boss: the hull is repaired and one of three upgrades is free.
+    const boss = await C(page, () => {
+      const A = window.__contrail;
+      if (!A.run) A.newRun('wren');
+      Object.assign(A.run, { act: 0, step: 7, hp: 30, board: null, shop: null });
+      A.seedDice(1);
+      try {
+        A.fly('leviathan', 3);
+        const r = A.simulate(300, { auto: true, god: true });
+        return r;
+      } finally {
+        A.seedDice(null);
+      }
+    });
+    assert(boss.status === 'won', `act 1 boss won on autopilot (${JSON.stringify(boss)})`);
+    await page.waitForSelector('.kit-overlay:not([hidden])');
+    const mods0 = await C(page, () => Object.keys(window.__contrail.run.mods).length);
+    await page.getByRole('button', { name: 'Choose a reward' }).click();
+    await sleep(300);
+    await shot('reward');
+    assert((await page.locator('[data-mod]').count()) === 3, 'three upgrades to pick from');
+    await page.locator('[data-mod]').first().click();
+    await page.waitForSelector('.ct-base:not([hidden])');
+    const act2 = await C(page, () => {
+      const A = window.__contrail;
+      return { act: A.run.act, step: A.run.step, hp: A.run.hp, mods: Object.keys(A.run.mods).length };
+    });
+    // The boss was flown on 30 hull, so a full hull now means the act's end repaired it.
+    assert(act2.act === 1 && act2.step === 0 && act2.hp >= 100 && act2.mods === mods0 + 1, `on to act 2, repaired, with a free upgrade (${JSON.stringify(act2)})`);
+
+    // Death ends the run.
     await C(page, () => {
       const A = window.__contrail;
       if (!A.run) A.newRun('wren');
@@ -735,9 +809,9 @@ run(
     await page.waitForSelector('.kit-overlay:not([hidden])');
     await sleep(300);
     await shot('run-over');
-    const dead = await C(page, () => ({ run: window.__contrail.run, rep: window.__contrail.meta.rep, stored: localStorage.getItem('workgames:game:contrail:run') }));
+    const dead = await C(page, () => ({ run: window.__contrail.run, meta: window.__contrail.meta, stored: localStorage.getItem('workgames:game:contrail:run') }));
     assert(dead.run === null && dead.stored === null, 'the run is gone after being shot down');
-    assert(dead.rep >= rep0 + 50, `reputation earned (${rep0} → ${dead.rep})`);
+    assert(!('rep' in dead.meta) && dead.meta.runs >= 1 && dead.meta.bestEarned >= 5000, `run records kept, no reputation (${JSON.stringify(dead.meta)})`);
 
     // Quitting mid-sortie counts as a failed contract next time.
     await page.getByRole('button', { name: 'New run' }).click();

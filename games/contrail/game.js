@@ -1133,6 +1133,7 @@ WorkGames.registerGame('contrail', {
     const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 }, leaf: { tex: { value: leafTex }, metres: 1.5 } };
     function boxMapped(mat, kind) {
       const surf = SURFACES[kind];
+      mat.userData.surface = kind;
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.surfTex = surf.tex;
         sh.vertexShader = sh.vertexShader

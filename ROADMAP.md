@@ -33,9 +33,9 @@ To do:
 
 Done:
 
-- [x] Three theatres, each with three contracts picked from a board of three, then a boss (Leviathan, Bastion, Wraith)
+- [x] Three theatres, each with seven contracts picked from a board of three, then a boss (Leviathan, Bastion, Wraith)
 - [x] Six contract types (air superiority, intercept, strike, escort, anti-shipping, bounty) with threat levels and modifiers
-- [x] Hangar between sorties: repairs, wingmen, special weapons, parts, airframe swaps. Reputation unlocks five airframes
+- [x] Hangar between sorties: repairs, wingmen, special weapons, parts, airframe swaps. Five airframes, bought with the starting credits
 - [x] Manual flight: W/S pitch, no auto-levelling; a throttle that holds (Shift up, B down and airbrake) with an afterburner zone; right click changes target; enemy missiles a well-timed break can beat
 - [x] Mouse roll (captured pointer, sensitivity setting), Q/E keyboard roll, A/D rudder; hard turns bleed speed; enemy missiles turn at half rate within 1 km of a player pulling hard
 - [x] **Mouse-aim flight** replaces mouse roll: the mouse moves an aim circle, the camera looks along it, and a flight assist rolls the jet towards it and pulls (or pushes, just below the nose). W/S are now the throttle (S held at idle airbrakes; Shift and B still work), A/D the rudder (it swings the aim too, for a flat turn), Q/E and the arrows fly by hand and drag the aim with the nose. The assist settles a 30° turn in about 1.2 s and a reversal in under 3 s with no overshoot past 1.3° (checked in `t-contrail`).
@@ -90,6 +90,15 @@ One look across the game, set in the late-90s console era: a cool near-future pa
 - [x] **HUD.** All HUD lettering uses Contrail's own 5×7 pixel font (capitals, digits and the symbols the HUD uses), drawn in whole pixels with a dark outline. The palette moves from green to cyan, with periwinkle for friendlies, amber for warnings and red for threats.
 - [x] **Menus and base screen.** Square navy panels with cyan corner brackets and faint scanlines, condensed capitals for titles and buttons (Bahnschrift on Windows, a system sans elsewhere), cyan for choices and amber for prices. The styles apply only inside Contrail.
 - Left out on purpose: the wobbling vertices and warped textures of real PlayStation hardware. At jet speeds they make the view swim, and doing them means patching three.js's shared shaders, which would reach the other 3D games. Not yet checked on a real GPU.
+
+### Playtest feedback, round 5
+
+- [x] **Screen filter.** Drawn at 360 lines by default (was about 280), with a slider under the Retro filter option from 160 to 720 lines, saved with the other options. A CRT pass adds a soft glow around bright things, scanlines once each line is a couple of screen pixels tall, and a sharp-bilinear upscale. The 15-bit dither is blended with its horizontal neighbours, so it reads as soft grain, not a checkerboard.
+- [x] **Textured models.** Every lit model (jets, bomber, ground units, ships, bosses, buildings) gets a box-mapped panel texture: panel lines, rivets, hatches and vents in object space, so no model needed UVs. Trees get a leaf texture.
+- [x] **Mecha-style jets.** Each airframe carries missiles on pylons, sensor balls, armour plates, vents, glowing accent strips, nav lights and pixel-font decals (tail numbers, hazard stripes, CAUTION and NO STEP stencils, a unit emblem); the bomber gets the same treatment. Each jet is baked into one mesh per material (868-1,220 triangles, 464 for the Nightjar), so the detail adds no draw calls.
+- [x] **Upgrades.** Every part is bought once, does much more (for example +50% missile damage, missiles reload twice as fast, +50 hull) and costs 3,200 cr (4,200 for rare ones), plus 50% each act: about two sorties' pay, so rarely two at once.
+- [x] **Run length and money.** Each act is seven contracts and a boss (was three), so a full run is 24 sorties. Reputation is gone. A run starts with 6,500 cr: buy any airframe outright (Anvil 3,500, Gale and Shrike 5,000, Nightjar 6,500), or fly the free Wren and buy two upgrades. A mid-run airframe change costs the new price less half the current one's. The free upgrade pick now comes only after each boss (it came after every won contract, which would hand out every part with single-level upgrades).
+- [ ] **Balance pass.** Prices, pay and the doubled act length were set on paper and checked with the autopilot only. Nobody has played a 24-sortie run yet.
 
 ## Swarmbreak
 
