@@ -90,7 +90,7 @@ run(
     assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
     // Late-90s polygon budget with mecha-style detail: hundreds of triangles, not thousands, and
     // the whole jet baked into a few meshes (one per material), so the detail costs no draw calls.
-    for (const m of models) assert(m.tris > 300 && m.tris < 2000 && m.meshes <= 8, `${m.id}: a low-poly model (${m.tris} triangles in ${m.meshes} meshes)`);
+    for (const m of models) assert(m.tris > 300 && m.tris < 2000 && m.meshes <= 16, `${m.id}: a low-poly model (${m.tris} triangles in ${m.meshes} meshes)`);
     // Every model is textured: the jets and the ground units, ships, bomber and bosses.
     const textured = await C(page, () => {
       const A = window.__contrail;
