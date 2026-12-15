@@ -95,9 +95,9 @@ WorkGames.registerGame('contrail', {
     ];
     const MOD = Object.fromEntries(MODS.map((m) => [m.id, m]));
     const THEATRES = [
-      { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
-      { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], flare: 0.35, sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
+      { name: 'The Saltglass Isles', sky: [0x1d56b0, 0xaed3f0], fog: 0xaed3f0, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
+      { name: 'The Cinder Coast', sky: [0x2a2d6e, 0xf09c55], fog: 0xe39a68, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
+      { name: 'The Stormwall', sky: [0x1b2433, 0x71839a], fog: 0x71839a, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], flare: 0.35, sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
       sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
@@ -280,7 +280,7 @@ WorkGames.registerGame('contrail', {
             void main(){ float y = max(vDir.y, 0.0); vec3 c = mix(horizon, top, pow(y, 0.55));
               if (vDir.y < 0.0) c = horizon;
               float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-              c += sunColor * (pow(s, 600.0) * 1.2 + pow(s, 12.0) * 0.25);
+              c += sunColor * (step(0.99935, s) * 1.3 + step(0.9965, s) * 0.12 + pow(s, 12.0) * 0.25);
               gl_FragColor = vec4(c, 1.0); }`,
         }),
       ),
@@ -354,22 +354,21 @@ WorkGames.registerGame('contrail', {
       tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return tex;
     }
+    // Waves: short light and dark dashes on a small tile, blown up in square texels.
     const waveTex = canvasTexture((g, s) => {
       g.fillStyle = '#808080';
       g.fillRect(0, 0, s, s);
       const r = rng(7);
-      for (let i = 0; i < 380; i++) {
-        const x = r() * s;
-        const y = r() * s;
-        const w = 6 + r() * 22;
-        g.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '20,40,60'},${0.08 + r() * 0.14})`;
-        g.lineWidth = 1 + r() * 1.5;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.quadraticCurveTo(x + w / 2, y - 2, x + w, y);
-        g.stroke();
+      for (let i = 0; i < 70; i++) {
+        const x = Math.floor(r() * s);
+        const y = Math.floor(r() * s);
+        const w = 3 + Math.floor(r() * 8);
+        g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(20,40,60,0.2)';
+        g.fillRect(x, y, w, 1);
+        if (x + w > s) g.fillRect(x - s, y, w, 1); // wrap, so the tile has no seam
       }
-    });
+    }, 64);
+    waveTex.magFilter = THREE.NearestFilter;
     // One wave tile is 250 m, so moving the sea in 2000 m steps under the camera never
     // shifts the pattern (a tile that didn't divide the step made the waves jump).
     const SEA_SIZE = 60000;
@@ -415,20 +414,29 @@ WorkGames.registerGame('contrail', {
     scene.add(sea);
 
     // ---------------------------------------------------------------- clouds
+    // Clouds: a cluster of hard-edged puffs in three flat tones, shaded underneath.
     const cloudTex = canvasTexture((g, s) => {
       const r = rng(3);
-      for (let i = 0; i < 26; i++) {
-        const x = s * (0.25 + r() * 0.5);
-        const y = s * (0.35 + r() * 0.3);
-        const rad = s * (0.12 + r() * 0.16);
-        const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-        grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-        grad.addColorStop(1, 'rgba(255,255,255,0)');
-        g.fillStyle = grad;
-        g.fillRect(0, 0, s, s);
+      const puffs = [];
+      for (let i = 0; i < 16; i++) {
+        const x = s * (0.24 + r() * 0.52);
+        const y = s * (0.42 + r() * 0.2);
+        puffs.push([x, y, s * (0.08 + r() * 0.12) * (1 - Math.abs(x / s - 0.5))]);
       }
-    });
+      const layer = (fill, dy, grow) => {
+        g.fillStyle = fill;
+        for (const [x, y, rad] of puffs) {
+          g.beginPath();
+          g.arc(x, y + dy * s, rad * grow, 0, Math.PI * 2);
+          g.fill();
+        }
+      };
+      layer('rgba(176,188,206,0.95)', 0.03, 1);
+      layer('rgba(226,232,240,1)', 0, 0.92);
+      layer('rgba(255,255,255,1)', -0.035, 0.7);
+    }, 128);
     cloudTex.wrapS = cloudTex.wrapT = THREE.ClampToEdgeWrapping;
+    cloudTex.magFilter = THREE.NearestFilter;
     const cloudGroup = new THREE.Group();
     scene.add(cloudGroup);
     function buildClouds(seed, count, tint) {
@@ -887,7 +895,35 @@ WorkGames.registerGame('contrail', {
       terrain = new THREE.Mesh(geo, terrainMat);
       scene.add(terrain);
     }
-    const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    // Ground detail: a small tile of posterised noise (four tones) repeated every 120 m and
+    // blown up in square texels, so low passes show texture rather than smooth shading.
+    const groundTex = canvasTexture((g, s) => {
+      const r = rng(11);
+      const grid = Array.from({ length: 8 * 8 }, () => r());
+      const at = (x, y) => grid[(((y % 8) + 8) % 8) * 8 + (((x % 8) + 8) % 8)];
+      const img = g.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const fx = (x / s) * 8;
+          const fy = (y / s) * 8;
+          const i = Math.floor(fx);
+          const j = Math.floor(fy);
+          const tx = fx - i;
+          const ty = fy - j;
+          const smooth = (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - ty) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * ty;
+          const v = smooth * 0.7 + r() * 0.3;
+          const tone = [0.76, 0.86, 0.94, 1][Math.min(3, Math.floor(v * 4))];
+          const o = (y * s + x) * 4;
+          img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(tone * 255);
+          img.data[o + 3] = 255;
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }, 64);
+    groundTex.magFilter = THREE.NearestFilter;
+    groundTex.repeat.set((T_HALF * 2) / 120, (T_HALF * 2) / 120);
+    // The tile averages about 0.9, so the colour is lifted to keep the palette's brightness.
+    const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, color: new THREE.Color(1.11, 1.11, 1.11) }));
     /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
     function heightAt(x, z) {
       if (!heights) return SEA_FLOOR;
@@ -987,7 +1023,7 @@ WorkGames.registerGame('contrail', {
     // Engine glow: three flat rings (white core, yellow, orange), blown up in square texels.
     const glowTex = canvasTexture((g, s) => {
       for (const [r, fill] of [
-        [0.9, 'rgba(255,120,40,0.2)'],
+        [0.9, 'rgba(255,120,40,0.12)'],
         [0.6, 'rgba(255,190,90,0.7)'],
         [0.32, 'rgba(255,248,225,1)'],
       ]) {
@@ -4434,7 +4470,7 @@ WorkGames.registerGame('contrail', {
         u.mesh.quaternion.copy(u.quat);
         const flame = u.mesh.userData.flame;
         if (flame) {
-          const big = u === player ? (u.boosting ? 5.5 : 3.2) : 3;
+          const big = u === player ? (u.boosting ? 4.5 : 2.8) : 2.8;
           flame.scale.set(big * (0.9 + Math.random() * 0.2), big * (0.9 + Math.random() * 0.2), 1);
           flame.visible = !u.dying;
         }
