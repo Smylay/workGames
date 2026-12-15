@@ -97,7 +97,7 @@ WorkGames.registerGame('contrail', {
     const THEATRES = [
       { name: 'The Saltglass Isles', sky: [0x2f6fb8, 0xbfd8ee], fog: 0xbfd8ee, fogNear: 2500, fogFar: 11000, sun: 0xfff1d6, sunDir: [0.4, 0.8, 0.3], sea: 0x1f5f8b, shallow: 0x46b4b4, land: ['#d9c98f', '#6f9a4e', '#4f7a3a', '#8a8576', '#e8ecef'], tree: 0x2f5a2c, hemi: 0.9 },
       { name: 'The Cinder Coast', sky: [0x3a3f75, 0xf2a65a], fog: 0xe8a06a, fogNear: 2200, fogFar: 10000, sun: 0xffc38a, sunDir: [-0.6, 0.35, 0.5], sea: 0x2b4a63, shallow: 0x5a9a90, land: ['#cfa978', '#8c7a4a', '#6d5b3a', '#6f625a', '#d9cfc6'], tree: 0x55592c, hemi: 0.75 },
-      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
+      { name: 'The Stormwall', sky: [0x232a36, 0x7d8896], fog: 0x7d8896, fogNear: 1600, fogFar: 8000, sun: 0xd6e2f0, sunDir: [0.2, 0.7, -0.5], flare: 0.35, sea: 0x22384a, shallow: 0x46767a, land: ['#a8a48e', '#5d7050', '#46573e', '#6d6c68', '#dfe4e8'], tree: 0x26402e, hemi: 0.65 },
     ];
     const CONTRACTS = {
       sweep: { name: 'Air superiority', base: 900, text: 'Clear the sky over the area. Every enemy fighter must go down.' },
@@ -252,13 +252,15 @@ WorkGames.registerGame('contrail', {
     /** Height in pixels of what the 3D scene is drawn into (particle sizes depend on it). */
     const viewLines = () => (retroOn() ? retroUniforms.texSize.value.y : bufSize.y);
     function drawScene() {
-      if (!retroOn()) {
-        renderer.setRenderTarget(null);
-        renderer.render(scene, camera);
-        return;
-      }
-      renderer.setRenderTarget(retroTarget);
+      const into = retroOn() ? retroTarget : null;
+      renderer.setRenderTarget(into);
       renderer.render(scene, camera);
+      if (flare.on) {
+        renderer.autoClear = false;
+        renderer.render(flareScene, flareCam);
+        renderer.autoClear = true;
+      }
+      if (!into) return;
       renderer.setRenderTarget(null);
       renderer.render(retroScene, retroCam);
     }
@@ -285,6 +287,62 @@ WorkGames.registerGame('contrail', {
     );
     sky.renderOrder = -1;
     scene.add(sky);
+
+    // ---------------------------------------------------------------- lens flare
+    // A string of flat hexagons and rings from the sun through the middle of the view, drawn over
+    // the 3D scene and under the screen filter. It fades out near the screen edge and while
+    // terrain hides the sun; storms and overcast theatres turn it down or off.
+    const flareScene = new THREE.Scene();
+    const flareCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+    const hexGeo = keep(new THREE.CircleGeometry(1, 6));
+    const flareRingGeo = keep(new THREE.RingGeometry(0.86, 1, 24));
+    // [place along sun → centre, size as a share of half the view height, colour, opacity, shape]
+    const flareParts = [
+      [0, 0.15, 0xfff4d8, 0.2, 'ring'],
+      [0, 0.05, 0xffffff, 0.35, 'hex'],
+      [0.3, 0.03, 0xffd27a, 0.2, 'hex'],
+      [0.55, 0.05, 0x7cf0d8, 0.12, 'hex'],
+      [0.8, 0.02, 0xffffff, 0.2, 'hex'],
+      [1.2, 0.08, 0x6aa8ff, 0.1, 'hex'],
+      [1.5, 0.15, 0xffb36a, 0.09, 'ring'],
+      [1.85, 0.045, 0xd58cff, 0.12, 'hex'],
+    ].map(([t, size, color, opacity, shape]) => {
+      const m = new THREE.Mesh(shape === 'hex' ? hexGeo : flareRingGeo, keep(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false })));
+      m.scale.setScalar(size);
+      flareScene.add(m);
+      return { m, t, opacity };
+    });
+    const flare = { gain: 1, seen: 0, on: false };
+    const flareSun = V();
+    const flareFwd = V();
+    function sunHidden(dir) {
+      const p = camera.position;
+      for (let d = 40; d < 7000; d *= 1.35) if (heightAt(p.x + dir.x * d, p.z + dir.z * d) > p.y + dir.y * d) return true;
+      return false;
+    }
+    function updateFlare(dt) {
+      const dir = skyUniforms.sunDir.value;
+      camera.getWorldDirection(flareFwd);
+      flareSun.copy(camera.position).addScaledVector(dir, 1000).project(camera);
+      let want = 0;
+      if (flare.gain > 0 && flareFwd.dot(dir) > 0 && flareSun.z < 1) {
+        want = flare.gain * clamp((1.15 - Math.max(Math.abs(flareSun.x), Math.abs(flareSun.y))) / 0.3, 0, 1);
+        if (want > 0 && sunHidden(dir)) want = 0;
+      }
+      flare.seen += (want - flare.seen) * Math.min(1, dt * 8);
+      flare.on = flare.seen > 0.01;
+      if (!flare.on) return;
+      const a = camera.aspect;
+      if (flareCam.right !== a) {
+        flareCam.left = -a;
+        flareCam.right = a;
+        flareCam.updateProjectionMatrix();
+      }
+      for (const f of flareParts) {
+        f.m.position.set(flareSun.x * a * (1 - f.t), flareSun.y * (1 - f.t), 0);
+        f.m.material.opacity = f.opacity * flare.seen;
+      }
+    }
 
     // ---------------------------------------------------------------- sea
     function canvasTexture(draw, size = 256) {
@@ -892,6 +950,7 @@ WorkGames.registerGame('contrail', {
       sun.position.set(...th.sunDir).multiplyScalar(1000);
       hemi.intensity = th.hemi * 0.62;
       sun.intensity = 0.75;
+      flare.gain = storm ? 0 : th.flare ?? 1;
       seaMat.color.set(biome.sea || th.sea);
       seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
@@ -925,15 +984,21 @@ WorkGames.registerGame('contrail', {
       g.rotateX(Math.PI / 2); // top towards +z
       return g;
     }
+    // Engine glow: three flat rings (white core, yellow, orange), blown up in square texels.
     const glowTex = canvasTexture((g, s) => {
-      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-      grad.addColorStop(0, 'rgba(255,255,255,1)');
-      grad.addColorStop(0.25, 'rgba(255,220,160,0.8)');
-      grad.addColorStop(1, 'rgba(255,140,40,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, s, s);
-    }, 64);
+      for (const [r, fill] of [
+        [0.9, 'rgba(255,120,40,0.2)'],
+        [0.6, 'rgba(255,190,90,0.7)'],
+        [0.32, 'rgba(255,248,225,1)'],
+      ]) {
+        g.fillStyle = fill;
+        g.beginPath();
+        g.arc(s / 2, s / 2, (r * s) / 2, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, 32);
     glowTex.wrapS = glowTex.wrapT = THREE.ClampToEdgeWrapping;
+    glowTex.magFilter = THREE.NearestFilter;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
     const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
@@ -1603,9 +1668,20 @@ WorkGames.registerGame('contrail', {
             varying vec4 vColor; varying float vFog;
             void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
               gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+          // Hard-edged discs in flat bands, not soft gradients: fire has a white-hot core and two
+          // dimmer rings; smoke is a cel-shaded puff, lit on its upper left with a darker rim.
           fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog;
-            void main(){ vec2 c = gl_PointCoord - 0.5; float d = dot(c, c) * 4.0; if (d > 1.0) discard; float a = 1.0 - d; a *= a;
-              ${additive ? 'gl_FragColor = vec4(vColor.rgb, vColor.a * a * (1.0 - vFog));' : 'gl_FragColor = vec4(mix(vColor.rgb, fogColor, vFog), vColor.a * a);'} }`,
+            void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0; if (d > 1.0) discard;
+              ${
+                additive
+                  ? `float a = d < 0.4 ? 0.85 : (d < 0.7 ? 0.45 : 0.14);
+              vec3 col = d < 0.4 ? mix(vColor.rgb, vec3(1.0), 0.6) : vColor.rgb;
+              gl_FragColor = vec4(col, vColor.a * a * (1.0 - vFog));`
+                  : `float rim = step(0.78, d);
+              float lit = 1.0 - step(0.55, length(c + vec2(0.14, 0.16)) * 2.0);
+              vec3 col = vColor.rgb * (1.0 + 0.2 * lit - 0.2 * rim);
+              gl_FragColor = vec4(mix(col, fogColor, vFog), vColor.a * (0.5 - 0.2 * rim));`
+              } }`,
         }),
       );
       const points = new THREE.Points(geo, mat);
@@ -1689,6 +1765,7 @@ WorkGames.registerGame('contrail', {
       const vy = vel ? vel.y * 0.3 : 0;
       const vz = vel ? vel.z * 0.3 : 0;
       fire.add(p.x, p.y, p.z, vx, vy, vz, 0.35, 30 * scale, 90 * scale, 1, 0.95, 0.8, 1);
+      if (scale >= 0.8) shock.add(p, 40 * scale, 0.35 + 0.15 * Math.min(2, scale));
       for (let i = 0; i < 18 * Math.min(2, scale); i++) {
         const a = Math.random() * Math.PI * 2;
         const b = Math.random() * 2 - 1;
@@ -1698,6 +1775,48 @@ WorkGames.registerGame('contrail', {
         smoke.add(p.x, p.y, p.z, vx + Math.cos(a) * c * s * 0.5, vy + b * s * 0.5 + 10, vz + Math.sin(a) * c * s * 0.5, 2.5 + Math.random() * 2, 18 * scale, 70 * scale, 0.18, 0.17, 0.16, 0.75, 1.2);
       }
     }
+
+    // Shock rings: a flat, low-poly ring that faces the camera, bursts outwards and fades.
+    const shock = (() => {
+      const geo = keep(new THREE.RingGeometry(0.8, 1, 20));
+      const list = [];
+      for (let i = 0; i < 12; i++) {
+        const m = new THREE.Mesh(geo, keep(new THREE.MeshBasicMaterial({ color: 0xfff0d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+        m.visible = false;
+        m.renderOrder = 3;
+        m.frustumCulled = false;
+        scene.add(m);
+        list.push({ m, t: 0, life: 1, r: 1 });
+      }
+      return {
+        add(p, radius, life = 0.5) {
+          const ring = list.find((q) => !q.m.visible) || list.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
+          ring.m.position.copy(p);
+          ring.t = 0;
+          ring.life = life;
+          ring.r = radius;
+          ring.m.visible = true;
+        },
+        update(dt) {
+          for (const q of list) if (q.m.visible && (q.t += dt) >= q.life) q.m.visible = false;
+        },
+        draw() {
+          for (const q of list) {
+            if (!q.m.visible) continue;
+            const k = q.t / q.life;
+            q.m.scale.setScalar(q.r * (0.12 + 0.88 * (1 - (1 - k) * (1 - k))));
+            q.m.material.opacity = 0.5 * (1 - k);
+            q.m.quaternion.copy(camera.quaternion);
+          }
+        },
+        clear() {
+          for (const q of list) q.m.visible = false;
+        },
+        get count() {
+          return list.filter((q) => q.m.visible).length;
+        },
+      };
+    })();
     function flak(p) {
       fire.add(p.x, p.y, p.z, 0, 0, 0, 0.18, 10, 28, 1, 0.8, 0.5, 1);
       for (let i = 0; i < 4; i++) smoke.add(p.x + (Math.random() - 0.5) * 12, p.y + (Math.random() - 0.5) * 12, p.z + (Math.random() - 0.5) * 12, 0, 2, 0, 2.2, 14, 34, 0.12, 0.12, 0.12, 0.85, 0.5);
@@ -1975,6 +2094,7 @@ WorkGames.registerGame('contrail', {
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
+      shock.clear();
       entityGroup.clear();
     }
 
@@ -4249,6 +4369,7 @@ WorkGames.registerGame('contrail', {
       vapour(dt);
       fire.update(dt);
       smoke.update(dt);
+      shock.update(dt);
       if (units.some((u) => u.gone)) units = units.filter((u) => !u.gone);
       // Warnings, messages and the end of the sortie.
       sortie.warn = player.alive && missiles.some((m) => !m.dead && m.target === player && m.pos.distanceTo(player.pos) < 3200) ? 1 : 0;
@@ -4313,7 +4434,7 @@ WorkGames.registerGame('contrail', {
         u.mesh.quaternion.copy(u.quat);
         const flame = u.mesh.userData.flame;
         if (flame) {
-          const big = u === player ? (u.boosting ? 6.5 : 3.2) : 3;
+          const big = u === player ? (u.boosting ? 5.5 : 3.2) : 3;
           flame.scale.set(big * (0.9 + Math.random() * 0.2), big * (0.9 + Math.random() * 0.2), 1);
           flame.visible = !u.dying;
         }
@@ -4438,6 +4559,7 @@ WorkGames.registerGame('contrail', {
       show.mesh.userData.flame.scale.set(3, 3, 1);
       fire.update(dt);
       smoke.update(dt);
+      shock.update(dt);
     }
 
     function render(dt) {
@@ -4453,6 +4575,8 @@ WorkGames.registerGame('contrail', {
         pool.uniforms.fogFar.value = scene.fog.far;
         pool.upload();
       }
+      shock.draw();
+      updateFlare(dt);
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
       sea.position.z = Math.round(camera.position.z / SEA_STEP) * SEA_STEP;
@@ -5214,6 +5338,8 @@ WorkGames.registerGame('contrail', {
         setCamera(mode) {
           camMode = mode;
         },
+        /** Effects, for screenshots and tests. */
+        fx: { explosion, flak, shock, flare, aim, sunDir: skyUniforms.sunDir.value },
       };
     }
 
