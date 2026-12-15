@@ -5489,6 +5489,12 @@ WorkGames.registerGame('contrail', {
         },
         /** Effects, for screenshots and tests. */
         fx: { explosion, flak, shock, flare, aim, sunDir: skyUniforms.sunDir.value },
+        /** The screen filter: whether it is on and how many lines the 3D view is drawn at. */
+        get view() {
+          return { filter: retroOn(), lines: viewLines(), screen: bufSize.y };
+        },
+        hudText,
+        textWidth,
       };
     }
 
