@@ -21,17 +21,22 @@ run(
     assert((await page.locator('.kit-title').textContent()) === 'Contrail', 'title screen');
 
     // The retro screen filter: on by default, the 3D view drawn at about 280 lines in whole
-    // screen pixels; off, at the full resolution of the screen.
+    // screen pixels; off, at the full resolution of the screen. Title options apply when a
+    // button is pressed, so each choice is followed by How to fly and Back.
     const filtered = await C(page, () => window.__contrail.view);
     assert(filtered.filter && filtered.lines >= 200 && filtered.lines <= 400 && filtered.lines < filtered.screen, `filter on by default (${filtered.lines} of ${filtered.screen} lines)`);
-    await page.locator('.kit-option', { hasText: 'Retro filter' }).getByRole('radio', { name: 'Off' }).click();
-    await sleep(200);
-    const unfiltered = await C(page, () => window.__contrail.view);
+    const pickFilter = async (label) => {
+      await page.locator('.kit-option', { hasText: 'Retro filter' }).getByRole('radio', { name: label }).click();
+      await page.getByRole('button', { name: 'How to fly' }).click();
+      await sleep(200);
+      const view = await C(page, () => window.__contrail.view);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      return view;
+    };
+    const unfiltered = await pickFilter('Off');
     assert(!unfiltered.filter && unfiltered.lines === unfiltered.screen, `filter off draws at full resolution (${unfiltered.lines} of ${unfiltered.screen})`);
     assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).filter)) === 'off', 'filter choice saved');
-    await page.locator('.kit-option', { hasText: 'Retro filter' }).getByRole('radio', { name: 'On' }).click();
-    await sleep(200);
-    assert((await C(page, () => window.__contrail.view)).filter, 'filter back on');
+    assert((await pickFilter('On')).filter, 'filter back on');
     // HUD lettering is the game's own pixel font: every character the HUD can show has a glyph.
     const font = await C(page, () => {
       const A = window.__contrail;
