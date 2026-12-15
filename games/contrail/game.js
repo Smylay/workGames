@@ -1061,13 +1061,105 @@ WorkGames.registerGame('contrail', {
       if (!geoCache.has(key)) geoCache.set(key, keep(make()));
       return geoCache.get(key);
     };
+    // Surface textures. Models have no UVs to speak of, so the texture is box-mapped: projected
+    // along whichever of the model's own axes the face points along most, in metres, and blown
+    // up in square texels. Hulls get panels (panel lines, rivets, hatches and vents); trees get
+    // mottled leaves.
+    const panelTex = canvasTexture((g, s) => {
+      const r = rng(21);
+      const img = g.createImageData(s, s);
+      const px = (x, y, v) => {
+        const o = (((y + s) % s) * s + ((x + s) % s)) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+        img.data[o + 3] = 255;
+      };
+      const rect = (x, y, w, h, v) => {
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, v);
+      };
+      const panels = [];
+      const split = (x, y, w, h, depth) => {
+        const wide = w >= h;
+        const size = wide ? w : h;
+        if (size < 22 || depth > 3 || (depth > 1 && r() < 0.3)) return panels.push([x, y, w, h]);
+        const cut = 9 + Math.floor(r() * (size - 18));
+        if (wide) {
+          split(x, y, cut, h, depth + 1);
+          split(x + cut, y, w - cut, h, depth + 1);
+        } else {
+          split(x, y, w, cut, depth + 1);
+          split(x, y + cut, w, h - cut, depth + 1);
+        }
+      };
+      split(0, 0, s, s, 0);
+      for (const [x, y, w, h] of panels) {
+        rect(x, y, w, h, 238 + Math.floor(r() * 18));
+        for (let i = 0; i < w; i++) px(x + i, y, 150); // panel lines on the top and left edges;
+        for (let j = 0; j < h; j++) px(x, y + j, 150); // the next panel draws the others
+        if (r() < 0.5) for (let i = 3; i < w - 2; i += 4) px(x + i, y + 2, 200); // rivets
+        if (w >= 14 && h >= 12 && r() < 0.35) {
+          // An access hatch: an inset outline with fasteners at the corners.
+          const hx = x + 3;
+          const hy = y + 3;
+          const hw = Math.min(w - 6, 6 + Math.floor(r() * 8));
+          const hh = Math.min(h - 6, 5 + Math.floor(r() * 6));
+          for (let i = 0; i < hw; i++) px(hx + i, hy, 175), px(hx + i, hy + hh - 1, 175);
+          for (let j = 0; j < hh; j++) px(hx, hy + j, 175), px(hx + hw - 1, hy + j, 175);
+          for (const [cx, cy] of [[1, 1], [hw - 2, 1], [1, hh - 2], [hw - 2, hh - 2]]) px(hx + cx, hy + cy, 130);
+        } else if (w >= 12 && h >= 10 && r() < 0.25) {
+          // A vent grille.
+          for (let j = 3; j < Math.min(h - 2, 11); j += 2) for (let i = 3; i < w - 3; i++) px(x + i, y + j, 120);
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }, 64);
+    panelTex.magFilter = THREE.NearestFilter;
+    const leafTex = canvasTexture((g, s) => {
+      const r = rng(23);
+      const img = g.createImageData(s, s);
+      for (let k = 0; k < s * s; k++) {
+        const v = [190, 220, 245][Math.min(2, Math.floor(r() * r() * 3.6))];
+        img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
+        img.data[k * 4 + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    }, 16);
+    leafTex.magFilter = THREE.NearestFilter;
+    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 }, leaf: { tex: { value: leafTex }, metres: 1.5 } };
+    function boxMapped(mat, kind) {
+      const surf = SURFACES[kind];
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.surfTex = surf.tex;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vSurfPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfPos = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D surfTex;\nvarying vec3 vSurfPos;').replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          vec3 surfN = abs(normalize(cross(dFdx(vSurfPos), dFdy(vSurfPos))));
+          vec2 surfUv = surfN.x > surfN.y && surfN.x > surfN.z ? vSurfPos.zy : (surfN.y > surfN.z ? vSurfPos.xz : vSurfPos.xy);
+          diffuseColor.rgb *= texture2D(surfTex, surfUv / ${surf.metres.toFixed(2)}).rgb;`,
+        );
+      };
+      mat.customProgramCacheKey = () => `surf-${kind}`;
+      return mat;
+    }
     const matCache = new Map();
-    const P = (color, extra = {}) => {
-      const k = `${color}:${JSON.stringify(extra)}`;
-      if (!matCache.has(k)) matCache.set(k, keep(new THREE.MeshPhongMaterial({ color, shininess: 40, specular: 0x333333, flatShading: true, ...extra })));
+    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default), 'leaf' or 'none'. */
+    const P = (color, { tex = 'panel', ...extra } = {}) => {
+      const k = `${color}:${tex}:${JSON.stringify(extra)}`;
+      if (!matCache.has(k)) {
+        const mat = keep(new THREE.MeshPhongMaterial({ color, shininess: 40, specular: 0x333333, flatShading: true, ...extra }));
+        matCache.set(k, tex === 'none' ? mat : boxMapped(mat, tex));
+      }
       return matCache.get(k);
     };
-    const glass = P(0x15202e, { shininess: 90, specular: 0x99aabb });
+    /** An unlit colour: lights and glowing trim strips. */
+    const B = (color) => {
+      const k = `basic:${color}`;
+      if (!matCache.has(k)) matCache.set(k, keep(new THREE.MeshBasicMaterial({ color })));
+      return matCache.get(k);
+    };
+    const glass = P(0x15202e, { tex: 'none', shininess: 90, specular: 0x99aabb });
     const dark = P(0x22262c);
 
     /** A flat plate from an outline of [x, z] points (nose = +z), `t` thick. */
@@ -1100,7 +1192,7 @@ WorkGames.registerGame('contrail', {
     glowTex.magFilter = THREE.NearestFilter;
     const flameMat = keep(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 
-    const goldGlass = P(0x6e5a2c, { shininess: 90, specular: 0xd8c08a });
+    const goldGlass = P(0x6e5a2c, { tex: 'none', shininess: 90, specular: 0xd8c08a });
     const box = (w, hgt, len) => new THREE.BoxGeometry(w, hgt, len);
     /**
      * A body lofted through cross-sections, listed nose first: each is [z, half width, half
@@ -1168,13 +1260,207 @@ WorkGames.registerGame('contrail', {
     function canards(span, root, z, sweep) {
       return plate([[-span, z - sweep - root * 0.3], [-span, z - sweep], [-0.5, z + root * 0.5], [0.5, z + root * 0.5], [span, z - sweep], [span, z - sweep - root * 0.3], [0.5, z - root * 0.5], [-0.5, z - root * 0.5]], 0.16);
     }
+    // ---------------------------------------------------------------- decals and detail
+    // Markings come from one small atlas drawn on first use, in the HUD's pixel font: tail
+    // numbers and the emblem in white (their material tints them), caution stripes and
+    // stencils in their own colours. Cells are [x, y, w, h] in atlas pixels.
+    const DECAL_CELLS = {
+      n0: [0, 0, 24, 16], n1: [24, 0, 24, 16], n2: [48, 0, 24, 16], n3: [72, 0, 24, 16], n4: [96, 0, 24, 16],
+      stripes: [0, 16, 64, 8],
+      caution: [64, 16, 64, 8],
+      emblem: [0, 24, 16, 16],
+      rescue: [16, 24, 48, 8],
+      nostep: [64, 24, 48, 8],
+    };
+    const TAIL_NUMBERS = { wren: ['n0', '07'], anvil: ['n1', '21'], gale: ['n2', '13'], shrike: ['n3', '42'], nightjar: ['n4', '00'] };
+    let decalTex = null;
+    function decalAtlas() {
+      if (decalTex) return decalTex;
+      decalTex = canvasTexture((g) => {
+        const text = (str, x, y, k, color) => {
+          g.fillStyle = color;
+          [...str].forEach((ch, i) => (GLYPHS[ch] || []).forEach((row, j) => {
+            for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(x + (i * 6 + b) * k, y + j * k, k, k);
+          }));
+        };
+        for (const [cell, num] of Object.values(TAIL_NUMBERS)) text(num, DECAL_CELLS[cell][0] + 1, 1, 2, '#ffffff');
+        // Hazard stripes, yellow and black on the diagonal.
+        for (let x = 0; x < 64; x++) for (let y = 16; y < 24; y++) {
+          g.fillStyle = Math.floor((x + y) / 4) % 2 ? '#15171b' : '#f2c230';
+          g.fillRect(x, y, 1, 1);
+        }
+        g.fillStyle = '#f2c230';
+        g.fillRect(64, 16, 64, 8);
+        text('CAUTION', 66, 16.5, 1, '#15171b');
+        // The outfit's emblem: a ring round a swept chevron, like a jet trailing a contrail.
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(8, 32, 7.5, 0, Math.PI * 2);
+        g.arc(8, 32, 5.5, 0, Math.PI * 2, true);
+        g.fill();
+        g.beginPath();
+        g.moveTo(8, 27);
+        g.lineTo(12, 36);
+        g.lineTo(8, 34);
+        g.lineTo(4, 36);
+        g.closePath();
+        g.fill();
+        text('▶ RESCUE', 17, 24.5, 1, '#f2c230');
+        text('NO STEP', 65, 24.5, 1, '#e8ecef');
+      }, 128);
+      decalTex.magFilter = THREE.NearestFilter;
+      decalTex.minFilter = THREE.NearestFilter;
+      decalTex.generateMipmaps = false;
+      decalTex.wrapS = decalTex.wrapT = THREE.ClampToEdgeWrapping;
+      return decalTex;
+    }
+    /** A decal material: the atlas cut out at its alpha, drawn just in front of the surface. */
+    function decalMat(tint) {
+      const k = `decal:${tint}`;
+      if (!matCache.has(k)) {
+        matCache.set(k, keep(new THREE.MeshPhongMaterial({ color: tint, map: decalAtlas(), alphaTest: 0.5, flatShading: true, shininess: 30, specular: 0x222222, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
+      }
+      return matCache.get(k);
+    }
+    /** A quad showing one atlas cell, facing +z, `w` by `h` metres; `flip` mirrors it. */
+    function decalQuad(cell, w, h, flip = false) {
+      const [x, y, cw, ch] = DECAL_CELLS[cell];
+      const q = new THREE.PlaneGeometry(w, h);
+      const uv = q.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const u = flip ? 1 - uv.getX(i) : uv.getX(i);
+        uv.setXY(i, (x + u * cw) / 128, 1 - (y + (1 - uv.getY(i)) * ch) / 128);
+      }
+      return q;
+    }
+    /** Luminance 0-1 of a hex colour, to pick dark or light markings over it. */
+    const lum = (hex) => (0.3 * ((hex >> 16) & 255) + 0.59 * ((hex >> 8) & 255) + 0.11 * (hex & 255)) / 255;
+    /**
+     * Hard-surface detail for an airframe, in the mecha style: missiles on pylons, sensors,
+     * antenna blades, armour plates in the trim colour, glowing trim lines, wingtip lights and
+     * markings. Positions are in the airframe's own metres (nose +z, x across, y up).
+     */
+    function detailKit(add, body, trim, color, accent, shape) {
+      const white = P(0xdfe3e8);
+      const metal = P(0x4a515b);
+      const ink = decalMat(lum(color) > 0.45 ? 0x1b1f26 : 0xe8ecef);
+      const plain = decalMat(0xffffff);
+      const crest = decalMat(accent);
+      const on = (parent, mesh) => {
+        if (parent) {
+          mesh.removeFromParent();
+          parent.add(mesh);
+        }
+        return mesh;
+      };
+      /** A side decal at x (both sides when `both`), facing out from the body. */
+      const sideDecal = (cell, mat, x, y, z, w, h, parent = null, both = true) => {
+        for (const sx of both ? [-1, 1] : [Math.sign(x) || 1]) {
+          const m = on(parent, add(G(`dq-${cell}-${w}-${h}-${sx}`, () => decalQuad(cell, w, h, false)), mat, sx * Math.abs(x), y, z));
+          m.rotation.y = (sx * Math.PI) / 2;
+        }
+      };
+      return {
+        missile(x, y, z, len = 2.9) {
+          add(G(`m-body-${len}`, () => cyl(0.14, 0.14, len, 6)), white, x, y, z);
+          add(G('m-nose', () => cyl(0, 0.14, 0.55, 6)), metal, x, y, z + len / 2 + 0.27);
+          add(G('m-fins', () => {
+            const f = plate([[-0.42, -0.5], [-0.42, -0.15], [0.42, -0.15], [0.42, -0.5]], 0.04);
+            const v = f.clone().rotateZ(Math.PI / 2);
+            const geo = new THREE.BufferGeometry();
+            const pa = f.attributes.position.array; // extruded plates are not indexed
+            const pb = v.attributes.position.array;
+            const all = new Float32Array(pa.length + pb.length);
+            all.set(pa);
+            all.set(pb, pa.length);
+            geo.setAttribute('position', new THREE.BufferAttribute(all, 3));
+            geo.computeVertexNormals();
+            return geo;
+          }), metal, x, y, z - len / 2 + 0.2);
+          add(G(`m-pylon-${len}`, () => box(0.1, 0.26, len * 0.55)), metal, x, y + 0.24, z + 0.1);
+        },
+        pitot(y, z, len) {
+          add(G(`pitot-${len}`, () => cyl(0.03, 0.05, len, 4)), metal, 0, y, z + len / 2);
+        },
+        sensor(y, z, r = 0.2) {
+          add(G(`sensor-${r}`, () => new THREE.SphereGeometry(r, 6, 4)), glass, 0, y, z);
+        },
+        blade(y, z, h = 0.5, x = 0) {
+          add(G(`blade-${h}`, () => finPlate([[0, -0.25], [0, 0.25], [h, 0.05], [h, -0.2]], 0.05)), metal, x, y, z);
+        },
+        hump(w, h, len, y, z) {
+          add(G(`hump-${w}-${h}-${len}`, () => loft([[len / 2, w * 0.3, h * 0.4, 0], [len * 0.3, w, h, 0], [-len / 2, w * 0.8, h * 0.7, 0]], { sides: 6, square: 0.6 })), body, 0, y, z);
+        },
+        armour(x, y, z, w, h, len, mat = trim) {
+          for (const sx of x ? [-1, 1] : [1]) add(G(`arm-${w}-${h}-${len}`, () => box(w, h, len)), mat, sx * x, y, z);
+        },
+        vents(y, z, n = 3) {
+          for (let i = 0; i < n; i++) add(G('vent', () => box(0.36, 0.06, 0.12)), dark, 0, y, z - i * 0.26);
+        },
+        strip(x, y, z, len) {
+          for (const sx of [-1, 1]) add(G(`strip-${len}`, () => box(0.05, 0.07, len)), B(accent), sx * x, y, z);
+        },
+        lights(x, y, z) {
+          add(G('light', () => box(0.12, 0.12, 0.3)), B(0xff3b3b), -x, y, z);
+          add(G('light', () => box(0.12, 0.12, 0.3)), B(0x39ff88), x, y, z);
+        },
+        number(x, y, z, w, h, parent = null) {
+          const [cell] = TAIL_NUMBERS[shape] || TAIL_NUMBERS.wren;
+          for (const sx of [-1, 1]) {
+            const m = on(parent, add(G(`dq-${cell}-${w}-${h}`, () => decalQuad(cell, w, h)), ink, sx * x, y, z));
+            m.rotation.y = (sx * Math.PI) / 2;
+          }
+        },
+        stripes: (x, y, z, w, h, parent) => sideDecal('stripes', plain, x, y, z, w, h, parent),
+        caution: (x, y, z, w, h) => sideDecal('caution', plain, x, y, z, w, h),
+        rescue: (x, y, z, w, h) => sideDecal('rescue', plain, x, y, z, w, h),
+        /** The emblem on top of each wing. */
+        emblem(x, y, z, size) {
+          for (const sx of [-1, 1]) {
+            const m = add(G(`dq-emblem-${size}`, () => decalQuad('emblem', size, size)), crest, sx * x, y, z);
+            m.rotation.x = -Math.PI / 2;
+          }
+        },
+        nostep(x, y, z, w, h) {
+          for (const sx of [-1, 1]) {
+            const m = add(G(`dq-nostep-${w}-${h}`, () => decalQuad('nostep', w, h)), plain, sx * x, y, z);
+            m.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+          }
+        },
+      };
+    }
+
+    /** Where a lofted body's flat side face is at z: x of the face, centre y, half its height. */
+    function sideAt(sections, z, { sides = 8, square = 0.3 } = {}) {
+      const e = 1 - square * 0.75;
+      let i = 0;
+      while (i < sections.length - 2 && sections[i + 1][0] > z) i += 1;
+      const [z0, w0, h0, y0 = 0] = sections[i];
+      const [z1, w1, h1, y1 = 0] = sections[i + 1];
+      const t = clamp((z0 - z) / (z0 - z1), 0, 1);
+      return {
+        x: lerp(w0, w1, t) * Math.cos(Math.PI / sides) ** e + 0.012,
+        y: lerp(y0, y1, t),
+        h: lerp(h0, h1, t) * Math.sin(Math.PI / sides) ** e,
+      };
+    }
     // Airframe shapes: original near-future designs, built low-poly and faceted like a late-90s
-    // console game's (100-350 triangles each). Nose along +z, x across, y up. Intakes are slim
-    // raked ducts blended into the body; the Gale and the Shrike fly with canards.
+    // console game's, then dressed in mecha-style hard-surface detail (see detailKit): missiles
+    // on pylons, sensors, antenna blades, armour plates, glowing trim lines, wingtip lights and
+    // markings. Nose along +z, x across, y up. Intakes are slim raked ducts blended into the
+    // body; the Gale and the Shrike fly with canards.
+    const BODY = {
+      wren: [[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]],
+      anvil: [[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]],
+      gale: [[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]],
+      shrike: [[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]],
+      nightjar: [[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]],
+      bomber: [[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]],
+    };
     const SHAPES = {
       // A light single-engine fighter: a slim blended body, a shallow chin scoop, cropped delta.
-      wren(add, body, trim) {
-        add(G('w-body', () => loft([[9.6, 0, 0, 0.05], [8.3, 0.3, 0.28, 0.05], [6.5, 0.6, 0.52, 0.1], [4.3, 0.8, 0.7, 0.14], [1.2, 0.9, 0.76, 0.1], [-2.6, 0.86, 0.72, 0.04], [-5.3, 0.68, 0.62, 0]])), body);
+      wren(add, body, trim, D) {
+        add(G('w-body', () => loft(BODY.wren)), body);
         add(G('w-canopy', () => bubble(0.46, 0.58, 1.7)), glass, 0, 0.68, 4.6);
         add(G('w-intake', () => intake(3.4, 4.2, 0.46, 0.3, -0.82, { rake: 0.3 })), [body, dark, body]);
         add(G('w-wing', () => plate([[-5.4, -3.9], [-5.4, -3.2], [-1.2, 0.8], [-0.55, 4.6], [0.55, 4.6], [1.2, 0.8], [5.4, -3.2], [5.4, -3.9]], 0.22)), body, 0, -0.12, -0.2);
@@ -1182,26 +1468,63 @@ WorkGames.registerGame('contrail', {
         add(G('w-fin', () => finPlate([[0, -6.8], [0, -3.0], [0.01, -3.0], [3.4, -6.1], [3.4, -7.0]])), trim, 0, 0.6, 0);
         add(G('w-tips', () => plate([[-5.5, -3.9], [-5.5, -2.3], [-5.3, -2.3], [-5.3, -3.9]], 0.24)), trim, 0, -0.12, -0.2);
         add(G('w-nozzle', () => loft([[-5.2, 0.62, 0.6], [-6.5, 0.52, 0.5]], { sides: 8 })), dark);
+        D.pitot(0.05, 9.5, 1.1);
+        D.sensor(0.62, 6.7, 0.18);
+        D.hump(0.42, 0.3, 4.4, 0.72, 0.7);
+        D.vents(1.0, 0.4);
+        D.blade(0.98, -1.4, 0.45);
+        D.armour(0.5, -0.82, 1.9, 0.08, 0.34, 2.4);
+        const mid = sideAt(BODY.wren, -0.8);
+        D.strip(mid.x, mid.y + 0.12, -0.8, 3.4);
+        for (const sx of [-1, 1]) {
+          D.missile(sx * 2.6, -0.62, -2.0);
+          D.missile(sx * 4.1, -0.58, -3.0);
+        }
+        D.lights(5.52, -0.12, -2.3);
+        D.number(0.13, 2.2, -5.7, 1.5, 1.0);
+        const cock = sideAt(BODY.wren, 2.4);
+        D.stripes(cock.x, cock.y + 0.18, 2.4, 1.2, 0.18);
+        const nose = sideAt(BODY.wren, 5.6);
+        D.rescue(nose.x, nose.y, 5.6, 0.9, 0.15);
+        D.emblem(3.3, 0.0, -2.4, 1.1);
+        D.nostep(1.7, 0.0, -1.2, 1.0, 0.17);
         return -6.5;
       },
       // A heavy twin-engine striker: a broad lifting body, slim raked side intakes, two fins, bombs.
-      anvil(add, body, trim) {
-        add(G('a-body', () => loft([[11.2, 0, 0, 0.12], [9.7, 0.42, 0.38, 0.12], [7.6, 0.82, 0.66, 0.2], [5.2, 1.02, 0.8, 0.25], [3.2, 1.7, 0.74, 0.08], [-4.2, 1.9, 0.72, 0], [-7.6, 1.55, 0.58, 0]], { square: 0.5 })), body);
+      anvil(add, body, trim, D) {
+        add(G('a-body', () => loft(BODY.anvil, { square: 0.5 })), body);
         add(G('a-canopy', () => bubble(0.52, 0.6, 2.0)), glass, 0, 0.9, 6.2);
         for (const sx of [-1, 1]) {
           add(G('a-intake', () => intake(4.7, 3.6, 0.4, 0.58, -0.08, { rake: 0.45, taper: 0.9 })), [body, dark, body], sx * 1.45, 0, 0);
           add(G('a-bomb', () => cyl(0.3, 0.3, 3.0, 6)), dark, sx * 3.4, -0.6, -1.0);
           add(G('a-nozzle', () => loft([[-7.5, 0.66, 0.6], [-8.7, 0.58, 0.52]], { sides: 8 })), dark, sx * 0.8, -0.05, 0);
+          D.missile(sx * 5.0, -0.46, -3.6);
         }
         add(G('a-wing', () => plate([[-6.8, -4.8], [-6.8, -3.7], [-1.6, 1.6], [1.6, 1.6], [6.8, -3.7], [6.8, -4.8]], 0.26)), body, 0, 0.05, -0.4);
         add(G('a-stab', () => plate([[-4.5, -8.9], [-4.5, -8.1], [-1.5, -6.3], [1.5, -6.3], [4.5, -8.1], [4.5, -8.9]], 0.2)), body, 0, -0.1, 0);
         for (const sx of [-1, 1]) add(G('a-fin', () => finPlate([[0, -8.2], [0, -4.9], [0.01, -4.9], [3.2, -7.3], [3.2, -8.3]])), trim, sx * 1.35, 0.55, 0);
+        D.pitot(0.12, 11.1, 0.9);
+        D.sensor(0.62, 8.3, 0.2);
+        D.hump(0.6, 0.34, 5.0, 0.7, 1.2);
+        D.vents(1.02, 0.6);
+        D.blade(1.0, -2.2, 0.5);
+        D.blade(1.0, 3.1, 0.35);
+        D.armour(1.86, -0.36, 3.6, 0.08, 0.3, 2.4);
+        const mid = sideAt(BODY.anvil, -1.5, { square: 0.5 });
+        D.strip(mid.x, mid.y + 0.2, -1.5, 4.6);
+        D.lights(6.85, 0.05, -4.2);
+        D.number(1.48, 2.05, -7.1, 1.4, 0.9);
+        D.stripes(1.86, 0.1, 4.0, 1.2, 0.22);
+        const nose = sideAt(BODY.anvil, 8.6, { square: 0.5 });
+        D.rescue(nose.x, nose.y, 8.6, 0.9, 0.15);
+        D.emblem(4.0, 0.19, -2.8, 1.3);
+        D.nostep(2.3, 0.19, -0.7, 1.0, 0.17);
         return -8.7;
       },
       // A long, fast interceptor: a slim body, slim raked side intakes, canards, a high wing and
       // twin fins canted out.
-      gale(add, body, trim) {
-        add(G('g-body', () => loft([[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]], { square: 0.5 })), body);
+      gale(add, body, trim, D) {
+        add(G('g-body', () => loft(BODY.gale, { square: 0.5 })), body);
         add(G('g-canopy', () => bubble(0.5, 0.56, 2.1)), glass, 0, 0.94, 7.8);
         add(G('g-canards', () => canards(2.9, 1.6, 6.4, 1.1)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
@@ -1209,15 +1532,30 @@ WorkGames.registerGame('contrail', {
           add(G('g-nozzle', () => loft([[-8.4, 0.74, 0.68], [-9.8, 0.66, 0.6]], { sides: 8 })), dark, sx * 0.85, 0, 0);
           const fin = add(G('g-fin', () => finPlate([[0, -8.4], [0, -4.7], [0.01, -4.7], [3.3, -7.8], [3.3, -8.7]])), trim, sx * 1.25, 0.7, 0);
           fin.rotation.z = -sx * 0.2;
+          D.number(0.13, 1.6, -7.4, 1.4, 0.9, fin);
+          D.missile(sx * 3.0, 0.05, -2.6);
+          D.missile(sx * 4.8, 0.05, -3.8);
         }
         add(G('g-wing', () => plate([[-6.6, -4.5], [-6.6, -3.6], [-1.5, 0.7], [1.5, 0.7], [6.6, -3.6], [6.6, -4.5]], 0.24)), body, 0, 0.55, -0.6);
         add(G('g-stab', () => plate([[-4.6, -8.8], [-4.6, -8.0], [-1.5, -6.0], [1.5, -6.0], [4.6, -8.0], [4.6, -8.8]], 0.2)), body, 0, 0, 0);
+        D.sensor(0.78, 10.0, 0.2);
+        D.hump(0.55, 0.32, 5.5, 0.8, 1.0);
+        D.vents(1.1, 0.4);
+        D.blade(1.08, -2.8, 0.5);
+        const mid = sideAt(BODY.gale, -2.5, { square: 0.5 });
+        D.strip(mid.x, mid.y + 0.15, -2.5, 4.0);
+        D.lights(6.65, 0.55, -4.0);
+        D.stripes(1.9, -0.1, 4.4, 1.2, 0.26);
+        const nose = sideAt(BODY.gale, 10.4, { square: 0.5 });
+        D.rescue(nose.x, nose.y, 10.4, 0.9, 0.15);
+        D.emblem(3.9, 0.68, -2.8, 1.2);
+        D.nostep(2.1, 0.68, -0.9, 1.0, 0.17);
         return -9.8;
       },
       // An agile twin-engine dogfighter: engines in nacelles set apart, their intake lips slim and
       // raked, canards at the wing roots, fins on the nacelles, a tail sting and wingtip rails.
-      shrike(add, body, trim) {
-        add(G('s-body', () => loft([[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]])), body);
+      shrike(add, body, trim, D) {
+        add(G('s-body', () => loft(BODY.shrike)), body);
         add(G('s-canopy', () => bubble(0.5, 0.62, 1.8)), glass, 0, 1.12, 5.7);
         add(G('s-canards', () => canards(2.5, 1.3, 3.6, 0.9)), trim, 0, 0.32, 0);
         for (const sx of [-1, 1]) {
@@ -1225,15 +1563,31 @@ WorkGames.registerGame('contrail', {
           add(G('s-nozzle', () => loft([[-7.0, 0.62, 0.58], [-8.0, 0.56, 0.52]], { sides: 8 })), dark, sx * 1.35, -0.36, 0);
           add(G('s-fin', () => finPlate([[0, -7.6], [0, -3.8], [0.01, -3.8], [3.6, -6.9], [3.6, -7.8]])), trim, sx * 2.25, 0.25, 0);
           add(G('s-rail', () => cyl(0.16, 0.16, 3.4, 5)), dark, sx * 7.45, 0.05, -3.0);
+          D.missile(sx * 7.45, -0.25, -2.6, 2.6);
+          D.missile(sx * 4.2, -0.4, -2.0);
+          D.missile(sx * 1.35, -1.44, -1.0);
         }
         add(G('s-wing', () => plate([[-7.4, -3.8], [-7.4, -2.9], [-2.1, 1.5], [-0.9, 6.0], [0.9, 6.0], [2.1, 1.5], [7.4, -2.9], [7.4, -3.8], [2.2, -4.5], [-2.2, -4.5]], 0.24)), body, 0, 0.05, -0.2);
         add(G('s-stab', () => plate([[-5.0, -8.8], [-5.0, -8.0], [-1.9, -5.7], [1.9, -5.7], [5.0, -8.0], [5.0, -8.8]], 0.2)), body, 0, -0.3, 0);
+        D.pitot(0.1, 10.8, 0.8);
+        D.sensor(0.98, 7.2, 0.2);
+        D.hump(0.5, 0.3, 5.0, 0.95, 1.4);
+        D.vents(1.22, 0.6);
+        D.blade(1.2, -2.4, 0.45);
+        D.strip(2.06, -0.3, -1.0, 3.6);
+        D.lights(7.45, 0.05, -1.15);
+        D.number(2.38, 1.85, -6.4, 1.5, 0.9);
+        D.stripes(2.05, -0.42, 1.0, 1.2, 0.24);
+        const nose = sideAt(BODY.shrike, 8.4);
+        D.rescue(nose.x, nose.y, 8.4, 0.9, 0.15);
+        D.emblem(4.6, 0.18, -2.0, 1.2);
+        D.nostep(3.0, 0.18, -0.4, 1.0, 0.17);
         return -8.0;
       },
       // A stealth fighter: a chined diamond body, slim caret intakes, a diamond wing, fins canted
-      // well out, flat nozzles and a gold canopy.
-      nightjar(add, body, trim) {
-        add(G('n-body', () => loft([[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]], { sides: 6, turn: 0, square: 0.15 })), body);
+      // well out, flat nozzles and a gold canopy. Its weapons ride inside, behind bay doors.
+      nightjar(add, body, trim, D) {
+        add(G('n-body', () => loft(BODY.nightjar, { sides: 6, turn: 0, square: 0.15 })), body);
         add(G('n-canopy', () => bubble(0.5, 0.48, 1.9)), goldGlass, 0, 0.5, 4.7);
         for (const sx of [-1, 1]) {
           const duct = add(G('n-intake', () => intake(3.3, 3.6, 0.36, 0.46, -0.12, { rake: 0.5, sides: 4, square: 0, turn: 0.5, taper: 0.85 })), [body, dark, body], sx * 1.42, 0, 0);
@@ -1241,24 +1595,82 @@ WorkGames.registerGame('contrail', {
           add(G('n-nozzle', () => box(1.1, 0.42, 1.1)), dark, sx * 0.72, 0, -6.4);
           const fin = add(G('n-fin', () => finPlate([[0, -7.2], [0, -3.9], [0.01, -3.9], [2.9, -5.9], [2.9, -7.5]], 0.18)), trim, sx * 1.5, 0.35, 0);
           fin.rotation.z = -sx * 0.47;
+          D.number(0.1, 1.3, -6.0, 1.4, 0.8, fin);
         }
         add(G('n-wing', () => plate([[-6.8, -3.5], [-6.6, -2.8], [-1.2, 2.6], [1.2, 2.6], [6.6, -2.8], [6.8, -3.5], [2.0, -5.5], [-2.0, -5.5]], 0.22)), body, 0, -0.05, 0);
         add(G('n-stab', () => plate([[-4.4, -7.3], [-4.2, -6.6], [-1.6, -5.0], [1.6, -5.0], [4.2, -6.6], [4.4, -7.3], [1.8, -8.0], [-1.8, -8.0]], 0.18)), body, 0, -0.05, 0);
+        D.sensor(-0.32, 6.0, 0.16);
+        D.armour(0.55, -0.5, -0.6, 0.7, 0.05, 3.2, P(0x2c3038));
+        D.vents(0.55, -1.0, 2);
+        D.strip(1.64, 0, -2.6, 2.8);
+        D.lights(6.75, -0.05, -3.2);
+        D.emblem(3.6, 0.07, -2.4, 1.1);
+        D.nostep(2.4, 0.07, -1.4, 1.0, 0.17);
         return -6.9;
       },
     };
+    /**
+     * Builds a model once per shape and colours, then merges its parts into one mesh per
+     * material, so all the detail costs a handful of draw calls. Returns a fresh group each call.
+     */
+    const baked = new Map();
+    function bakedModel(key, build) {
+      if (!baked.has(key)) {
+        const src = new THREE.Group();
+        const add = (geo, mat, x = 0, y = 0, z = 0) => {
+          const m = new THREE.Mesh(geo, mat);
+          m.position.set(x, y, z);
+          src.add(m);
+          return m;
+        };
+        const info = build(add);
+        src.updateMatrixWorld(true);
+        const buckets = new Map();
+        src.traverse((m) => {
+          if (!m.isMesh) return;
+          const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          const groups = geo.groups.length ? geo.groups : [{ start: 0, count: geo.attributes.position.count, materialIndex: 0 }];
+          for (const gr of groups) {
+            const mat = mats[gr.materialIndex] || mats[0];
+            if (!buckets.has(mat)) buckets.set(mat, []);
+            buckets.get(mat).push([geo, gr.start, gr.count]);
+          }
+        });
+        let i = 0;
+        const parts = [...buckets].map(([mat, list]) => {
+          const n = list.reduce((sum, [, , c]) => sum + c, 0);
+          const withUv = list.every(([g]) => g.attributes.uv);
+          const pos = new Float32Array(n * 3);
+          const nor = new Float32Array(n * 3);
+          const uv = withUv ? new Float32Array(n * 2) : null;
+          let o = 0;
+          for (const [g, start, count] of list) {
+            pos.set(g.attributes.position.array.subarray(start * 3, (start + count) * 3), o * 3);
+            if (g.attributes.normal) nor.set(g.attributes.normal.array.subarray(start * 3, (start + count) * 3), o * 3);
+            if (uv) uv.set(g.attributes.uv.array.subarray(start * 2, (start + count) * 2), o * 2);
+            o += count;
+          }
+          const geo = G(`bake:${key}:${i++}`, () => {
+            const out = new THREE.BufferGeometry();
+            out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+            if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+            return out;
+          });
+          return [geo, mat];
+        });
+        baked.set(key, { parts, info });
+      }
+      const { parts, info } = baked.get(key);
+      const g = new THREE.Group();
+      for (const [geo, mat] of parts) g.add(new THREE.Mesh(geo, mat));
+      return { g, info };
+    }
     /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
     function fighterMesh(color, accent, shape = 'wren') {
-      const body = P(color);
-      const trim = P(accent);
-      const g = new THREE.Group();
-      const add = (geo, mat, x = 0, y = 0, z = 0) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        g.add(m);
-        return m;
-      };
-      const tail = (SHAPES[shape] || SHAPES.wren)(add, body, trim);
+      const kind = SHAPES[shape] ? shape : 'wren';
+      const { g, info: tail } = bakedModel(`${kind}:${color}:${accent}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind)));
       const flame = new THREE.Sprite(flameMat);
       flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
@@ -1268,27 +1680,33 @@ WorkGames.registerGame('contrail', {
     }
 
     function bomberMesh(color, accent) {
-      const body = P(color);
-      const trim = P(accent);
-      const g = new THREE.Group();
-      const add = (geo, mat, x = 0, y = 0, z = 0) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        g.add(m);
-        return m;
-      };
-      add(G('bfus', () => loft([[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]], { sides: 8, square: 0.2 })), body);
-      add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
-      add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
-      add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
-      const fin = add(G('bfin', () => {
-        const f = plate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26);
-        f.rotateZ(Math.PI / 2);
-        return f;
-      }), trim, 0, 0.8, 0);
-      fin.position.y = 1;
-      for (const x of [-8, -4.2, 4.2, 8]) add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
-      return g;
+      return bakedModel(`bomber:${color}:${accent}`, (add) => {
+        const body = P(color);
+        const trim = P(accent);
+        const D = detailKit(add, body, trim, color, accent, 'bomber');
+        add(G('bfus', () => loft(BODY.bomber, { sides: 8, square: 0.2 })), body);
+        add(G('bcockpit', () => bubble(0.9, 0.45, 1.4)), glass, 0, 0.85, 8.4);
+        add(G('bwing', () => plate([[-14, -2.4], [-14, -0.9], [-1, 2.5], [1, 2.5], [14, -0.9], [14, -2.4]], 0.34)), body, 0, 0.3, 0);
+        add(G('bstab', () => plate([[-5, -12.5], [-5, -11.5], [0, -9.6], [5, -11.5], [5, -12.5]], 0.26)), body, 0, 0.4, 0);
+        add(G('bfin', () => finPlate([[0, -13], [0, -8.5], [4.5, -12.2], [4.5, -13.4]], 0.26)), trim, 0, 1, 0);
+        for (const x of [-8, -4.2, 4.2, 8]) {
+          add(G('beng', () => intake(2.2, 3.4, 0.5, 0.5, -0.55, { sides: 8, square: 0.1, rake: 0 })), [dark, P(0x14181d), dark], x, 0, 0.4);
+          add(G('bpylon', () => box(0.16, 0.5, 2.0)), P(0x4a515b), x, -0.05, 0.6);
+        }
+        D.sensor(-1.0, 9.0, 0.3);
+        D.hump(0.7, 0.4, 6.0, 1.35, 1.0);
+        D.blade(1.72, 3.6, 0.6);
+        D.blade(1.72, -4.0, 0.6);
+        D.vents(1.75, -0.6, 4);
+        const mid = sideAt(BODY.bomber, -3.0, { square: 0.2 });
+        D.strip(mid.x, mid.y + 0.35, -3.0, 6.0);
+        D.lights(14.05, 0.3, -1.6);
+        D.number(0.14, 3.0, -11.6, 2.4, 1.4);
+        const nose = sideAt(BODY.bomber, 6.0, { square: 0.2 });
+        D.stripes(nose.x, nose.y - 0.3, 6.0, 1.8, 0.3);
+        D.emblem(8.5, 0.48, -0.6, 2.0);
+        return null;
+      }).g;
     }
 
     function groundMesh(type) {
@@ -1719,7 +2137,7 @@ WorkGames.registerGame('contrail', {
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
       const plant = (list, geo, w, hgt) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, P(0xffffff), list.length);
+        const mesh = new THREE.InstancedMesh(geo, P(0xffffff, { tex: 'leaf' }), list.length);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const s = V();
@@ -5496,6 +5914,8 @@ WorkGames.registerGame('contrail', {
         },
         renderer,
         fighterMesh,
+        /** The other model builders, for screenshots. */
+        models: { bomberMesh, groundMesh, leviathanMesh, bastionMesh },
         newRun,
         enterBase,
         /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
