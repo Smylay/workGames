@@ -363,7 +363,7 @@ WorkGames.registerGame('contrail', {
     // toast follow it as siblings in CSS, and any element with its own data-house (a picker
     // column, a lockup) shows that house whatever is around it.
     const HOUSES = {
-      contrail: { name: 'Contrail', words: ['contrail', 'air contracts'], motto: 'mercenary air contracts', code: 'ct' },
+      contrail: { name: 'Contrail', words: ['contrail', 'air contracts'], motto: 'fly for the highest bidder', code: 'ct' },
       korvan: { name: FACTIONS.korvan.name, words: ['korvan', 'ordnance'], motto: FACTIONS.korvan.motto, code: 'kv' },
       lyrae: { name: FACTIONS.lyrae.name, words: ['lyrae', 'aerodynamics'], motto: FACTIONS.lyrae.motto, code: 'ly' },
     };
