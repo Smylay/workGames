@@ -53,7 +53,7 @@ WorkGames.registerGame('contrail', {
         name: 'Korvan Ordnance',
         short: 'Korvan',
         motto: 'heavy metal for hard contracts',
-        upgradeCost: 1.4,
+        upgradeCost: 1.5,
         traits: ['Cheap airframes, expensive parts', 'Big hulls and deep magazines', 'Slower to turn', 'Ordnance: rockets, cluster bombs, heavy missiles, flak'],
         hud: '#ffa24a',
         ink: 0xff6a13,
@@ -62,7 +62,7 @@ WorkGames.registerGame('contrail', {
         name: 'Lyrae Aerodynamics',
         short: 'Lyrae',
         motto: 'precision at altitude',
-        upgradeCost: 0.6,
+        upgradeCost: 0.8,
         traits: ['Expensive airframes, cheap parts', 'Fast and agile, light hulls', 'Fewer missiles', 'Systems: railgun, EMP, drones, stealth field'],
         hud: '#6ff2df',
         ink: 0x14c8b4,
@@ -86,16 +86,16 @@ WorkGames.registerGame('contrail', {
     const AIRFRAMES = {
       mallet: { faction: 'korvan', tier: 0, name: 'Mallet', role: 'All-rounder', hp: 120, speed: 0.95, turn: 0.92, missiles: 70, special: 'rockets', color: 0x6b6f73, accent: 0xff7a1a, corner: 740, price: 0, text: 'Korvan’s workhorse. Shrugs off hits and carries rocket pods for anything on the ground.' },
       anvil: { faction: 'korvan', tier: 1, name: 'Anvil', role: 'Striker', hp: 160, speed: 0.9, turn: 0.84, missiles: 80, special: 'cluster', color: 0x7d8466, accent: 0xffb000, corner: 780, price: 3000, text: 'Armoured ground attacker. Cluster bombs carpet a whole site in one pass.' },
-      mastiff: { faction: 'korvan', tier: 2, name: 'Mastiff', role: 'Brawler', hp: 175, speed: 0.98, turn: 1.08, missiles: 76, special: 'salvo', gun: 1.5, color: 0x4b4f55, accent: 0xff5a1f, corner: 680, price: 9000, text: 'A flying gun turret: heavy cannon, thick armour and a four-target Salvo.' },
-      ram: { faction: 'korvan', tier: 2, name: 'Ram', role: 'Interceptor', hp: 130, speed: 1.17, turn: 0.88, missiles: 72, special: 'sledge', color: 0x8a8f96, accent: 0xff8c00, corner: 980, price: 11000, text: 'Twin engines and not much else. Runs bombers down and hits them with heavy missiles.' },
-      bulwark: { faction: 'korvan', tier: 2, name: 'Bulwark', role: 'Arsenal', hp: 220, speed: 0.88, turn: 0.82, missiles: 110, special: 'flak', color: 0x5d6150, accent: 0xffc14d, corner: 760, price: 13000, text: 'A missile truck with a flak screen that swats incoming missiles out of the air.' },
-      colossus: { faction: 'korvan', tier: 3, name: 'Colossus', role: 'Flagship', hp: 230, speed: 1.08, turn: 1.04, missiles: 104, special: 'barrage', gun: 1.3, color: 0x2c2e33, accent: 0xff6a13, corner: 820, price: 22000, text: 'Korvan’s finest. Fast for its size, armoured like a bunker, and its Barrage locks six targets.' },
+      mastiff: { faction: 'korvan', tier: 2, name: 'Mastiff', role: 'Brawler', hp: 175, speed: 0.98, turn: 1.08, missiles: 76, special: 'salvo', gun: 1.5, color: 0x4b4f55, accent: 0xff5a1f, corner: 680, price: 19000, text: 'A flying gun turret: heavy cannon, thick armour and a four-target Salvo.' },
+      ram: { faction: 'korvan', tier: 2, name: 'Ram', role: 'Interceptor', hp: 130, speed: 1.17, turn: 0.88, missiles: 72, special: 'sledge', color: 0x8a8f96, accent: 0xff8c00, corner: 980, price: 21000, text: 'Twin engines and not much else. Runs bombers down and hits them with heavy missiles.' },
+      bulwark: { faction: 'korvan', tier: 2, name: 'Bulwark', role: 'Arsenal', hp: 220, speed: 0.88, turn: 0.82, missiles: 110, special: 'flak', color: 0x5d6150, accent: 0xffc14d, corner: 760, price: 23000, text: 'A missile truck with a flak screen that swats incoming missiles out of the air.' },
+      colossus: { faction: 'korvan', tier: 3, name: 'Colossus', role: 'Flagship', hp: 230, speed: 1.08, turn: 1.04, missiles: 104, special: 'barrage', gun: 1.3, color: 0x2c2e33, accent: 0xff6a13, corner: 820, price: 37000, text: 'Korvan’s finest. Fast for its size, armoured like a bunker, and its Barrage locks six targets.' },
       wren: { faction: 'lyrae', tier: 0, name: 'Wren', role: 'All-rounder', hp: 90, speed: 1.02, turn: 1.05, missiles: 56, special: 'swarm', color: 0xdfe6ea, accent: 0x14c8b4, corner: 750, price: 0, text: 'Lyrae’s trainer. Light and forgiving; its Swarm locks four targets at once.' },
       shrike: { faction: 'lyrae', tier: 1, name: 'Shrike', role: 'Dogfighter', hp: 85, speed: 1.06, turn: 1.3, missiles: 56, special: 'fang', color: 0xc8d3dc, accent: 0x2ee6a6, corner: 640, price: 6500, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      squall: { faction: 'lyrae', tier: 2, name: 'Squall', role: 'Striker', hp: 100, speed: 1.04, turn: 1.1, missiles: 56, special: 'rail', color: 0xb7c3cc, accent: 0x22b8cf, corner: 780, price: 12000, text: 'Lyrae’s ground attacker. Its railgun punches straight through armour and ships.' },
-      gale: { faction: 'lyrae', tier: 2, name: 'Gale', role: 'Interceptor', hp: 80, speed: 1.22, turn: 1.0, missiles: 52, special: 'lance', color: 0xe8eef2, accent: 0x00a6c8, corner: 980, price: 14000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      nightjar: { faction: 'lyrae', tier: 2, name: 'Nightjar', role: 'Stealth', hp: 95, speed: 1.12, turn: 1.18, missiles: 60, special: 'cloak', stealth: true, color: 0x2f3a44, accent: 0x5ef2e0, corner: 820, price: 18000, text: 'Enemies take twice as long to lock on, and its stealth field hides it completely.' },
-      vega: { faction: 'lyrae', tier: 3, name: 'Vega', role: 'Flagship', hp: 120, speed: 1.2, turn: 1.28, missiles: 64, special: 'drones', stealth: true, color: 0xf2f5f7, accent: 0x00c2a8, corner: 860, price: 30000, text: 'Lyrae’s finest. Fast, agile, hard to lock, and it flies with a pair of attack drones.' },
+      squall: { faction: 'lyrae', tier: 2, name: 'Squall', role: 'Striker', hp: 100, speed: 1.04, turn: 1.1, missiles: 56, special: 'rail', color: 0xb7c3cc, accent: 0x22b8cf, corner: 780, price: 22000, text: 'Lyrae’s ground attacker. Its railgun punches straight through armour and ships.' },
+      gale: { faction: 'lyrae', tier: 2, name: 'Gale', role: 'Interceptor', hp: 80, speed: 1.22, turn: 1.0, missiles: 52, special: 'lance', color: 0xe8eef2, accent: 0x00a6c8, corner: 980, price: 25000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      nightjar: { faction: 'lyrae', tier: 2, name: 'Nightjar', role: 'Stealth', hp: 95, speed: 1.12, turn: 1.18, missiles: 60, special: 'cloak', stealth: true, color: 0x2f3a44, accent: 0x5ef2e0, corner: 820, price: 28000, text: 'Enemies take twice as long to lock on, and its stealth field hides it completely.' },
+      vega: { faction: 'lyrae', tier: 3, name: 'Vega', role: 'Flagship', hp: 120, speed: 1.2, turn: 1.28, missiles: 64, special: 'drones', stealth: true, color: 0xf2f5f7, accent: 0x00c2a8, corner: 860, price: 38500, text: 'Lyrae’s finest. Fast, agile, hard to lock, and it flies with a pair of attack drones.' },
     };
     const SPECIALS = {
       // Korvan: ordnance.
@@ -6345,7 +6345,8 @@ WorkGames.registerGame('contrail', {
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
-    /** About a sortie's pay or more: 3,200 cr (rare parts 4,200) in Act I, up by half each act. */
+    /** 3,200 cr (rare parts 4,200) in Act I, up by half each act, times the manufacturer's rate:
+     *  Korvan charges 150%, Lyrae 80%. */
     const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act) * FACTIONS[run.faction].upgradeCost);
     function offerMods(r, n) {
       const pool = MODS.filter((m) => !owns(m.id));
@@ -6361,8 +6362,11 @@ WorkGames.registerGame('contrail', {
     }
     const repairCost = () => 3 + run.act;
     const wingCost = () => 700 + run.act * 250;
-    /** Changing airframe mid-run: its price, less half what the current one cost. */
-    const swapCost = (id) => Math.max(0, AIRFRAMES[id].price - Math.round(AIRFRAMES[run.airframe].price / 2));
+    /** Changing airframe mid-run costs the new one's full price: there is no trade-in, so every jet
+     *  bought on the way is money not saved towards the flagship. */
+    const swapCost = (id) => AIRFRAMES[id].price;
+    /** The manufacturer's flagship: the run's long-term goal. */
+    const flagshipOf = (fid) => Object.keys(AIRFRAMES).find((id) => AIRFRAMES[id].faction === fid && AIRFRAMES[id].tier === 3);
 
     /** Starts a run with `airframe`, and with its manufacturer for good. `quiet`: don't show the base yet. */
     function newRun(airframe, quiet = false) {
@@ -6445,6 +6449,7 @@ WorkGames.registerGame('contrail', {
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
         row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(), run.credits < cheapest)),
+        flagshipGoal(),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -6475,6 +6480,20 @@ WorkGames.registerGame('contrail', {
       baseEl.replaceChildren(head, h('div', { class: 'ct-cols' }, board, hangar), foot);
     }
 
+    /** How far the savings are from the manufacturer's flagship, until it is bought. */
+    function flagshipGoal() {
+      const id = flagshipOf(run.faction);
+      if (!id || run.airframe === id) return null;
+      const price = AIRFRAMES[id].price;
+      const have = clamp(run.credits / price, 0, 1);
+      return h(
+        'div',
+        { class: 'ct-goal', 'data-airframe': id },
+        h('span', { class: 'ct-goal__k' }, `Flagship · ${AIRFRAMES[id].name}`),
+        h('span', { class: 'ct-goal__track' }, h('span', { class: 'ct-goal__v', style: `--v:${have.toFixed(3)}` })),
+        h('span', { class: 'ct-goal__n' }, run.credits >= price ? 'Affordable now' : `${fmt(price - run.credits)} cr to go`),
+      );
+    }
     function buyMod(id, price) {
       if (run.credits < price) return;
       run.credits -= price;
@@ -6552,7 +6571,7 @@ WorkGames.registerGame('contrail', {
       overlay.show({
         kicker: `${f.name} · credits ${fmt(run.credits)}`,
         title: 'Change airframe',
-        text: `Half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in. The new jet comes fully repaired, with its own special weapon.`,
+        text: `The new jet comes fully repaired, with its own special weapon. There is no trade-in: the ${AIRFRAMES[run.airframe].name} goes back to ${f.short}.`,
         content: list,
         buttons: [{ label: 'Back', onClick: () => overlay.hide() }],
       });
@@ -6618,7 +6637,7 @@ WorkGames.registerGame('contrail', {
       overlay.show({
         kicker: 'New run · 1 of 2',
         title: 'Choose a manufacturer',
-        text: `You start with ${fmt(START_CREDITS)} cr. Each manufacturer has a free jet and one you can buy now; the rest you earn your way to. You fly for the one you pick for the whole run.`,
+        text: `You start with ${fmt(START_CREDITS)} cr. Each manufacturer has a free jet and one you can buy now; the rest you earn your way to, and its flagship is the prize. You fly for the one you pick for the whole run.`,
         content: h('div', { class: 'ct-makers' }, column('korvan'), column('lyrae')),
         buttons: [{ label: 'Back', onClick: () => showTitle() }],
       });
@@ -6895,7 +6914,7 @@ WorkGames.registerGame('contrail', {
         h(
           'p',
           { class: 'ct-note' },
-          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar, and spend the rest on upgrades: each is a big step, and rarely can you afford two at once. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
+          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar. You fly for one manufacturer all run, and only its jets, special weapons and parts are for sale. Its flagship is the big prize: save hard and you can fly it by the middle of the run, but every part and every other jet you buy (there is no trade-in) puts it further off. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
         ),
       );
       overlay.show({ title: 'How to fly', content: rules, buttons: [{ label: 'Back', primary: true, onClick: back }] });
