@@ -59,6 +59,11 @@
     cleanup = route.view(outlet, ...match.slice(1)) || null;
   }
 
+  /** Draw the current route again, e.g. after the menu style changes. */
+  function refresh() {
+    render();
+  }
+
   function navigate(path) {
     location.hash = path;
   }
@@ -73,5 +78,5 @@
     else location.replace('#/');
   }
 
-  WG.router = { start, navigate, playGame, goHome };
+  WG.router = { start, refresh, navigate, playGame, goHome };
 })(window.WorkGames);

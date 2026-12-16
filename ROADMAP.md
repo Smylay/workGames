@@ -345,6 +345,17 @@ To do:
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
 
+## Menu styles
+
+- [x] A **Style** picker at the top of the menu switches between five looks, and the choice is remembered:
+  - **Classic**: the original streaming-service rows (the default).
+  - **Launcher**: a desktop game-library client, with a sidebar list, a banner for the selected game and a Play bar.
+  - **The Stacks**: games as boxes and spines on library shelves; take one down to borrow (play) or reserve it (My List).
+  - **Dyno Cells**: the chassis dyno test hall, CDC1–3 in Building 12 and CDC4–7 in Building 31. Each cell has a game on the rollers and the rest queued in front; START TEST and BEGIN TEST play it.
+  - **Cover Sheet**: the menu as a capacity-planning spreadsheet. Sort, filter by workstream, star for Priority (My List), Enter to open, Esc swaps the cover picture for a bar chart.
+- [ ] The Dyno Cells allocation shares the games out by genre. If the owner wants specific games in specific cells, that needs a fixed table.
+- [ ] Cover Sheet's menu bar and most of its toolbar are decoration. Wiring Filter and Sort to the real controls is possible but not needed.
+
 ## Housekeeping
 
 - [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.

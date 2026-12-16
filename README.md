@@ -27,9 +27,12 @@ src/
   catalog.js               reads games/registry.js, validates it, builds the rows
   router.js                #/ (menu) and #/play/<id> (game)
   components/              nav, hero billboard, rows/tiles, hover preview, details modal
-  views/home.js            the menu page
+  skins.js                 menu styles: registry, the "Style" picker, helpers they share
+  views/home.js            the Classic menu style (the default)
+  skins/                   the other menu styles: Launcher, The Stacks, Dyno Cells, Cover Sheet
   views/player.js          full-screen game host + WorkGames.registerGame()
-  styles/app.css           all styling
+  styles/app.css           styling for the app and the Classic menu
+  styles/skin-<id>.css     one stylesheet per menu style, scoped under its own class
 games/
   registry.js              THE GAME LIST: titles, descriptions, genres, rows
   _template/game.js        a small working game to copy
@@ -110,4 +113,4 @@ The rules exist because the page runs straight from disk:
 
 ## Saved data
 
-My List, Continue Playing and anything games store with `ctx.storage` live in the browser's localStorage. That data stays on that PC and browser only. If localStorage is blocked, everything still works, it just isn't remembered.
+My List, Continue Playing, when each game was last played, the chosen menu style and anything games store with `ctx.storage` live in the browser's localStorage. That data stays on that PC and browser only. If localStorage is blocked, everything still works, it just isn't remembered.

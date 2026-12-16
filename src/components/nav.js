@@ -82,7 +82,7 @@
       { class: 'nav' },
       logo,
       h('nav', { 'aria-label': 'Sections' }, h('ul', { class: 'nav__links' }, linkItems)),
-      h('div', { class: 'nav__right' }, search),
+      h('div', { class: 'nav__right' }, search, WG.skins.picker('skin-picker--classic')),
     );
 
     return {
