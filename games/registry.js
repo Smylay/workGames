@@ -112,7 +112,7 @@ WorkGames.games = [
     id: 'contrail',
     title: 'Contrail',
     description:
-      'Fly mercenary contracts across three theatres of islands, mountains, river canyons and sea cliffs: dogfight, stop bomber raids, sink convoys and bring down a flying fortress. Refit between sorties, and remember you only get one life per run.',
+      'Sign with one of two arms makers and fly its jets on mercenary contracts across three theatres of islands, mountains, river canyons and sea cliffs: dogfight, stop bomber raids, sink convoys and bring down a flying fortress. Refit between sorties, save for the flagship, and remember you only get one life per run.',
     genre: 'arcade',
     tags: ['Flight combat', 'Roguelite', '3D'],
     players: '1 Player',

@@ -1,8 +1,10 @@
 // Contrail: menus, the base screen, mouse-aim flight and the other controls, the flight model
 // (lift, gravity, stalls, corner speed), every contract type and boss on the debug autopilot,
 // the enemy attack limit, the two-missile rule, the retro look (screen filter and its resolution
-// slider, pixel font, textured models, shock rings, lens flare), the run economy (airframe prices,
-// single-level upgrades, seven contracts and a boss per act), death, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
+// slider, textured models, shock rings, lens flare), the two manufacturers (picker, sign-on, house
+// colours and lettering, faction-only jets, specials and part prices, loading screens), the run
+// economy (single-level upgrades, seven contracts and a boss per act), the new special weapons,
+// death, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -16,10 +18,25 @@ run(
   async (page, { shot }) => {
     await page.evaluate(() => localStorage.clear());
     await page.evaluate(() => (location.hash = '/play/contrail'));
+    // Boot: Contrail's brand sheet covers the view while the first theatre is built.
+    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="contrail"]', { timeout: 60000 });
     await page.waitForSelector('.kit-overlay:not([hidden])', { timeout: 60000 });
     await sleep(600);
     await shot('title');
     assert((await page.locator('.kit-title').textContent()) === 'Contrail', 'title screen');
+    assert(await page.locator('.ct-load').isHidden(), 'the boot screen is gone once the title is up');
+    // Headings, buttons and figures are set in Contrail's own lettering: an inline drawing for the
+    // eye and the original text, hidden, for screen readers and for text search.
+    const lettered = await C(page, () =>
+      [...document.querySelectorAll('.kit-title, .kit-overlay .btn, .kit-stat dd, .kit-seg__btn')].map((el) => ({
+        drawn: !!el.querySelector('svg.vt path[d]'),
+        text: el.textContent.trim(),
+        loose: [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()),
+      })),
+    );
+    assert(lettered.length > 8 && lettered.every((l) => l.drawn && l.text && !l.loose), `menu lettering drawn, text kept (${JSON.stringify(lettered.filter((l) => !l.drawn || l.loose))})`);
+    assert((await page.locator('.kit-overlay .ct-lockup').evaluateAll((els) => els.map((e) => e.dataset.house))).join() === 'korvan,lyrae', 'the title screen shows both manufacturers');
+    assert((await C(page, () => document.querySelector('.ct').dataset.house)) === 'contrail', 'menus in Contrail colours before a manufacturer is chosen');
 
     // The retro screen filter: on by default, the 3D view drawn at 360 lines and scaled up to the
     // screen; off, at the full resolution of the screen. Title options apply when a button is
@@ -47,30 +64,37 @@ run(
     assert(await slider.isDisabled(), 'the resolution slider is greyed out with the filter off');
     assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).filter)) === 'off', 'filter choice saved');
     assert((await pickFilter('On')).filter, 'filter back on');
-    // HUD lettering is the game's own pixel font: every character the HUD can show has a glyph.
+    // The HUD uses the same lettering, scaled: 'msl 60' is 29 units wide, 11 units to 12 px.
     const font = await C(page, () => {
       const A = window.__contrail;
-      return { w: A.textWidth('MSL 60', 12), big: A.textWidth('MSL 60', 24), ok: (() => { try { A.hudText('Lantern: ‘hold’ — 3× ↑ ▶ … 100% · ?', 10, 20, '#fff', 12); return true; } catch { return false; } })() };
+      return { w: A.textWidth('MSL 60', 12), big: A.textWidth('MSL 60', 24), ok: (() => { try { A.hudText('Lantern: ‘hold’ — 3× ↑ ▶ … 100% · ? é', 10, 20, '#fff', 12); return true; } catch { return false; } })() };
     });
-    assert(font.w === 35 && font.big === 6 * 6 * 3 - 3 && font.ok, `pixel font widths and fallbacks (${JSON.stringify(font)})`);
+    assert(Math.abs(font.w - (29 * 12) / 11) < 0.01 && Math.abs(font.big - 2 * font.w) < 0.01 && font.ok, `HUD lettering widths and fallbacks (${JSON.stringify(font)})`);
 
     // How to fly, then back.
     await page.getByRole('button', { name: 'How to fly' }).click();
     assert(await page.getByText('Fire missile or special').isVisible() && (await page.getByText('Rudder: yaw left / right').isVisible()), 'controls list');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // New run: every airframe can be bought with the starting credits, and each card says its price.
+    // New run: both manufacturers side by side, each with its whole line of six jets. Only each
+    // one's free jet and the one the starting credits buy can be picked; the rest show their price.
     await page.getByRole('button', { name: 'New run' }).click();
-    const prices = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => [e.dataset.airframe, e.disabled, e.querySelector('.ct-price').textContent]));
-    assert(
-      prices.length === 5 && prices.every(([, off]) => !off) && prices[0][0] === 'wren' && prices[0][2] === 'Free' && prices.slice(1).every(([, , p]) => /^\d,\d00 cr$/.test(p)),
-      `airframes priced, none locked (${JSON.stringify(prices)})`,
-    );
+    assert((await page.locator('.ct-maker').evaluateAll((els) => els.map((e) => e.dataset.house))).join() === 'korvan,lyrae', 'two manufacturers to choose from');
+    const prices = await page.locator('.ct-maker [data-airframe]').evaluateAll((els) => els.map((e) => [e.dataset.airframe, e.disabled, e.querySelector('.ct-price').textContent, e.closest('.ct-maker').dataset.house, !!e.querySelector('img')]));
+    const open = prices.filter(([, off]) => !off).map(([id]) => id);
+    const data = await C(page, () => {
+      const { AIRFRAMES } = window.__contrail.data;
+      return Object.fromEntries(Object.entries(AIRFRAMES).map(([id, af]) => [id, { faction: af.faction, price: af.price, tier: af.tier }]));
+    });
+    assert(prices.length === 12 && open.join() === 'mallet,anvil,wren,shrike', `four jets to start with, the rest on show (${JSON.stringify(prices)})`);
+    assert(prices.every(([id, , p, house]) => house === data[id].faction && p === (data[id].price ? `${data[id].price.toLocaleString('en-GB')} cr` : 'Free')), `each jet in its maker's column with its price (${JSON.stringify(prices)})`);
+    assert(prices.every((p) => p[4]), 'each jet has a hangar picture');
+    assert(open.every((id) => data[id].price <= 6500) && prices.filter(([, off]) => off).every(([id]) => data[id].price > 6500), 'the starting credits buy exactly the open jets');
     await shot('airframes');
     // Each airframe has its own model, all about a real fighter's size (the hit radius assumes it).
     const models = await C(page, () => {
       const A = window.__contrail;
-      return ['wren', 'anvil', 'gale', 'shrike', 'nightjar'].map((id) => {
+      return Object.keys(A.data.AIRFRAMES).map((id) => {
         const m = A.fighterMesh(0xffffff, 0xff0000, id);
         const b = new THREE.Box3().setFromObject(m);
         const geos = new Set();
@@ -87,7 +111,7 @@ run(
     });
     console.log(`  models ${models.map((m) => `${m.id} ${m.len}×${m.span} m`).join(', ')}`);
     for (const m of models) assert(m.len > 14 && m.len < 25 && m.span > 9 && m.span < 17, `${m.id}: a fighter-sized model (${m.len} × ${m.span} m)`);
-    assert(new Set(models.map((m) => m.geos)).size === 5, 'each airframe has its own model');
+    assert(models.length === 12 && new Set(models.map((m) => m.geos)).size === 12, 'each airframe has its own model');
     // Late-90s polygon budget with mecha-style detail: hundreds of triangles, not thousands, and
     // the whole jet baked into a few meshes (one per material), so the detail costs no draw calls.
     for (const m of models) assert(m.tris > 300 && m.tris < 2000 && m.meshes <= 16, `${m.id}: a low-poly model (${m.tris} triangles in ${m.meshes} meshes)`);
@@ -113,11 +137,23 @@ run(
       return out;
     });
     assert(Object.values(textured).every((v) => +v.split('/')[0] > 0), `every model has surface textures (${JSON.stringify(textured)})`);
-    // Each airframe turns best at its own speed, and its card says which.
-    const corners = await page.locator('[data-airframe]').evaluateAll((els) => els.map((e) => +((e.textContent.match(/best turn at (\d+) km\/h/) || [])[1] || 0)));
-    assert(corners.length === 5 && corners.every((c) => c >= 500 && c <= 1100) && new Set(corners).size === 5, `each airframe card shows its own best-turn speed (${corners})`);
+    // Picking the Wren offers Lyrae's contract, in Lyrae's colours, with the Wren behind it.
     await page.locator('[data-airframe="wren"]').click();
+    await page.waitForSelector('.ct-offer[data-airframe="wren"]');
+    assert((await C(page, () => document.querySelector('.ct').dataset.house)) === 'lyrae', 'the offer is in Lyrae colours');
+    await shot('offer');
+    // Back returns to both manufacturers in Contrail's colours.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.waitForSelector('.ct-makers');
+    assert((await C(page, () => document.querySelector('.ct').dataset.house)) === 'contrail', 'back to Contrail colours');
+    await page.locator('[data-airframe="wren"]').click();
+    await page.getByRole('button', { name: 'Sign with Lyrae' }).click();
+    // Signing shows Lyrae's brand sheet while the base is set up.
+    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    await shot('sign-on');
     await page.waitForSelector('.ct-base:not([hidden])');
+    const signed = await C(page, () => ({ faction: window.__contrail.run.faction, house: document.querySelector('.ct').dataset.house, head: document.querySelector('.ct-head .ct-lockup').dataset.house }));
+    assert(signed.faction === 'lyrae' && signed.house === 'lyrae' && signed.head === 'lyrae', `signed with Lyrae, and the base wears its brand (${JSON.stringify(signed)})`);
     // A fixed run seed, so the board, shop and contract flown below are the same every time: its
     // first card is an air-superiority sortie over flatlands. (A random board sometimes put an
     // escort or intercept first, which the long hands-off control checks below lose.)
@@ -136,20 +172,48 @@ run(
     // Seven contracts and a boss to an act.
     assert((await page.locator('.ct-step').allTextContents()).join() === '1,2,3,4,5,6,7,Boss', 'seven contracts, then the boss');
 
-    // The Wren is free, so the run starts with all 6,500 cr. Parts are bought once, cost a
-    // sortie's pay or more, and the second one empties the wallet.
+    // The Wren is free, so the run starts with all 6,500 cr. Parts are bought once; Lyrae sells
+    // them at 80% of the going rate (2,560 cr, rare ones 3,360, in Act I), so two empty the wallet.
     const before = await C(page, () => window.__contrail.run.credits);
     assert(before === 6500, `the Wren leaves every starting credit (${before})`);
+    const partPrices = await page.locator('.ct-hangar .ct-row button', { hasText: 'cr' }).allTextContents();
+    assert(partPrices.length === 3 && partPrices.every((t) => t === '2,560 cr' || t === '3,360 cr'), `Lyrae part prices (${partPrices})`);
     const buy = page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).first();
     await buy.click();
     const after = await C(page, () => ({ credits: window.__contrail.run.credits, mods: Object.entries(window.__contrail.run.mods) }));
-    assert(after.credits <= before - 3200 && after.mods.length === 1 && after.mods[0][1] === 1, `bought a part (${before} → ${after.credits}, ${JSON.stringify(after.mods)})`);
+    assert(after.credits <= before - 2560 && after.mods.length === 1 && after.mods[0][1] === 1, `bought a part (${before} → ${after.credits}, ${JSON.stringify(after.mods)})`);
     const owned = after.mods[0][0];
     assert(!(await page.locator('.ct-hangar .ct-row button', { hasText: 'cr' }).allTextContents()).some((t) => t === owned), 'an owned part is not for sale again');
-    const second = page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).first();
-    await second.click();
+    for (let i = 0; i < 2 && (await page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).count()); i++) {
+      await page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).first().click();
+    }
     const broke = await C(page, () => ({ credits: window.__contrail.run.credits, mods: Object.keys(window.__contrail.run.mods).length }));
-    assert(broke.mods === 2 && broke.credits < 3200 && (await page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).count()) === 0, `two parts and the wallet is empty (${JSON.stringify(broke)})`);
+    assert(broke.mods === 2 && broke.credits < 2560 && (await page.locator('.ct-hangar .ct-row button:not([disabled])', { hasText: 'cr' }).count()) === 0, `two parts and the wallet is empty (${JSON.stringify(broke)})`);
+    // The hangar keeps the flagship in view: the Vega, and how much is still to save.
+    const goal = await page.locator('.ct-goal').innerText();
+    assert(/vega/i.test(goal) && /to go/i.test(goal), `flagship savings shown (${goal})`);
+
+    // Signed with Lyrae: only Lyrae jets to change to, at their full price (no trade-in), and only
+    // Lyrae special weapons.
+    await C(page, () => {
+      window.__contrail.run.credits = 50000;
+      window.__contrail.enterBase();
+    });
+    await page.locator('.ct-hangar .ct-row', { hasText: 'Wren' }).getByRole('button', { name: 'Change' }).click();
+    const swaps = await page.locator('.kit-overlay [data-airframe]').evaluateAll((els) => els.map((e) => e.dataset.airframe));
+    assert(swaps.join() === 'wren,shrike,squall,gale,nightjar,vega', `only Lyrae jets on offer (${swaps})`);
+    const swapPrices = await page.locator('.kit-overlay [data-airframe] .ct-price').allTextContents();
+    assert(swapPrices.join('|') === 'Flying it now|6,500 cr|22,000 cr|25,000 cr|28,000 cr|38,500 cr', `full prices, no trade-in (${swapPrices})`);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.ct-hangar .ct-row', { hasText: 'Special' }).getByRole('button', { name: 'Change' }).click();
+    const specials = await page.locator('.kit-overlay .ct-pickcard strong').allTextContents();
+    const lyraeSpecials = await C(page, () => Object.values(window.__contrail.data.SPECIALS).filter((s) => s.faction === 'lyrae').map((s) => s.name));
+    assert(specials.join() === lyraeSpecials.join() && specials.length === 7, `only Lyrae special weapons (${specials})`);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await C(page, () => {
+      window.__contrail.run.credits = 0;
+      window.__contrail.enterBase();
+    });
 
     // Brief and launch a contract.
     const card0 = await C(page, () => {
@@ -162,7 +226,11 @@ run(
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
     assert(briefTerrain.toLowerCase() === cardTerrain.toLowerCase(), `the brief names the card's terrain (${briefTerrain} / ${cardTerrain})`);
     await page.getByRole('button', { name: 'Launch' }).click();
+    // A loading screen in the manufacturer's colours, naming the contract, while the theatre is built.
+    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    assert((await page.locator('.ct-load .ct-sheet__rows').innerText()).toLowerCase().includes('air superiority'), 'the loading screen names the contract');
     await page.waitForFunction(() => window.__contrail.state === 'flying');
+    assert(await page.locator('.ct-load').isHidden(), 'the loading screen is gone in flight');
     await sleep(1200);
     await shot('flight');
     const saved = await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:run')).inSortie);
@@ -688,6 +756,53 @@ run(
       }
     }
 
+    // The manufacturers' special weapons, each fired at two fighters put in front of the nose:
+    // flak hits everything close, the railgun passes through both, the EMP silences both, drones
+    // launch in pairs, the stealth field starts, heavy missiles blast both, multi-lock salvos hit.
+    const fired = await C(page, () => {
+      const A = window.__contrail;
+      const res = {};
+      const cases = [['mallet', 'flak', 300], ['squall', 'rail', 1200], ['wren', 'emp', 900], ['vega', 'drones', 1500], ['nightjar', 'cloak', 1500], ['ram', 'sledge', 1400], ['colossus', 'barrage', 1400], ['mastiff', 'salvo', 1400]];
+      for (const [af, sp, dist] of cases) {
+        A.newRun(af);
+        A.run.special = sp;
+        A.seedDice(5);
+        try {
+          A.fly('sweep', 1, null, 'flatlands', 777);
+          const P = A.player;
+          P.pos.y = Math.max(P.pos.y, 2000);
+          const foes = A.units.filter((u) => u.team === 'red' && u.alive && u.kind === 'air').slice(0, 2);
+          foes.forEach((u, i) => {
+            u.pos.copy(P.pos).addScaledVector(P.fwd, dist + i * 60);
+            if (u.vel) u.vel.copy(P.fwd).multiplyScalar(P.speed * 0.6);
+          });
+          const hp0 = foes.map((u) => u.hp);
+          const hits = () => foes.map((u, i) => Math.round(hp0[i] - (u.alive ? u.hp : 0)));
+          A.press('KeyR');
+          A.simulate(1.2, { auto: false, god: true });
+          const ammo0 = P.special;
+          A.press('Space');
+          A.simulate(0.4, { auto: false, god: true });
+          const t = { used: ammo0 - P.special, hit: hits(), stunned: A.units.filter((u) => u.stunT > 0).length, drones: A.units.filter((u) => u.type === 'drone' && u.alive).length, cloak: P.cloakT > 0 };
+          A.simulate(3, { auto: false, god: true });
+          t.later = hits();
+          res[sp] = t;
+        } finally {
+          A.seedDice(null);
+        }
+      }
+      return res;
+    });
+    console.log(`  specials ${Object.entries(fired).map(([k, v]) => `${k} ${v.later}`).join(', ')}`);
+    assert(Object.values(fired).every((v) => v.used >= 1), `every special fires (${JSON.stringify(fired)})`);
+    assert(fired.flak.hit.every((d) => d > 0), `flak screen hits both close fighters (${fired.flak.hit})`);
+    assert(fired.rail.hit.every((d) => d > 0), `the railgun slug passes through both (${fired.rail.hit})`);
+    assert(fired.emp.stunned >= 2, `the EMP silences both (${fired.emp.stunned})`);
+    assert(fired.drones.drones === 2, `two drones launch (${fired.drones.drones})`);
+    assert(fired.cloak.cloak, 'the stealth field starts');
+    assert(fired.sledge.later.every((d) => d > 0), `a heavy missile's blast catches both (${fired.sledge.later})`);
+    assert(fired.barrage.later[0] > 0 && fired.salvo.later[0] > 0, 'multi-lock salvos hit');
+
     // Enemies take turns: however many are up, only a few attack the player at once (three, or
     // four in Act III); the rest circle out of the way. Aces are exempt, so use a sweep.
     for (const act of [0, 2]) {
@@ -817,8 +932,12 @@ run(
 
     // Quitting mid-sortie counts as a failed contract next time.
     await page.getByRole('button', { name: 'New run' }).click();
-    await page.locator('[data-airframe="wren"]').click();
+    await page.locator('[data-airframe="mallet"]').click();
+    await page.getByRole('button', { name: 'Sign with Korvan' }).click();
     await page.waitForSelector('.ct-base:not([hidden])');
+    // Korvan: parts at 150% of the going rate, and its own colours.
+    const korvan = await C(page, () => ({ house: document.querySelector('.ct').dataset.house, credits: window.__contrail.run.credits, parts: [...document.querySelectorAll('.ct-hangar .ct-row button')].map((b) => b.textContent).filter((t) => t.endsWith(' cr')) }));
+    assert(korvan.house === 'korvan' && korvan.credits === 6500 && korvan.parts.every((t) => t === '4,800 cr' || t === '6,300 cr'), `Korvan run, Korvan prices (${JSON.stringify(korvan)})`);
     await page.locator('.ct-card').first().click();
     await page.getByRole('button', { name: 'Launch' }).click();
     await page.waitForFunction(() => window.__contrail.state === 'flying');

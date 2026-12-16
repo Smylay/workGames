@@ -45,27 +45,84 @@ WorkGames.registerGame('contrail', {
     const OUT_OF_AREA_TIME = 10;
 
     // ================================================================ data
+    // Two manufacturers sell airframes, parts and special weapons. A run signs with one of them
+    // and can only buy from it. Korvan's jets are cheap and tough and its parts dear; Lyrae's jets
+    // are dear, fast and agile and its parts cheap. Both lines cover the same roles.
+    const FACTIONS = {
+      korvan: {
+        name: 'Korvan Ordnance',
+        short: 'Korvan',
+        motto: 'heavy metal for hard contracts',
+        upgradeCost: 1.5,
+        traits: ['Cheap airframes, expensive parts', 'Big hulls and deep magazines', 'Slower to turn', 'Ordnance: rockets, cluster bombs, heavy missiles, flak'],
+        hud: '#ffa24a',
+        ink: 0xff6a13,
+      },
+      lyrae: {
+        name: 'Lyrae Aerodynamics',
+        short: 'Lyrae',
+        motto: 'precision at altitude',
+        upgradeCost: 0.8,
+        traits: ['Expensive airframes, cheap parts', 'Fast and agile, light hulls', 'Fewer missiles', 'Systems: railgun, EMP, drones, stealth field'],
+        hud: '#6ff2df',
+        ink: 0x14c8b4,
+      },
+    };
+    // Each manufacturer's mark, drawn in a 100-unit box as SVG path data (filled, even-odd), so the
+    // same shapes serve the menus (inline SVG), the HUD (canvas) and the wing decals.
+    const MARKS = {
+      // Korvan: a bar and a forward chevron, a K that points the way.
+      korvan: ['M8 10H30V90H8Z', 'M40 10H62L92 50L62 90H40L70 50Z'],
+      // Lyrae: the Lyre's parallelogram with its bright star, Vega, above.
+      lyrae: ['M34 42H92L66 94H8Z M40.2 52H75.8L59.8 84H24.2Z', 'M24 2L29 15L42 20L29 25L24 38L19 25L6 20L19 15Z'],
+      // Contrail itself: a climbing trail of three bars.
+      contrail: ['M6 78H46L54 62H14Z', 'M30 54H70L78 38H38Z', 'M54 30H94L100 18H60Z'],
+    };
+    function drawMark(g, id, color) {
+      g.fillStyle = color;
+      for (const d of MARKS[id]) g.fill(new Path2D(d), 'evenodd');
+    }
+    // tier 0 is free, tier 1 is the one affordable from the starting credits, the rest are bought mid-run.
     const AIRFRAMES = {
-      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, price: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
-      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, price: 3500, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
-      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, price: 5000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, price: 5000, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, price: 6500, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
+      mallet: { faction: 'korvan', tier: 0, name: 'Mallet', role: 'All-rounder', hp: 120, speed: 0.95, turn: 0.92, missiles: 70, special: 'rockets', color: 0x6b6f73, accent: 0xff7a1a, corner: 740, price: 0, text: 'Korvan’s workhorse. Shrugs off hits and carries rocket pods for anything on the ground.' },
+      anvil: { faction: 'korvan', tier: 1, name: 'Anvil', role: 'Striker', hp: 160, speed: 0.9, turn: 0.84, missiles: 80, special: 'cluster', color: 0x7d8466, accent: 0xffb000, corner: 780, price: 3000, text: 'Armoured ground attacker. Cluster bombs carpet a whole site in one pass.' },
+      mastiff: { faction: 'korvan', tier: 2, name: 'Mastiff', role: 'Brawler', hp: 175, speed: 0.98, turn: 1.08, missiles: 76, special: 'salvo', gun: 1.5, color: 0x4b4f55, accent: 0xff5a1f, corner: 680, price: 19000, text: 'A flying gun turret: heavy cannon, thick armour and a four-target Salvo.' },
+      ram: { faction: 'korvan', tier: 2, name: 'Ram', role: 'Interceptor', hp: 130, speed: 1.17, turn: 0.88, missiles: 72, special: 'sledge', color: 0x8a8f96, accent: 0xff8c00, corner: 980, price: 21000, text: 'Twin engines and not much else. Runs bombers down and hits them with heavy missiles.' },
+      bulwark: { faction: 'korvan', tier: 2, name: 'Bulwark', role: 'Arsenal', hp: 220, speed: 0.88, turn: 0.82, missiles: 110, special: 'flak', color: 0x5d6150, accent: 0xffc14d, corner: 760, price: 23000, text: 'A missile truck with a flak screen that swats incoming missiles out of the air.' },
+      colossus: { faction: 'korvan', tier: 3, name: 'Colossus', role: 'Flagship', hp: 230, speed: 1.08, turn: 1.04, missiles: 104, special: 'barrage', gun: 1.3, color: 0x2c2e33, accent: 0xff6a13, corner: 820, price: 37000, text: 'Korvan’s finest. Fast for its size, armoured like a bunker, and its Barrage locks six targets.' },
+      wren: { faction: 'lyrae', tier: 0, name: 'Wren', role: 'All-rounder', hp: 90, speed: 1.02, turn: 1.05, missiles: 56, special: 'swarm', color: 0xdfe6ea, accent: 0x14c8b4, corner: 750, price: 0, text: 'Lyrae’s trainer. Light and forgiving; its Swarm locks four targets at once.' },
+      shrike: { faction: 'lyrae', tier: 1, name: 'Shrike', role: 'Dogfighter', hp: 85, speed: 1.06, turn: 1.3, missiles: 56, special: 'fang', color: 0xc8d3dc, accent: 0x2ee6a6, corner: 640, price: 6500, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
+      squall: { faction: 'lyrae', tier: 2, name: 'Squall', role: 'Striker', hp: 100, speed: 1.04, turn: 1.1, missiles: 56, special: 'rail', color: 0xb7c3cc, accent: 0x22b8cf, corner: 780, price: 22000, text: 'Lyrae’s ground attacker. Its railgun punches straight through armour and ships.' },
+      gale: { faction: 'lyrae', tier: 2, name: 'Gale', role: 'Interceptor', hp: 80, speed: 1.22, turn: 1.0, missiles: 52, special: 'lance', color: 0xe8eef2, accent: 0x00a6c8, corner: 980, price: 25000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      nightjar: { faction: 'lyrae', tier: 2, name: 'Nightjar', role: 'Stealth', hp: 95, speed: 1.12, turn: 1.18, missiles: 60, special: 'cloak', stealth: true, color: 0x2f3a44, accent: 0x5ef2e0, corner: 820, price: 28000, text: 'Enemies take twice as long to lock on, and its stealth field hides it completely.' },
+      vega: { faction: 'lyrae', tier: 3, name: 'Vega', role: 'Flagship', hp: 120, speed: 1.2, turn: 1.28, missiles: 64, special: 'drones', stealth: true, color: 0xf2f5f7, accent: 0x00c2a8, corner: 860, price: 38500, text: 'Lyrae’s finest. Fast, agile, hard to lock, and it flies with a pair of attack drones.' },
     };
     const SPECIALS = {
-      swarm: { name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
-      swarm6: { name: 'Swarm VI', short: 'SW6', ammo: 24, locks: 6, range: 3400, cone: 0.9, lockTime: 0.25, dmg: 100, speed: 560, turn: 1.5, price: 900, text: 'Locks up to six targets at once.' },
-      hammer: { name: 'Hammer bombs', short: 'BMB', ammo: 24, bomb: true, dmg: 340, blast: 120, price: 400, text: 'Unguided bombs for ground targets and ships. Drop them on the impact marker.' },
-      lance: { name: 'Lance', short: 'LNC', ammo: 12, locks: 1, range: 5200, cone: 0.32, lockTime: 1.0, dmg: 200, speed: 950, turn: 1.0, price: 500, text: 'Long range, very fast and hard-hitting, but turns poorly.' },
-      fang: { name: 'Fang', short: 'FNG', ammo: 20, locks: 1, range: 1900, cone: 1.2, lockTime: 0.15, dmg: 125, speed: 620, turn: 4.4, price: 500, text: 'Short range and extremely agile. Rarely misses up close.' },
-      rockets: { name: 'Rocket pods', short: 'RKT', ammo: 60, rockets: true, dmg: 75, blast: 50, price: 350, text: 'Salvos of three unguided rockets. Good against ground targets.' },
+      // Korvan: ordnance.
+      rockets: { faction: 'korvan', name: 'Rocket pods', short: 'RKT', ammo: 60, rockets: true, dmg: 75, blast: 50, price: 350, text: 'Salvos of three unguided rockets. Good against ground targets.' },
+      cluster: { faction: 'korvan', name: 'Cluster bombs', short: 'CLU', ammo: 16, bomb: true, cluster: 8, dmg: 120, blast: 55, price: 450, text: 'Bursts over the target into eight bomblets. Drop them on the impact marker.' },
+      salvo: { faction: 'korvan', name: 'Salvo', short: 'SLV', ammo: 20, locks: 4, range: 3000, cone: 0.8, lockTime: 0.4, dmg: 100, speed: 540, turn: 1.45, price: 500, text: 'Locks up to four targets, then fires one missile at each.' },
+      sledge: { faction: 'korvan', name: 'Heavy missiles', short: 'HVY', ammo: 10, locks: 1, range: 3600, cone: 0.45, lockTime: 0.8, dmg: 260, blast: 90, speed: 500, turn: 1.15, price: 550, text: 'Slow, but the warhead wrecks anything within 90 m of the hit.' },
+      flak: { faction: 'korvan', name: 'Flak screen', short: 'FLK', ammo: 6, screen: 450, dmg: 70, price: 600, text: 'A ring of flak around you: destroys incoming missiles and peppers nearby fighters.' },
+      barrage: { faction: 'korvan', name: 'Barrage', short: 'BRG', ammo: 30, locks: 6, range: 3400, cone: 0.9, lockTime: 0.3, dmg: 120, speed: 560, turn: 1.5, price: 900, text: 'Locks up to six targets at once, with heavier warheads.' },
+      // Lyrae: systems.
+      swarm: { faction: 'lyrae', name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
+      fang: { faction: 'lyrae', name: 'Fang', short: 'FNG', ammo: 20, locks: 1, range: 1900, cone: 1.2, lockTime: 0.15, dmg: 125, speed: 620, turn: 4.4, price: 500, text: 'Short range and extremely agile. Rarely misses up close.' },
+      lance: { faction: 'lyrae', name: 'Lance', short: 'LNC', ammo: 12, locks: 1, range: 5200, cone: 0.32, lockTime: 1.0, dmg: 200, speed: 950, turn: 1.0, price: 500, text: 'Long range, very fast and hard-hitting, but turns poorly.' },
+      rail: { faction: 'lyrae', name: 'Railgun', short: 'RLG', ammo: 10, rail: 6000, dmg: 190, price: 650, text: 'An instant slug down the nose that passes through everything in line. No lock needed.' },
+      emp: { faction: 'lyrae', name: 'EMP burst', short: 'EMP', ammo: 4, emp: 1600, stun: 5, dmg: 30, price: 650, text: 'Kills the guidance of every missile within 1.6 km and silences enemy weapons for five seconds.' },
+      drones: { faction: 'lyrae', name: 'Drones', short: 'DRN', ammo: 3, drones: 2, life: 30, price: 700, text: 'Launches two attack drones that fight beside you for 30 seconds.' },
+      cloak: { faction: 'lyrae', name: 'Stealth field', short: 'STL', ammo: 3, cloak: 8, price: 700, text: 'Eight seconds unseen: enemy locks break, missiles lose you and nothing new can lock on.' },
     };
+    // Saves from before the manufacturers: their airframes and specials map onto the new lines.
+    const OLD_SPECIALS = { hammer: 'cluster', swarm6: 'swarm' };
     const AIR = {
       kite: { name: 'Kite', hp: 80, speed: 240, turn: 1.15, bounty: 120, missileCd: 10, scale: 1, color: 0x5c636e, accent: 0xd64545 },
       talon: { name: 'Talon', hp: 140, speed: 235, turn: 1.0, bounty: 180, missileCd: 7.5, scale: 1.18, color: 0x4d5562, accent: 0xe07a2f },
       whale: { name: 'Whale', hp: 320, speed: 165, turn: 0.32, bounty: 260, bomber: true, scale: 2.3, color: 0x59606b, accent: 0xd64545 },
       ace: { name: 'Ace', hp: 300, speed: 272, turn: 1.45, bounty: 600, missileCd: 5.5, flares: 3, scale: 1.05, color: 0x1f2228, accent: 0xff2d55 },
       wing: { name: 'Wingman', hp: 140, speed: 255, turn: 1.3, missileCd: 6, scale: 1, color: 0xaab4c0, accent: 0x4cc9f0 },
+      drone: { name: 'Drone', hp: 45, speed: 285, turn: 1.6, missileCd: 5, scale: 0.55, color: 0xdfe6ea, accent: 0x14c8b4 },
       courier: { name: 'Courier', hp: 700, speed: 120, turn: 0.35, scale: 2.4, bomber: true, color: 0xd8dee6, accent: 0x46d369 },
     };
     const GROUND = {
@@ -119,6 +176,134 @@ WorkGames.registerGame('contrail', {
     // A run starts with enough to buy any airframe outright, or to fly the Wren with two upgrades.
     const START_CREDITS = 6500;
 
+    // ================================================================ lettering
+    // Contrail's own display type: a modular lower-case alphabet (text is set in lower case; there
+    // are no capitals), drawn as strokes on a grid. x-height 5, ascenders 8, descenders -3,
+    // figures 7 high and all 4 wide. Bowls are square with one corner cut. The same glyphs set
+    // headings, buttons and figures in the menus (inline SVG) and all HUD lettering (canvas).
+    const VT = (() => {
+      const SRC = {
+        a: '0,5 4,5 4,0 1,0 0,1 0,2.5 4,2.5', b: '0,8 0,0 4,0 4,4 3,5 0,5', c: '4,5 1,5 0,4 0,0 4,0', d: '4,8 4,0 0,0 0,4 1,5 4,5',
+        e: '0,2.5 4,2.5 4,5 1,5 0,4 0,0 4,0', f: '1,0 1,7 2,8 4,8|0,5 3,5', g: '4,0 0,0 0,4 1,5 4,5 4,-2 3,-3 0,-3', h: '0,8 0,0|0,5 3,5 4,4 4,0',
+        i: '0,0 0,5|0,6.6 0,7.6', j: '1,5 1,-2 0,-3|1,6.6 1,7.6', k: '0,8 0,0|0,2.5 1.6,2.5 4,5|1.6,2.5 4,0', l: '0,8 0,1 1,0',
+        m: '0,0 0,5 5,5 6,4 6,0|3,5 3,0', n: '0,0 0,5 3,5 4,4 4,0', o: '0,0 0,4 1,5 4,5 4,0 0,0', p: '0,-3 0,5 3,5 4,4 4,0 0,0',
+        q: '4,-3 4,5 1,5 0,4 0,0 4,0', r: '0,0 0,5|0,3.6 1.4,5 3.4,5', s: '4,5 1,5 0,4 0,2.5 4,2.5 4,1 3,0 0,0', t: '1,8 1,1 2,0 3,0|0,5 3,5',
+        u: '0,5 0,1 1,0 4,0 4,5', v: '0,5 2,0 4,5', w: '0,5 1.5,0 3,4 4.5,0 6,5', x: '0,5 4,0|0,0 4,5',
+        y: '0,5 0,1 1,0 4,0|4,5 4,-2 3,-3 0,-3', z: '0,5 4,5 0,0 4,0',
+        0: '0,0 0,6 1,7 4,7 4,0 0,0', 1: '1,6 2,7 2,0@4', 2: '0,7 4,7 4,4 0,4 0,0 4,0', 3: '0,7 3,7 4,6 4,0 0,0|1.5,3.5 4,3.5',
+        4: '0,7 0,3 4,3|3,6 3,0', 5: '4,7 0,7 0,4 4,4 4,0 0,0', 6: '4,7 1,7 0,6 0,0 4,0 4,4 0,4', 7: '0,7 4,7 4,6 1.5,0',
+        8: '0,0 0,6 1,7 4,7 4,0 0,0|0,3.5 4,3.5', 9: '4,3 0,3 0,6 1,7 4,7 4,0 0,0',
+        '.': '0,0 0,0.8', ',': '0.6,0.8 0.6,0 0,-1.2', ':': '0,0 0,0.8|0,4 0,4.8', ';': '0.6,4 0.6,4.8|0.6,0.8 0.6,0 0,-1.2',
+        "'": '0,8 0,6', '"': '0,8 0,6|1.3,8 1.3,6', '-': '0,2.5 2.6,2.5', '–': '0,2.5 4,2.5', '—': '0,2.5 6,2.5',
+        '/': '0,-1 3,8', '(': '1.5,8 0.5,7 0.5,-2 1.5,-3', ')': '0,8 1,7 1,-2 0,-3', '[': '1.5,8 0,8 0,-3 1.5,-3', ']': '0,8 1.5,8 1.5,-3 0,-3',
+        '%': '0,0 4,7|0,6 0,7|4,0 4,1', '+': '0,3 4,3|2,1 2,5', '×': '0.5,1.5 3.5,4.5|0.5,4.5 3.5,1.5', '·': '0,3 0,3.8',
+        '?': '0,7 4,7 4,4 2,3 2,2|2,0 2,0.8', '!': '0,2 0,7|0,0 0,0.8', '&': '4,0 0,4.6 0,7 2.4,7 2.4,5 0,2.6 0,0 2.6,0 4,1.6',
+        '#': '1,0 1.6,7|3,0 3.6,7|0,2.4 4.6,2.4|0,4.6 4.6,4.6', '…': '0,0 0,0.8|2,0 2,0.8|4,0 4,0.8', '<': '4,5 0,2.5 4,0', '>': '0,5 4,2.5 0,0',
+        '=': '0,2 4,2|0,4 4,4', '°': '0,6 0,8 1.6,8 1.6,6 0,6', '▶': '0,0 0,5 3,2.5 0,0|0.8,1 0.8,4', '↑': '2,0 2,7|0,5 2,7 4,5',
+        '↓': '2,7 2,0|0,2 2,0 4,2', '→': '0,3 6,3|4,5 6,3 4,1', '←': '6,3 0,3|2,5 0,3 2,1', '★': '2,7 2,0|0,3.5 4,3.5|0.6,5.6 3.4,1.4|0.6,1.4 3.4,5.6',
+      };
+      const ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '−': '-', '•': '·', '✕': '×', ' ': ' ' };
+      const GAP = 1.7;
+      const SPACE = 3.2;
+      const glyphs = {};
+      for (const [ch, src] of Object.entries(SRC)) {
+        const [body, fixed] = src.split('@');
+        const lines = body.split('|').map((l) => l.trim().split(/\s+/).map((pt) => pt.split(',').map(Number)));
+        glyphs[ch] = { lines, w: fixed ? +fixed : Math.max(...lines.flat().map((pt) => pt[0])) };
+      }
+      const cache = new Map();
+      /** Strokes for a string: polylines in glyph units, x from 0, y up from the baseline. */
+      function layout(text) {
+        const str = String(text);
+        let hit = cache.get(str);
+        if (hit) return hit;
+        const norm = str.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        const lines = [];
+        let x = 0;
+        let last = 0;
+        for (const raw of norm) {
+          const ch = ALIAS[raw] || raw;
+          if (ch === ' ') {
+            x += SPACE;
+            continue;
+          }
+          const g = glyphs[ch] || glyphs['·'];
+          for (const line of g.lines) lines.push(line.map(([px, py]) => [px + x, py]));
+          last = x + g.w;
+          x = last + GAP;
+        }
+        hit = { lines, w: last };
+        if (cache.size > 1500) cache.clear();
+        cache.set(str, hit);
+        return hit;
+      }
+      const d = (text) =>
+        layout(text)
+          .lines.map((line) => `M${line.map(([x, y]) => `${+x.toFixed(2)} ${+(-y).toFixed(2)}`).join('L')}`)
+          .join('');
+      const paths = new Map();
+      /** A canvas path for a string at `u` pixels a unit, origin at the left end of the baseline. */
+      function path(text, u) {
+        const key = `${u}|${text}`;
+        let p = paths.get(key);
+        if (!p) {
+          p = new Path2D();
+          for (const line of layout(text).lines) line.forEach(([x, y], i) => (i ? p.lineTo(x * u, -y * u) : p.moveTo(x * u, -y * u)));
+          if (paths.size > 600) paths.clear();
+          paths.set(key, p);
+        }
+        return p;
+      }
+      // Inline SVG: 0.12em a unit, so the x-height is 0.6em; the box runs from the descender to
+      // above the ascender and sits on the text baseline.
+      const NS = 'http://www.w3.org/2000/svg';
+      const PAD = 0.9;
+      function svg(text) {
+        const { w } = layout(text);
+        const el = document.createElementNS(NS, 'svg');
+        el.setAttribute('class', 'vt');
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('focusable', 'false');
+        el.setAttribute('viewBox', `${-PAD} -8.7 ${(w + PAD * 2).toFixed(2)} 12`);
+        el.style.width = `${((w + PAD * 2) * 0.12).toFixed(3)}em`;
+        const pth = document.createElementNS(NS, 'path');
+        pth.setAttribute('d', d(text));
+        el.append(pth);
+        return el;
+      }
+      // Elements whose text is set in it: headings, kickers, buttons, figures, labels.
+      // Small labels stay in a monospaced caption face; body copy stays in the system sans.
+      const SELECTOR = [
+        '.kit-kicker', '.kit-title', '.kit-overlay .btn', '.kit-seg__btn', '.kit-stat dd', '.kit-hud__value', '.kit-toast',
+        '.ct-kicker', '.ct-title', '.ct-h3', '.ct-h4', '.ct-stat dd', '.ct-step', '.ct-card__top strong', '.ct-card__pay',
+        '.ct .btn', '.ct-pickcard strong', '.ct-pickcard em', '.ct-price', '.ct-chip', '.ct-vt',
+      ].join(',');
+      /** Sets an element's own text in the lettering; child elements (a mark, say) are left alone. */
+      function setEl(el) {
+        for (const node of [...el.childNodes]) {
+          if (node.nodeType !== 3) continue;
+          const text = node.nodeValue.replace(/\s+/g, ' ').trim();
+          if (!text) continue;
+          const sr = document.createElement('span');
+          sr.className = 'vt-sr';
+          sr.textContent = node.nodeValue;
+          node.replaceWith(svg(text), sr);
+          el.classList.add('has-vt');
+        }
+      }
+      function typeset(node) {
+        if (node.nodeType === 3) {
+          const p = node.parentElement;
+          if (p && p.matches(SELECTOR)) setEl(p);
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        if (node.matches(SELECTOR)) setEl(node);
+        for (const el of node.querySelectorAll(SELECTOR)) setEl(el);
+      }
+      return { layout, path, svg, typeset, SELECTOR };
+    })();
+
     // ================================================================ helpers
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -144,6 +329,14 @@ WorkGames.registerGame('contrail', {
     delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
     delete meta.unlocked;
     let run = storage.get('run', null); // the run in progress, saved between sorties
+    // A run saved before the manufacturers: keep its airframe if it still exists (the old Anvil
+    // and the Lyrae birds do), otherwise move it to the free jet of the nearest line.
+    if (run) {
+      if (!AIRFRAMES[run.airframe]) run.airframe = 'wren';
+      run.faction = AIRFRAMES[run.airframe].faction;
+      run.special = OLD_SPECIALS[run.special] || run.special;
+      if (!SPECIALS[run.special] || SPECIALS[run.special].faction !== run.faction) run.special = AIRFRAMES[run.airframe].special;
+    }
     let state = 'menu'; // menu | base | brief | flying | paused | over
     let sortie = null; // the sortie being flown
 
@@ -163,6 +356,189 @@ WorkGames.registerGame('contrail', {
     hud.el.hidden = true;
     const overlay = kit.overlay(root);
     const hg = hudCanvas.getContext('2d');
+
+    // ================================================================ branding
+    // Three houses dress the menus: Contrail itself until you sign with a manufacturer, then
+    // that manufacturer for the rest of the run. .ct carries data-house; the overlay, HUD and
+    // toast follow it as siblings in CSS, and any element with its own data-house (a picker
+    // column, a lockup) shows that house whatever is around it.
+    const HOUSES = {
+      contrail: { name: 'Contrail', words: ['contrail', 'air contracts'], motto: 'fly for the highest bidder', code: 'ct' },
+      korvan: { name: FACTIONS.korvan.name, words: ['korvan', 'ordnance'], motto: FACTIONS.korvan.motto, code: 'kv' },
+      lyrae: { name: FACTIONS.lyrae.name, words: ['lyrae', 'aerodynamics'], motto: FACTIONS.lyrae.motto, code: 'ly' },
+    };
+    const HUD_COLOURS = { contrail: ['#9fe9ff', '#ffc44d'], korvan: [FACTIONS.korvan.hud, '#fff27a'], lyrae: [FACTIONS.lyrae.hud, '#ffc44d'] };
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    function markSvg(id, cls = 'ct-mark') {
+      const el = document.createElementNS(SVG_NS, 'svg');
+      el.setAttribute('class', cls);
+      el.setAttribute('viewBox', '0 0 100 100');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('focusable', 'false');
+      for (const d of MARKS[id]) {
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill-rule', 'evenodd');
+        el.append(path);
+      }
+      return el;
+    }
+    /** A manufacturer's lockup: the mark in its colour block, the two-line wordmark and, optionally, the motto. */
+    function lockup(id, { size = 'md', motto = true } = {}) {
+      const house = HOUSES[id];
+      return h(
+        'div',
+        { class: `ct-lockup ct-lockup--${size}`, 'data-house': id, role: 'img', 'aria-label': house.name },
+        h('span', { class: 'ct-lockup__mark' }, markSvg(id)),
+        h(
+          'span',
+          { class: 'ct-lockup__words' },
+          h('span', { class: 'ct-lockup__name ct-vt' }, house.words[0]),
+          h('span', { class: 'ct-lockup__sub ct-vt' }, house.words[1]),
+          motto ? h('span', { class: 'ct-lockup__motto' }, house.motto) : null,
+        ),
+      );
+    }
+    let house = 'contrail';
+    function setHouse(id) {
+      house = HOUSES[id] ? id : 'contrail';
+      app.dataset.house = house;
+      [HUD_MAIN, HUD_AMBER] = HUD_COLOURS[house];
+    }
+    // Headings, buttons and figures are set in Contrail's own lettering as they appear.
+    const lettering = new MutationObserver((list) => {
+      for (const m of list) for (const node of m.addedNodes) VT.typeset(node);
+    });
+    lettering.observe(root, { childList: true, subtree: true });
+    signal.addEventListener('abort', () => lettering.disconnect());
+    // The kit HUD's readouts are rewritten every frame; only pass on real changes.
+    const hudShown = {};
+    function hudSet(id, value) {
+      const v = String(value);
+      if (hudShown[id] === v) return;
+      hudShown[id] = v;
+      hud.set(id, v);
+    }
+
+    // Loading screens: a brand sheet over the view while a theatre is built. The screen paints
+    // first (two frames), then the work runs, then it stays up for at least `min` ms in all.
+    const loadEl = h('div', { class: 'ct-load', hidden: true, role: 'status', 'aria-live': 'polite' });
+    app.append(loadEl);
+    let loadTimer = 0;
+    function brandSheet(id, rows, extra) {
+      const hs = HOUSES[id];
+      const variant = (cls, caption) => h('figure', { class: `ct-variant ${cls}` }, h('span', { class: 'ct-variant__tile' }, markSvg(id)), h('figcaption', {}, caption));
+      return h(
+        'div',
+        { class: 'ct-sheet', 'data-house': id },
+        h('div', { class: 'ct-sheet__hero' }, markSvg(id, 'ct-mark ct-sheet__mark'), h('span', { class: 'ct-sheet__code' }, `${hs.code}-${String(rows.code || '00').padStart(2, '0')}`)),
+        h(
+          'div',
+          { class: 'ct-sheet__body' },
+          lockup(id, { size: 'xl' }),
+          h('dl', { class: 'ct-sheet__rows' }, rows.list.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', { class: 'ct-vt' }, b)))),
+          extra || null,
+          h('div', { class: 'ct-sheet__bar' }, h('span', { class: 'ct-sheet__fill' })),
+          h('p', { class: 'ct-sheet__status' }, rows.status || 'loading'),
+        ),
+        h(
+          'div',
+          { class: 'ct-sheet__variants' },
+          variant('is-primary', 'primary'),
+          variant('is-mono', 'mono'),
+          variant('is-reversed', 'reversed'),
+          variant('is-small', '16 px'),
+        ),
+      );
+    }
+    /** Shows `sheet`, runs `work` once it has painted, then calls `done` after at least `min` ms. */
+    function loading(sheet, min, work, done) {
+      clearTimeout(loadTimer);
+      loadEl.replaceChildren(sheet);
+      loadEl.dataset.house = sheet.dataset.house || house;
+      loadEl.style.setProperty('--load-ms', `${min}ms`);
+      loadEl.hidden = false;
+      overlay.hide();
+      state = 'loading';
+      const t0 = performance.now();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (signal.aborted || state !== 'loading') return;
+          work();
+          loadTimer = setTimeout(() => {
+            if (signal.aborted || state !== 'loading') return;
+            hideLoad();
+            done();
+          }, Math.max(0, min - (performance.now() - t0)));
+        }),
+      );
+    }
+    function hideLoad() {
+      clearTimeout(loadTimer);
+      loadEl.hidden = true;
+    }
+    signal.addEventListener('abort', () => clearTimeout(loadTimer));
+
+    // Hangar photographs of each airframe in its maker's paint, rendered once into a picture.
+    const THUMB_W = 480;
+    const THUMB_H = 220;
+    const thumbs = {};
+    let thumbRig = null;
+    function planeThumb(id) {
+      if (id in thumbs) return thumbs[id];
+      thumbs[id] = null;
+      if (!renderer) return null;
+      try {
+        if (!thumbRig) {
+          const scene = new THREE.Scene();
+          // The same light as the sky over a theatre, a little brighter for the studio.
+          scene.add(new THREE.HemisphereLight(0xdfefff, 0x445533, 0.95));
+          const sun = new THREE.DirectionalLight(0xffffff, 1.05);
+          sun.position.set(-4, 7, 5);
+          scene.add(sun);
+          const cam = new THREE.PerspectiveCamera(22, THUMB_W / THUMB_H, 1, 500);
+          const rt = new THREE.WebGLRenderTarget(THUMB_W, THUMB_H, { samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+          const cv = document.createElement('canvas');
+          cv.width = THUMB_W;
+          cv.height = THUMB_H;
+          thumbRig = { scene, cam, rt, cv, buf: new Uint8Array(THUMB_W * THUMB_H * 4) };
+        }
+        const { scene, cam, rt, cv, buf } = thumbRig;
+        const af = AIRFRAMES[id];
+        const mesh = fighterMesh(af.color, af.accent, id);
+        mesh.remove(mesh.userData.flame);
+        scene.add(mesh);
+        const box = new THREE.Box3().setFromObject(mesh);
+        const mid = box.getCenter(V());
+        const size = box.getSize(V()).length();
+        // Three-quarter view from above and ahead of the left wing, nose to the right.
+        const dir = V(-0.78, 0.5, 0.38).normalize();
+        cam.position.copy(mid).addScaledVector(dir, size * 1.2);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(mid);
+        cam.updateProjectionMatrix();
+        const prevTarget = renderer.getRenderTarget();
+        const prevColor = renderer.getClearColor(new THREE.Color());
+        const prevAlpha = renderer.getClearAlpha();
+        renderer.setRenderTarget(rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(scene, cam);
+        renderer.readRenderTargetPixels(rt, 0, 0, THUMB_W, THUMB_H, buf);
+        renderer.setRenderTarget(prevTarget);
+        renderer.setClearColor(prevColor, prevAlpha);
+        scene.remove(mesh);
+        const g = cv.getContext('2d');
+        const img = g.createImageData(THUMB_W, THUMB_H);
+        const row = THUMB_W * 4;
+        for (let y = 0; y < THUMB_H; y++) img.data.set(buf.subarray((THUMB_H - 1 - y) * row, (THUMB_H - y) * row), y * row);
+        g.putImageData(img, 0, 0);
+        thumbs[id] = cv.toDataURL('image/png');
+      } catch (error) {
+        console.warn('[contrail] no hangar picture for', id, error);
+      }
+      return thumbs[id];
+    }
 
     // ================================================================ renderer
     let renderer;
@@ -1275,11 +1651,19 @@ WorkGames.registerGame('contrail', {
       n0: [0, 0, 24, 16], n1: [24, 0, 24, 16], n2: [48, 0, 24, 16], n3: [72, 0, 24, 16], n4: [96, 0, 24, 16],
       stripes: [0, 16, 64, 8],
       caution: [64, 16, 64, 8],
-      emblem: [0, 24, 16, 16],
+      combine: [0, 24, 16, 16],
       rescue: [16, 24, 48, 8],
       nostep: [64, 24, 48, 8],
+      n5: [0, 40, 24, 16], n6: [24, 40, 24, 16], n7: [48, 40, 24, 16], n8: [72, 40, 24, 16], n9: [96, 40, 24, 16],
+      n10: [0, 56, 24, 16], n11: [24, 56, 24, 16],
+      korvan: [48, 56, 16, 16],
+      lyrae: [64, 56, 16, 16],
     };
-    const TAIL_NUMBERS = { wren: ['n0', '07'], anvil: ['n1', '21'], gale: ['n2', '13'], shrike: ['n3', '42'], nightjar: ['n4', '00'] };
+    const TAIL_NUMBERS = {
+      wren: ['n0', '07'], anvil: ['n1', '21'], gale: ['n2', '13'], shrike: ['n3', '42'], nightjar: ['n4', '00'],
+      mallet: ['n5', '11'], mastiff: ['n6', '33'], ram: ['n7', '58'], bulwark: ['n8', '64'], colossus: ['n9', '01'],
+      squall: ['n10', '26'], vega: ['n11', '99'],
+    };
     let decalTex = null;
     function decalAtlas() {
       if (decalTex) return decalTex;
@@ -1299,19 +1683,27 @@ WorkGames.registerGame('contrail', {
         g.fillStyle = '#f2c230';
         g.fillRect(64, 16, 64, 8);
         text('CAUTION', 66, 16.5, 1, '#15171b');
-        // The outfit's emblem: a ring round a swept chevron, like a jet trailing a contrail.
+        // Wing marks, in white for their material to tint. The Combine (the enemy): a ring round a
+        // downward wedge. Korvan and Lyrae: their own marks (see MARKS).
         g.fillStyle = '#ffffff';
         g.beginPath();
         g.arc(8, 32, 7.5, 0, Math.PI * 2);
         g.arc(8, 32, 5.5, 0, Math.PI * 2, true);
         g.fill();
         g.beginPath();
-        g.moveTo(8, 27);
-        g.lineTo(12, 36);
-        g.lineTo(8, 34);
-        g.lineTo(4, 36);
+        g.moveTo(3.5, 28.5);
+        g.lineTo(12.5, 28.5);
+        g.lineTo(8, 36.5);
         g.closePath();
         g.fill();
+        for (const id of ['korvan', 'lyrae']) {
+          const [cx, cy] = DECAL_CELLS[id];
+          g.save();
+          g.translate(cx + 0.5, cy + 0.5);
+          g.scale(15 / 100, 15 / 100);
+          drawMark(g, id, '#ffffff');
+          g.restore();
+        }
         text('▶ RESCUE', 17, 24.5, 1, '#f2c230');
         text('NO STEP', 65, 24.5, 1, '#e8ecef');
       }, 128);
@@ -1347,7 +1739,7 @@ WorkGames.registerGame('contrail', {
      * antenna blades, armour plates in the trim colour, glowing trim lines, wingtip lights and
      * markings. Positions are in the airframe's own metres (nose +z, x across, y up).
      */
-    function detailKit(add, body, trim, color, accent, shape) {
+    function detailKit(add, body, trim, color, accent, shape, mark = 'combine') {
       const white = P(0xdfe3e8);
       const metal = P(0x4a515b);
       const ink = decalMat(lum(color) > 0.45 ? 0x1b1f26 : 0xe8ecef);
@@ -1421,12 +1813,65 @@ WorkGames.registerGame('contrail', {
         stripes: (x, y, z, w, h, parent) => sideDecal('stripes', plain, x, y, z, w, h, parent),
         caution: (x, y, z, w, h) => sideDecal('caution', plain, x, y, z, w, h),
         rescue: (x, y, z, w, h) => sideDecal('rescue', plain, x, y, z, w, h),
-        /** The emblem on top of each wing. */
+        /** The owner's mark on top of each wing: the manufacturer's, or the Combine's on enemy jets. */
         emblem(x, y, z, size) {
           for (const sx of [-1, 1]) {
-            const m = add(G(`dq-emblem-${size}`, () => decalQuad('emblem', size, size)), crest, sx * x, y, z);
+            // Mirrored, so it reads the right way round from above and behind (nose +z puts +x on the left).
+            const m = add(G(`dq-${mark}-${size}-f`, () => decalQuad(mark, size, size, true)), crest, sx * x, y, z);
             m.rotation.x = -Math.PI / 2;
           }
+        },
+        /** A rocket pod: a stubby tube with a dark face of launch tubes, on a pylon. */
+        pod(x, y, z, len = 2.4, r = 0.32) {
+          add(G(`pod-${len}-${r}`, () => cyl(r, r, len, 6)), [metal, dark, metal], x, y, z);
+          add(G(`pod-pylon-${len}`, () => box(0.1, 0.3, len * 0.5)), metal, x, y + r + 0.1, z);
+        },
+        /** A heavy missile: fat and long, with a band in the trim colour. */
+        heavy(x, y, z) {
+          add(G('h-body', () => cyl(0.24, 0.24, 3.8, 6)), white, x, y, z);
+          add(G('h-nose', () => cyl(0, 0.24, 0.8, 6)), metal, x, y, z + 2.3);
+          add(G('h-band', () => cyl(0.26, 0.26, 0.2, 6)), trim, x, y, z + 1.2);
+          add(G('h-fins', () => {
+            const f = plate([[-0.62, -0.7], [-0.62, -0.2], [0.62, -0.2], [0.62, -0.7]], 0.05);
+            const v = f.clone().rotateZ(Math.PI / 2);
+            const geo = new THREE.BufferGeometry();
+            const pa = f.attributes.position.array;
+            const pb = v.attributes.position.array;
+            const all = new Float32Array(pa.length + pb.length);
+            all.set(pa);
+            all.set(pb, pa.length);
+            geo.setAttribute('position', new THREE.BufferAttribute(all, 3));
+            geo.computeVertexNormals();
+            return geo;
+          }), metal, x, y, z - 1.6);
+          add(G('h-pylon', () => box(0.12, 0.32, 2.0)), metal, x, y + 0.36, z + 0.2);
+        },
+        /** A three-barrel cannon under the nose. */
+        gun(y, z, len) {
+          for (const [dx, dy] of [[-0.1, 0], [0.1, 0], [0, 0.16]]) add(G(`gun-${len}`, () => cyl(0.06, 0.06, len, 5)), metal, dx, y + dy, z);
+          add(G('gun-mount', () => box(0.46, 0.4, 1.0)), dark, 0, y + 0.06, z - len / 2);
+        },
+        /** Railgun rails along the belly, a glowing core between them. */
+        rail(y, z, len) {
+          for (const sx of [-1, 1]) add(G(`rail-${len}`, () => box(0.12, 0.34, len)), metal, sx * 0.26, y, z);
+          add(G(`rail-core-${len}`, () => box(0.08, 0.08, len * 0.96)), B(accent), 0, y - 0.04, z);
+        },
+        /** A grid of missile hatches set into the back. */
+        hatches(y, z, cols, rows) {
+          for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) add(G('hatch', () => box(0.52, 0.06, 0.52)), dark, (i - (cols - 1) / 2) * 0.7, y, z - j * 0.7);
+        },
+        /** A flak turret: a squat dome with twin barrels. */
+        turret(y, z, below = false) {
+          const k = below ? -1 : 1;
+          add(G('tur-dome', () => new THREE.SphereGeometry(0.5, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, below ? -0.7 : 0.7, 1)), metal, 0, y, z);
+          for (const sx of [-1, 1]) add(G('tur-barrel', () => cyl(0.05, 0.05, 1.4, 4)), dark, sx * 0.14, y + k * 0.22, z + 0.7);
+        },
+        /** An attack drone carried under the wing until it is launched. */
+        dockedDrone(x, y, z) {
+          add(G('dd-body', () => loft([[1.6, 0, 0], [1.0, 0.2, 0.14], [-0.8, 0.26, 0.16], [-1.6, 0.14, 0.1]], { sides: 6, square: 0.2 })), white, x, y, z);
+          add(G('dd-wing', () => plate([[-1.4, -1.5], [-1.4, -1.2], [-0.2, 0.6], [0.2, 0.6], [1.4, -1.2], [1.4, -1.5]], 0.08)), white, x, y, z);
+          add(G('dd-eye', () => box(0.22, 0.06, 0.16)), B(accent), x, y + 0.12, z + 1.0);
+          add(G('dd-pylon', () => box(0.1, 0.3, 1.2)), metal, x, y + 0.26, z);
         },
         nostep(x, y, z, w, h) {
           for (const sx of [-1, 1]) {
@@ -1462,6 +1907,14 @@ WorkGames.registerGame('contrail', {
       gale: [[13.4, 0, 0, 0.15], [11.6, 0.4, 0.38, 0.15], [9.2, 0.8, 0.7, 0.2], [6.6, 0.98, 0.82, 0.25], [4.2, 1.6, 0.8, 0.06], [-5.2, 1.7, 0.8, 0], [-8.6, 1.5, 0.7, 0]],
       shrike: [[10.9, 0, 0, 0.1], [9.3, 0.4, 0.4, 0.18], [7.1, 0.78, 0.72, 0.32], [4.7, 0.94, 0.84, 0.38], [1.0, 0.9, 0.68, 0.34], [-4.0, 0.74, 0.5, 0.26], [-7.2, 0.42, 0.34, 0.26], [-8.9, 0.1, 0.1, 0.26]],
       nightjar: [[8.8, 0, 0, 0], [7.3, 0.6, 0.3, 0.02], [5.2, 1.05, 0.46, 0.06], [2.4, 1.55, 0.54, 0.06], [-2.2, 1.66, 0.52, 0], [-5.3, 1.38, 0.42, 0], [-6.1, 1.3, 0.36, 0]],
+      mallet: [[9.4, 0, 0, 0], [8.0, 0.42, 0.4, 0], [6.0, 0.8, 0.7, 0.08], [3.6, 1.0, 0.86, 0.1], [0.4, 1.05, 0.9, 0.06], [-3.4, 0.98, 0.84, 0.04], [-6.2, 0.78, 0.7, 0.02]],
+      mastiff: [[8.6, 0, 0, -0.1], [7.4, 0.55, 0.5, -0.05], [5.6, 1.1, 0.8, 0.05], [2.8, 1.5, 0.95, 0.1], [-2.0, 1.9, 0.9, 0.05], [-6.0, 1.75, 0.8, 0], [-7.4, 1.5, 0.66, 0]],
+      ram: [[12.0, 0, 0, 0.1], [10.5, 0.36, 0.36, 0.1], [8.2, 0.7, 0.62, 0.14], [5.4, 0.86, 0.74, 0.16], [2.0, 0.9, 0.72, 0.1], [-6.0, 0.8, 0.66, 0.04], [-8.4, 0.6, 0.5, 0]],
+      bulwark: [[10.6, 0, 0, 0], [9.2, 0.6, 0.5, 0.05], [7.0, 1.3, 0.9, 0.12], [3.8, 2.1, 1.1, 0.12], [-2.4, 2.4, 1.1, 0.08], [-6.8, 2.0, 0.92, 0.04], [-8.6, 1.6, 0.76, 0]],
+      colossus: [[13.0, 0, 0, 0.1], [11.6, 0.46, 0.44, 0.12], [9.2, 0.96, 0.8, 0.2], [6.2, 1.3, 0.96, 0.24], [3.2, 2.1, 0.9, 0.1], [-4.8, 2.3, 0.86, 0.02], [-9.0, 1.9, 0.72, 0]],
+      squall: [[11.0, 0, 0, 0], [9.6, 0.38, 0.34, 0.02], [7.4, 0.72, 0.58, 0.06], [4.4, 0.98, 0.7, 0.08], [0.6, 1.3, 0.66, 0.04], [-4.4, 1.1, 0.56, 0], [-7.0, 0.7, 0.42, 0]],
+      vega: [[12.4, 0, 0, 0.05], [10.8, 0.34, 0.32, 0.07], [8.4, 0.66, 0.56, 0.12], [5.2, 0.9, 0.7, 0.14], [1.4, 1.5, 0.64, 0.06], [-4.6, 1.6, 0.58, 0], [-8.0, 1.2, 0.46, 0]],
+      drone: [[3.6, 0, 0, 0], [2.6, 0.4, 0.28, 0.02], [0.2, 0.62, 0.36, 0.02], [-2.6, 0.5, 0.3, 0], [-3.6, 0.3, 0.2, 0]],
       bomber: [[11.5, 0, 0, -0.2], [10.2, 0.8, 0.75, -0.1], [8.0, 1.35, 1.3, 0], [3, 1.5, 1.45, 0], [-7, 1.45, 1.4, 0.05], [-11.5, 0.75, 0.85, 0.35], [-13.2, 0.3, 0.4, 0.5]],
     };
     const SHAPES = {
@@ -1616,6 +2069,244 @@ WorkGames.registerGame('contrail', {
         return -6.9;
       },
     };
+    // Korvan's airframes: square-sectioned, armoured, hung with ordnance.
+    Object.assign(SHAPES, {
+      // The workhorse: one engine, a boxy body, a shoulder wing, one big fin and rocket pods.
+      mallet(add, body, trim, D) {
+        const sq = { square: 0.65 };
+        add(G('ml-body', () => loft(BODY.mallet, sq)), body);
+        add(G('ml-canopy', () => bubble(0.5, 0.56, 1.8)), glass, 0, 0.88, 5.0);
+        add(G('ml-intake', () => intake(4.2, 4.6, 0.62, 0.32, -0.96, { rake: 0.35, square: 0.8 })), [body, dark, body]);
+        add(G('ml-wing', () => plate([[-5.6, -3.6], [-5.6, -2.2], [-1.0, 1.8], [1.0, 1.8], [5.6, -2.2], [5.6, -3.6], [1.0, -3.4], [-1.0, -3.4]], 0.28)), body, 0, 0.5, -0.6);
+        add(G('ml-stab', () => plate([[-3.6, -7.0], [-3.6, -6.0], [-0.8, -4.6], [0.8, -4.6], [3.6, -6.0], [3.6, -7.0]], 0.2)), body, 0, 0.1, 0);
+        add(G('ml-fin', () => finPlate([[0, -7.4], [0, -3.4], [0.01, -3.4], [3.6, -6.4], [3.6, -7.6]], 0.26)), trim, 0, 0.8, 0);
+        add(G('ml-nozzle', () => loft([[-6.2, 0.7, 0.64], [-7.4, 0.62, 0.56]], { sides: 8, square: 0.4 })), dark);
+        for (const sx of [-1, 1]) {
+          const strake = add(G('ml-strake', () => finPlate([[0, -6.0], [0, -3.6], [-1.0, -5.0], [-1.0, -6.2]], 0.14)), body, sx * 0.6, -0.72, 0);
+          strake.rotation.z = sx * 0.5;
+          D.pod(sx * 3.0, 0.02, -1.0);
+          D.pod(sx * 4.5, 0.02, -1.6, 2.0, 0.28);
+        }
+        D.pitot(0.05, 9.3, 1.0);
+        D.sensor(0.66, 7.0, 0.18);
+        D.hump(0.5, 0.3, 4.2, 0.92, 0.9);
+        D.vents(1.04, 0.6, 4);
+        D.blade(1.02, -1.6, 0.45);
+        D.armour(1.08, -0.2, 2.2, 0.1, 0.5, 2.8);
+        const mid = sideAt(BODY.mallet, -2.4, sq);
+        D.strip(mid.x, mid.y + 0.3, -2.4, 3.0);
+        D.lights(5.66, 0.5, -2.8);
+        D.number(0.15, 2.2, -6.4, 1.5, 1.0);
+        D.caution(1.07, -0.5, 0.2, 1.2, 0.15);
+        const nose = sideAt(BODY.mallet, 6.4, sq);
+        D.stripes(nose.x, nose.y + 0.1, 6.4, 1.1, 0.2);
+        D.emblem(3.8, 0.65, -1.2, 1.2);
+        D.nostep(2.0, 0.65, 0.2, 1.0, 0.17);
+        return -7.4;
+      },
+      // The brawler: short and wide, two engines, a three-barrel cannon in the chin, armour everywhere.
+      mastiff(add, body, trim, D) {
+        const sq = { square: 0.7 };
+        add(G('ms-body', () => loft(BODY.mastiff, sq)), body);
+        add(G('ms-canopy', () => bubble(0.56, 0.62, 1.9)), glass, 0, 0.98, 4.2);
+        for (const sx of [-1, 1]) {
+          add(G('ms-intake', () => intake(3.2, 3.8, 0.42, 0.62, 0, { rake: 0.4, square: 0.8 })), [body, dark, body], sx * 1.62, 0, 0);
+          add(G('ms-nozzle', () => loft([[-7.3, 0.62, 0.58], [-8.4, 0.56, 0.52]], { sides: 8, square: 0.4 })), dark, sx * 0.9, 0, 0);
+          const fin = add(G('ms-fin', () => finPlate([[0, -7.4], [0, -4.0], [0.01, -4.0], [3.0, -6.4], [3.0, -7.6]], 0.26)), trim, sx * 1.4, 0.75, 0);
+          fin.rotation.z = -sx * 0.12;
+          D.number(0.14, 1.6, -6.6, 1.3, 0.9, fin);
+          D.missile(sx * 3.4, -0.36, -1.8);
+          D.missile(sx * 5.0, -0.3, -2.4);
+        }
+        add(G('ms-wing', () => plate([[-6.4, -3.6], [-6.4, -1.4], [-1.6, 1.8], [1.6, 1.8], [6.4, -1.4], [6.4, -3.6]], 0.3)), body, 0, 0.1, -1.0);
+        add(G('ms-stab', () => plate([[-4.0, -8.0], [-4.0, -7.0], [-1.6, -5.6], [1.6, -5.6], [4.0, -7.0], [4.0, -8.0]], 0.22)), body, 0, 0, 0);
+        D.gun(-0.62, 8.4, 2.4);
+        D.sensor(0.5, 7.0, 0.2);
+        D.hump(0.62, 0.36, 4.6, 0.92, 0.4);
+        D.vents(1.24, -0.8, 4);
+        D.blade(1.26, -2.8, 0.5);
+        D.armour(1.96, -0.2, 1.4, 0.1, 0.62, 3.8);
+        D.armour(1.2, 0.98, -3.6, 0.7, 0.08, 2.4);
+        const mid = sideAt(BODY.mastiff, -3.8, sq);
+        D.strip(mid.x, mid.y + 0.32, -3.8, 2.8);
+        D.lights(6.45, 0.1, -2.6);
+        D.caution(1.98, -0.52, 1.4, 1.2, 0.15);
+        const nose = sideAt(BODY.mastiff, 5.4, sq);
+        D.stripes(nose.x, nose.y + 0.18, 5.4, 1.2, 0.22);
+        D.emblem(4.2, 0.26, -1.8, 1.3);
+        D.nostep(2.4, 0.26, -0.4, 1.0, 0.17);
+        return -8.4;
+      },
+      // The interceptor: a slim nose between two huge engines, small high wings, tall fins.
+      ram(add, body, trim, D) {
+        const sq = { square: 0.5 };
+        add(G('rm-body', () => loft(BODY.ram, sq)), body);
+        add(G('rm-canopy', () => bubble(0.46, 0.54, 2.0)), glass, 0, 0.74, 7.2);
+        for (const sx of [-1, 1]) {
+          add(G('rm-nacelle', () => loft([[4.4, 0.62, 0.6, 0], [3.0, 0.86, 0.8, 0], [-6.0, 0.9, 0.84, 0], [-8.8, 0.8, 0.74, 0]], { square: 0.55, rake: 0.5 })), [body, dark, body], sx * 1.7, -0.1, 0);
+          add(G('rm-nozzle', () => loft([[-8.8, 0.74, 0.7], [-10.2, 0.66, 0.62]], { sides: 8, square: 0.3 })), dark, sx * 1.7, -0.1, 0);
+          const fin = add(G('rm-fin', () => finPlate([[0, -9.2], [0, -5.6], [0.01, -5.6], [3.6, -8.3], [3.6, -9.4]], 0.24)), trim, sx * 1.9, 0.6, 0);
+          fin.rotation.z = -sx * 0.08;
+          D.number(0.13, 1.8, -8.2, 1.4, 0.9, fin);
+          D.heavy(sx * 1.7, -1.32, -2.0);
+          D.missile(sx * 4.6, 0.1, -4.6);
+        }
+        add(G('rm-wing', () => plate([[-6.0, -5.8], [-6.0, -4.9], [-1.8, -0.6], [1.8, -0.6], [6.0, -4.9], [6.0, -5.8]], 0.24)), body, 0, 0.35, 0);
+        add(G('rm-stab', () => plate([[-4.4, -10.0], [-4.4, -9.2], [-2.4, -7.8], [2.4, -7.8], [4.4, -9.2], [4.4, -10.0]], 0.2)), body, 0, -0.1, 0);
+        D.pitot(0.1, 11.9, 1.0);
+        D.sensor(0.6, 9.0, 0.18);
+        D.hump(0.5, 0.3, 6.0, 0.7, 0.4);
+        D.vents(0.98, -1.4);
+        D.blade(0.94, -3.4, 0.5);
+        D.strip(1.7, 0.72, -2.2, 4.0);
+        D.lights(6.05, 0.35, -5.3);
+        const nose = sideAt(BODY.ram, 8.6, sq);
+        D.stripes(nose.x, nose.y - 0.08, 8.6, 1.2, 0.2);
+        D.caution(2.62, -0.1, 1.4, 1.2, 0.15);
+        D.emblem(4.1, 0.48, -4.4, 1.1);
+        D.nostep(2.5, 0.48, -2.4, 1.0, 0.17);
+        return -10.2;
+      },
+      // The arsenal: a broad slab of a lifting body with missile hatches in its back, a flak turret
+      // under its belly and six missiles under each wing.
+      bulwark(add, body, trim, D) {
+        const sq = { square: 0.8 };
+        add(G('bw-body', () => loft(BODY.bulwark, sq)), body);
+        add(G('bw-canopy', () => bubble(0.58, 0.6, 2.2)), glass, 0, 0.98, 7.0);
+        for (const sx of [-1, 1]) {
+          add(G('bw-intake', () => intake(4.6, 4.0, 0.36, 0.66, -0.1, { rake: 0.5, square: 0.9 })), [body, dark, body], sx * 2.2, 0, 0);
+          add(G('bw-nozzle', () => box(1.3, 0.7, 1.2)), dark, sx * 0.9, 0, -9.0);
+          for (let i = 0; i < 3; i++) D.missile(sx * (3.6 + i * 1.3), -0.52, -2.4 - i * 0.5);
+        }
+        add(G('bw-wing', () => plate([[-7.6, -4.6], [-7.6, -3.4], [-2.2, 1.0], [2.2, 1.0], [7.6, -3.4], [7.6, -4.6]], 0.3)), body, 0, -0.1, -1.4);
+        add(G('bw-stab', () => plate([[-4.6, -9.4], [-4.6, -8.4], [-2.0, -6.8], [2.0, -6.8], [4.6, -8.4], [4.6, -9.4]], 0.22)), body, 0, 0, 0);
+        add(G('bw-fin', () => finPlate([[0, -9.6], [0, -4.6], [0.01, -4.6], [4.2, -8.4], [4.2, -9.8]], 0.3)), trim, 0, 1.1, 0);
+        D.hatches(1.24, 2.2, 2, 4);
+        D.turret(-1.02, 0.6, true);
+        D.sensor(0.5, 9.0, 0.2);
+        D.blade(1.24, -4.4, 0.5);
+        D.vents(1.24, -2.0, 3);
+        D.armour(2.4, 0.1, 1.6, 0.1, 0.7, 4.2);
+        D.lights(7.65, -0.1, -4.0);
+        D.number(0.16, 2.5, -8.6, 1.6, 1.0);
+        D.caution(2.46, -0.4, 1.6, 1.4, 0.18);
+        const nose = sideAt(BODY.bulwark, 7.6, sq);
+        D.stripes(nose.x, nose.y + 0.2, 7.6, 1.4, 0.24);
+        D.emblem(5.0, 0.06, -3.4, 1.4);
+        D.nostep(2.8, 0.06, -1.6, 1.0, 0.17);
+        return -9.6;
+      },
+      // The flagship: a big twin-engine cranked delta with canards and canted fins, armoured and
+      // loaded with heavy missiles.
+      colossus(add, body, trim, D) {
+        const sq = { square: 0.55 };
+        add(G('cl-body', () => loft(BODY.colossus, sq)), body);
+        add(G('cl-canopy', () => bubble(0.54, 0.6, 2.3)), glass, 0, 1.02, 7.8);
+        add(G('cl-canards', () => canards(3.2, 1.8, 6.4, 1.2)), trim, 0, 0.4, 0);
+        for (const sx of [-1, 1]) {
+          add(G('cl-intake', () => intake(5.2, 4.2, 0.46, 0.74, -0.1, { rake: 0.55, square: 0.75 })), [body, dark, body], sx * 1.8, 0, 0);
+          add(G('cl-nozzle', () => loft([[-9.0, 0.8, 0.74], [-10.4, 0.72, 0.66]], { sides: 8, square: 0.3 })), dark, sx * 1.0, 0, 0);
+          const fin = add(G('cl-fin', () => finPlate([[0, -9.4], [0, -5.0], [0.01, -5.0], [3.8, -8.4], [3.8, -9.6]], 0.26)), trim, sx * 1.6, 0.75, 0);
+          fin.rotation.z = -sx * 0.32;
+          D.number(0.14, 1.9, -8.4, 1.4, 0.9, fin);
+          D.heavy(sx * 2.6, -0.9, -1.8);
+          D.missile(sx * 4.6, -0.3, -3.4);
+          D.missile(sx * 6.2, -0.28, -4.4);
+        }
+        add(G('cl-wing', () => plate([[-7.8, -5.6], [-7.8, -4.6], [-3.0, -1.2], [-1.6, 3.4], [1.6, 3.4], [3.0, -1.2], [7.8, -4.6], [7.8, -5.6], [2.4, -6.2], [-2.4, -6.2]], 0.28)), body, 0, 0.3, -1.0);
+        D.pitot(0.12, 12.9, 0.7);
+        D.sensor(0.72, 10.2, 0.22);
+        D.sensor(-0.86, 8.6, 0.2);
+        D.hump(0.66, 0.38, 6.4, 0.98, 0.8);
+        D.vents(1.32, -1.6, 4);
+        D.blade(1.32, -3.8, 0.55);
+        D.blade(1.3, 2.6, 0.4);
+        D.armour(2.3, -0.2, 1.4, 0.1, 0.5, 3.6);
+        const mid = sideAt(BODY.colossus, -2.6, sq);
+        D.strip(mid.x, mid.y + 0.4, -2.6, 4.6);
+        D.lights(7.85, 0.3, -6.0);
+        D.caution(2.34, -0.5, 1.4, 1.3, 0.16);
+        const nose = sideAt(BODY.colossus, 8.6, sq);
+        D.stripes(nose.x, nose.y, 8.6, 1.3, 0.24);
+        D.emblem(4.8, 0.46, -4.2, 1.5);
+        D.nostep(2.6, 0.46, -2.4, 1.0, 0.17);
+        return -10.4;
+      },
+    });
+    // Lyrae's airframes: round-sectioned, smooth and swept.
+    Object.assign(SHAPES, {
+      // The striker: a smooth body on forward-swept wings, a V tail, and railgun rails along the belly.
+      squall(add, body, trim, D) {
+        const rd = { square: 0.1, sides: 10 };
+        add(G('sq-body', () => loft(BODY.squall, rd)), body);
+        add(G('sq-canopy', () => bubble(0.48, 0.56, 2.2)), glass, 0, 0.66, 5.6);
+        for (const sx of [-1, 1]) {
+          add(G('sq-intake', () => intake(3.0, 4.0, 0.34, 0.44, 0.3, { rake: 0.5, sides: 8, square: 0.2 })), [body, dark, body], sx * 1.2, 0, 0);
+          add(G('sq-nozzle', () => loft([[-6.8, 0.5, 0.46], [-7.9, 0.44, 0.4]], { sides: 10, square: 0.1 })), dark, sx * 0.55, 0, 0);
+          const v = add(G('sq-vtail', () => finPlate([[0, -7.4], [0, -4.6], [0.01, -4.6], [2.6, -6.8], [2.6, -7.6]], 0.18)), trim, sx * 0.9, 0.4, 0);
+          v.rotation.z = -sx * 0.7;
+          D.number(0.11, 1.4, -6.6, 1.2, 0.8, v);
+          D.missile(sx * 4.6, -0.22, -0.6, 2.6);
+        }
+        add(G('sq-wing', () => plate([[-6.4, 0.6], [-6.4, -0.4], [-1.4, -3.6], [1.4, -3.6], [6.4, -0.4], [6.4, 0.6], [1.4, -1.2], [-1.4, -1.2]], 0.22)), body, 0, 0, -0.4);
+        D.rail(-0.78, 4.2, 12.4);
+        D.sensor(0.4, 8.2, 0.16);
+        D.hump(0.44, 0.26, 4.2, 0.62, 0.8);
+        D.vents(0.86, 0.2, 2);
+        D.blade(0.82, -2.0, 0.4);
+        const mid = sideAt(BODY.squall, -2.0, rd);
+        D.strip(mid.x, mid.y + 0.1, -2.0, 3.0);
+        D.lights(6.45, 0, 0.1);
+        const nose = sideAt(BODY.squall, 6.6, rd);
+        D.stripes(nose.x, nose.y + 0.1, 6.6, 1.0, 0.18);
+        D.emblem(3.8, 0.12, -1.6, 1.0);
+        D.nostep(2.2, 0.12, -2.4, 0.9, 0.15);
+        return -7.9;
+      },
+      // The flagship: long and sleek, a cranked arrow wing, canards, canted fins, a gold canopy and
+      // two attack drones docked under its wings.
+      vega(add, body, trim, D) {
+        const rd = { square: 0.15, sides: 10 };
+        add(G('vg-body', () => loft(BODY.vega, rd)), body);
+        add(G('vg-canopy', () => bubble(0.48, 0.52, 2.3)), goldGlass, 0, 0.66, 7.0);
+        add(G('vg-canards', () => canards(2.4, 1.2, 7.2, 1.0)), trim, 0, 0.2, 0);
+        for (const sx of [-1, 1]) {
+          add(G('vg-intake', () => intake(4.6, 4.2, 0.36, 0.5, -0.12, { rake: 0.6, sides: 6, square: 0.1, turn: 0.5, taper: 0.85 })), [body, dark, body], sx * 1.36, 0, 0);
+          add(G('vg-nozzle', () => loft([[-8.0, 0.62, 0.5], [-9.2, 0.56, 0.44]], { sides: 10, square: 0.1 })), dark, sx * 0.8, 0, 0);
+          const fin = add(G('vg-fin', () => finPlate([[0, -8.6], [0, -5.0], [0.01, -5.0], [3.0, -7.6], [3.0, -8.8]], 0.2)), trim, sx * 1.3, 0.5, 0);
+          fin.rotation.z = -sx * 0.4;
+          D.number(0.12, 1.6, -7.6, 1.3, 0.8, fin);
+          D.dockedDrone(sx * 4.0, -0.55, -2.6);
+          D.missile(sx * 6.6, -0.18, -4.6, 2.6);
+        }
+        add(G('vg-wing', () => plate([[-7.6, -6.0], [-7.6, -5.2], [-2.8, -1.4], [-1.4, 3.6], [1.4, 3.6], [2.8, -1.4], [7.6, -5.2], [7.6, -6.0], [2.4, -6.6], [-2.4, -6.6]], 0.2)), body, 0, 0.02, 0);
+        D.sensor(-0.5, 7.8, 0.16);
+        D.hump(0.5, 0.26, 5.0, 0.68, 0);
+        D.vents(0.94, -1.0, 2);
+        D.blade(0.9, -3.0, 0.4);
+        const mid = sideAt(BODY.vega, -3.0, rd);
+        D.strip(mid.x, mid.y + 0.12, -3.0, 4.2);
+        D.lights(7.65, 0.02, -5.6);
+        const nose = sideAt(BODY.vega, 8.0, rd);
+        D.stripes(nose.x, nose.y + 0.08, 8.0, 1.1, 0.18);
+        D.emblem(4.6, 0.13, -4.6, 1.2);
+        D.nostep(2.2, 0.13, -1.0, 0.9, 0.15);
+        return -9.2;
+      },
+      // An attack drone: a small flying wing with a glowing eye (drawn at full size, scaled down).
+      drone(add, body, trim, D) {
+        add(G('dr-body', () => loft(BODY.drone, { square: 0.2, sides: 8 })), body);
+        add(G('dr-wing', () => plate([[-4.6, -3.0], [-4.6, -2.4], [-0.6, 2.0], [0.6, 2.0], [4.6, -2.4], [4.6, -3.0], [1.0, -3.4], [-1.0, -3.4]], 0.16)), body);
+        for (const sx of [-1, 1]) {
+          const fin = add(G('dr-fin', () => finPlate([[0, -3.4], [0, -2.0], [1.1, -3.0], [1.1, -3.6]], 0.12)), trim, sx * 1.0, 0.2, 0);
+          fin.rotation.z = -sx * 0.35;
+        }
+        add(G('dr-eye', () => box(0.6, 0.14, 0.4)), B(0x8ffcf0), 0, 0.3, 2.2);
+        D.sensor(-0.3, 2.4, 0.2);
+        D.lights(4.62, 0, -2.7);
+        return -3.6;
+      },
+    });
     /**
      * Builds a model once per shape and colours, then merges its parts into one mesh per
      * material, so all the detail costs a handful of draw calls. Returns a fresh group each call.
@@ -1675,9 +2366,10 @@ WorkGames.registerGame('contrail', {
       return { g, info };
     }
     /** A fighter in an airframe's shape (see SHAPES), painted in its colours. */
-    function fighterMesh(color, accent, shape = 'wren') {
+    /** `mark` is the owner's wing mark: a manufacturer for jets of theirs, 'combine' for the enemy. */
+    function fighterMesh(color, accent, shape = 'wren', mark = (AIRFRAMES[shape] && AIRFRAMES[shape].faction) || 'combine') {
       const kind = SHAPES[shape] ? shape : 'wren';
-      const { g, info: tail } = bakedModel(`${kind}:${color}:${accent}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind)));
+      const { g, info: tail } = bakedModel(`${kind}:${color}:${accent}:${mark}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind, mark)));
       const flame = new THREE.Sprite(flameMat);
       flame.position.set(0, 0, tail - 0.6);
       flame.scale.set(3, 3, 1);
@@ -2450,6 +3142,7 @@ WorkGames.registerGame('contrail', {
     // ================================================================ entities
     let units = []; // aircraft, ground units, ships and boss parts
     let missiles = [];
+    const beams = []; // railgun shots, fading
     let bullets = [];
     let bombs = [];
     let flares = [];
@@ -2498,8 +3191,9 @@ WorkGames.registerGame('contrail', {
       const isPlayer = !!opts.player;
       const af = isPlayer ? AIRFRAMES[run.airframe] : null;
       // Enemies borrow shapes: Kites are light fighters, Talons heavy ones, aces dogfighters.
-      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : 'wren';
-      const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style);
+      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : type === 'drone' ? 'drone' : type === 'wing' ? wingShape() : 'wren';
+      const mark = team === 'red' ? 'combine' : run ? run.faction : 'lyrae';
+      const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style, mark);
       mesh.scale.setScalar(t.scale);
       const u = {
         kind: 'air',
@@ -2614,6 +3308,7 @@ WorkGames.registerGame('contrail', {
       bullets = [];
       bombs = [];
       flares = [];
+      beams.length = 0;
       player = null;
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
@@ -3222,6 +3917,11 @@ WorkGames.registerGame('contrail', {
 
     function weaponsAI(u, tg, dist, off, dt) {
       const red = u.team === 'red';
+      // Silenced by an EMP, or shooting at a player hidden by the stealth field: hold fire.
+      if (u.stunT > simTime || (tg === player && player.cloakT > simTime)) {
+        u.ai.lock = 0;
+        return;
+      }
       const wingBoost = !red && stats.wingTrain ? 2 : 1;
       // Guns when lined up and close.
       // Guns fire in short bursts, then pause.
@@ -3291,7 +3991,11 @@ WorkGames.registerGame('contrail', {
       const t = u.type;
       const samLike = t === 'sam' || t === 'corvette' || t === 'launcher';
       const aaLike = t === 'aa' || t === 'corvette' || t === 'turret';
-      const foes = airEnemiesOf(u.team);
+      if (u.stunT > simTime) {
+        if (rand() < dt * 6) fire.add(u.pos.x + (rand() - 0.5) * u.radius, u.pos.y + 6, u.pos.z + (rand() - 0.5) * u.radius, 0, 20, 0, 0.25, 4, 1, 0.45, 1, 0.95, 1);
+        return;
+      }
+      const foes = airEnemiesOf(u.team).filter((f) => !(f === player && player.cloakT > simTime));
       if (!foes.length) return;
       let tg = null;
       let td = Infinity;
@@ -3362,6 +4066,7 @@ WorkGames.registerGame('contrail', {
         // pulling hard (most of what the jet can pull at its speed): a hard break as it closes in
         // makes it overshoot.
         evade: o.evade !== undefined ? o.evade : hostile ? 0.5 : 0,
+        blast: o.blast || 0, // heavy missiles: half damage to everything else within this
         trail: 0,
         mesh,
         seen: new Set(),
@@ -3455,8 +4160,9 @@ WorkGames.registerGame('contrail', {
           if (m.owner === player) sortie.mout.ground += 1;
           explosion(m.pos, 0.6);
           if (m.pos.y < 3) splash(m.pos);
+          if (m.blast) missileBlast(m, null);
           // A near miss on a ground target or ship still does damage.
-          for (const u of units) {
+          else for (const u of units) {
             if (!u.alive || u.dying || u.team === m.team || u.kind === 'air') continue;
             if (u.pos.distanceTo(m.pos) < u.radius + 30) {
               if (m.owner === player) sortie.hits += 1;
@@ -3481,6 +4187,18 @@ WorkGames.registerGame('contrail', {
       // An enemy aircraft always takes at least two missiles: one hit takes at most 55% of it.
       const dmg = u.kind === 'air' && u.team === 'red' ? Math.min(m.dmg, u.maxHp * MISSILE_HIT_CAP) : m.dmg;
       damage(u, dmg, m.owner, m.kind, m.pos);
+      if (m.blast) missileBlast(m, u);
+    }
+    /** A heavy warhead's blast: half damage to every other enemy within its radius. */
+    function missileBlast(m, hit) {
+      explosion(m.pos, 1.5);
+      shock.add(m.pos, m.blast * 1.4, 0.6);
+      for (const u of units) {
+        if (u === hit || !u.alive || u.dying || u.team === m.team) continue;
+        if (u.pos.distanceTo(m.pos) - u.radius > m.blast) continue;
+        const dmg = u.kind === 'air' && u.team === 'red' ? Math.min(m.dmg / 2, u.maxHp * MISSILE_HIT_CAP) : m.dmg / 2;
+        damage(u, dmg, m.owner, m.kind, m.pos);
+      }
     }
     /** Distance from point c to the segment a-b. */
     function segDist(a, b, c) {
@@ -3544,10 +4262,23 @@ WorkGames.registerGame('contrail', {
           }
         }
         const ground = groundAt(b.pos.x, b.pos.z);
+        // A cluster bomb bursts 160 m up into a ring of bomblets.
+        if (b.cluster && !b.dead && b.vel.y < 0 && b.pos.y - Math.max(0, ground) < 160) {
+          for (let i = 0; i < b.cluster; i++) {
+            const a = (i / b.cluster) * Math.PI * 2 + rand() * 0.6;
+            const r = 20 + rand() * 22;
+            const mesh = new THREE.Mesh(G('bomblet', () => cyl(0.35, 0.35, 1.4, 5)), P(0x4a4f55));
+            entityGroup.add(mesh);
+            bombs.push({ pos: b.pos.clone(), vel: b.vel.clone().add(V(Math.cos(a) * r, -4, Math.sin(a) * r)), life: 20, mesh, blast: b.blast, dmg: b.dmg, small: true });
+          }
+          flak(b.pos);
+          b.dead = true;
+          continue;
+        }
         if (b.dead || b.pos.y <= ground + 1 || b.life <= 0) {
           b.dead = true;
-          explosion(b.pos, b.rocket ? 0.6 : 1.3);
-          if (ground < 1) splash(b.pos, b.rocket ? 0.6 : 1.4);
+          explosion(b.pos, b.rocket ? 0.6 : b.small ? 0.8 : 1.3);
+          if (ground < 1) splash(b.pos, b.rocket || b.small ? 0.6 : 1.4);
           for (const u of units) {
             if (!u.alive || u.dying || u.team === 'blue') continue;
             const d = u.pos.distanceTo(b.pos) - u.radius;
@@ -3599,7 +4330,7 @@ WorkGames.registerGame('contrail', {
         lockTime: owns('quicklock') ? 0.5 : 1,
         reach: owns('reach') ? 1.4 : 1,
         reload: owns('reload') ? 0.5 : 1,
-        gunDmg: GUN_DMG * (owns('cannon') ? 2 : 1),
+        gunDmg: GUN_DMG * (af.gun || 1) * (owns('cannon') ? 2 : 1),
         burner: owns('burner') ? 1.15 : 1,
         flares: 2 + (owns('flarepod') ? 2 : 0),
         credits: owns('salvage') ? 1.4 : 1,
@@ -3645,7 +4376,7 @@ WorkGames.registerGame('contrail', {
     function lockParams() {
       if (player.weapon === 'msl') return { range: MISSILE.range * stats.reach, cone: MISSILE.cone, lockTime: MISSILE.lockTime * stats.lockTime, locks: 1 };
       const sp = SPECIALS[run.special];
-      if (sp.bomb || sp.rockets) return null;
+      if (!sp.locks) return null;
       return { range: sp.range * stats.reach, cone: sp.cone, lockTime: sp.lockTime * stats.lockTime, locks: sp.locks };
     }
     const inLockZone = (u, lp) => u.pos.distanceTo(player.pos) < lp.range && angleTo(player, u.pos) < lp.cone;
@@ -3753,8 +4484,18 @@ WorkGames.registerGame('contrail', {
         p.spT = 0.4;
         const mesh = new THREE.Mesh(G('bomb', () => cyl(0.6, 0.6, 3, 6)), P(0x4a4f55));
         entityGroup.add(mesh);
-        bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+        bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg, cluster: sp.cluster || 0 });
         audio.play('flare');
+      } else if (sp.screen) {
+        flakScreen(sp);
+      } else if (sp.rail) {
+        fireRail(sp);
+      } else if (sp.emp) {
+        empBurst(sp);
+      } else if (sp.drones) {
+        launchDrones(sp);
+      } else if (sp.cloak) {
+        startCloak(sp);
       } else if (sp.rockets) {
         const n = Math.min(3, p.special);
         p.special -= n;
@@ -3779,10 +4520,10 @@ WorkGames.registerGame('contrail', {
       } else {
         const tg = p.lock >= 1 ? p.target : null;
         if (!tg) return say('No lock', '#c9d1d9', 0.8);
-        launchMissile(p, tg, { speed: sp.speed, turn: sp.turn * stats.seeker, dmg: sp.dmg * stats.dmg, life: sp.speed > 800 ? 7 : 5, kind: 'player' });
+        launchMissile(p, tg, { speed: sp.speed, turn: sp.turn * stats.seeker, dmg: sp.dmg * stats.dmg, life: Math.max(5, (sp.range / sp.speed) * 1.3), kind: 'player', blast: sp.blast || 0 });
         p.special -= 1;
         p.lock = 0;
-        p.spT = (sp.speed > 800 ? 2.4 : 1.2) * stats.reload;
+        p.spT = (sp.speed > 800 || sp.blast ? 2.4 : 1.2) * stats.reload;
       }
     }
     function playerFlares() {
@@ -3792,6 +4533,163 @@ WorkGames.registerGame('contrail', {
       dropFlares(player);
       audio.play('flare');
     }
+    /** Flak screen: shells burst all round the jet, killing incoming missiles and hurting fighters close by. */
+    function flakScreen(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 3;
+      const R = sp.screen;
+      let downed = 0;
+      for (const m of missiles) {
+        if (m.dead || m.team === 'blue' || m.pos.distanceTo(p.pos) > R) continue;
+        m.dead = true;
+        flak(m.pos);
+        downed++;
+      }
+      for (const u of units) {
+        if (u.kind !== 'air' || u.team !== 'red' || !u.alive || u.dying) continue;
+        const d = u.pos.distanceTo(p.pos);
+        if (d < R) damage(u, sp.dmg * stats.dmg * (1 - (d / R) * 0.5), p, 'flak', u.pos);
+      }
+      for (let i = 0; i < 16; i++) {
+        const off = V(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize().multiplyScalar(90 + rand() * (R - 90));
+        later(rand() * 0.45, () => flak(off.add(player.pos)));
+      }
+      sortie.fired += 1;
+      audio.play('boom');
+      say(downed ? `Flak screen: ${downed} missile${downed > 1 ? 's' : ''} down` : 'Flak screen', '#ffd166', 1.4);
+    }
+
+    /** Railgun: an instant slug down the nose (or at a target within 4° of it) through everything in line. */
+    function fireRail(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 1.6 * stats.reload;
+      const dir = p.fwd.clone();
+      const tg = p.target;
+      if (tg) {
+        tmpV.subVectors(tg.pos, p.pos);
+        const d = tmpV.length();
+        tmpV.normalize();
+        if (d < sp.rail && Math.acos(clamp(p.fwd.dot(tmpV), -1, 1)) < 0.07) dir.copy(tmpV);
+      }
+      const from = p.pos.clone().addScaledVector(dir, 10);
+      let len = sp.rail;
+      for (let d = 40; d < sp.rail; d += 40) {
+        tmpV2.copy(from).addScaledVector(dir, d);
+        if (tmpV2.y < groundAt(tmpV2.x, tmpV2.z)) {
+          len = d;
+          break;
+        }
+      }
+      const to = from.clone().addScaledVector(dir, len);
+      let hits = 0;
+      for (const u of units) {
+        if (!u.alive || u.dying || u.team !== 'red') continue;
+        if (segDist(from, to, u.pos) > u.radius + 10) continue;
+        // Like missiles, one slug never takes a whole fighter.
+        const dmg = u.kind === 'air' ? Math.min(sp.dmg * stats.dmg, u.maxHp * 0.7) : sp.dmg * stats.dmg;
+        damage(u, dmg, p, 'rail', u.pos);
+        fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 0, 0, 0.3, 8, 30, 0.6, 1, 1, 1);
+        hits++;
+      }
+      if (len < sp.rail) explosion(to, 0.5);
+      const mesh = new THREE.Mesh(G('beam', () => cyl(1, 1, 1, 6).translate(0, 0, 0.5)), railMat);
+      mesh.position.copy(from);
+      mesh.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
+      mesh.scale.set(1.2, 1.2, len);
+      mesh.frustumCulled = false;
+      entityGroup.add(mesh);
+      beams.push({ mesh, t: 0 });
+      sortie.fired += 1;
+      sortie.hits += hits;
+      audio.play('missile');
+    }
+    const railMat = keep(new THREE.MeshBasicMaterial({ color: 0x8ffcf0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    function updateBeams(dt) {
+      for (const b of beams) {
+        b.t += dt;
+        const k = 1 - b.t / 0.35;
+        b.mesh.scale.x = b.mesh.scale.y = 1.2 * Math.max(0.05, k);
+        if (k <= 0) entityGroup.remove(b.mesh);
+      }
+      for (let i = beams.length - 1; i >= 0; i--) if (beams[i].t >= 0.35) beams.splice(i, 1);
+    }
+
+    /** EMP burst: every hostile missile in range loses guidance; enemy weapons in range go quiet. */
+    function empBurst(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 4;
+      let fried = 0;
+      for (const m of missiles) {
+        if (m.dead || m.team === 'blue' || m.pos.distanceTo(p.pos) > sp.emp) continue;
+        m.target = null;
+        m.life = Math.min(m.life, 1.2);
+        fried++;
+      }
+      let silenced = 0;
+      for (const u of units) {
+        if (u.team !== 'red' || !u.alive || u.dying || u.pos.distanceTo(p.pos) > sp.emp) continue;
+        u.stunT = simTime + sp.stun;
+        if (u.ai) u.ai.lock = 0;
+        damage(u, sp.dmg * stats.dmg, p, 'emp', u.pos);
+        silenced++;
+      }
+      shock.add(p.pos, sp.emp, 0.7);
+      shock.add(p.pos, sp.emp * 0.5, 0.45);
+      sortie.empFlash = 1;
+      sortie.fired += 1;
+      audio.play('boom');
+      say(`EMP: ${silenced} silenced${fried ? `, ${fried} missile${fried > 1 ? 's' : ''} lost` : ''}`, '#8ffcf0', 1.6);
+    }
+
+    /** Drones: two attack drones that fly with the wing until their batteries run out. */
+    function launchDrones(sp) {
+      const p = player;
+      if (units.filter((u) => u.type === 'drone' && u.alive && !u.dying).length >= 4) return say('Four drones already up', '#c9d1d9', 1);
+      p.special -= 1;
+      p.spT = 2;
+      tmpV2.crossVectors(p.up, p.fwd).normalize();
+      for (let i = 0; i < sp.drones; i++) {
+        sortie.drones = (sortie.drones || 0) + 1;
+        const pos = p.pos.clone().addScaledVector(tmpV2, (i ? -1 : 1) * 22).addScaledVector(p.up, -8).addScaledVector(p.fwd, 15);
+        const u = spawnAir('drone', 'blue', pos, p.fwd, { name: `Drone ${sortie.drones}`, skill: 0.7, accent: FACTIONS.lyrae.ink });
+        u.speed = Math.max(u.speed, p.speed);
+        u.expire = simTime + sp.life * (owns('stock') ? 1.5 : 1);
+      }
+      audio.play('missile');
+      say('Drones away', '#8ffcf0', 1.2);
+    }
+
+    /** Stealth field: for a few seconds nothing can see the jet: locks break and missiles lose it. */
+    function startCloak(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = sp.cloak + 2;
+      p.cloakT = simTime + sp.cloak;
+      for (const m of missiles) if (m.target === p) m.target = null;
+      for (const u of units) if (u.team === 'red' && u.ai) u.ai.lock = 0;
+      cloakLook(true);
+      later(sp.cloak, () => cloakLook(false));
+      audio.play('lock');
+      say('Stealth field', '#8ffcf0', 1.2);
+    }
+    const cloakMat = keep(new THREE.MeshBasicMaterial({ color: 0x5ef2e0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+    function cloakLook(on) {
+      if (!player || !player.mesh) return;
+      player.mesh.traverse((o) => {
+        if (!o.isMesh) return;
+        if (on && !o.userData.visibleMat) {
+          o.userData.visibleMat = o.material;
+          o.material = cloakMat;
+        } else if (!on && o.userData.visibleMat) {
+          o.material = o.userData.visibleMat;
+          delete o.userData.visibleMat;
+        }
+      });
+    }
+
     /** Where a bomb dropped now would land (for the impact marker). */
     function bombImpact() {
       const p = player.pos.clone().addScaledVector(player.up, -2.5);
@@ -4004,7 +4902,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, cloakT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -4381,10 +5279,22 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ HUD
-    const HUD_MAIN = '#9fe9ff';
+    // The HUD takes the manufacturer's colour (see setHouse); warnings stay amber, threats red.
+    let HUD_MAIN = '#9fe9ff';
     const HUD_RED = '#ff5466';
     const HUD_BLUE = '#a0a8ff';
-    const HUD_AMBER = '#ffc44d';
+    let HUD_AMBER = '#ffc44d';
+    /** A manufacturer's mark on the HUD, `size` pixels square, its top left at x, y. */
+    function hudMark(id, x, y, size, color) {
+      hg.save();
+      hg.translate(x, y);
+      hg.scale(size / 100, size / 100);
+      hg.strokeStyle = 'rgba(2,10,24,0.72)';
+      hg.lineWidth = 2.2 / (size / 100);
+      for (const d of MARKS[id]) hg.stroke(new Path2D(d));
+      drawMark(hg, id, color);
+      hg.restore();
+    }
     const proj = V();
     /** World point → CSS pixels on the HUD canvas, or null if behind the camera. */
     function toScreen(p, w, hh) {
@@ -4451,9 +5361,8 @@ WorkGames.registerGame('contrail', {
       });
       hg.restore();
     }
-    // HUD lettering: Contrail's own 5×7 pixel font, capitals only, drawn in whole pixels from a
-    // strip of glyphs cached per colour. Each glyph is seven rows, five bits a row (16 is the
-    // leftmost pixel).
+    // The stencil font for markings painted on the jets (see decalAtlas): 5×7 pixels, capitals
+    // only. Each glyph is seven rows, five bits a row (16 is the leftmost pixel).
     const GLYPHS = {
       ' ': [0, 0, 0, 0, 0, 0, 0],
       A: [31, 17, 17, 31, 17, 17, 17],
@@ -4523,54 +5432,28 @@ WorkGames.registerGame('contrail', {
       '→': [0, 4, 2, 31, 2, 4, 0],
       '←': [0, 4, 8, 31, 8, 4, 0],
     };
-    const GLYPH_ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-' };
-    const glyphKeys = Object.keys(GLYPHS);
-    const glyphAt = new Map(glyphKeys.map((c, i) => [c, i]));
-    const glyphStrips = new Map();
-    function glyphStrip(color) {
-      let c = glyphStrips.get(color);
-      if (c) return c;
-      if (glyphStrips.size > 48) glyphStrips.clear();
-      c = document.createElement('canvas');
-      c.width = glyphKeys.length * 6;
-      c.height = 7;
-      const g = c.getContext('2d');
-      g.fillStyle = color;
-      glyphKeys.forEach((key, i) => GLYPHS[key].forEach((row, y) => {
-        for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(i * 6 + b, y, 1, 1);
-      }));
-      glyphStrips.set(color, c);
-      return c;
-    }
-    const TEXT_EDGE = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]];
-    /** Pixel size of HUD text drawn at a nominal font size. */
-    const textScale = (size) => Math.max(1, Math.round(size / 9));
-    function textWidth(text, size) {
-      const k = textScale(size);
-      return Math.max(0, String(text).length * 6 * k - k);
-    }
-    function glyphRun(str, x, y, color, k) {
-      const strip = glyphStrip(color);
-      for (let i = 0; i < str.length; i++) {
-        const ch = str[i];
-        if (ch === ' ') continue;
-        const gi = glyphAt.get(ch) ?? glyphAt.get(GLYPH_ALIAS[ch]) ?? glyphAt.get('?');
-        hg.drawImage(strip, gi * 6, 0, 5, 7, x + i * 6 * k, y, 5 * k, 7 * k);
-      }
-    }
-    /** Text on the HUD with a dark outline; y is the baseline. Weight 800 and over is bold. */
+    /** Width in pixels of HUD text at a nominal font size (11 px a glyph unit at size 12). */
+    const textWidth = (text, size) => VT.layout(text).w * (size / 11);
+    /** HUD text in Contrail's type, with a dark outline; y is the baseline. Weight 800 and over is bold. */
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
-      const str = String(text).toUpperCase();
+      const str = String(text);
       if (!str) return;
-      const k = textScale(size);
+      const u = size / 11;
       const wide = textWidth(str, size);
       const x0 = Math.round(align === 'center' ? x - wide / 2 : align === 'right' ? x - wide : x);
-      const y0 = Math.round(y - 7 * k);
-      hg.imageSmoothingEnabled = false;
-      // A dark outline one pixel all round, then the lettering.
-      for (const [dx, dy] of TEXT_EDGE) glyphRun(str, x0 + dx, y0 + dy, 'rgba(2,10,24,0.7)', k);
-      glyphRun(str, x0, y0, color, k);
-      if (weight >= 800) glyphRun(str, x0 + 1, y0, color, k);
+      const p = VT.path(str, u);
+      const sw = Math.max(1.25, u * (weight >= 800 ? 1.3 : 0.95));
+      hg.save();
+      hg.translate(x0, Math.round(y));
+      hg.lineCap = 'square';
+      hg.lineJoin = 'miter';
+      hg.strokeStyle = 'rgba(2,10,24,0.72)';
+      hg.lineWidth = sw + 2.2;
+      hg.stroke(p);
+      hg.strokeStyle = color;
+      hg.lineWidth = sw;
+      hg.stroke(p);
+      hg.restore();
     }
     function bar(x, y, w, hh, frac, color, label) {
       hg.fillStyle = 'rgba(0,0,0,0.4)';
@@ -4591,6 +5474,18 @@ WorkGames.registerGame('contrail', {
       if (!sortie || !player) return;
       const small = w < 700;
       const p = player;
+      // An EMP burst washes the view; the stealth field tints its edges.
+      if (sortie.empFlash > 0) {
+        hg.fillStyle = `rgba(111,242,223,${(0.22 * sortie.empFlash).toFixed(3)})`;
+        hg.fillRect(0, 0, w, hh);
+      }
+      if (p.cloakT > simTime) {
+        const vg = hg.createRadialGradient(w / 2, hh / 2, Math.min(w, hh) * 0.35, w / 2, hh / 2, Math.max(w, hh) * 0.7);
+        vg.addColorStop(0, 'rgba(94,242,224,0)');
+        vg.addColorStop(1, 'rgba(94,242,224,0.28)');
+        hg.fillStyle = vg;
+        hg.fillRect(0, 0, w, hh);
+      }
       hg.lineWidth = 1.5;
 
       // Contacts.
@@ -4918,12 +5813,22 @@ WorkGames.registerGame('contrail', {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const sel = (on) => (on ? HUD_MAIN : 'rgba(232,242,250,0.55)');
-      hudText(af.name.toUpperCase(), tx2, by, '#e8f2fa', 11, 'right', 700);
+      // The manufacturer's mark and name over the airframe's.
+      const maker = FACTIONS[af.faction];
+      const makerW = textWidth(maker.name, 9);
+      hudText(maker.name, tx2, by - 17, HUD_MAIN, 9, 'right');
+      hudMark(af.faction, tx2 - makerW - 17, by - 28, 13, HUD_MAIN);
+      hudText(af.name, tx2, by, '#e8f2fa', 11, 'right', 700);
       by += 18;
       hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
       hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
+      if (p.cloakT > simTime) {
+        hudText(`stealth ${(p.cloakT - simTime).toFixed(1)} s`, tx2 - 120, by - 16, HUD_MAIN, 11, 'right', 800);
+      }
+      const drones = units.filter((u) => u.type === 'drone' && u.alive && !u.dying);
+      if (drones.length) hudText(`drones ${drones.length} · ${Math.ceil(Math.max(...drones.map((u) => u.expire)) - simTime)} s`, tx2 - 120, by, HUD_BLUE, 11, 'right');
       hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(232,242,250,0.8)' : HUD_AMBER, 12, 'right');
       by += 18;
       const hpFrac = p.hp / stats.maxHp;
@@ -4997,9 +5902,16 @@ WorkGames.registerGame('contrail', {
       playerWeapons(dt, fireNow);
       for (const u of units) {
         if (u === player || u.gone) continue;
+        if (u.expire && simTime > u.expire && u.alive && !u.dying) {
+          flak(u.pos); // a drone's battery runs out: it self-destructs
+          removeUnit(u);
+          continue;
+        }
+        if (u.stunT > simTime && u.kind === 'air' && rand() < dt * 8) fire.add(u.pos.x, u.pos.y, u.pos.z, (rand() - 0.5) * 30, (rand() - 0.5) * 30, (rand() - 0.5) * 30, 0.2, 3, 1, 0.45, 1, 0.95, 1);
         if (u.kind === 'air') thinkAir(u, dt);
         else thinkGround(u, dt);
       }
+      updateBeams(dt);
       updateMissiles(dt);
       updateBullets(dt);
       updateBombs(dt);
@@ -5027,6 +5939,7 @@ WorkGames.registerGame('contrail', {
       sortie.msgs = sortie.msgs.filter((m) => m.t > 0);
       if (sortie.radio && (sortie.radio.t -= dt) <= 0) sortie.radio = null;
       sortie.flash = Math.max(0, sortie.flash - dt * 2.5);
+      sortie.empFlash = Math.max(0, (sortie.empFlash || 0) - dt * 2);
       sortie.shake = Math.max(0, sortie.shake - dt * 2);
       if (godMode && player.alive) player.hp = stats.maxHp;
       if (!player.alive) {
@@ -5140,9 +6053,11 @@ WorkGames.registerGame('contrail', {
       }
     }
 
+    // Hired wingmen fly their manufacturer's free jet.
+    const wingShape = () => (run && run.faction === 'korvan' ? 'mallet' : 'wren');
     // A plane circling over the theatre behind the menus.
     let show = null;
-    function setShowcase() {
+    function setShowcase(airframe) {
       clearWorld();
       sortie = null;
       const act = run ? Math.min(run.act, 2) : 0;
@@ -5155,12 +6070,12 @@ WorkGames.registerGame('contrail', {
       buildDetails(seed, th);
       applyTheatre(th, false, biomeOf(spec));
       buildClouds(seed + 1, 55, 0xffffff);
-      const id = run ? run.airframe : 'wren';
+      const id = airframe || (run ? run.airframe : 'wren');
       const af = AIRFRAMES[id];
       const mesh = fighterMesh(af.color, af.accent, id);
       entityGroup.add(mesh);
-      const wings = (run ? run.wingmen : []).map(() => {
-        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 'wren');
+      const wings = (run && !airframe ? run.wingmen : []).map(() => {
+        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, wingShape(), run.faction);
         entityGroup.add(m);
         return m;
       });
@@ -5202,7 +6117,7 @@ WorkGames.registerGame('contrail', {
     }
 
     function render(dt) {
-      if (state === 'flying' || state === 'paused') {
+      if (state === 'flying' || state === 'paused' || (state === 'loading' && sortie)) {
         syncMeshes();
         updateCamera(dt);
       } else showcaseStep(dt);
@@ -5222,9 +6137,9 @@ WorkGames.registerGame('contrail', {
       drawScene();
       drawHud();
       if (state === 'flying') {
-        hud.set('credits', fmt(run.credits + sortie.earned));
-        hud.set('kills', sortie.kills);
-        hud.set('time', kit.formatTime(sortie.time));
+        hudSet('credits', fmt(run.credits + sortie.earned));
+        hudSet('kills', sortie.kills);
+        hudSet('time', kit.formatTime(sortie.time));
         audio.setEngine(player.alive ? 0.4 + (player.speed - 115) / 900 : 0, player.boosting);
       } else audio.setEngine(0, false);
     }
@@ -5430,8 +6345,9 @@ WorkGames.registerGame('contrail', {
       });
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
-    /** About a sortie's pay or more: 3,200 cr (rare parts 4,200) in Act I, up by half each act. */
-    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act));
+    /** 3,200 cr (rare parts 4,200) in Act I, up by half each act, times the manufacturer's rate:
+     *  Korvan charges 150%, Lyrae 80%. */
+    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act) * FACTIONS[run.faction].upgradeCost);
     function offerMods(r, n) {
       const pool = MODS.filter((m) => !owns(m.id));
       const out = [];
@@ -5446,25 +6362,37 @@ WorkGames.registerGame('contrail', {
     }
     const repairCost = () => 3 + run.act;
     const wingCost = () => 700 + run.act * 250;
-    /** Changing airframe mid-run: its price, less half what the current one cost. */
-    const swapCost = (id) => Math.max(0, AIRFRAMES[id].price - Math.round(AIRFRAMES[run.airframe].price / 2));
+    /** Changing airframe mid-run costs the new one's full price: there is no trade-in, so every jet
+     *  bought on the way is money not saved towards the flagship. */
+    const swapCost = (id) => AIRFRAMES[id].price;
+    /** The manufacturer's flagship: the run's long-term goal. */
+    const flagshipOf = (fid) => Object.keys(AIRFRAMES).find((id) => AIRFRAMES[id].faction === fid && AIRFRAMES[id].tier === 3);
 
-    function newRun(airframe) {
+    /** Starts a run with `airframe`, and with its manufacturer for good. `quiet`: don't show the base yet. */
+    function newRun(airframe, quiet = false) {
       const af = AIRFRAMES[airframe];
-      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
+      run = { seed: Math.floor(Math.random() * 1e9), faction: af.faction, airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
       meta.runs += 1;
       saveMeta();
-      enterBase();
+      if (!quiet) enterBase();
     }
     function enterBase(note) {
+      prepareBase();
+      showBase(note);
+    }
+    function prepareBase() {
       if (!run.board) run.board = makeBoard();
       if (!run.shop) run.shop = offerMods(rng(run.seed + run.act * 1000 + run.step * 37 + 9), 3);
       save();
+      setShowcase();
+    }
+    function showBase(note) {
+      hideLoad();
+      setHouse(run.faction);
       state = 'base';
       overlay.hide();
       hud.el.hidden = true;
       baseEl.hidden = false;
-      setShowcase();
       renderBase();
       if (note) kit.toast(root, note, 2600);
     }
@@ -5486,7 +6414,8 @@ WorkGames.registerGame('contrail', {
       const head = h(
         'header',
         { class: 'ct-head' },
-        h('div', {}, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
+        lockup(run.faction, { size: 'sm', motto: false }),
+        h('div', { class: 'ct-head__act' }, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
         h('ol', { class: 'ct-steps' }, steps),
         h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Upgrades', `${Object.keys(run.mods).length}/${MODS.length}`)),
       );
@@ -5511,7 +6440,7 @@ WorkGames.registerGame('contrail', {
       );
       const missing = st.maxHp - run.hp;
       const canRepair = Math.min(missing, Math.floor(run.credits / repairCost()));
-      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe).map(swapCost));
+      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe && AIRFRAMES[id].faction === run.faction).map(swapCost));
       const row = (title, detail, button) => h('div', { class: 'ct-row' }, h('div', {}, h('strong', {}, title), h('span', { class: 'ct-row__detail' }, detail)), button);
       const btn = (label, onClick, disabled = false, extra = '') => h('button', { class: `btn btn--secondary ct-btn ${extra}`, type: 'button', disabled: disabled || null, onclick: onClick }, label);
       const modsOwned = Object.entries(run.mods).filter(([, n]) => n > 0);
@@ -5519,7 +6448,8 @@ WorkGames.registerGame('contrail', {
         'section',
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
-        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(true), run.credits < cheapest)),
+        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(), run.credits < cheapest)),
+        flagshipGoal(),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -5550,6 +6480,20 @@ WorkGames.registerGame('contrail', {
       baseEl.replaceChildren(head, h('div', { class: 'ct-cols' }, board, hangar), foot);
     }
 
+    /** How far the savings are from the manufacturer's flagship, until it is bought. */
+    function flagshipGoal() {
+      const id = flagshipOf(run.faction);
+      if (!id || run.airframe === id) return null;
+      const price = AIRFRAMES[id].price;
+      const have = clamp(run.credits / price, 0, 1);
+      return h(
+        'div',
+        { class: 'ct-goal', 'data-airframe': id },
+        h('span', { class: 'ct-goal__k' }, `Flagship · ${AIRFRAMES[id].name}`),
+        h('span', { class: 'ct-goal__track' }, h('span', { class: 'ct-goal__v', style: `--v:${have.toFixed(3)}` })),
+        h('span', { class: 'ct-goal__n' }, run.credits >= price ? 'Affordable now' : `${fmt(price - run.credits)} cr to go`),
+      );
+    }
     function buyMod(id, price) {
       if (run.credits < price) return;
       run.credits -= price;
@@ -5578,7 +6522,7 @@ WorkGames.registerGame('contrail', {
       const list = h(
         'div',
         { class: 'ct-pick' },
-        Object.entries(SPECIALS).map(([id, s]) =>
+        Object.entries(SPECIALS).filter(([, s]) => s.faction === run.faction).map(([id, s]) =>
           h(
             'button',
             { class: 'ct-pickcard', type: 'button', disabled: id === run.special || run.credits < s.price || null, onclick: () => {
@@ -5594,43 +6538,164 @@ WorkGames.registerGame('contrail', {
           ),
         ),
       );
-      overlay.show({ kicker: `Credits ${fmt(run.credits)}`, title: 'Special weapon', text: 'R switches between missiles and the special in flight.', content: list, buttons: [{ label: 'Back', onClick: () => overlay.hide() }] });
+      overlay.show({ kicker: `${FACTIONS[run.faction].name} · credits ${fmt(run.credits)}`, title: 'Special weapon', text: 'R switches between missiles and the special in flight.', content: list, buttons: [{ label: 'Back', onClick: () => overlay.hide() }] });
     }
-    function chooseAirframe(swap) {
+    /** Mid-run: trade the current jet in for another of the same manufacturer's. */
+    function chooseAirframe() {
+      const f = FACTIONS[run.faction];
       const list = h(
         'div',
-        { class: 'ct-pick' },
-        Object.entries(AIRFRAMES).map(([id, af]) => {
-          const cost = swap ? swapCost(id) : af.price;
-          const locked = cost > (swap ? run.credits : START_CREDITS);
-          const current = swap && id === run.airframe;
-          return h(
-            'button',
-            { class: 'ct-pickcard', type: 'button', 'data-airframe': id, disabled: locked || current || null, onclick: () => {
-              if (!swap) return newRun(id);
-              run.credits -= cost;
-              run.airframe = id;
-              run.special = af.special;
-              run.hp = computeStats().maxHp;
-              save();
-              overlay.hide();
-              setShowcase();
-              renderBase();
-            } },
-            h('strong', {}, `${af.name} · ${af.role}`),
-            h('span', {}, af.text),
-            h('em', { class: 'ct-price' }, current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : swap ? 'Free swap' : 'Free'),
-            h('span', { class: 'ct-pickcard__stats' }, `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
-          );
-        }),
+        { class: 'ct-planes' },
+        Object.entries(AIRFRAMES)
+          .filter(([, af]) => af.faction === run.faction)
+          .map(([id, af]) => {
+            const cost = swapCost(id);
+            const current = id === run.airframe;
+            return planeTile(id, {
+              disabled: current || cost > run.credits,
+              price: current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : 'Free swap',
+              note: current ? null : cost > run.credits ? `${fmt(cost - run.credits)} cr short` : null,
+              onClick: () => {
+                run.credits -= cost;
+                run.airframe = id;
+                run.special = af.special;
+                run.hp = computeStats().maxHp;
+                save();
+                overlay.hide();
+                setShowcase();
+                renderBase();
+              },
+            });
+          }),
       );
       overlay.show({
-        kicker: swap ? `Credits ${fmt(run.credits)} · half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in` : 'New run',
-        title: 'Choose an airframe',
-        text: swap ? 'The new airframe comes fully repaired, with its own special weapon.' : `You start with ${fmt(START_CREDITS)} cr. Spend it on a better airframe, or fly the Wren and put it into upgrades at the base.`,
+        kicker: `${f.name} · credits ${fmt(run.credits)}`,
+        title: 'Change airframe',
+        text: `The new jet comes fully repaired, with its own special weapon. There is no trade-in: the ${AIRFRAMES[run.airframe].name} goes back to ${f.short}.`,
         content: list,
-        buttons: [{ label: 'Back', onClick: () => (swap ? overlay.hide() : showTitle()) }],
+        buttons: [{ label: 'Back', onClick: () => overlay.hide() }],
       });
+    }
+
+    // ---------------------------------------------------------------- new run: pick a manufacturer
+    /** Four bars for a jet's character, scaled across the whole roster. */
+    function specBars(af) {
+      const rows = [
+        ['Hull', af.hp / 235],
+        ['Speed', (af.speed - 0.82) / 0.42],
+        ['Agility', (af.turn - 0.76) / 0.56],
+        ['Missiles', af.missiles / 112],
+      ];
+      return h(
+        'span',
+        { class: 'ct-bars', 'aria-hidden': 'true' },
+        rows.map(([k, v]) => h('span', { class: 'ct-bar' }, h('span', { class: 'ct-bar__k' }, k), h('span', { class: 'ct-bar__track' }, h('span', { class: 'ct-bar__v', style: `--v:${clamp(v, 0.06, 1).toFixed(2)}` })))),
+      );
+    }
+    /** An airframe as a card: its picture, name, role, price and character. */
+    function planeTile(id, { disabled = false, price, note = null, onClick }) {
+      const af = AIRFRAMES[id];
+      const pic = planeThumb(id);
+      return h(
+        'button',
+        { class: `ct-plane${disabled ? ' is-locked' : ''}`, type: 'button', 'data-airframe': id, 'data-tier': af.tier, disabled: disabled || null, onclick: onClick },
+        h('span', { class: 'ct-plane__pic' }, pic ? h('img', { src: pic, alt: '', draggable: 'false' }) : null),
+        h('span', { class: 'ct-plane__top' }, h('strong', { class: 'ct-plane__name ct-vt' }, af.name), h('em', { class: 'ct-price' }, price)),
+        h('span', { class: 'ct-plane__role' }, `${af.role} · ${SPECIALS[af.special].name}`),
+        specBars(af),
+        note ? h('span', { class: 'ct-plane__note' }, note) : null,
+      );
+    }
+    const partFrom = (fid) => round10(3200 * FACTIONS[fid].upgradeCost);
+    function chooseMaker() {
+      setHouse('contrail');
+      if (!show || show.preview) setShowcase();
+      const column = (fid) => {
+        const f = FACTIONS[fid];
+        return h(
+          'section',
+          { class: 'ct-maker', 'data-house': fid },
+          h('header', { class: 'ct-maker__head' }, lockup(fid, { size: 'lg' })),
+          h('ul', { class: 'ct-maker__traits' }, f.traits.map((t) => h('li', {}, t)), h('li', {}, `Parts from ${fmt(partFrom(fid))} cr`)),
+          h(
+            'div',
+            { class: 'ct-planes' },
+            Object.entries(AIRFRAMES)
+              .filter(([, af]) => af.faction === fid)
+              .map(([id, af]) => {
+                const open = af.tier <= 1 && af.price <= START_CREDITS;
+                return planeTile(id, {
+                  disabled: !open,
+                  price: af.price ? `${fmt(af.price)} cr` : 'Free',
+                  note: open ? (af.price ? `leaves ${fmt(START_CREDITS - af.price)} cr` : `keeps all ${fmt(START_CREDITS)} cr`) : af.tier === 3 ? 'Flagship · earn it' : 'Buy it mid-run',
+                  onClick: () => offerContract(id),
+                });
+              }),
+          ),
+        );
+      };
+      overlay.show({
+        kicker: 'New run · 1 of 2',
+        title: 'Choose a manufacturer',
+        text: `You start with ${fmt(START_CREDITS)} cr. Each manufacturer has a free jet and one you can buy now; the rest you earn your way to, and its flagship is the prize. You fly for the one you pick for the whole run.`,
+        content: h('div', { class: 'ct-makers' }, column('korvan'), column('lyrae')),
+        buttons: [{ label: 'Back', onClick: () => showTitle() }],
+      });
+    }
+    /** Step two: the contract, in the manufacturer's colours, with the jet circling behind. */
+    function offerContract(id) {
+      const af = AIRFRAMES[id];
+      const f = FACTIONS[af.faction];
+      setHouse(af.faction);
+      setShowcase(id);
+      show.preview = true;
+      const pic = planeThumb(id);
+      const sp = SPECIALS[af.special];
+      overlay.show({
+        kicker: `New run · 2 of 2 · ${f.name}`,
+        title: `Sign with ${f.short}`,
+        text: `${af.price ? `The ${af.name} costs ${fmt(af.price)} of your ${fmt(START_CREDITS)} cr.` : `The ${af.name} is free, and you keep all ${fmt(START_CREDITS)} cr.`} Sign, and for this whole run you fly only ${f.short} jets, fit only ${f.short} special weapons and pay ${f.short} prices for parts.`,
+        content: h(
+          'div',
+          { class: 'ct-offer', 'data-airframe': id },
+          lockup(af.faction, { size: 'lg' }),
+          h('div', { class: 'ct-offer__pic' }, pic ? h('img', { src: pic, alt: '', draggable: 'false' }) : null),
+          h(
+            'div',
+            { class: 'ct-offer__spec' },
+            h('p', { class: 'ct-offer__name' }, h('strong', { class: 'ct-vt' }, af.name), h('span', {}, af.role)),
+            h('p', { class: 'ct-note' }, af.text),
+            specBars(af),
+            h('p', { class: 'ct-offer__special' }, h('strong', {}, sp.name), ` · ${sp.text}`),
+          ),
+        ),
+        stats: [
+          ['Airframe', af.price ? fmt(af.price) : 'Free'],
+          ['Credits left', fmt(START_CREDITS - af.price)],
+          ['Parts from', fmt(partFrom(af.faction))],
+        ],
+        buttons: [
+          { label: `Sign with ${f.short}`, primary: true, onClick: () => signWith(id) },
+          { label: 'Back', onClick: () => chooseMaker() },
+        ],
+      });
+    }
+    function signWith(id) {
+      const af = AIRFRAMES[id];
+      const sheet = brandSheet(af.faction, {
+        code: 1,
+        list: [
+          ['Pilot contract', 'Signed'],
+          ['Airframe', af.name],
+          ['Credits', `${fmt(START_CREDITS - af.price)} cr`],
+          ['First theatre', THEATRES[0].name],
+        ],
+        status: `welcome to ${FACTIONS[af.faction].name.toLowerCase()}`,
+      });
+      loading(sheet, 1400, () => {
+        newRun(id, true);
+        prepareBase();
+      }, () => showBase());
     }
     function confirmAbandon() {
       overlay.show({
@@ -5656,24 +6721,46 @@ WorkGames.registerGame('contrail', {
       if (card.mod) lines.push(['Conditions', MOD_TEXT[card.mod]]);
       if (run.wingmen.length) lines.push(['Wingmen', run.wingmen.map((w) => w.name).join(', ')]);
       overlay.show({
-        kicker: c.boss ? `Act ${ACT_NAMES[run.act]} · Boss` : `Act ${ACT_NAMES[run.act]} · Contract ${run.step + 1} of 3`,
+        kicker: c.boss ? `Act ${ACT_NAMES[run.act]} · Boss` : `Act ${ACT_NAMES[run.act]} · Contract ${run.step + 1} of ${STEPS_PER_ACT - 1}`,
         title: c.name,
         text: c.text,
         content: h('dl', { class: 'ct-brief' }, lines.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))),
         buttons: [
-          { label: 'Launch', primary: true, onClick: () => launch(card) },
+          { label: 'Launch', primary: true, onClick: () => launchLoaded(card) },
           { label: 'Back', onClick: () => overlay.hide() },
         ],
       });
     }
 
+    /** Straight into a sortie (the debug hooks use this); the Launch button goes through launchLoaded. */
     function launch(card) {
+      beginSortie(card);
+      goFlying();
+    }
+    function launchLoaded(card) {
+      const c = CONTRACTS[card.type];
+      const sheet = brandSheet(run.faction, {
+        code: run.sorties + 2,
+        list: [
+          ['Contract', c.name],
+          ['Theatre', `${THEATRES[run.act].name} · act ${ACT_NAMES[run.act]}`],
+          ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))],
+          ['Airframe', `${AIRFRAMES[run.airframe].name} · ${SPECIALS[run.special].name}`],
+        ],
+        status: 'building the theatre',
+      });
+      loading(sheet, 900, () => beginSortie(card), goFlying);
+    }
+    function beginSortie(card) {
       run.inSortie = true;
       save();
       overlay.hide();
       baseEl.hidden = true;
       show = null;
       startSortie(card);
+    }
+    function goFlying() {
+      hideLoad();
       state = 'flying';
       hud.el.hidden = false;
       acc = 0;
@@ -5773,6 +6860,7 @@ WorkGames.registerGame('contrail', {
 
     function endRun(victory, reason) {
       const r = run;
+      hideLoad();
       state = 'over';
       baseEl.hidden = true;
       hud.el.hidden = true;
@@ -5794,7 +6882,7 @@ WorkGames.registerGame('contrail', {
           ['Upgrades', Object.keys(r.mods).length],
         ],
         buttons: [
-          { label: 'New run', primary: true, onClick: () => chooseAirframe(false) },
+          { label: 'New run', primary: true, onClick: () => chooseMaker() },
           { label: 'Menu', onClick: () => showTitle() },
         ],
       });
@@ -5826,17 +6914,19 @@ WorkGames.registerGame('contrail', {
         h(
           'p',
           { class: 'ct-note' },
-          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar, and spend the rest on upgrades: each is a big step, and rarely can you afford two at once. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
+          'Pick a contract, fly it, get paid. Hull damage carries over between contracts, so repair in the hangar. You fly for one manufacturer all run, and only its jets, special weapons and parts are for sale. Its flagship is the big prize: save hard and you can fly it by the middle of the run, but every part and every other jet you buy (there is no trade-in) puts it further off. Lock on (the diamond turns red) before you fire; aces dodge missiles fired at them head-on, so get behind them. Each act is seven contracts and a boss, and beating the boss repairs you and gives a free upgrade. Get shot down and the run is over.',
         ),
       );
       overlay.show({ title: 'How to fly', content: rules, buttons: [{ label: 'Back', primary: true, onClick: back }] });
     }
 
     function showTitle() {
+      hideLoad();
+      setHouse('contrail');
       state = 'menu';
       baseEl.hidden = true;
       hud.el.hidden = true;
-      if (!show) setShowcase();
+      if (!show || show.preview) setShowcase();
       const buttons = [];
       if (run) buttons.push({ label: `Continue · Act ${ACT_NAMES[run.act]}`, primary: true, onClick: (v) => (applyPrefs(v), enterBase()) });
       buttons.push({
@@ -5844,7 +6934,7 @@ WorkGames.registerGame('contrail', {
         primary: !run,
         onClick: (v) => {
           applyPrefs(v);
-          if (!run) return chooseAirframe(false);
+          if (!run) return chooseMaker();
           overlay.show({
             title: 'Start over?',
             text: 'Your run in progress will be abandoned.',
@@ -5852,7 +6942,7 @@ WorkGames.registerGame('contrail', {
               { label: 'Start a new run', primary: true, onClick: () => {
                 run = null;
                 storage.remove('run');
-                chooseAirframe(false);
+                chooseMaker();
               } },
               { label: 'Back', onClick: () => showTitle() },
             ],
@@ -5864,7 +6954,13 @@ WorkGames.registerGame('contrail', {
       overlay.show({
         kicker: 'Arcade jet combat · roguelite',
         title: 'Contrail',
-        text: 'Fly mercenary contracts across three theatres, refit between sorties and take down each act’s boss. One life per run.',
+        text: 'Sign with an arms maker, fly its jets on mercenary contracts across three theatres, and take down each act’s boss. One life per run.',
+        content: h(
+          'div',
+          { class: 'ct-houses' },
+          h('span', { class: 'ct-houses__k' }, run ? 'Flying for' : 'Contractors'),
+          run ? lockup(run.faction, { size: 'sm' }) : [lockup('korvan', { size: 'sm' }), lockup('lyrae', { size: 'sm' })],
+        ),
         stats: [
           ['Best earned', fmt(meta.bestEarned)],
           ['Runs', meta.runs],
@@ -5874,6 +6970,8 @@ WorkGames.registerGame('contrail', {
         buttons,
       });
       addFilterControls();
+      const t = overlay.el.querySelector('.kit-title');
+      if (t) t.prepend(markSvg('contrail', 'ct-mark ct-title-mark'));
     }
 
     // ================================================================ start
@@ -5892,8 +6990,28 @@ WorkGames.registerGame('contrail', {
       save();
       startNote = 'Your last contract was abandoned mid-flight and counts as failed.';
     }
-    showTitle();
-    if (startNote) kit.toast(root, startNote, 3200);
+    // Boot: Contrail's brand sheet while the first theatre and the hangar pictures are made.
+    setHouse('contrail');
+    loading(
+      brandSheet('contrail', {
+        code: 0,
+        list: [
+          ['Contractors', 'Korvan · Lyrae'],
+          ['Airframes', String(Object.keys(AIRFRAMES).length)],
+          ['Theatres', THEATRES.map((t) => t.name).join(' · ')],
+        ],
+        status: 'loading',
+      }, h('div', { class: 'ct-sheet__houses' }, lockup('korvan', { size: 'sm' }), lockup('lyrae', { size: 'sm' }))),
+      1100,
+      () => {
+        setShowcase();
+        for (const id of Object.keys(AIRFRAMES)) planeThumb(id);
+      },
+      () => {
+        showTitle();
+        if (startNote) kit.toast(root, startNote, 3200);
+      },
+    );
     mainLoop.start();
 
     if (DEBUG) {
@@ -5926,6 +7044,8 @@ WorkGames.registerGame('contrail', {
         fighterMesh,
         /** The other model builders, for screenshots. */
         models: { bomberMesh, groundMesh, leviathanMesh, bastionMesh },
+        /** The game's tables, read-only by convention. */
+        data: { AIRFRAMES, FACTIONS, SPECIALS, MODS, MARKS },
         newRun,
         enterBase,
         /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
