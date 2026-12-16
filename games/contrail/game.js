@@ -176,6 +176,127 @@ WorkGames.registerGame('contrail', {
     // A run starts with enough to buy any airframe outright, or to fly the Wren with two upgrades.
     const START_CREDITS = 6500;
 
+    // ================================================================ lettering
+    // Contrail's own display type: a modular lower-case alphabet (text is set in lower case; there
+    // are no capitals), drawn as strokes on a grid. x-height 5, ascenders 8, descenders -3,
+    // figures 7 high and all 4 wide. Bowls are square with one corner cut. The same glyphs set
+    // headings, buttons and figures in the menus (inline SVG) and all HUD lettering (canvas).
+    const VT = (() => {
+      const SRC = {
+        a: '0,5 4,5 4,0 1,0 0,1 0,2.5 4,2.5', b: '0,8 0,0 4,0 4,4 3,5 0,5', c: '4,5 1,5 0,4 0,0 4,0', d: '4,8 4,0 0,0 0,4 1,5 4,5',
+        e: '0,2.5 4,2.5 4,5 1,5 0,4 0,0 4,0', f: '1,0 1,7 2,8 4,8|0,5 3,5', g: '4,0 0,0 0,4 1,5 4,5 4,-2 3,-3 0,-3', h: '0,8 0,0|0,5 3,5 4,4 4,0',
+        i: '0,0 0,5|0,6.6 0,7.6', j: '1,5 1,-2 0,-3|1,6.6 1,7.6', k: '0,8 0,0|0,2.5 1.6,2.5 4,5|1.6,2.5 4,0', l: '0,8 0,1 1,0',
+        m: '0,0 0,5 5,5 6,4 6,0|3,5 3,0', n: '0,0 0,5 3,5 4,4 4,0', o: '0,0 0,4 1,5 4,5 4,0 0,0', p: '0,-3 0,5 3,5 4,4 4,0 0,0',
+        q: '4,-3 4,5 1,5 0,4 0,0 4,0', r: '0,0 0,5|0,3.6 1.4,5 3.4,5', s: '4,5 1,5 0,4 0,2.5 4,2.5 4,1 3,0 0,0', t: '1,8 1,1 2,0 3,0|0,5 3,5',
+        u: '0,5 0,1 1,0 4,0 4,5', v: '0,5 2,0 4,5', w: '0,5 1.5,0 3,4 4.5,0 6,5', x: '0,5 4,0|0,0 4,5',
+        y: '0,5 0,1 1,0 4,0|4,5 4,-2 3,-3 0,-3', z: '0,5 4,5 0,0 4,0',
+        0: '0,0 0,6 1,7 4,7 4,0 0,0', 1: '1,6 2,7 2,0@4', 2: '0,7 4,7 4,4 0,4 0,0 4,0', 3: '0,7 3,7 4,6 4,0 0,0|1.5,3.5 4,3.5',
+        4: '0,7 0,3 4,3|3,6 3,0', 5: '4,7 0,7 0,4 4,4 4,0 0,0', 6: '4,7 1,7 0,6 0,0 4,0 4,4 0,4', 7: '0,7 4,7 4,6 1.5,0',
+        8: '0,0 0,6 1,7 4,7 4,0 0,0|0,3.5 4,3.5', 9: '4,3 0,3 0,6 1,7 4,7 4,0 0,0',
+        '.': '0,0 0,0.8', ',': '0.6,0.8 0.6,0 0,-1.2', ':': '0,0 0,0.8|0,4 0,4.8', ';': '0.6,4 0.6,4.8|0.6,0.8 0.6,0 0,-1.2',
+        "'": '0,8 0,6', '"': '0,8 0,6|1.3,8 1.3,6', '-': '0,2.5 2.6,2.5', '–': '0,2.5 4,2.5', '—': '0,2.5 6,2.5',
+        '/': '0,-1 3,8', '(': '1.5,8 0.5,7 0.5,-2 1.5,-3', ')': '0,8 1,7 1,-2 0,-3', '[': '1.5,8 0,8 0,-3 1.5,-3', ']': '0,8 1.5,8 1.5,-3 0,-3',
+        '%': '0,0 4,7|0,6 0,7|4,0 4,1', '+': '0,3 4,3|2,1 2,5', '×': '0.5,1.5 3.5,4.5|0.5,4.5 3.5,1.5', '·': '0,3 0,3.8',
+        '?': '0,7 4,7 4,4 2,3 2,2|2,0 2,0.8', '!': '0,2 0,7|0,0 0,0.8', '&': '4,0 0,4.6 0,7 2.4,7 2.4,5 0,2.6 0,0 2.6,0 4,1.6',
+        '#': '1,0 1.6,7|3,0 3.6,7|0,2.4 4.6,2.4|0,4.6 4.6,4.6', '…': '0,0 0,0.8|2,0 2,0.8|4,0 4,0.8', '<': '4,5 0,2.5 4,0', '>': '0,5 4,2.5 0,0',
+        '=': '0,2 4,2|0,4 4,4', '°': '0,6 0,8 1.6,8 1.6,6 0,6', '▶': '0,0 0,5 3,2.5 0,0|0.8,1 0.8,4', '↑': '2,0 2,7|0,5 2,7 4,5',
+        '↓': '2,7 2,0|0,2 2,0 4,2', '→': '0,3 6,3|4,5 6,3 4,1', '←': '6,3 0,3|2,5 0,3 2,1', '★': '2,7 2,0|0,3.5 4,3.5|0.6,5.6 3.4,1.4|0.6,1.4 3.4,5.6',
+      };
+      const ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '−': '-', '•': '·', '✕': '×', ' ': ' ' };
+      const GAP = 1.7;
+      const SPACE = 3.2;
+      const glyphs = {};
+      for (const [ch, src] of Object.entries(SRC)) {
+        const [body, fixed] = src.split('@');
+        const lines = body.split('|').map((l) => l.trim().split(/\s+/).map((pt) => pt.split(',').map(Number)));
+        glyphs[ch] = { lines, w: fixed ? +fixed : Math.max(...lines.flat().map((pt) => pt[0])) };
+      }
+      const cache = new Map();
+      /** Strokes for a string: polylines in glyph units, x from 0, y up from the baseline. */
+      function layout(text) {
+        const str = String(text);
+        let hit = cache.get(str);
+        if (hit) return hit;
+        const norm = str.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        const lines = [];
+        let x = 0;
+        let last = 0;
+        for (const raw of norm) {
+          const ch = ALIAS[raw] || raw;
+          if (ch === ' ') {
+            x += SPACE;
+            continue;
+          }
+          const g = glyphs[ch] || glyphs['·'];
+          const off = glyphs[ch] ? 0 : 0;
+          for (const line of g.lines) lines.push(line.map(([px, py]) => [px + x + off, py]));
+          last = x + g.w;
+          x = last + GAP;
+        }
+        hit = { lines, w: last };
+        if (cache.size > 1500) cache.clear();
+        cache.set(str, hit);
+        return hit;
+      }
+      const d = (text) =>
+        layout(text)
+          .lines.map((line) => `M${line.map(([x, y]) => `${+x.toFixed(2)} ${+(-y).toFixed(2)}`).join('L')}`)
+          .join('');
+      const paths = new Map();
+      /** A canvas path for a string at `u` pixels a unit, origin at the left end of the baseline. */
+      function path(text, u) {
+        const key = `${u}|${text}`;
+        let p = paths.get(key);
+        if (!p) {
+          p = new Path2D();
+          for (const line of layout(text).lines) line.forEach(([x, y], i) => (i ? p.lineTo(x * u, -y * u) : p.moveTo(x * u, -y * u)));
+          if (paths.size > 600) paths.clear();
+          paths.set(key, p);
+        }
+        return p;
+      }
+      // Inline SVG: 0.12em a unit, so the x-height is 0.6em; the box runs from the descender to
+      // above the ascender and sits on the text baseline.
+      const NS = 'http://www.w3.org/2000/svg';
+      const PAD = 0.9;
+      function svg(text) {
+        const { w } = layout(text);
+        const el = document.createElementNS(NS, 'svg');
+        el.setAttribute('class', 'vt');
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('focusable', 'false');
+        el.setAttribute('viewBox', `${-PAD} -8.7 ${(w + PAD * 2).toFixed(2)} 12`);
+        el.style.width = `${((w + PAD * 2) * 0.12).toFixed(3)}em`;
+        const pth = document.createElementNS(NS, 'path');
+        pth.setAttribute('d', d(text));
+        el.append(pth);
+        return el;
+      }
+      // Elements whose text is set in it: headings, kickers, buttons, figures, labels.
+      const SELECTOR = [
+        '.kit-kicker', '.kit-title', '.kit-overlay .btn', '.kit-seg__btn', '.kit-option__label', '.kit-stat dt', '.kit-stat dd',
+        '.kit-hud__label', '.kit-hud__value', '.ct-kicker', '.ct-title', '.ct-h3', '.ct-h4', '.ct-stat dt', '.ct-stat dd', '.ct-step',
+        '.ct-card__top strong', '.ct-card__pay', '.ct .btn', '.ct-pickcard strong', '.ct-price', '.ct-chip', '.ct-vt',
+      ].join(',');
+      function setEl(el) {
+        if (el.children.length) return; // already set, or mixed content: leave it
+        const text = el.textContent;
+        if (!text.trim()) return;
+        el.textContent = '';
+        const sr = document.createElement('span');
+        sr.className = 'vt-sr';
+        sr.textContent = text;
+        el.append(svg(text), sr);
+        el.classList.add('has-vt');
+      }
+      function typeset(rootEl) {
+        if (rootEl.nodeType !== 1) return;
+        if (rootEl.matches(SELECTOR)) setEl(rootEl);
+        for (const el of rootEl.querySelectorAll(SELECTOR)) setEl(el);
+      }
+      return { layout, path, svg, typeset, SELECTOR };
+    })();
+
     // ================================================================ helpers
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -4968,10 +5089,22 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ HUD
-    const HUD_MAIN = '#9fe9ff';
+    // The HUD takes the manufacturer's colour (see setHouse); warnings stay amber, threats red.
+    let HUD_MAIN = '#9fe9ff';
     const HUD_RED = '#ff5466';
     const HUD_BLUE = '#a0a8ff';
-    const HUD_AMBER = '#ffc44d';
+    let HUD_AMBER = '#ffc44d';
+    /** A manufacturer's mark on the HUD, `size` pixels square, its top left at x, y. */
+    function hudMark(id, x, y, size, color) {
+      hg.save();
+      hg.translate(x, y);
+      hg.scale(size / 100, size / 100);
+      hg.strokeStyle = 'rgba(2,10,24,0.72)';
+      hg.lineWidth = 2.2 / (size / 100);
+      for (const d of MARKS[id]) hg.stroke(new Path2D(d));
+      drawMark(hg, id, color);
+      hg.restore();
+    }
     const proj = V();
     /** World point → CSS pixels on the HUD canvas, or null if behind the camera. */
     function toScreen(p, w, hh) {
@@ -5038,9 +5171,8 @@ WorkGames.registerGame('contrail', {
       });
       hg.restore();
     }
-    // HUD lettering: Contrail's own 5×7 pixel font, capitals only, drawn in whole pixels from a
-    // strip of glyphs cached per colour. Each glyph is seven rows, five bits a row (16 is the
-    // leftmost pixel).
+    // The stencil font for markings painted on the jets (see decalAtlas): 5×7 pixels, capitals
+    // only. Each glyph is seven rows, five bits a row (16 is the leftmost pixel).
     const GLYPHS = {
       ' ': [0, 0, 0, 0, 0, 0, 0],
       A: [31, 17, 17, 31, 17, 17, 17],
@@ -5110,54 +5242,28 @@ WorkGames.registerGame('contrail', {
       '→': [0, 4, 2, 31, 2, 4, 0],
       '←': [0, 4, 8, 31, 8, 4, 0],
     };
-    const GLYPH_ALIAS = { '’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-' };
-    const glyphKeys = Object.keys(GLYPHS);
-    const glyphAt = new Map(glyphKeys.map((c, i) => [c, i]));
-    const glyphStrips = new Map();
-    function glyphStrip(color) {
-      let c = glyphStrips.get(color);
-      if (c) return c;
-      if (glyphStrips.size > 48) glyphStrips.clear();
-      c = document.createElement('canvas');
-      c.width = glyphKeys.length * 6;
-      c.height = 7;
-      const g = c.getContext('2d');
-      g.fillStyle = color;
-      glyphKeys.forEach((key, i) => GLYPHS[key].forEach((row, y) => {
-        for (let b = 0; b < 5; b++) if (row & (16 >> b)) g.fillRect(i * 6 + b, y, 1, 1);
-      }));
-      glyphStrips.set(color, c);
-      return c;
-    }
-    const TEXT_EDGE = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]];
-    /** Pixel size of HUD text drawn at a nominal font size. */
-    const textScale = (size) => Math.max(1, Math.round(size / 9));
-    function textWidth(text, size) {
-      const k = textScale(size);
-      return Math.max(0, String(text).length * 6 * k - k);
-    }
-    function glyphRun(str, x, y, color, k) {
-      const strip = glyphStrip(color);
-      for (let i = 0; i < str.length; i++) {
-        const ch = str[i];
-        if (ch === ' ') continue;
-        const gi = glyphAt.get(ch) ?? glyphAt.get(GLYPH_ALIAS[ch]) ?? glyphAt.get('?');
-        hg.drawImage(strip, gi * 6, 0, 5, 7, x + i * 6 * k, y, 5 * k, 7 * k);
-      }
-    }
-    /** Text on the HUD with a dark outline; y is the baseline. Weight 800 and over is bold. */
+    /** Width in pixels of HUD text at a nominal font size (11 px a glyph unit at size 12). */
+    const textWidth = (text, size) => VT.layout(text).w * (size / 11);
+    /** HUD text in Contrail's type, with a dark outline; y is the baseline. Weight 800 and over is bold. */
     function hudText(text, x, y, color, size = 12, align = 'left', weight = 600) {
-      const str = String(text).toUpperCase();
+      const str = String(text);
       if (!str) return;
-      const k = textScale(size);
+      const u = size / 11;
       const wide = textWidth(str, size);
       const x0 = Math.round(align === 'center' ? x - wide / 2 : align === 'right' ? x - wide : x);
-      const y0 = Math.round(y - 7 * k);
-      hg.imageSmoothingEnabled = false;
-      // A dark outline one pixel all round, then the lettering.
-      for (const [dx, dy] of TEXT_EDGE) glyphRun(str, x0 + dx, y0 + dy, 'rgba(2,10,24,0.7)', k);
-      glyphRun(str, x0, y0, color, k);
-      if (weight >= 800) glyphRun(str, x0 + 1, y0, color, k);
+      const p = VT.path(str, u);
+      const sw = Math.max(1.25, u * (weight >= 800 ? 1.3 : 0.95));
+      hg.save();
+      hg.translate(x0, Math.round(y));
+      hg.lineCap = 'square';
+      hg.lineJoin = 'miter';
+      hg.strokeStyle = 'rgba(2,10,24,0.72)';
+      hg.lineWidth = sw + 2.2;
+      hg.stroke(p);
+      hg.strokeStyle = color;
+      hg.lineWidth = sw;
+      hg.stroke(p);
+      hg.restore();
     }
     function bar(x, y, w, hh, frac, color, label) {
       hg.fillStyle = 'rgba(0,0,0,0.4)';
@@ -5178,6 +5284,18 @@ WorkGames.registerGame('contrail', {
       if (!sortie || !player) return;
       const small = w < 700;
       const p = player;
+      // An EMP burst washes the view; the stealth field tints its edges.
+      if (sortie.empFlash > 0) {
+        hg.fillStyle = `rgba(111,242,223,${(0.22 * sortie.empFlash).toFixed(3)})`;
+        hg.fillRect(0, 0, w, hh);
+      }
+      if (p.cloakT > simTime) {
+        const vg = hg.createRadialGradient(w / 2, hh / 2, Math.min(w, hh) * 0.35, w / 2, hh / 2, Math.max(w, hh) * 0.7);
+        vg.addColorStop(0, 'rgba(94,242,224,0)');
+        vg.addColorStop(1, 'rgba(94,242,224,0.28)');
+        hg.fillStyle = vg;
+        hg.fillRect(0, 0, w, hh);
+      }
       hg.lineWidth = 1.5;
 
       // Contacts.
@@ -5505,12 +5623,22 @@ WorkGames.registerGame('contrail', {
       const af = AIRFRAMES[run.airframe];
       const sp = SPECIALS[run.special];
       const sel = (on) => (on ? HUD_MAIN : 'rgba(232,242,250,0.55)');
-      hudText(af.name.toUpperCase(), tx2, by, '#e8f2fa', 11, 'right', 700);
+      // The manufacturer's mark and name over the airframe's.
+      const maker = FACTIONS[af.faction];
+      const makerW = textWidth(maker.name, 9);
+      hudText(maker.name, tx2, by - 17, HUD_MAIN, 9, 'right');
+      hudMark(af.faction, tx2 - makerW - 17, by - 28, 13, HUD_MAIN);
+      hudText(af.name, tx2, by, '#e8f2fa', 11, 'right', 700);
       by += 18;
       hudText(`${p.weapon === 'msl' ? '▶ ' : ''}MSL ${String(p.missiles).padStart(3)}`, tx2, by, sel(p.weapon === 'msl'), 12, 'right');
       by += 16;
       hudText(`${p.weapon === 'sp' ? '▶ ' : ''}${p.spT > 0 ? '… ' : ''}${sp.short} ${String(p.special).padStart(3)}`, tx2, by, sel(p.weapon === 'sp'), 12, 'right');
       by += 16;
+      if (p.cloakT > simTime) {
+        hudText(`stealth ${(p.cloakT - simTime).toFixed(1)} s`, tx2 - 120, by - 16, HUD_MAIN, 11, 'right', 800);
+      }
+      const drones = units.filter((u) => u.type === 'drone' && u.alive && !u.dying);
+      if (drones.length) hudText(`drones ${drones.length} · ${Math.ceil(Math.max(...drones.map((u) => u.expire)) - simTime)} s`, tx2 - 120, by, HUD_BLUE, 11, 'right');
       hudText(`FLR ${p.flares}/${stats.flares}`, tx2, by, p.flares ? 'rgba(232,242,250,0.8)' : HUD_AMBER, 12, 'right');
       by += 18;
       const hpFrac = p.hp / stats.maxHp;
