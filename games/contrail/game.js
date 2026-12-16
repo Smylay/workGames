@@ -6759,8 +6759,13 @@ WorkGames.registerGame('contrail', {
           const pulse = 0.5 + 0.5 * Math.sin(fxU.time.value * (5 + close * 22));
           g.position.copy(player.pos).addScaledVector(dir, THREAT_R);
           g.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
-          g.scale.setScalar((0.55 + close * 0.9) * (1 + pulse * 0.15 * close));
-          mat.opacity = 0.5 + 0.5 * pulse;
+          // About the same size on screen wherever it sits on the sphere. Lined up with the view
+          // (a missile dead ahead or on your six) it would sit right over the jet, so it shrinks
+          // and fades there; markers off to the sides stay bold.
+          const toCam = g.position.distanceTo(camera.position);
+          const inLine = clamp((Math.abs(dir.dot(camera.getWorldDirection(tmpThreat2))) - 0.6) / 0.3, 0, 1);
+          g.scale.setScalar((0.55 + close * 0.9) * (1 + pulse * 0.15 * close) * clamp(toCam / 40, 0.4, 1.1) * (1 - inLine * 0.35));
+          mat.opacity = (0.5 + 0.5 * pulse) * (1 - inLine * 0.5);
           g.visible = true;
         }
       }
@@ -6768,6 +6773,7 @@ WorkGames.registerGame('contrail', {
       return n;
     }
     const tmpThreat = V();
+    const tmpThreat2 = V();
 
     // ================================================================ rendering
     const camFwd = V(0, 0, 1);
@@ -7707,7 +7713,7 @@ WorkGames.registerGame('contrail', {
         ['R', 'Switch missiles / special'],
         ['T or right click', 'Next target'],
         ['F', 'Flares (spoof missiles locked on you)'],
-        ['MISSILE warning', 'Break hard as it closes in: missiles turn worse against a hard pull'],
+        ['MISSILE warning', 'Red markers round your jet point at each missile homing on you. Break hard as it closes in: missiles turn worse against a hard pull'],
         ['Hard turns', 'Bleed speed, and so do climbs. Each jet turns best at one speed: BEST TURN, beside the throttle'],
         ['LOW SPEED, STALL', 'Too slow, or pulled too hard: the wing lets go. Open the throttle and let the nose drop'],
         ['C', 'Chase or nose camera'],
@@ -7966,6 +7972,9 @@ WorkGames.registerGame('contrail', {
               return cloudPuffs;
             },
             depthAt: cloudDepthAt,
+            wind: cloudU.wind.value,
+            time: fxU.time,
+            veil: veilU.veil,
           },
           get mist() {
             return mist.count;
@@ -8015,9 +8024,6 @@ WorkGames.registerGame('contrail', {
             get meshes() {
               return detailGroup.children.filter((o) => o.userData.foliage).map((o) => ({ kind: o.userData.foliage, count: o.count, tris: o.geometry.index.count / 3 }));
             },
-            wind: cloudU.wind.value,
-            time: fxU.time,
-            veil: veilU.veil,
           },
         },
         /** The screen filter: whether it is on and how many lines the 3D view is drawn at. */

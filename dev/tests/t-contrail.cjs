@@ -4,7 +4,10 @@
 // slider, textured models, shock rings, lens flare), the two manufacturers (picker, sign-on, house
 // colours and lettering, faction-only jets, specials and part prices, loading screens), the run
 // economy (single-level upgrades, seven contracts and a boss per act), the new special weapons,
-// death, and the mid-sortie quit rule. Terrain has its own test (t-contrail-terrain).
+// the see-through effects (puff clouds, layered trees, mist, cloud whiteout), the single cannon,
+// gun and launch smoke, railgun rings, incoming-missile markers, camera shake and its option,
+// low-flying spray and shadow, death, and the mid-sortie quit rule. Terrain has its own test
+// (t-contrail-terrain).
 const { run, sleep } = require('./harness.cjs');
 
 const GPU_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -64,6 +67,17 @@ run(
     assert(await slider.isDisabled(), 'the resolution slider is greyed out with the filter off');
     assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).filter)) === 'off', 'filter choice saved');
     assert((await pickFilter('On')).filter, 'filter back on');
+    // Camera shake: off, low or full (the default), saved like the other options.
+    const shakeOpt = page.locator('.kit-option', { hasText: 'Camera shake' });
+    assert((await shakeOpt.getByRole('radio').allTextContents()).join() === 'Off,Low,Full', 'camera shake has three settings');
+    assert((await shakeOpt.getByRole('radio', { name: 'Full' }).getAttribute('aria-checked')) === 'true', 'camera shake is full by default');
+    await shakeOpt.getByRole('radio', { name: 'Low' }).click();
+    await page.getByRole('button', { name: 'How to fly' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    assert((await C(page, () => JSON.parse(localStorage.getItem('workgames:game:contrail:prefs')).shake)) === 'low', 'camera shake choice saved');
+    await page.locator('.kit-option', { hasText: 'Camera shake' }).getByRole('radio', { name: 'Full' }).click();
+    await page.getByRole('button', { name: 'How to fly' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     // The HUD uses the same lettering, scaled: 'msl 60' is 29 units wide, 11 units to 12 px.
     const font = await C(page, () => {
       const A = window.__contrail;
@@ -802,6 +816,134 @@ run(
     assert(fired.cloak.cloak, 'the stealth field starts');
     assert(fired.sledge.later.every((d) => d > 0), `a heavy missile's blast catches both (${fired.sledge.later})`);
     assert(fired.barrage.later[0] > 0 && fired.salvo.later[0] > 0, 'multi-lock salvos hit');
+
+    // See-through effects. Clouds are clusters of small stippled puffs, not single sprites; trees
+    // and bushes are layered cards, detailed near the camera and simple far off; mist rises off
+    // low ground on high graphics.
+    await C(page, () => {
+      const A = window.__contrail;
+      // The Mastiff, as the specials left it (the act-end check below expects its hull).
+      A.newRun('mastiff');
+      A.run.special = 'rail';
+      A.seedDice(7);
+      A.fly('sweep', 1, null, 'coast', 77);
+      A.seedDice(null);
+      A.god = true;
+      A.stick = { pitch: 0, roll: 0, yaw: 0 };
+      const P = A.player;
+      P.pos.set(0, Math.max(A.ground(0, -5000), 0) + 900, -5000);
+      for (const u of A.units) if (u !== P && u.kind === 'air') u.pos.y += 4000;
+    });
+    await sleep(1200);
+    const look = await C(page, () => {
+      const A = window.__contrail;
+      return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes, mist: A.fx.mist };
+    });
+    const kinds = Object.fromEntries(look.foliage.map((f) => [f.kind, f]));
+    assert(look.puffs > 55 * 15, `clouds built from many small puffs (${look.puffs})`);
+    assert(kinds['conifer-far'] && kinds['conifer-near'] && kinds['broadleaf-far'] && kinds['bush-near'], `layered trees and bushes (${JSON.stringify(look.foliage)})`);
+    assert(kinds['conifer-near'].tris > kinds['conifer-far'].tris * 4 && kinds['conifer-near'].count < kinds['conifer-far'].count, `detailed trees only near the camera (${JSON.stringify(look.foliage)})`);
+    assert(look.mist > 0, `mist rises off low ground (${look.mist})`);
+    // Flying into a cloud whites the view out.
+    const veil = await C(page, () => {
+      const A = window.__contrail;
+      const c = A.fx.clouds.puffs;
+      const t = A.fx.clouds.time.value;
+      const w = A.fx.clouds.wind;
+      A.player.pos.set(c[0] + w.x * t, c[1], c[2] + w.y * t);
+      return A.fx.clouds.depthAt(A.player.pos);
+    });
+    await sleep(700);
+    assert(veil > 0.5 && (await C(page, () => window.__contrail.fx.clouds.veil.value)) > 0.3, `inside a cloud the view whites out (${veil})`);
+    await C(page, () => window.__contrail.player.pos.set(0, Math.max(window.__contrail.ground(0, -5000), 0) + 900, -5000));
+    await sleep(400);
+
+    // One cannon: every round leaves from the jet's centreline (there were two, either side),
+    // with a puff of gun smoke and a steady rumble while it fires.
+    const haze0 = await C(page, () => window.__contrail.fx.haze);
+    await page.keyboard.down('KeyJ');
+    const gun = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const lat = [];
+      for (let i = 0; i < 20; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        const right = P.up.clone().cross(P.fwd).normalize();
+        for (const b of A.fx.bullets) if (b.owner === P && b.life > 1.4 - 0.02) lat.push(Math.abs((b.x - P.pos.x) * right.x + (b.y - P.pos.y) * right.y + (b.z - P.pos.z) * right.z));
+      }
+      return { lat, floor: A.fx.quake.floor, haze: A.fx.haze };
+    });
+    await page.keyboard.up('KeyJ');
+    assert(gun.lat.length >= 5 && Math.max(...gun.lat) < 0.6, `one stream from the centreline (${gun.lat.map((v) => v.toFixed(2))})`);
+    assert(gun.haze > haze0 && gun.floor >= 0.2, `gun smoke and rumble (${JSON.stringify({ haze0, haze: gun.haze, floor: gun.floor })})`);
+
+    // The railgun winds rings of sparks down its path and kicks the view.
+    const rail = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      A.fx.quake.trauma = 0;
+      const fire0 = A.fx.fire;
+      P.weapon = 'sp';
+      P.special = 5;
+      P.spT = 0;
+      A.press('Space');
+      A.simulate(1 / 60, { auto: false, god: true });
+      return { sparks: A.fx.fire - fire0, trauma: A.fx.quake.trauma };
+    });
+    assert(rail.sparks > 300 && rail.trauma > 0.3, `railgun rings and kick (${JSON.stringify(rail)})`);
+
+    // Missiles launch in a puff of smoke (a billow off the ground). Each one homing on you gets a
+    // red marker on a sphere round the jet, on its side; spoofed, it drops off.
+    const launch = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const haze0 = A.fx.haze;
+      const ahead = P.pos.clone().addScaledVector(P.fwd, 1500);
+      A.shootAtPlayer([ahead.x, A.ground(ahead.x, ahead.z) + 5, ahead.z], 'sam');
+      const behind = P.pos.clone().addScaledVector(P.fwd, -2500);
+      A.shootAtPlayer([behind.x, behind.y + 300, behind.z], 'enemy');
+      return { puff: A.fx.haze - haze0 };
+    });
+    await sleep(300);
+    const marks = await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      const homing = A.missiles.filter((m) => !m.dead && m.target === P);
+      const near = (t) => Math.hypot(t.x - P.pos.x, t.y - P.pos.y, t.z - P.pos.z);
+      return {
+        homing: homing.length,
+        shown: A.fx.threats.length,
+        // Each marker sits on the sphere on the side its missile comes from.
+        sides: A.fx.threats.map((t) => {
+          const d = near(t);
+          return Math.max(...homing.map((m) => ((t.x - P.pos.x) * (m.pos.x - P.pos.x) + (t.y - P.pos.y) * (m.pos.y - P.pos.y) + (t.z - P.pos.z) * (m.pos.z - P.pos.z)) / d / m.pos.distanceTo(P.pos)));
+        }),
+        radius: A.fx.threats.map(near),
+      };
+    });
+    assert(launch.puff >= 20, `launch smoke (${launch.puff} puffs)`);
+    assert(marks.homing === 2 && marks.shown === 2 && marks.sides.every((c) => c > 0.99) && marks.radius.every((r) => Math.abs(r - 14) < 1), `a marker for each missile homing on you, on its side (${JSON.stringify(marks)})`);
+    await shot('missile-markers');
+    await C(page, () => {
+      for (const m of window.__contrail.missiles) m.target = null;
+    });
+    await sleep(200);
+    assert((await C(page, () => window.__contrail.fx.threats.length)) === 0, 'markers drop off once the missiles lose you');
+
+    // Skimming the sea: spray, a stippled shadow below, and a rumble.
+    await C(page, () => {
+      const A = window.__contrail;
+      const P = A.player;
+      let z = -6000;
+      while (A.heightAt(0, z) > -5 && z < 6000) z += 100;
+      P.pos.set(0, 15, z);
+      P.speed = 320;
+    });
+    await sleep(500);
+    const skim = await C(page, () => ({ shadow: window.__contrail.fx.shadow, haze: window.__contrail.fx.haze, floor: window.__contrail.fx.quake.floor }));
+    assert(skim.shadow > 0.5 && skim.haze > 10 && skim.floor > 0.05, `spray, drop shadow and rumble when skimming the sea (${JSON.stringify(skim)})`);
+    await C(page, () => window.__contrail.press('Escape'));
+    await page.getByRole('button', { name: 'Abort contract' }).click();
 
     // Enemies take turns: however many are up, only a few attack the player at once (three, or
     // four in Act III); the rest circle out of the way. Aces are exempt, so use a sweep.
