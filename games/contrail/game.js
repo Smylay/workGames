@@ -228,8 +228,7 @@ WorkGames.registerGame('contrail', {
             continue;
           }
           const g = glyphs[ch] || glyphs['·'];
-          const off = glyphs[ch] ? 0 : 0;
-          for (const line of g.lines) lines.push(line.map(([px, py]) => [px + x + off, py]));
+          for (const line of g.lines) lines.push(line.map(([px, py]) => [px + x, py]));
           last = x + g.w;
           x = last + GAP;
         }
@@ -273,26 +272,34 @@ WorkGames.registerGame('contrail', {
         return el;
       }
       // Elements whose text is set in it: headings, kickers, buttons, figures, labels.
+      // Small labels stay in a monospaced caption face; body copy stays in the system sans.
       const SELECTOR = [
-        '.kit-kicker', '.kit-title', '.kit-overlay .btn', '.kit-seg__btn', '.kit-option__label', '.kit-stat dt', '.kit-stat dd',
-        '.kit-hud__label', '.kit-hud__value', '.ct-kicker', '.ct-title', '.ct-h3', '.ct-h4', '.ct-stat dt', '.ct-stat dd', '.ct-step',
-        '.ct-card__top strong', '.ct-card__pay', '.ct .btn', '.ct-pickcard strong', '.ct-price', '.ct-chip', '.ct-vt',
+        '.kit-kicker', '.kit-title', '.kit-overlay .btn', '.kit-seg__btn', '.kit-stat dd', '.kit-hud__value', '.kit-toast',
+        '.ct-kicker', '.ct-title', '.ct-h3', '.ct-h4', '.ct-stat dd', '.ct-step', '.ct-card__top strong', '.ct-card__pay',
+        '.ct .btn', '.ct-pickcard strong', '.ct-pickcard em', '.ct-price', '.ct-chip', '.ct-vt',
       ].join(',');
+      /** Sets an element's own text in the lettering; child elements (a mark, say) are left alone. */
       function setEl(el) {
-        if (el.children.length) return; // already set, or mixed content: leave it
-        const text = el.textContent;
-        if (!text.trim()) return;
-        el.textContent = '';
-        const sr = document.createElement('span');
-        sr.className = 'vt-sr';
-        sr.textContent = text;
-        el.append(svg(text), sr);
-        el.classList.add('has-vt');
+        for (const node of [...el.childNodes]) {
+          if (node.nodeType !== 3) continue;
+          const text = node.nodeValue.replace(/\s+/g, ' ').trim();
+          if (!text) continue;
+          const sr = document.createElement('span');
+          sr.className = 'vt-sr';
+          sr.textContent = node.nodeValue;
+          node.replaceWith(svg(text), sr);
+          el.classList.add('has-vt');
+        }
       }
-      function typeset(rootEl) {
-        if (rootEl.nodeType !== 1) return;
-        if (rootEl.matches(SELECTOR)) setEl(rootEl);
-        for (const el of rootEl.querySelectorAll(SELECTOR)) setEl(el);
+      function typeset(node) {
+        if (node.nodeType === 3) {
+          const p = node.parentElement;
+          if (p && p.matches(SELECTOR)) setEl(p);
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        if (node.matches(SELECTOR)) setEl(node);
+        for (const el of node.querySelectorAll(SELECTOR)) setEl(el);
       }
       return { layout, path, svg, typeset, SELECTOR };
     })();
@@ -349,6 +356,189 @@ WorkGames.registerGame('contrail', {
     hud.el.hidden = true;
     const overlay = kit.overlay(root);
     const hg = hudCanvas.getContext('2d');
+
+    // ================================================================ branding
+    // Three houses dress the menus: Contrail itself until you sign with a manufacturer, then
+    // that manufacturer for the rest of the run. .ct carries data-house; the overlay, HUD and
+    // toast follow it as siblings in CSS, and any element with its own data-house (a picker
+    // column, a lockup) shows that house whatever is around it.
+    const HOUSES = {
+      contrail: { name: 'Contrail', words: ['contrail', 'air contracts'], motto: 'mercenary air contracts', code: 'ct' },
+      korvan: { name: FACTIONS.korvan.name, words: ['korvan', 'ordnance'], motto: FACTIONS.korvan.motto, code: 'kv' },
+      lyrae: { name: FACTIONS.lyrae.name, words: ['lyrae', 'aerodynamics'], motto: FACTIONS.lyrae.motto, code: 'ly' },
+    };
+    const HUD_COLOURS = { contrail: ['#9fe9ff', '#ffc44d'], korvan: [FACTIONS.korvan.hud, '#fff27a'], lyrae: [FACTIONS.lyrae.hud, '#ffc44d'] };
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    function markSvg(id, cls = 'ct-mark') {
+      const el = document.createElementNS(SVG_NS, 'svg');
+      el.setAttribute('class', cls);
+      el.setAttribute('viewBox', '0 0 100 100');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('focusable', 'false');
+      for (const d of MARKS[id]) {
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill-rule', 'evenodd');
+        el.append(path);
+      }
+      return el;
+    }
+    /** A manufacturer's lockup: the mark in its colour block, the two-line wordmark and, optionally, the motto. */
+    function lockup(id, { size = 'md', motto = true } = {}) {
+      const house = HOUSES[id];
+      return h(
+        'div',
+        { class: `ct-lockup ct-lockup--${size}`, 'data-house': id, role: 'img', 'aria-label': house.name },
+        h('span', { class: 'ct-lockup__mark' }, markSvg(id)),
+        h(
+          'span',
+          { class: 'ct-lockup__words' },
+          h('span', { class: 'ct-lockup__name ct-vt' }, house.words[0]),
+          h('span', { class: 'ct-lockup__sub ct-vt' }, house.words[1]),
+          motto ? h('span', { class: 'ct-lockup__motto' }, house.motto) : null,
+        ),
+      );
+    }
+    let house = 'contrail';
+    function setHouse(id) {
+      house = HOUSES[id] ? id : 'contrail';
+      app.dataset.house = house;
+      [HUD_MAIN, HUD_AMBER] = HUD_COLOURS[house];
+    }
+    // Headings, buttons and figures are set in Contrail's own lettering as they appear.
+    const lettering = new MutationObserver((list) => {
+      for (const m of list) for (const node of m.addedNodes) VT.typeset(node);
+    });
+    lettering.observe(root, { childList: true, subtree: true });
+    signal.addEventListener('abort', () => lettering.disconnect());
+    // The kit HUD's readouts are rewritten every frame; only pass on real changes.
+    const hudShown = {};
+    function hudSet(id, value) {
+      const v = String(value);
+      if (hudShown[id] === v) return;
+      hudShown[id] = v;
+      hud.set(id, v);
+    }
+
+    // Loading screens: a brand sheet over the view while a theatre is built. The screen paints
+    // first (two frames), then the work runs, then it stays up for at least `min` ms in all.
+    const loadEl = h('div', { class: 'ct-load', hidden: true, role: 'status', 'aria-live': 'polite' });
+    app.append(loadEl);
+    let loadTimer = 0;
+    function brandSheet(id, rows, extra) {
+      const hs = HOUSES[id];
+      const variant = (cls, caption) => h('figure', { class: `ct-variant ${cls}` }, h('span', { class: 'ct-variant__tile' }, markSvg(id)), h('figcaption', {}, caption));
+      return h(
+        'div',
+        { class: 'ct-sheet', 'data-house': id },
+        h('div', { class: 'ct-sheet__hero' }, markSvg(id, 'ct-mark ct-sheet__mark'), h('span', { class: 'ct-sheet__code' }, `${hs.code}-${String(rows.code || '00').padStart(2, '0')}`)),
+        h(
+          'div',
+          { class: 'ct-sheet__body' },
+          lockup(id, { size: 'xl' }),
+          h('dl', { class: 'ct-sheet__rows' }, rows.list.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', { class: 'ct-vt' }, b)))),
+          extra || null,
+          h('div', { class: 'ct-sheet__bar' }, h('span', { class: 'ct-sheet__fill' })),
+          h('p', { class: 'ct-sheet__status' }, rows.status || 'loading'),
+        ),
+        h(
+          'div',
+          { class: 'ct-sheet__variants' },
+          variant('is-primary', 'primary'),
+          variant('is-mono', 'mono'),
+          variant('is-reversed', 'reversed'),
+          variant('is-small', '16 px'),
+        ),
+      );
+    }
+    /** Shows `sheet`, runs `work` once it has painted, then calls `done` after at least `min` ms. */
+    function loading(sheet, min, work, done) {
+      clearTimeout(loadTimer);
+      loadEl.replaceChildren(sheet);
+      loadEl.dataset.house = sheet.dataset.house || house;
+      loadEl.style.setProperty('--load-ms', `${min}ms`);
+      loadEl.hidden = false;
+      overlay.hide();
+      state = 'loading';
+      const t0 = performance.now();
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (signal.aborted || state !== 'loading') return;
+          work();
+          loadTimer = setTimeout(() => {
+            if (signal.aborted || state !== 'loading') return;
+            hideLoad();
+            done();
+          }, Math.max(0, min - (performance.now() - t0)));
+        }),
+      );
+    }
+    function hideLoad() {
+      clearTimeout(loadTimer);
+      loadEl.hidden = true;
+    }
+    signal.addEventListener('abort', () => clearTimeout(loadTimer));
+
+    // Hangar photographs of each airframe in its maker's paint, rendered once into a picture.
+    const THUMB_W = 480;
+    const THUMB_H = 220;
+    const thumbs = {};
+    let thumbRig = null;
+    function planeThumb(id) {
+      if (id in thumbs) return thumbs[id];
+      thumbs[id] = null;
+      if (!renderer) return null;
+      try {
+        if (!thumbRig) {
+          const scene = new THREE.Scene();
+          // The same light as the sky over a theatre, a little brighter for the studio.
+          scene.add(new THREE.HemisphereLight(0xdfefff, 0x445533, 0.95));
+          const sun = new THREE.DirectionalLight(0xffffff, 1.05);
+          sun.position.set(-4, 7, 5);
+          scene.add(sun);
+          const cam = new THREE.PerspectiveCamera(22, THUMB_W / THUMB_H, 1, 500);
+          const rt = new THREE.WebGLRenderTarget(THUMB_W, THUMB_H, { samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+          const cv = document.createElement('canvas');
+          cv.width = THUMB_W;
+          cv.height = THUMB_H;
+          thumbRig = { scene, cam, rt, cv, buf: new Uint8Array(THUMB_W * THUMB_H * 4) };
+        }
+        const { scene, cam, rt, cv, buf } = thumbRig;
+        const af = AIRFRAMES[id];
+        const mesh = fighterMesh(af.color, af.accent, id);
+        mesh.remove(mesh.userData.flame);
+        scene.add(mesh);
+        const box = new THREE.Box3().setFromObject(mesh);
+        const mid = box.getCenter(V());
+        const size = box.getSize(V()).length();
+        // Three-quarter view from above and ahead of the left wing, nose to the right.
+        const dir = V(-0.78, 0.5, 0.38).normalize();
+        cam.position.copy(mid).addScaledVector(dir, size * 1.2);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(mid);
+        cam.updateProjectionMatrix();
+        const prevTarget = renderer.getRenderTarget();
+        const prevColor = renderer.getClearColor(new THREE.Color());
+        const prevAlpha = renderer.getClearAlpha();
+        renderer.setRenderTarget(rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(scene, cam);
+        renderer.readRenderTargetPixels(rt, 0, 0, THUMB_W, THUMB_H, buf);
+        renderer.setRenderTarget(prevTarget);
+        renderer.setClearColor(prevColor, prevAlpha);
+        scene.remove(mesh);
+        const g = cv.getContext('2d');
+        const img = g.createImageData(THUMB_W, THUMB_H);
+        const row = THUMB_W * 4;
+        for (let y = 0; y < THUMB_H; y++) img.data.set(buf.subarray((THUMB_H - 1 - y) * row, (THUMB_H - y) * row), y * row);
+        g.putImageData(img, 0, 0);
+        thumbs[id] = cv.toDataURL('image/png');
+      } catch (error) {
+        console.warn('[contrail] no hangar picture for', id, error);
+      }
+      return thumbs[id];
+    }
 
     // ================================================================ renderer
     let renderer;
@@ -3001,7 +3191,7 @@ WorkGames.registerGame('contrail', {
       const isPlayer = !!opts.player;
       const af = isPlayer ? AIRFRAMES[run.airframe] : null;
       // Enemies borrow shapes: Kites are light fighters, Talons heavy ones, aces dogfighters.
-      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : type === 'drone' ? 'drone' : 'wren';
+      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : type === 'drone' ? 'drone' : type === 'wing' ? wingShape() : 'wren';
       const mark = team === 'red' ? 'combine' : run ? run.faction : 'lyrae';
       const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style, mark);
       mesh.scale.setScalar(t.scale);
@@ -5863,9 +6053,11 @@ WorkGames.registerGame('contrail', {
       }
     }
 
+    // Hired wingmen fly their manufacturer's free jet.
+    const wingShape = () => (run && run.faction === 'korvan' ? 'mallet' : 'wren');
     // A plane circling over the theatre behind the menus.
     let show = null;
-    function setShowcase() {
+    function setShowcase(airframe) {
       clearWorld();
       sortie = null;
       const act = run ? Math.min(run.act, 2) : 0;
@@ -5878,12 +6070,12 @@ WorkGames.registerGame('contrail', {
       buildDetails(seed, th);
       applyTheatre(th, false, biomeOf(spec));
       buildClouds(seed + 1, 55, 0xffffff);
-      const id = run ? run.airframe : 'wren';
+      const id = airframe || (run ? run.airframe : 'wren');
       const af = AIRFRAMES[id];
       const mesh = fighterMesh(af.color, af.accent, id);
       entityGroup.add(mesh);
-      const wings = (run ? run.wingmen : []).map(() => {
-        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, 'wren');
+      const wings = (run && !airframe ? run.wingmen : []).map(() => {
+        const m = fighterMesh(AIR.wing.color, AIR.wing.accent, wingShape(), run.faction);
         entityGroup.add(m);
         return m;
       });
@@ -5925,7 +6117,7 @@ WorkGames.registerGame('contrail', {
     }
 
     function render(dt) {
-      if (state === 'flying' || state === 'paused') {
+      if (state === 'flying' || state === 'paused' || (state === 'loading' && sortie)) {
         syncMeshes();
         updateCamera(dt);
       } else showcaseStep(dt);
@@ -5945,9 +6137,9 @@ WorkGames.registerGame('contrail', {
       drawScene();
       drawHud();
       if (state === 'flying') {
-        hud.set('credits', fmt(run.credits + sortie.earned));
-        hud.set('kills', sortie.kills);
-        hud.set('time', kit.formatTime(sortie.time));
+        hudSet('credits', fmt(run.credits + sortie.earned));
+        hudSet('kills', sortie.kills);
+        hudSet('time', kit.formatTime(sortie.time));
         audio.setEngine(player.alive ? 0.4 + (player.speed - 115) / 900 : 0, player.boosting);
       } else audio.setEngine(0, false);
     }
@@ -6172,22 +6364,31 @@ WorkGames.registerGame('contrail', {
     /** Changing airframe mid-run: its price, less half what the current one cost. */
     const swapCost = (id) => Math.max(0, AIRFRAMES[id].price - Math.round(AIRFRAMES[run.airframe].price / 2));
 
-    function newRun(airframe) {
+    /** Starts a run with `airframe`, and with its manufacturer for good. `quiet`: don't show the base yet. */
+    function newRun(airframe, quiet = false) {
       const af = AIRFRAMES[airframe];
       run = { seed: Math.floor(Math.random() * 1e9), faction: af.faction, airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
       meta.runs += 1;
       saveMeta();
-      enterBase();
+      if (!quiet) enterBase();
     }
     function enterBase(note) {
+      prepareBase();
+      showBase(note);
+    }
+    function prepareBase() {
       if (!run.board) run.board = makeBoard();
       if (!run.shop) run.shop = offerMods(rng(run.seed + run.act * 1000 + run.step * 37 + 9), 3);
       save();
+      setShowcase();
+    }
+    function showBase(note) {
+      hideLoad();
+      setHouse(run.faction);
       state = 'base';
       overlay.hide();
       hud.el.hidden = true;
       baseEl.hidden = false;
-      setShowcase();
       renderBase();
       if (note) kit.toast(root, note, 2600);
     }
@@ -6209,7 +6410,8 @@ WorkGames.registerGame('contrail', {
       const head = h(
         'header',
         { class: 'ct-head' },
-        h('div', {}, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
+        lockup(run.faction, { size: 'sm', motto: false }),
+        h('div', { class: 'ct-head__act' }, h('p', { class: 'ct-kicker' }, `Act ${ACT_NAMES[run.act]} of III`), h('h2', { class: 'ct-title' }, th.name)),
         h('ol', { class: 'ct-steps' }, steps),
         h('dl', { class: 'ct-wallet' }, stat('Credits', fmt(run.credits)), stat('Hull', `${run.hp}/${st.maxHp}`), stat('Upgrades', `${Object.keys(run.mods).length}/${MODS.length}`)),
       );
@@ -6234,7 +6436,7 @@ WorkGames.registerGame('contrail', {
       );
       const missing = st.maxHp - run.hp;
       const canRepair = Math.min(missing, Math.floor(run.credits / repairCost()));
-      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe).map(swapCost));
+      const cheapest = Math.min(...Object.keys(AIRFRAMES).filter((id) => id !== run.airframe && AIRFRAMES[id].faction === run.faction).map(swapCost));
       const row = (title, detail, button) => h('div', { class: 'ct-row' }, h('div', {}, h('strong', {}, title), h('span', { class: 'ct-row__detail' }, detail)), button);
       const btn = (label, onClick, disabled = false, extra = '') => h('button', { class: `btn btn--secondary ct-btn ${extra}`, type: 'button', disabled: disabled || null, onclick: onClick }, label);
       const modsOwned = Object.entries(run.mods).filter(([, n]) => n > 0);
@@ -6242,7 +6444,7 @@ WorkGames.registerGame('contrail', {
         'section',
         { class: 'ct-hangar' },
         h('h3', { class: 'ct-h3' }, 'Hangar'),
-        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(true), run.credits < cheapest)),
+        row(`${af.name} · ${af.role}`, `${af.text} Turns best at ${af.corner} km/h; stalls below ${Math.round((computeStats().stallSpeed * 3.6) / 10) * 10} km/h.`, btn('Change', () => chooseAirframe(), run.credits < cheapest)),
         row('Repairs', missing ? `${missing} hull damage · ${repairCost()} cr per point` : 'Hull at full strength', btn(missing ? `Repair ${canRepair || ''}`.trim() : 'Repaired', () => {
           run.credits -= canRepair * repairCost();
           run.hp += canRepair;
@@ -6301,7 +6503,7 @@ WorkGames.registerGame('contrail', {
       const list = h(
         'div',
         { class: 'ct-pick' },
-        Object.entries(SPECIALS).map(([id, s]) =>
+        Object.entries(SPECIALS).filter(([, s]) => s.faction === run.faction).map(([id, s]) =>
           h(
             'button',
             { class: 'ct-pickcard', type: 'button', disabled: id === run.special || run.credits < s.price || null, onclick: () => {
@@ -6317,43 +6519,164 @@ WorkGames.registerGame('contrail', {
           ),
         ),
       );
-      overlay.show({ kicker: `Credits ${fmt(run.credits)}`, title: 'Special weapon', text: 'R switches between missiles and the special in flight.', content: list, buttons: [{ label: 'Back', onClick: () => overlay.hide() }] });
+      overlay.show({ kicker: `${FACTIONS[run.faction].name} · credits ${fmt(run.credits)}`, title: 'Special weapon', text: 'R switches between missiles and the special in flight.', content: list, buttons: [{ label: 'Back', onClick: () => overlay.hide() }] });
     }
-    function chooseAirframe(swap) {
+    /** Mid-run: trade the current jet in for another of the same manufacturer's. */
+    function chooseAirframe() {
+      const f = FACTIONS[run.faction];
       const list = h(
         'div',
-        { class: 'ct-pick' },
-        Object.entries(AIRFRAMES).map(([id, af]) => {
-          const cost = swap ? swapCost(id) : af.price;
-          const locked = cost > (swap ? run.credits : START_CREDITS);
-          const current = swap && id === run.airframe;
-          return h(
-            'button',
-            { class: 'ct-pickcard', type: 'button', 'data-airframe': id, disabled: locked || current || null, onclick: () => {
-              if (!swap) return newRun(id);
-              run.credits -= cost;
-              run.airframe = id;
-              run.special = af.special;
-              run.hp = computeStats().maxHp;
-              save();
-              overlay.hide();
-              setShowcase();
-              renderBase();
-            } },
-            h('strong', {}, `${af.name} · ${af.role}`),
-            h('span', {}, af.text),
-            h('em', { class: 'ct-price' }, current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : swap ? 'Free swap' : 'Free'),
-            h('span', { class: 'ct-pickcard__stats' }, `Hull ${af.hp} · best turn at ${af.corner} km/h · ${SPECIALS[af.special].name}`),
-          );
-        }),
+        { class: 'ct-planes' },
+        Object.entries(AIRFRAMES)
+          .filter(([, af]) => af.faction === run.faction)
+          .map(([id, af]) => {
+            const cost = swapCost(id);
+            const current = id === run.airframe;
+            return planeTile(id, {
+              disabled: current || cost > run.credits,
+              price: current ? 'Flying it now' : cost ? `${fmt(cost)} cr` : 'Free swap',
+              note: current ? null : cost > run.credits ? `${fmt(cost - run.credits)} cr short` : null,
+              onClick: () => {
+                run.credits -= cost;
+                run.airframe = id;
+                run.special = af.special;
+                run.hp = computeStats().maxHp;
+                save();
+                overlay.hide();
+                setShowcase();
+                renderBase();
+              },
+            });
+          }),
       );
       overlay.show({
-        kicker: swap ? `Credits ${fmt(run.credits)} · half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in` : 'New run',
-        title: 'Choose an airframe',
-        text: swap ? 'The new airframe comes fully repaired, with its own special weapon.' : `You start with ${fmt(START_CREDITS)} cr. Spend it on a better airframe, or fly the Wren and put it into upgrades at the base.`,
+        kicker: `${f.name} · credits ${fmt(run.credits)}`,
+        title: 'Change airframe',
+        text: `Half the ${AIRFRAMES[run.airframe].name}’s price comes back as trade-in. The new jet comes fully repaired, with its own special weapon.`,
         content: list,
-        buttons: [{ label: 'Back', onClick: () => (swap ? overlay.hide() : showTitle()) }],
+        buttons: [{ label: 'Back', onClick: () => overlay.hide() }],
       });
+    }
+
+    // ---------------------------------------------------------------- new run: pick a manufacturer
+    /** Four bars for a jet's character, scaled across the whole roster. */
+    function specBars(af) {
+      const rows = [
+        ['Hull', af.hp / 235],
+        ['Speed', (af.speed - 0.82) / 0.42],
+        ['Agility', (af.turn - 0.76) / 0.56],
+        ['Missiles', af.missiles / 112],
+      ];
+      return h(
+        'span',
+        { class: 'ct-bars', 'aria-hidden': 'true' },
+        rows.map(([k, v]) => h('span', { class: 'ct-bar' }, h('span', { class: 'ct-bar__k' }, k), h('span', { class: 'ct-bar__track' }, h('span', { class: 'ct-bar__v', style: `--v:${clamp(v, 0.06, 1).toFixed(2)}` })))),
+      );
+    }
+    /** An airframe as a card: its picture, name, role, price and character. */
+    function planeTile(id, { disabled = false, price, note = null, onClick }) {
+      const af = AIRFRAMES[id];
+      const pic = planeThumb(id);
+      return h(
+        'button',
+        { class: `ct-plane${disabled ? ' is-locked' : ''}`, type: 'button', 'data-airframe': id, 'data-tier': af.tier, disabled: disabled || null, onclick: onClick },
+        h('span', { class: 'ct-plane__pic' }, pic ? h('img', { src: pic, alt: '', draggable: 'false' }) : null),
+        h('span', { class: 'ct-plane__top' }, h('strong', { class: 'ct-plane__name ct-vt' }, af.name), h('em', { class: 'ct-price' }, price)),
+        h('span', { class: 'ct-plane__role' }, `${af.role} · ${SPECIALS[af.special].name}`),
+        specBars(af),
+        note ? h('span', { class: 'ct-plane__note' }, note) : null,
+      );
+    }
+    const partFrom = (fid) => round10(3200 * FACTIONS[fid].upgradeCost);
+    function chooseMaker() {
+      setHouse('contrail');
+      if (!show || show.preview) setShowcase();
+      const column = (fid) => {
+        const f = FACTIONS[fid];
+        return h(
+          'section',
+          { class: 'ct-maker', 'data-house': fid },
+          h('header', { class: 'ct-maker__head' }, lockup(fid, { size: 'lg' })),
+          h('ul', { class: 'ct-maker__traits' }, f.traits.map((t) => h('li', {}, t)), h('li', {}, `Parts from ${fmt(partFrom(fid))} cr`)),
+          h(
+            'div',
+            { class: 'ct-planes' },
+            Object.entries(AIRFRAMES)
+              .filter(([, af]) => af.faction === fid)
+              .map(([id, af]) => {
+                const open = af.tier <= 1 && af.price <= START_CREDITS;
+                return planeTile(id, {
+                  disabled: !open,
+                  price: af.price ? `${fmt(af.price)} cr` : 'Free',
+                  note: open ? (af.price ? `leaves ${fmt(START_CREDITS - af.price)} cr` : `keeps all ${fmt(START_CREDITS)} cr`) : af.tier === 3 ? 'Flagship · earn it' : 'Buy it mid-run',
+                  onClick: () => offerContract(id),
+                });
+              }),
+          ),
+        );
+      };
+      overlay.show({
+        kicker: 'New run · 1 of 2',
+        title: 'Choose a manufacturer',
+        text: `You start with ${fmt(START_CREDITS)} cr. Each manufacturer has a free jet and one you can buy now; the rest you earn your way to. You fly for the one you pick for the whole run.`,
+        content: h('div', { class: 'ct-makers' }, column('korvan'), column('lyrae')),
+        buttons: [{ label: 'Back', onClick: () => showTitle() }],
+      });
+    }
+    /** Step two: the contract, in the manufacturer's colours, with the jet circling behind. */
+    function offerContract(id) {
+      const af = AIRFRAMES[id];
+      const f = FACTIONS[af.faction];
+      setHouse(af.faction);
+      setShowcase(id);
+      show.preview = true;
+      const pic = planeThumb(id);
+      const sp = SPECIALS[af.special];
+      overlay.show({
+        kicker: `New run · 2 of 2 · ${f.name}`,
+        title: `Sign with ${f.short}`,
+        text: `${af.price ? `The ${af.name} costs ${fmt(af.price)} of your ${fmt(START_CREDITS)} cr.` : `The ${af.name} is free, and you keep all ${fmt(START_CREDITS)} cr.`} Sign, and for this whole run you fly only ${f.short} jets, fit only ${f.short} special weapons and pay ${f.short} prices for parts.`,
+        content: h(
+          'div',
+          { class: 'ct-offer', 'data-airframe': id },
+          lockup(af.faction, { size: 'lg' }),
+          h('div', { class: 'ct-offer__pic' }, pic ? h('img', { src: pic, alt: '', draggable: 'false' }) : null),
+          h(
+            'div',
+            { class: 'ct-offer__spec' },
+            h('p', { class: 'ct-offer__name' }, h('strong', { class: 'ct-vt' }, af.name), h('span', {}, af.role)),
+            h('p', { class: 'ct-note' }, af.text),
+            specBars(af),
+            h('p', { class: 'ct-offer__special' }, h('strong', {}, sp.name), ` · ${sp.text}`),
+          ),
+        ),
+        stats: [
+          ['Airframe', af.price ? fmt(af.price) : 'Free'],
+          ['Credits left', fmt(START_CREDITS - af.price)],
+          ['Parts from', fmt(partFrom(af.faction))],
+        ],
+        buttons: [
+          { label: `Sign with ${f.short}`, primary: true, onClick: () => signWith(id) },
+          { label: 'Back', onClick: () => chooseMaker() },
+        ],
+      });
+    }
+    function signWith(id) {
+      const af = AIRFRAMES[id];
+      const sheet = brandSheet(af.faction, {
+        code: 1,
+        list: [
+          ['Pilot contract', 'Signed'],
+          ['Airframe', af.name],
+          ['Credits', `${fmt(START_CREDITS - af.price)} cr`],
+          ['First theatre', THEATRES[0].name],
+        ],
+        status: `welcome to ${FACTIONS[af.faction].name.toLowerCase()}`,
+      });
+      loading(sheet, 1400, () => {
+        newRun(id, true);
+        prepareBase();
+      }, () => showBase());
     }
     function confirmAbandon() {
       overlay.show({
@@ -6379,24 +6702,46 @@ WorkGames.registerGame('contrail', {
       if (card.mod) lines.push(['Conditions', MOD_TEXT[card.mod]]);
       if (run.wingmen.length) lines.push(['Wingmen', run.wingmen.map((w) => w.name).join(', ')]);
       overlay.show({
-        kicker: c.boss ? `Act ${ACT_NAMES[run.act]} · Boss` : `Act ${ACT_NAMES[run.act]} · Contract ${run.step + 1} of 3`,
+        kicker: c.boss ? `Act ${ACT_NAMES[run.act]} · Boss` : `Act ${ACT_NAMES[run.act]} · Contract ${run.step + 1} of ${STEPS_PER_ACT - 1}`,
         title: c.name,
         text: c.text,
         content: h('dl', { class: 'ct-brief' }, lines.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))),
         buttons: [
-          { label: 'Launch', primary: true, onClick: () => launch(card) },
+          { label: 'Launch', primary: true, onClick: () => launchLoaded(card) },
           { label: 'Back', onClick: () => overlay.hide() },
         ],
       });
     }
 
+    /** Straight into a sortie (the debug hooks use this); the Launch button goes through launchLoaded. */
     function launch(card) {
+      beginSortie(card);
+      goFlying();
+    }
+    function launchLoaded(card) {
+      const c = CONTRACTS[card.type];
+      const sheet = brandSheet(run.faction, {
+        code: run.sorties + 2,
+        list: [
+          ['Contract', c.name],
+          ['Theatre', `${THEATRES[run.act].name} · act ${ACT_NAMES[run.act]}`],
+          ['Terrain', terrainName(card.terrain || pickTerrain(card.type, card.seed, run.act))],
+          ['Airframe', `${AIRFRAMES[run.airframe].name} · ${SPECIALS[run.special].name}`],
+        ],
+        status: 'building the theatre',
+      });
+      loading(sheet, 900, () => beginSortie(card), goFlying);
+    }
+    function beginSortie(card) {
       run.inSortie = true;
       save();
       overlay.hide();
       baseEl.hidden = true;
       show = null;
       startSortie(card);
+    }
+    function goFlying() {
+      hideLoad();
       state = 'flying';
       hud.el.hidden = false;
       acc = 0;
@@ -6496,6 +6841,7 @@ WorkGames.registerGame('contrail', {
 
     function endRun(victory, reason) {
       const r = run;
+      hideLoad();
       state = 'over';
       baseEl.hidden = true;
       hud.el.hidden = true;
@@ -6517,7 +6863,7 @@ WorkGames.registerGame('contrail', {
           ['Upgrades', Object.keys(r.mods).length],
         ],
         buttons: [
-          { label: 'New run', primary: true, onClick: () => chooseAirframe(false) },
+          { label: 'New run', primary: true, onClick: () => chooseMaker() },
           { label: 'Menu', onClick: () => showTitle() },
         ],
       });
@@ -6556,10 +6902,12 @@ WorkGames.registerGame('contrail', {
     }
 
     function showTitle() {
+      hideLoad();
+      setHouse('contrail');
       state = 'menu';
       baseEl.hidden = true;
       hud.el.hidden = true;
-      if (!show) setShowcase();
+      if (!show || show.preview) setShowcase();
       const buttons = [];
       if (run) buttons.push({ label: `Continue · Act ${ACT_NAMES[run.act]}`, primary: true, onClick: (v) => (applyPrefs(v), enterBase()) });
       buttons.push({
@@ -6567,7 +6915,7 @@ WorkGames.registerGame('contrail', {
         primary: !run,
         onClick: (v) => {
           applyPrefs(v);
-          if (!run) return chooseAirframe(false);
+          if (!run) return chooseMaker();
           overlay.show({
             title: 'Start over?',
             text: 'Your run in progress will be abandoned.',
@@ -6575,7 +6923,7 @@ WorkGames.registerGame('contrail', {
               { label: 'Start a new run', primary: true, onClick: () => {
                 run = null;
                 storage.remove('run');
-                chooseAirframe(false);
+                chooseMaker();
               } },
               { label: 'Back', onClick: () => showTitle() },
             ],
@@ -6587,7 +6935,13 @@ WorkGames.registerGame('contrail', {
       overlay.show({
         kicker: 'Arcade jet combat · roguelite',
         title: 'Contrail',
-        text: 'Fly mercenary contracts across three theatres, refit between sorties and take down each act’s boss. One life per run.',
+        text: 'Sign with an arms maker, fly its jets on mercenary contracts across three theatres, and take down each act’s boss. One life per run.',
+        content: h(
+          'div',
+          { class: 'ct-houses' },
+          h('span', { class: 'ct-houses__k' }, run ? 'Flying for' : 'Contractors'),
+          run ? lockup(run.faction, { size: 'sm' }) : [lockup('korvan', { size: 'sm' }), lockup('lyrae', { size: 'sm' })],
+        ),
         stats: [
           ['Best earned', fmt(meta.bestEarned)],
           ['Runs', meta.runs],
@@ -6597,6 +6951,8 @@ WorkGames.registerGame('contrail', {
         buttons,
       });
       addFilterControls();
+      const t = overlay.el.querySelector('.kit-title');
+      if (t) t.prepend(markSvg('contrail', 'ct-mark ct-title-mark'));
     }
 
     // ================================================================ start
@@ -6615,8 +6971,28 @@ WorkGames.registerGame('contrail', {
       save();
       startNote = 'Your last contract was abandoned mid-flight and counts as failed.';
     }
-    showTitle();
-    if (startNote) kit.toast(root, startNote, 3200);
+    // Boot: Contrail's brand sheet while the first theatre and the hangar pictures are made.
+    setHouse('contrail');
+    loading(
+      brandSheet('contrail', {
+        code: 0,
+        list: [
+          ['Contractors', 'Korvan · Lyrae'],
+          ['Airframes', String(Object.keys(AIRFRAMES).length)],
+          ['Theatres', THEATRES.map((t) => t.name).join(' · ')],
+        ],
+        status: 'loading',
+      }, h('div', { class: 'ct-sheet__houses' }, lockup('korvan', { size: 'sm' }), lockup('lyrae', { size: 'sm' }))),
+      1100,
+      () => {
+        setShowcase();
+        for (const id of Object.keys(AIRFRAMES)) planeThumb(id);
+      },
+      () => {
+        showTitle();
+        if (startNote) kit.toast(root, startNote, 3200);
+      },
+    );
     mainLoop.start();
 
     if (DEBUG) {
