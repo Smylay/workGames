@@ -110,6 +110,18 @@ One look across the game, set in the late-90s console era: a cool near-future pa
 - [x] **Economy.** No trade-in on airframes any more: every jet bought on the way is money not saved for the flagship. Prices: Korvan 0 / 3,000 / 19,000 / 21,000 / 23,000 / 37,000; Lyrae 0 / 6,500 / 22,000 / 25,000 / 28,000 / 38,500. Modelled on the autopilot's earnings (about 1,050 cr of bounties a sortie plus contract pay, 85% of contracts won): a player who saves everything affords the flagship around sortie 13 of 24; three or four Korvan parts, five Lyrae parts, or one mid-range jet push it into Act III; six Korvan parts, eleven Lyrae parts or two mid-range jets push it to the last sortie or out of reach. The hangar shows the savings towards the flagship.
 - [ ] **Play it.** The economy model is only as good as its income estimate; real pilots may earn 20-30% more or less, which moves every milestone by two or three sorties.
 
+### Playtest feedback, round 7
+
+- [x] **Screen-door transparency.** See-through effects are drawn solid with holes punched in a fixed 4×4 ordered pattern (late-90s console stipple), so they write depth and never need sorting. With the retro filter on the pattern lands on its chunky pixels.
+- [x] **Clouds from small puffs.** Each cloud is a cluster of 13-35 stippled puffs (6-16 on Fast graphics) in three tones, lower ones darker, that churn about their places while the whole sky drifts on the wind. A puff dissolves as the camera flies into it, and inside a cloud the view whites out in stipple. Clouds cast drifting shadows on the ground and the sea.
+- [x] **Layered trees and bushes.** Trees are crossed and flat cards cut from a pixel-art leaf atlas, with stippled leaf edges that fill in with distance and tops that sway: conifers in four tiers of boughs, broadleaf trees with a trunk under a crown of clumps, and bushes along the woods and over open country. Within 1.8 km (1 km on Fast) a tree gets the layered model (about 30 triangles); beyond, two or three cards. A fixed view costs the same as round 6 under software rendering.
+- [x] **Rising mist.** Stippled wisps lift off hollows, shorelines and the lowest ground around the camera, swell and thin away. High graphics only; none in the desert, more in storms.
+- [x] **Weapons.** Every jet fires a single centreline cannon (same rate and damage). Guns leave puffs of stippled smoke; missiles launch in a puff off a jet's rail, or a billow with a ring of backblast off a ship or launcher; the railgun winds spiralling rings of sparks down its path.
+- [x] **Incoming-missile markers.** Red 3D markers (an arrowhead and a ring) float on a sphere round your jet, one for each missile homing on you, on its side and pointing at it. They grow and pulse faster as it closes, and drop off when it's spoofed or lost. Markers dead ahead or behind, over the jet, are smaller and fainter.
+- [x] **Camera shake.** Kicks from every weapon, hits, blasts by size and distance, flak, a boost lighting and being shot down; steady rumbles from the gun, afterburner, a hard pull, a stall, low flying and cloud. A Camera shake option (Off / Low / Full, Full by default) on the title and pause screens.
+- [x] **Extras.** A stippled drop shadow under the jet below 170 m; spray off the sea and dust off the land when skimming; a flickering vapour cone near top speed or in a hard pull at speed; smoke trailing from a badly hurt jet; the stealth field as a screen-door shimmer.
+- [ ] **Play it on a real PC.** Checked only in software rendering. The effects should cost a GPU little, but nobody has flown through the clouds or a mist-filled valley on a slow office machine. The look of the stipple on a real screen and the shake's strength both want a human eye.
+
 ## Swarmbreak
 
 Done:

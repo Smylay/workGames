@@ -323,7 +323,8 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, shake: 'full', ...storage.get('prefs', {}) };
+    if (!['off', 'low', 'full'].includes(prefs.shake)) prefs.shake = 'full';
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
@@ -852,50 +853,292 @@ WorkGames.registerGame('contrail', {
           diffuseColor.a *= smoothstep(0.0, 4.0, waterDepth);
           #include <map_fragment>`,
         );
+      withCloudShadow(sh);
     };
     const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE)), seaMat);
     sea.rotation.x = -Math.PI / 2;
     sea.renderOrder = -1; // the first of the see-through things, so smoke and clouds draw over it
     scene.add(sea);
 
-    // ---------------------------------------------------------------- clouds
-    // Clouds: a cluster of hard-edged puffs in three flat tones, shaded underneath.
-    const cloudTex = canvasTexture((g, s) => {
-      const r = rng(3);
-      const puffs = [];
-      for (let i = 0; i < 16; i++) {
-        const x = s * (0.24 + r() * 0.52);
-        const y = s * (0.42 + r() * 0.2);
-        puffs.push([x, y, s * (0.08 + r() * 0.12) * (1 - Math.abs(x / s - 0.5))]);
-      }
-      const layer = (fill, dy, grow) => {
-        g.fillStyle = fill;
-        for (const [x, y, rad] of puffs) {
-          g.beginPath();
-          g.arc(x, y + dy * s, rad * grow, 0, Math.PI * 2);
-          g.fill();
-        }
+    // ---------------------------------------------------------------- screen-door transparency
+    // See-through things (clouds, mist, leaves, gun smoke) are drawn solid with holes punched in
+    // a fixed 4×4 ordered pattern, the way late-90s consoles faked transparency: a pixel is kept
+    // where its coverage beats the pattern's threshold there. They write depth like solid models,
+    // so nothing has to be sorted. The pattern is per pixel of whatever the scene is drawn into,
+    // so with the retro filter on it lands on the filter's chunky pixels.
+    const STIPPLE = `float stippleAt(vec2 p){ vec2 a = mod(floor(p), 4.0); vec2 b = floor(a * 0.5);
+        return fract(b.x * 0.5 + b.y * b.y * 0.75) * 0.25 + fract(a.x * 0.5 + a.y * a.y * 0.75) + 0.03125; }
+      #define STIPPLE_CUT(a) if ((a) < stippleAt(gl_FragCoord.xy)) discard;`;
+    /** Shared by every effect shader: a clock for slow motion, and the scene fog. */
+    const fxU = { time: { value: 0 }, fogColor: { value: scene.fog.color }, fogNear: { value: 2500 }, fogFar: { value: 11000 } };
+
+    // Cards: flat squares that face the camera but stay upright (they turn about the vertical,
+    // then tip towards the camera, so a roll of the view doesn't spin them), drawn as one
+    // instanced batch. Each card has a centre, a size (half width, half height), a shade and a
+    // seed, and a colour with a coverage the fragment shader turns into stipple.
+    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment }) {
+      const geo = keep(new THREE.InstancedBufferGeometry());
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      const centre = new Float32Array(capacity * 3);
+      const info = new Float32Array(capacity * 4);
+      const look = new Float32Array(capacity * 4);
+      for (const [name, arr, n] of [['centre', centre, 3], ['info', info, 4], ['look', look, 4]]) geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage));
+      geo.instanceCount = 0;
+      const mat = keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...uniforms },
+          vertexShader: `attribute vec3 centre; attribute vec4 info; attribute vec4 look;
+            uniform float time; uniform float fogNear; uniform float fogFar;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            ${Object.keys(uniforms)
+              .map((k) => `uniform ${uniforms[k].type} ${k};`)
+              .join(' ')}
+            void main(){
+              vec3 c = centre; vec2 size = info.xy;
+              ${vertex}
+              vec3 toCam = cameraPosition - c; float dist = length(toCam); vec3 f = toCam / max(dist, 0.001);
+              vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(0.0001, 0.0, 0.0)); vec3 up = cross(f, right);
+              vec4 mv = viewMatrix * vec4(c + right * position.x * size.x + up * position.y * size.y, 1.0);
+              gl_Position = projectionMatrix * mv;
+              vUv = position.xy; vLook = look; vShade = info.z; vSeed = info.w; vDist = dist; vSize = size.x;
+              vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+          fragmentShader: `uniform vec3 fogColor; uniform float fogFar; uniform float time;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            ${STIPPLE}
+            void main(){ ${fragment} }`,
+        }),
+      );
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return {
+        centre,
+        info,
+        look,
+        mesh,
+        capacity,
+        get count() {
+          return geo.instanceCount;
+        },
+        set count(n) {
+          geo.instanceCount = n;
+          mesh.visible = n > 0;
+        },
+        upload() {
+          for (const k of ['centre', 'info', 'look']) geo.attributes[k].needsUpdate = true;
+        },
       };
-      layer('rgba(176,188,206,0.95)', 0.03, 1);
-      layer('rgba(226,232,240,1)', 0, 0.92);
-      layer('rgba(255,255,255,1)', -0.035, 0.7);
-    }, 128);
-    cloudTex.wrapS = cloudTex.wrapT = THREE.ClampToEdgeWrapping;
-    cloudTex.magFilter = THREE.NearestFilter;
-    const cloudGroup = new THREE.Group();
-    scene.add(cloudGroup);
-    function buildClouds(seed, count, tint) {
-      for (const c of cloudGroup.children) c.material.dispose();
-      cloudGroup.clear();
-      const r = rng(seed);
-      for (let i = 0; i < count; i++) {
-        const m = new THREE.SpriteMaterial({ map: cloudTex, color: tint, transparent: true, depthWrite: false, opacity: 0.75 + r() * 0.25 });
-        const s = new THREE.Sprite(m);
-        const size = 900 + r() * 1700;
-        s.scale.set(size * 1.6, size, 1);
-        s.position.set((r() * 2 - 1) * 14000, 1500 + r() * 1700, (r() * 2 - 1) * 14000);
-        cloudGroup.add(s);
+    }
+
+    // ---------------------------------------------------------------- clouds
+    // Each cloud is a cluster of small puffs, flat discs in three tones (a shaded underside, the
+    // body and a sunlit cap), lower puffs darker. The puffs churn slowly about their places and
+    // the whole sky drifts on the wind, so the clusters keep changing shape. Their edges are
+    // stippled, and a puff dissolves as the camera flies into it.
+    const CLOUD_CAP = 2600;
+    const cloudU = { wind: { value: new THREE.Vector2(5, 2), type: 'vec2' } };
+    const clouds = cardBatch(CLOUD_CAP, {
+      uniforms: cloudU,
+      vertex: `float sd = info.w * 6.2832;
+        c += vec3(sin(time * 0.05 + sd), 0.4 * sin(time * 0.07 + sd * 2.0), cos(time * 0.04 + sd * 3.0)) * size.x * 0.14;
+        size *= 1.0 + 0.07 * sin(time * 0.09 + sd * 5.0);
+        c.xz += wind * time;`,
+      fragment: `float d = length(vUv); if (d > 1.0) discard;
+        vec3 col = vec3(0.886, 0.91, 0.94);
+        if (vUv.y < mix(-0.3, -0.8, vShade)) col = vec3(0.69, 0.737, 0.808);
+        if (length(vUv - vec2(-0.2, 0.3)) < mix(0.42, 0.68, vShade)) col = vec3(1.0);
+        float a = (1.0 - smoothstep(0.55 * vLook.a, 1.0, d)) * smoothstep(0.35, 1.3, vDist / vSize) * (1.0 - smoothstep(fogFar * 0.9, fogFar * 1.25, vDist));
+        STIPPLE_CUT(a)
+        gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog), 1.0);`,
+    });
+    /** Every puff as x, y, z, radius (where it sits before the wind moves it), for fly-through checks. */
+    let cloudPuffs = new Float32Array(0);
+
+    // Cloud shadows: each puff's footprint, cast along the sun onto a map of the whole area that
+    // drifts with the clouds. The ground and the sea darken where it is set, stippled at its edges.
+    const SHADOW_SPAN = 34000;
+    const cloudShadowU = {
+      cloudShadow: { value: null },
+      cloudOff: { value: new THREE.Vector2() },
+    };
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = shadowCanvas.height = 256;
+    cloudShadowU.cloudShadow.value = keep(new THREE.CanvasTexture(shadowCanvas));
+    function paintCloudShadows(sunDir) {
+      const g = shadowCanvas.getContext('2d');
+      const s = shadowCanvas.width / SHADOW_SPAN;
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 256, 256);
+      const k = sunDir.y > 0.2 ? 1 / sunDir.y : 5;
+      for (let i = 0; i < cloudPuffs.length; i += 4) {
+        const x = (cloudPuffs[i] - sunDir.x * cloudPuffs[i + 1] * k + SHADOW_SPAN / 2) * s;
+        const z = (cloudPuffs[i + 2] - sunDir.z * cloudPuffs[i + 1] * k + SHADOW_SPAN / 2) * s;
+        const rad = cloudPuffs[i + 3] * 0.95 * s;
+        const grad = g.createRadialGradient(x, z, 0, x, z, rad);
+        grad.addColorStop(0, 'rgba(255,255,255,0.75)');
+        grad.addColorStop(0.6, 'rgba(255,255,255,0.5)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grad;
+        g.fillRect(x - rad, z - rad, rad * 2, rad * 2);
       }
+      cloudShadowU.cloudShadow.value.needsUpdate = true;
+    }
+    /** Shader edits that darken a lit surface under the cloud shadows (terrain and sea). */
+    function withCloudShadow(sh) {
+      Object.assign(sh.uniforms, cloudShadowU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec2 cloudOff;\nvarying vec2 vCloudUv;')
+        .replace('#include <project_vertex>', `#include <project_vertex>\nvCloudUv = ((modelMatrix * vec4(transformed, 1.0)).xz - cloudOff) / ${SHADOW_SPAN}.0 + 0.5;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform sampler2D cloudShadow;\nvarying vec2 vCloudUv;\n${STIPPLE}`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\nif (texture2D(cloudShadow, vCloudUv).r > stippleAt(gl_FragCoord.xy)) diffuseColor.rgb *= 0.74;');
+    }
+
+    function buildClouds(seed, count, tint) {
+      const r = rng(seed);
+      const low = prefs.quality === 'low';
+      const col = new THREE.Color(tint);
+      const puffs = [];
+      let n = 0;
+      for (let i = 0; i < count && n < CLOUD_CAP; i++) {
+        const size = 900 + r() * 1700;
+        const cx = (r() * 2 - 1) * 14000;
+        const cz = (r() * 2 - 1) * 14000;
+        const base = 1500 + r() * 1700;
+        const ang = r() * Math.PI;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const density = 0.75 + r() * 0.25;
+        const many = Math.round((low ? 6 : 13) + size / (low ? 280 : 130));
+        for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+          // A point in a flattened disc, the cluster domed in the middle with a flat base.
+          const rr = Math.sqrt(r());
+          const t = r() * Math.PI * 2;
+          const lx = Math.cos(t) * rr * size * 0.75;
+          const lz = Math.sin(t) * rr * size * 0.35;
+          const dome = Math.sqrt(Math.max(0, 1 - rr * rr));
+          const lift = dome * (0.35 + r() * 0.65);
+          const rad = size * (low ? 0.29 : 0.22) * (0.55 + 0.45 * dome) * (0.8 + r() * 0.4);
+          const x = cx + lx * ca - lz * sa;
+          const z = cz + lx * sa + lz * ca;
+          const y = base + lift * size * 0.32 + rad * 0.3;
+          clouds.centre.set([x, y, z], n * 3);
+          clouds.info.set([rad, rad, lift, r()], n * 4);
+          clouds.look.set([col.r, col.g, col.b, density], n * 4);
+          puffs.push(x, y, z, rad);
+          n++;
+        }
+      }
+      cloudPuffs = new Float32Array(puffs);
+      veilU.veilColor.value.setRGB(0.886, 0.91, 0.94).multiply(col);
+      clouds.count = n;
+      clouds.upload();
+      paintCloudShadows(skyUniforms.sunDir.value);
+    }
+    // Inside a cloud the view whites out in stipple, thickest towards the edges of the screen.
+    const veilU = { veil: { value: 0 }, veilColor: { value: new THREE.Color(0xe2e8f0) } };
+    const cloudVeil = new THREE.Mesh(
+      quadGeo,
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: veilU,
+          transparent: true,
+          depthWrite: false,
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float veil; uniform vec3 veilColor; varying vec2 vUv; ${STIPPLE}
+            void main(){ STIPPLE_CUT(veil * (0.55 + 0.45 * dot(vUv, vUv))) gl_FragColor = vec4(veilColor, 1.0); }`,
+        }),
+      ),
+    );
+    cloudVeil.frustumCulled = false;
+    cloudVeil.renderOrder = 20;
+    scene.add(cloudVeil);
+    /** The veil hangs 60 m ahead of the camera, filling the view: behind your own jet, in front of the rest. */
+    function placeVeil() {
+      const d = 60;
+      const hh = d * Math.tan((camera.fov * Math.PI) / 360) * 1.05;
+      cloudVeil.position.copy(camera.position).addScaledVector(camera.getWorldDirection(tmpVeil), d);
+      cloudVeil.quaternion.copy(camera.quaternion);
+      cloudVeil.scale.set(hh * camera.aspect, hh, 1);
+    }
+    const tmpVeil = new THREE.Vector3();
+    /** How deep in cloud a point is: 0 in clear air, 1 inside a puff's core. */
+    function cloudDepthAt(p) {
+      const w = cloudU.wind.value;
+      const t = fxU.time.value;
+      let best = 0;
+      for (let i = 0; i < cloudPuffs.length; i += 4) {
+        const rad = cloudPuffs[i + 3];
+        const dy = p.y - cloudPuffs[i + 1];
+        if (dy > rad || dy < -rad) continue;
+        const dx = p.x - cloudPuffs[i] - w.x * t;
+        const dz = p.z - cloudPuffs[i + 2] - w.y * t;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) / rad;
+        if (d < 1) best = Math.max(best, Math.min(1, (1 - d) * 1.8));
+      }
+      return best;
+    }
+
+    // ---------------------------------------------------------------- rising mist
+    // Wisps of mist in hollows, along shores and over the lowest ground: soft stippled cards that lift off the
+    // ground, swell and thin away, a few at a time around the camera. High graphics only, and
+    // none in the desert.
+    const MIST_CAP = 80;
+    const mist = cardBatch(MIST_CAP, {
+      fragment: `vec2 q = vUv; q.y += 0.2 * sin(q.x * 3.0 + vSeed * 6.28 + time * 0.25);
+        float d = length(q); if (d > 1.0) discard;
+        float a = (1.0 - smoothstep(0.35, 1.0, d)) * vLook.a * smoothstep(0.3, 1.2, vDist / vSize);
+        STIPPLE_CUT(a)
+        gl_FragColor = vec4(mix(vLook.rgb, fogColor, vFog * 0.6), 1.0);`,
+    });
+    const MIST_BY_BIOME = { temperate: 1, tropical: 1.2, autumn: 1.1, arctic: 0.8, desert: 0 };
+    let wisps = [];
+    const mistCol = new THREE.Color();
+    const WHITE = new THREE.Color(1, 1, 1);
+    function updateMist(dt) {
+      const amount = sortie && prefs.quality !== 'low' ? sortie.mist || 0 : 0;
+      if (!amount) {
+        wisps = [];
+        mist.count = 0;
+        return;
+      }
+      const cam = camera.position;
+      if (state !== 'paused') {
+        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.15 - (cam.y - groundAt(cam.x, cam.z)) / 1600, 0, 1));
+        camera.getWorldDirection(tmpVeil);
+        for (let tries = 0; tries < 8 && wisps.length < want; tries++) {
+          const d = 120 + Math.random() * 2300;
+          const a = Math.random() * Math.PI * 2;
+          const x = cam.x + tmpVeil.x * d * 0.7 + Math.cos(a) * d * 0.7;
+          const z = cam.z + tmpVeil.z * d * 0.7 + Math.sin(a) * d * 0.7;
+          const g = heightAt(x, z);
+          const around = (heightAt(x + 250, z) + heightAt(x - 250, z) + heightAt(x, z + 250) + heightAt(x, z - 250)) / 4;
+          // Hollows, shorelines and the lowest ground; a little over open water.
+          if (!(g < -25 ? Math.random() < 0.08 : g < 45 || g - around < -12)) continue;
+          wisps.push({ x, y: Math.max(0, g) + 3 + Math.random() * 22, z, vy: 1 + Math.random() * 2.4, age: 0, life: 12 + Math.random() * 14, w: 50 + Math.random() * 90, seed: Math.random(), peak: 0.6 + Math.random() * 0.3 });
+        }
+        const wind = cloudU.wind.value;
+        for (const w of wisps) {
+          w.age += dt;
+          w.y += w.vy * dt;
+          w.x += wind.x * 0.5 * dt;
+          w.z += wind.y * 0.5 * dt;
+        }
+        wisps = wisps.filter((w) => w.age < w.life && Math.abs(w.x - cam.x) < 3400 && Math.abs(w.z - cam.z) < 3400);
+      }
+      mistCol.copy(scene.fog.color).lerp(WHITE, 0.6);
+      let n = 0;
+      for (const w of wisps) {
+        const k = w.age / w.life;
+        const grow = 1 + k * 0.9;
+        mist.centre.set([w.x, w.y, w.z], n * 3);
+        mist.info.set([w.w * grow, w.w * 0.34 * grow, 0, w.seed], n * 4);
+        mist.look.set([mistCol.r, mistCol.g, mistCol.b, w.peak * Math.min(1, Math.sin(Math.PI * k) * 1.6)], n * 4);
+        n++;
+      }
+      mist.count = n;
+      mist.upload();
     }
 
     // ---------------------------------------------------------------- terrain
@@ -1369,6 +1612,7 @@ WorkGames.registerGame('contrail', {
     groundTex.repeat.set((T_HALF * 2) / 120, (T_HALF * 2) / 120);
     // The tile averages about 0.9, so the colour is lifted to keep the palette's brightness.
     const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, color: new THREE.Color(1.11, 1.11, 1.11) }));
+    terrainMat.onBeforeCompile = withCloudShadow;
     /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
     function heightAt(x, z) {
       if (!heights) return SEA_FLOOR;
@@ -1445,8 +1689,7 @@ WorkGames.registerGame('contrail', {
     };
     // Surface textures. Models have no UVs to speak of, so the texture is box-mapped: projected
     // along whichever of the model's own axes the face points along most, in metres, and blown
-    // up in square texels. Hulls get panels (panel lines, rivets, hatches and vents); trees get
-    // mottled leaves.
+    // up in square texels: panel lines, rivets, hatches and vents.
     const panelTex = canvasTexture((g, s) => {
       const r = rng(21);
       const img = g.createImageData(s, s);
@@ -1495,18 +1738,7 @@ WorkGames.registerGame('contrail', {
       g.putImageData(img, 0, 0);
     }, 64);
     panelTex.magFilter = THREE.NearestFilter;
-    const leafTex = canvasTexture((g, s) => {
-      const r = rng(23);
-      const img = g.createImageData(s, s);
-      for (let k = 0; k < s * s; k++) {
-        const v = [190, 220, 245][Math.min(2, Math.floor(r() * r() * 3.6))];
-        img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
-        img.data[k * 4 + 3] = 255;
-      }
-      g.putImageData(img, 0, 0);
-    }, 16);
-    leafTex.magFilter = THREE.NearestFilter;
-    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 }, leaf: { tex: { value: leafTex }, metres: 1.5 } };
+    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 } };
     function boxMapped(mat, kind) {
       const surf = SURFACES[kind];
       mat.userData.surface = kind;
@@ -1527,7 +1759,7 @@ WorkGames.registerGame('contrail', {
       return mat;
     }
     const matCache = new Map();
-    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default), 'leaf' or 'none'. */
+    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default) or 'none'. */
     const P = (color, { tex = 'panel', ...extra } = {}) => {
       const k = `${color}:${tex}:${JSON.stringify(extra)}`;
       if (!matCache.has(k)) {
@@ -2566,18 +2798,263 @@ WorkGames.registerGame('contrail', {
     scene.add(detailGroup);
     const ownGeos = []; // geometry built per sortie, freed on the next build
     const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x5a5852, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
-    const coneGeo = G('tree', () => {
-      const g = new THREE.ConeGeometry(1, 1, 6, 1, true);
-      g.translate(0, 0.5, 0);
+    // Trees and bushes are layered cards, in the manner of late-90s console foliage: crossed
+    // upright cards and flat ones at several heights, cut out of a pixel-art leaf atlas. Leaf
+    // edges are part-covered, so they stipple; far off, leaves fill in solid, so a distant forest
+    // doesn't turn to lace. Normals point out from the middle of the crown, so a tree shades like
+    // a round mass, and the tops sway a little in the wind.
+    const leafAtlas = canvasTexture((g, s) => {
+      const r = rng(29);
+      const img = g.createImageData(s, s);
+      const put = (x, y, tone, alpha) => {
+        const o = (y * s + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = tone;
+        img.data[o + 3] = alpha;
+      };
+      // How much leaf a pixel holds (0 none, 1 deep inside) becomes solid, a stippled fringe or a gap.
+      const leaf = (x, y, d, shade) => {
+        if (d <= 0) return;
+        if (d > 0.3) {
+          if (r() < 0.04) return put(x, y, 150, 255); // a dark gap between leaves
+          put(x, y, Math.round((170 + r() * 85) * shade), 255);
+        } else if (r() < 0.75) put(x, y, Math.round((185 + r() * 70) * shade), Math.round(70 + (d / 0.3) * 120));
+      };
+      // Left half: a conifer bough, drooping layers widening towards the bottom.
+      for (let y = 0; y < s; y++) {
+        const k = y / (s - 1);
+        const band = (y % 11) / 10;
+        const w = 15.5 * Math.pow(k, 0.85) * (0.72 + 0.28 * band) + 1;
+        for (let x = 0; x < 32; x++) leaf(x, y, 1 - Math.abs(x - 15.5 + (r() - 0.5) * 1.6) / w, 1 - band * 0.2);
+      }
+      // Top right: a broadleaf clump, many round lumps.
+      const lumps = [];
+      for (let i = 0; i < 16; i++) {
+        const a = r() * Math.PI * 2;
+        const rr = Math.sqrt(r()) * 9;
+        lumps.push([48 + Math.cos(a) * rr, 16 + Math.sin(a) * rr * 0.9, 3.5 + r() * 4]);
+      }
+      for (let y = 0; y < 32; y++) {
+        for (let x = 32; x < 64; x++) {
+          let d = 0;
+          for (const [lx, ly, lr] of lumps) d = Math.max(d, 1 - Math.hypot(x - lx, y - ly) / lr);
+          leaf(x, y, d * 1.4 - (r() - 0.5) * 0.2, 1 - Math.max(0, y - 16) / 40);
+        }
+      }
+      // Middle right: a round canopy seen from above, ragged at the rim.
+      for (let y = 32; y < 56; y++) {
+        for (let x = 32; x < 64; x++) {
+          const a = Math.atan2(y - 44, x - 48);
+          const rim = 11 + Math.sin(a * 7) * 1.2 + (r() - 0.5) * 1.5;
+          leaf(x, y, (1 - Math.hypot(x - 48, y - 44) / rim) * 1.6, 1);
+        }
+      }
+      // Bottom right: bark.
+      for (let y = 56; y < 64; y++) for (let x = 32; x < 64; x++) put(x, y, Math.round(150 + r() * 60 - ((x + y) % 3 === 0 ? 30 : 0)), 255);
+      g.putImageData(img, 0, 0);
+    }, 64);
+    leafAtlas.wrapS = leafAtlas.wrapT = THREE.ClampToEdgeWrapping;
+    leafAtlas.magFilter = THREE.NearestFilter;
+    // Atlas regions as [u0, v0, u1, v1] (v up).
+    const ATLAS = { bough: [0.01, 0, 0.49, 1], clump: [0.51, 0.5, 0.99, 1], top: [0.51, 0.125, 0.99, 0.5], bark: [0.52, 0.01, 0.98, 0.12] };
+
+    /** Builds a foliage geometry from cards. Each card is four corners, an atlas region and a crown centre for its normals. */
+    function foliage(build) {
+      const pos = [];
+      const nor = [];
+      const uv = [];
+      const bark = [];
+      const idx = [];
+      const card = (corners, region, centreY, isBark = false) => {
+        const base = pos.length / 3;
+        const [u0, v0, u1, v1] = ATLAS[region];
+        const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        corners.forEach(([x, y, z], i) => {
+          pos.push(x, y, z);
+          const n = isBark ? V(x, 0, z) : V(x, (y - centreY) * 1.2 + 0.45, z);
+          if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
+          n.normalize();
+          nor.push(n.x, n.y, n.z);
+          uv.push(...uvs[i]);
+          bark.push(isBark ? 1 : 0);
+        });
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      /** An upright card across the axis at angle a, centred on (cx, cz), from y0 to y1, r either side. */
+      const upright = (a, cx, cz, r, y0, y1, region, centreY) => {
+        const dx = Math.cos(a) * r;
+        const dz = Math.sin(a) * r;
+        card([[cx - dx, y0, cz - dz], [cx + dx, y0, cz + dz], [cx + dx, y1, cz + dz], [cx - dx, y1, cz - dz]], region, centreY);
+      };
+      /** A flat card at height y, half-size r, turned by a. */
+      const flat = (a, cx, cz, r, y, region, centreY) => {
+        const c = Math.cos(a) * r;
+        const sn = Math.sin(a) * r;
+        card([[cx - c + sn, y, cz - sn - c], [cx + c + sn, y, cz + sn - c], [cx + c - sn, y, cz + sn + c], [cx - c - sn, y, cz - sn + c]], region, centreY);
+      };
+      const trunk = (r, top) => {
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + 0.4;
+          const b = ((i + 1) / 4) * Math.PI * 2 + 0.4;
+          card([[Math.cos(a) * r, 0, Math.sin(a) * r], [Math.cos(b) * r, 0, Math.sin(b) * r], [Math.cos(b) * r * 0.6, top, Math.sin(b) * r * 0.6], [Math.cos(a) * r * 0.6, top, Math.sin(a) * r * 0.6]], 'bark', 0, true);
+        }
+      };
+      build({ upright, flat, trunk });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('bark', new THREE.Float32BufferAttribute(bark, 1));
+      g.setIndex(idx);
       return g;
-    });
-    const crownGeo = G('crown', () => {
-      const g = new THREE.IcosahedronGeometry(1, 0);
-      g.scale(1, 0.85, 1);
-      g.translate(0, 0.9, 0);
-      return g;
-    });
+    }
+    /** A conifer, 1 wide (radius) and 1 tall: tiers of crossed boughs, narrowing upwards. */
+    const coniferGeo = (low) =>
+      G(`conifer-${low}`, () =>
+        foliage(({ upright, flat, trunk }) => {
+          if (!low) trunk(0.07, 0.45);
+          const tiers = low ? 2 : 4;
+          for (let i = 0; i < tiers; i++) {
+            const k = i / tiers;
+            const y0 = 0.08 + k * 0.62;
+            const y1 = y0 + (low ? 0.6 : 0.4);
+            const r = 1 - k * 0.7;
+            const a = i * 0.9;
+            const mid = (y0 + y1) / 2;
+            upright(a, 0, 0, r, y0, y1, 'bough', mid);
+            upright(a + Math.PI / 2, 0, 0, r, y0, y1, 'bough', mid);
+            flat(a + Math.PI / 4, 0, 0, r * 0.85, y0 + (y1 - y0) * 0.3, 'top', mid);
+          }
+          upright(0.3, 0, 0, 0.25, 0.72, 1, 'bough', 0.86);
+          upright(0.3 + Math.PI / 2, 0, 0, 0.25, 0.72, 1, 'bough', 0.86);
+        }),
+      );
+    /** A broadleaf tree, 1 wide and 1 tall: a trunk under a crown of crossed clumps and flat canopies. */
+    const broadleafGeo = (low) =>
+      G(`broadleaf-${low}`, () =>
+        foliage(({ upright, flat, trunk }) => {
+          const c = 0.66;
+          if (!low) trunk(0.08, 0.55);
+          for (let i = 0; i < (low ? 2 : 3); i++) upright((i * Math.PI) / (low ? 2 : 3), 0, 0, 0.95, 0.32, 1, 'clump', c);
+          flat(0.3, 0, 0, 0.9, 0.6, 'top', c);
+          if (low) return;
+          flat(1.1, 0, 0, 0.66, 0.84, 'top', c);
+          upright(0.5, 0.38, 0.2, 0.45, 0.5, 0.95, 'clump', c);
+          upright(0.5 + Math.PI / 2, -0.32, -0.24, 0.42, 0.42, 0.82, 'clump', c);
+        }),
+      );
+    /** A bush, 1 wide and 1 tall. */
+    const bushGeo = G('bush', () =>
+      foliage(({ upright, flat }) => {
+        upright(0.2, 0, 0, 1, 0, 1, 'clump', 0.4);
+        upright(0.2 + Math.PI / 2, 0, 0, 1, 0, 1, 'clump', 0.4);
+        flat(0.9, 0, 0, 0.85, 0.55, 'top', 0.4);
+      }),
+    );
+    const foliageU = {
+      map: { value: leafAtlas },
+      sunDir: { value: skyUniforms.sunDir.value },
+      sunCol: { value: new THREE.Color() },
+      skyCol: { value: new THREE.Color() },
+      groundCol: { value: new THREE.Color() },
+    };
+    // Detail by distance: a tree within `lodR` of the camera is drawn by the near batch with the
+    // layered model; beyond it, by the far batch with a few crossed cards (it is only a few
+    // pixels tall there). Each batch drops the other's trees in its vertex shader. Bushes have
+    // only a near batch.
+    const foliageMaterial = (side, lodR) =>
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...foliageU, lodSide: { value: side }, lodR },
+          side: THREE.DoubleSide,
+          vertexShader: `attribute float bark; uniform float time; uniform float fogNear; uniform float fogFar; uniform float lodSide; uniform float lodR;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vTint; varying float vBark; varying float vFog; varying float vDist;
+          void main(){
+            if (lodSide * (distance(instanceMatrix[3].xyz, cameraPosition) - lodR) > 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+            vec3 p = position;
+            vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
+            float phase = instanceMatrix[3].x * 0.013 + instanceMatrix[3].z * 0.017;
+            float sway = p.y * p.y * (1.0 - bark);
+            w.x += sin(time * 1.3 + phase) * sway * 0.35;
+            w.z += cos(time * 1.1 + phase) * sway * 0.25;
+            vec4 mv = viewMatrix * w;
+            gl_Position = projectionMatrix * mv;
+            mat3 m = mat3(modelMatrix * instanceMatrix);
+            vN = normalize(m * (normal / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]))));
+            #ifdef USE_INSTANCING_COLOR
+            vTint = instanceColor;
+            #else
+            vTint = vec3(1.0);
+            #endif
+            vUv = uv; vBark = bark; vDist = -mv.z; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+        fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 groundCol; uniform vec3 fogColor;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vTint; varying float vBark; varying float vFog; varying float vDist;
+          ${STIPPLE}
+          void main(){
+            vec4 t = texture2D(map, vUv);
+            STIPPLE_CUT(min(1.0, t.a * (1.0 + vDist / 650.0)))
+            vec3 n = normalize(vN);
+            vec3 light = (mix(groundCol, skyCol, n.y * 0.5 + 0.5) + sunCol * max(dot(n, normalize(sunDir)), 0.0)) * 1.35;
+            vec3 col = t.rgb * mix(vTint, vec3(0.42, 0.34, 0.27), vBark) * light;
+            gl_FragColor = vec4(mix(col, fogColor, vFog), 1.0); }`,
+        }),
+      );
+    const treeLod = { value: 1800 };
+    const bushLod = { value: 1600 };
+    const LOD_MARGIN = 450;
+    const foliageNear = foliageMaterial(1, treeLod);
+    const foliageFar = foliageMaterial(-1, treeLod);
+    const bushNear = foliageMaterial(1, bushLod);
+    /** A conifer far off: two crossed boughs, the whole height. */
+    const coniferFarGeo = G('conifer-far', () =>
+      foliage(({ upright }) => {
+        upright(0.4, 0, 0, 1, 0, 1, 'bough', 0.5);
+        upright(0.4 + Math.PI / 2, 0, 0, 1, 0, 1, 'bough', 0.5);
+      }),
+    );
+    /** A broadleaf tree far off: two crossed clumps and a flat canopy. */
+    const broadleafFarGeo = G('broadleaf-far', () =>
+      foliage(({ upright, flat }) => {
+        upright(0.2, 0, 0, 0.95, 0.25, 1, 'clump', 0.66);
+        upright(0.2 + Math.PI / 2, 0, 0, 0.95, 0.25, 1, 'clump', 0.66);
+        flat(1, 0, 0, 0.9, 0.62, 'top', 0.66);
+      }),
+    );
+    /** Batches that change with the camera: each holds the trees within its range plus a margin. */
+    let foliageLod = [];
+    const lodAt = V(1e9, 0, 0);
+    function regroupFoliage(force = false) {
+      const c = camera.position;
+      if (!foliageLod.length || (!force && Math.hypot(c.x - lodAt.x, c.z - lodAt.z) < 300)) return;
+      lodAt.copy(c);
+      for (const f of foliageLod) {
+        const r2 = (f.range.value + LOD_MARGIN) ** 2;
+        const near = f.near;
+        const dst = near.instanceMatrix.array;
+        const dcol = near.instanceColor.array;
+        let n = 0;
+        for (let i = 0; i < f.count; i++) {
+          const dx = f.mats[i * 16 + 12] - c.x;
+          const dz = f.mats[i * 16 + 14] - c.z;
+          if (dx * dx + dz * dz > r2) continue;
+          dst.set(f.mats.subarray(i * 16, i * 16 + 16), n * 16);
+          dcol.set(f.cols.subarray(i * 3, i * 3 + 3), n * 3);
+          n++;
+        }
+        near.count = n;
+        near.instanceMatrix.updateRange.count = n * 16;
+        near.instanceMatrix.needsUpdate = true;
+        near.instanceColor.updateRange.count = n * 3;
+        near.instanceColor.needsUpdate = true;
+      }
+    }
+    /** Keeps the foliage lit like the rest of the scene (the theatre sets the lights). */
+    function lightFoliage() {
+      foliageU.sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
+      foliageU.skyCol.value.copy(hemi.color).multiplyScalar(hemi.intensity);
+      foliageU.groundCol.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity);
+    }
     function clearDetails() {
+      foliageLod = [];
       for (const o of detailGroup.children) if (o.isInstancedMesh) o.dispose();
       detailGroup.clear();
       for (const g of ownGeos) g.dispose();
@@ -2813,6 +3290,14 @@ WorkGames.registerGame('contrail', {
       const cap = low ? 5000 : 15000;
       const cones = [];
       const crowns = [];
+      // Bushes have their own dice, so the trees stand where they always did.
+      const rb = rng(seed + 606);
+      const bushes = [];
+      const bushCap = low ? 2500 : 9000;
+      const bushAt = (bx, bz) => {
+        const by = heightAt(bx, bz);
+        if (by > 4 && bushes.length < bushCap) bushes.push([bx, by - 0.4, bz, 0.7 + rb() * 0.6]);
+      };
       for (let gz = -10400; gz <= 10400 && cones.length + crowns.length < cap; gz += spacing) {
         for (let gx = -10400; gx <= 10400; gx += spacing) {
           const x = gx + (r() - 0.5) * spacing * 0.9;
@@ -2820,7 +3305,11 @@ WorkGames.registerGame('contrail', {
           const y = heightAt(x, z);
           const steep = (Math.abs(heightAt(x + 40, z) - y) + Math.abs(heightAt(x, z + 40) - y)) / 40;
           const f = forestAt(x, z, y, steep);
-          if (f <= 0 || r() > f) continue;
+          if (f <= 0 || r() > f) {
+            // Bushes: thick along the edges of the woods, a scatter over open country.
+            if (y > 4 && y < 1100 && steep < 0.7 && rb() < (f > 0 ? 0.5 : 0.045) && !clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad) && !nearRoad(x, z)) bushAt(x, z);
+            continue;
+          }
           if (clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad) || nearRoad(x, z)) continue;
           for (let k = 1 + Math.floor(r() * 3); k > 0; k--) {
             const tx = x + (r() - 0.5) * 50;
@@ -2830,13 +3319,17 @@ WorkGames.registerGame('contrail', {
             const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
             (cone ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
           }
+          if (rb() < 0.35) bushAt(x + (rb() - 0.5) * 60, z + (rb() - 0.5) * 60);
         }
       }
       const base = new THREE.Color(biome.tree || theatre.tree);
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
-      const plant = (list, geo, w, hgt) => {
+      treeLod.value = low ? 1000 : 1800;
+      bushLod.value = low ? 800 : 1600;
+      const plant = (list, nearGeo, farGeo, w, hgt, kind, range) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, P(0xffffff, { tex: 'leaf' }), list.length);
+        const mats = new Float32Array(list.length * 16);
+        const cols = new Float32Array(list.length * 3);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const s = V();
@@ -2845,24 +3338,43 @@ WorkGames.registerGame('contrail', {
           q.setFromAxisAngle(UP, (x * 0.37 + z * 0.11) % 6.28);
           s.set(w * k, hgt * k, w * k);
           m.compose(tmpV.set(x, y, z), q, s);
-          mesh.setMatrixAt(i, m);
+          m.toArray(mats, i * 16);
           const hash = (((x * 13.7 + z * 7.3) % 1) + 1) % 1;
           const col = mixCols.length ? mixCols[Math.floor(hash * 997) % mixCols.length] : base;
-          mesh.setColorAt(i, c.copy(col).multiplyScalar(0.8 + hash * 0.4));
+          c.copy(col).multiplyScalar(0.8 + hash * 0.4).toArray(cols, i * 3);
         });
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
-        detailGroup.add(mesh);
+        const batch = (geo, mat, n, which) => {
+          const mesh = new THREE.InstancedMesh(geo, mat, n);
+          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+          mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
+          mesh.userData.foliage = `${kind}-${which}`;
+          detailGroup.add(mesh);
+          return mesh;
+        };
+        if (farGeo) {
+          const far = batch(farGeo, foliageFar, list.length, 'far');
+          far.instanceMatrix.array.set(mats);
+          far.instanceColor.array.set(cols);
+        }
+        const near = batch(nearGeo, kind === 'bush' ? bushNear : foliageNear, list.length, 'near');
+        near.count = 0;
+        foliageLod.push({ near, mats, cols, count: list.length, range: range });
       };
-      plant(cones, coneGeo, 6, 24);
-      plant(crowns, crownGeo, 9, 13);
-      return { villages: villages.length, roads, trees: cones.length + crowns.length, roadLength: roadPts.length * 25 };
+      plant(cones, coniferGeo(low), coniferFarGeo, 6, 24, 'conifer', treeLod);
+      plant(crowns, broadleafGeo(low), broadleafFarGeo, 9, 13, 'broadleaf', treeLod);
+      plant(bushes, bushGeo, null, 2.8, 2.4, 'bush', bushLod);
+      lodAt.set(1e9, 0, 0); // the next frame picks the near trees round the camera
+      return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25 };
     }
 
     // ================================================================ effects
-    // Soft round particles in two pools: additive (fire, flashes) and normal (smoke, vapour).
-    // Sizes are in metres; the shader scales them with distance and fades them into the fog.
-    function particlePool(capacity, additive) {
+    // Round particles in three pools: additive (fire, flashes), blended (smoke trails, vapour)
+    // and stippled (gun and launch smoke, spray and dust: solid with screen-door holes, like the
+    // clouds). Sizes are in metres; the shader scales them with distance and fades them into the fog.
+    function particlePool(capacity, kind) {
+      const additive = kind === 'fire';
+      const stippled = kind === 'stipple';
       const F = 15; // x y z vx vy vz life max s0 s1 r g b a drag
       const data = new Float32Array(capacity * F);
       let count = 0;
@@ -2877,19 +3389,26 @@ WorkGames.registerGame('contrail', {
       const mat = keep(
         new THREE.ShaderMaterial({
           uniforms,
-          transparent: true,
-          depthWrite: false,
-          blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+          transparent: !stippled,
+          depthWrite: stippled,
+          blending: additive ? THREE.AdditiveBlending : stippled ? THREE.NoBlending : THREE.NormalBlending,
           vertexShader: `attribute vec4 acolor; attribute float asize; uniform float scale; uniform float fogNear; uniform float fogFar;
             varying vec4 vColor; varying float vFog;
             void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-              gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+              gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z);
+              // Thin out anything right in front of the lens, so smoke and sparks the jet leaves
+              // behind don't sweep past the chase camera as huge discs.
+              vColor.a *= smoothstep(asize * 0.6, asize * 0.6 + 22.0, -mv.z); }`,
           // Hard-edged discs in flat bands, not soft gradients: fire has a white-hot core and two
           // dimmer rings; smoke is a cel-shaded puff, lit on its upper left with a darker rim.
-          fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog;
+          fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog; ${STIPPLE}
             void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0; if (d > 1.0) discard;
               ${
-                additive
+                stippled
+                  ? `STIPPLE_CUT(vColor.a * (1.0 - smoothstep(0.55, 1.0, d)))
+              float lit = 1.0 - step(0.55, length(c + vec2(0.14, 0.16)) * 2.0);
+              gl_FragColor = vec4(mix(vColor.rgb * (0.9 + 0.2 * lit), fogColor, vFog), 1.0);`
+                  : additive
                   ? `float a = d < 0.4 ? 0.85 : (d < 0.7 ? 0.45 : 0.14);
               vec3 col = d < 0.4 ? mix(vColor.rgb, vec3(1.0), 0.6) : vColor.rgb;
               gl_FragColor = vec4(col, vColor.a * a * (1.0 - vFog));`
@@ -2902,7 +3421,7 @@ WorkGames.registerGame('contrail', {
       );
       const points = new THREE.Points(geo, mat);
       points.frustumCulled = false;
-      points.renderOrder = additive ? 3 : 2;
+      points.renderOrder = additive ? 3 : stippled ? 0 : 2;
       scene.add(points);
       return {
         uniforms,
@@ -2964,7 +3483,7 @@ WorkGames.registerGame('contrail', {
             col[i * 4] = data[o + 10];
             col[i * 4 + 1] = data[o + 11];
             col[i * 4 + 2] = data[o + 12];
-            col[i * 4 + 3] = data[o + 13] * (1 - t) * (additive ? 1 : Math.min(1, t * 6));
+            col[i * 4 + 3] = data[o + 13] * (1 - t) * (additive || stippled ? 1 : Math.min(1, t * 6));
           }
           geo.setDrawRange(0, count);
           geo.attributes.position.needsUpdate = true;
@@ -2973,8 +3492,16 @@ WorkGames.registerGame('contrail', {
         },
       };
     }
-    const fire = particlePool(2500, true);
-    const smoke = particlePool(5000, false);
+    const fire = particlePool(3000, 'fire');
+    const smoke = particlePool(5000, 'smoke');
+    const haze = particlePool(2500, 'stipple');
+    /** Stippled puffs of smoke: n of them at a point, moving with v plus a random spread. */
+    function puff(p, v, n, spread, s0, s1, life, tone, drag = 1.5) {
+      for (let i = 0; i < n; i++) {
+        const k = 0.75 + Math.random() * 0.5;
+        haze.add(p.x, p.y, p.z, v.x + (Math.random() - 0.5) * spread, v.y + (Math.random() - 0.5) * spread, v.z + (Math.random() - 0.5) * spread, life * k, s0, s1 * k, tone, tone, tone * 1.03, 0.85, drag);
+      }
+    }
 
     function explosion(p, scale = 1, vel = null) {
       const vx = vel ? vel.x * 0.3 : 0;
@@ -2982,6 +3509,7 @@ WorkGames.registerGame('contrail', {
       const vz = vel ? vel.z * 0.3 : 0;
       fire.add(p.x, p.y, p.z, vx, vy, vz, 0.35, 30 * scale, 90 * scale, 1, 0.95, 0.8, 1);
       if (scale >= 0.8) shock.add(p, 40 * scale, 0.35 + 0.15 * Math.min(2, scale));
+      shakeFrom(p, scale);
       for (let i = 0; i < 18 * Math.min(2, scale); i++) {
         const a = Math.random() * Math.PI * 2;
         const b = Math.random() * 2 - 1;
@@ -3035,9 +3563,11 @@ WorkGames.registerGame('contrail', {
     })();
     function flak(p) {
       fire.add(p.x, p.y, p.z, 0, 0, 0, 0.18, 10, 28, 1, 0.8, 0.5, 1);
+      shakeFrom(p, 0.5);
       for (let i = 0; i < 4; i++) smoke.add(p.x + (Math.random() - 0.5) * 12, p.y + (Math.random() - 0.5) * 12, p.z + (Math.random() - 0.5) * 12, 0, 2, 0, 2.2, 14, 34, 0.12, 0.12, 0.12, 0.85, 0.5);
     }
     function splash(p, scale = 1) {
+      shakeFrom(p, 0.3 * scale);
       for (let i = 0; i < 14; i++) smoke.add(p.x + (Math.random() - 0.5) * 20 * scale, 2, p.z + (Math.random() - 0.5) * 20 * scale, (Math.random() - 0.5) * 30, 40 + Math.random() * 60 * scale, (Math.random() - 0.5) * 30, 1.6, 10 * scale, 40 * scale, 0.9, 0.95, 1, 0.8, 0.8);
     }
 
@@ -3313,6 +3843,7 @@ WorkGames.registerGame('contrail', {
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
+      haze.clear();
       shock.clear();
       entityGroup.clear();
     }
@@ -3378,7 +3909,7 @@ WorkGames.registerGame('contrail', {
         const by = how === 'gun' && src && src.kind ? `gun:${src.kind}` : how; // fighter guns or flak
         sortie.taken[by] = (sortie.taken[by] || 0) + amount;
         sortie.flash = Math.min(1, sortie.flash + amount / 40);
-        sortie.shake = Math.min(1.2, sortie.shake + amount / 30);
+        shake(amount / 45);
         audio.play('hit');
         if (u.hp <= 0) {
           u.hp = 0;
@@ -3437,6 +3968,7 @@ WorkGames.registerGame('contrail', {
       player.alive = false;
       player.dying = 2.6;
       sortie.downReason = reason;
+      shake(1);
       explosion(player.pos, 1.4, player.vel);
       audio.play('boom');
     }
@@ -3933,7 +4465,9 @@ WorkGames.registerGame('contrail', {
           u.ai.gunCd = red ? 2 + rand() * 2.5 : 1.4 + rand() * 2.2;
         }
         const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
-        fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? FOE.gunDmg : 6);
+        const from = u.pos.clone().addScaledVector(u.fwd, 12);
+        fireBullet(u, from, u.fwd, spread, red ? FOE.gunDmg : 6);
+        muzzle(u, from, 0.6);
       }
       // Missiles need a lock first. The player's stealth and jammer slow enemy locks.
       if (dist < ENEMY_MISSILE.range && off < 0.4 && u.ai.missileCd <= 0) {
@@ -3966,6 +4500,7 @@ WorkGames.registerGame('contrail', {
       const from = u.pos.clone().addScaledVector(u.fwd, -12 * AIR[u.type].scale);
       const lead = tmpV2.copy(player.pos).addScaledVector(player.vel, dist / BULLET_SPEED).sub(from).normalize();
       fireBullet(u, from, lead, 0.08, 1.2);
+      muzzle(u, from, 0.5);
     }
 
     // ---------------------------------------------------------------- ground and ship defences
@@ -4030,6 +4565,25 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ weapons
+    /** A muzzle flash and a stippled puff of gun smoke that the aircraft leaves behind. */
+    function muzzle(u, at, size) {
+      fire.add(at.x, at.y, at.z, u.vel.x, u.vel.y, u.vel.z, 0.05, 3.2 * size, 1.4 * size, 1, 0.85, 0.45, 1);
+      if (Math.random() < size) haze.add(at.x, at.y, at.z, u.vel.x + (Math.random() - 0.5) * 6, u.vel.y + 2 + (Math.random() - 0.5) * 6, u.vel.z + (Math.random() - 0.5) * 6, 0.55 + Math.random() * 0.35, 1.2 * size, 6.5 * size, 0.8, 0.8, 0.82, 0.75, 4);
+    }
+    /** Smoke where a missile leaves its rail or tube: a puff off a jet, a billowing cloud off a ship or launcher. */
+    function launchSmoke(owner, from, fromGround) {
+      fire.add(from.x, from.y, from.z, 0, 0, 0, 0.12, fromGround ? 14 : 5, fromGround ? 30 : 10, 1, 0.8, 0.45, 1);
+      if (fromGround) {
+        const v = owner.vel || UP;
+        puff(from, smokeV.set(v.x * 0.5, 14, v.z * 0.5), 14, 36, 8, 34, 3.2, 0.88, 0.9);
+        // Backblast: a ring of smoke rolling out across the deck or the ground.
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          haze.add(from.x, from.y - 6, from.z, Math.cos(a) * 34, 3, Math.sin(a) * 34, 2.6 + Math.random(), 10, 36, 0.8, 0.8, 0.82, 0.8, 0.9);
+        }
+      } else puff(from, smokeV.copy(owner.vel).multiplyScalar(0.6), 6, 16, 2.5, 13, 1.3, 0.9, 1.2);
+    }
+    const smokeV = V();
     function fireBullet(owner, from, dir, spread, dmg) {
       if (bullets.length > TRACERS - 2) return;
       const d = dir.clone();
@@ -4073,9 +4627,11 @@ WorkGames.registerGame('contrail', {
         warned: false,
       };
       missiles.push(m);
+      launchSmoke(owner, from, Boolean(o.from));
       if (owner === player) {
         audio.play('missile');
         sortie.fired += 1;
+        shake(o.blast ? 0.22 : 0.1);
       }
       return m;
     }
@@ -4427,15 +4983,16 @@ WorkGames.registerGame('contrail', {
 
       // Gun: hold J or the left mouse button.
       const gunHeld = keysDown('KeyJ') || mouse.gun || (autopilot && autoGun());
+      p.firing = Boolean(gunHeld);
       p.gunT -= dt;
       if (gunHeld) {
         while (p.gunT <= 0) {
           p.gunT += 1 / GUN_RATE;
           const aim = gunAim();
-          p.gunSide = -(p.gunSide || 1);
-          tmpV2.crossVectors(p.up, p.fwd).normalize();
-          const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(tmpV2, p.gunSide * 1.2);
+          // One cannon on the centreline: a single stream of tracer.
+          const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(p.up, -0.4);
           fireBullet(p, from, aim, 0.004, stats.gunDmg);
+          muzzle(p, from, 1);
           if (rand() < 0.35) audio.play('gun');
         }
       } else p.gunT = Math.max(0, p.gunT);
@@ -4485,6 +5042,7 @@ WorkGames.registerGame('contrail', {
         const mesh = new THREE.Mesh(G('bomb', () => cyl(0.6, 0.6, 3, 6)), P(0x4a4f55));
         entityGroup.add(mesh);
         bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg, cluster: sp.cluster || 0 });
+        shake(0.07);
         audio.play('flare');
       } else if (sp.screen) {
         flakScreen(sp);
@@ -4505,8 +5063,11 @@ WorkGames.registerGame('contrail', {
           const mesh = new THREE.Mesh(missileGeo, missileMat);
           entityGroup.add(mesh);
           const dir = p.fwd.clone().add(V((rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02)).normalize();
-          bombs.push({ pos: p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5), vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+          const at = p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5);
+          bombs.push({ pos: at, vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+          launchSmoke(p, at, false);
         }
+        shake(0.16);
         audio.play('missile');
       } else if (sp.locks > 1) {
         const ready = p.locks.filter((l) => l.p >= 1);
@@ -4531,6 +5092,7 @@ WorkGames.registerGame('contrail', {
       if (player.flares < 1) return say('Flares recharging', '#c9d1d9', 1);
       player.flares -= 1;
       dropFlares(player);
+      shake(0.05);
       audio.play('flare');
     }
     /** Flak screen: shells burst all round the jet, killing incoming missiles and hurting fighters close by. */
@@ -4556,6 +5118,7 @@ WorkGames.registerGame('contrail', {
         later(rand() * 0.45, () => flak(off.add(player.pos)));
       }
       sortie.fired += 1;
+      shake(0.25);
       audio.play('boom');
       say(downed ? `Flak screen: ${downed} missile${downed > 1 ? 's' : ''} down` : 'Flak screen', '#ffd166', 1.4);
     }
@@ -4594,6 +5157,7 @@ WorkGames.registerGame('contrail', {
         hits++;
       }
       if (len < sp.rail) explosion(to, 0.5);
+      railRings(from, dir, len, sp.rail);
       const mesh = new THREE.Mesh(G('beam', () => cyl(1, 1, 1, 6).translate(0, 0, 0.5)), railMat);
       mesh.position.copy(from);
       mesh.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
@@ -4601,9 +5165,30 @@ WorkGames.registerGame('contrail', {
       mesh.frustumCulled = false;
       entityGroup.add(mesh);
       beams.push({ mesh, t: 0 });
+      shake(0.4);
       sortie.fired += 1;
       sortie.hits += hits;
       audio.play('missile');
+    }
+    /** Rings of sparks wound down the slug's path, spiralling round it and widening as they fade. */
+    function railRings(from, dir, len, range) {
+      const a1 = V().crossVectors(dir, Math.abs(dir.y) < 0.9 ? UP : V(1, 0, 0)).normalize();
+      const a2 = V().crossVectors(dir, a1);
+      for (let d = 0; d < len; d += 45) {
+        const near = 1 - d / range;
+        const n = d < 100 ? 14 : 8;
+        for (let i = 0; i < n; i++) {
+          const a = d * 0.02 + (i / n) * Math.PI * 2;
+          const ox = Math.cos(a);
+          const oy = Math.sin(a);
+          const nx = a1.x * ox + a2.x * oy;
+          const ny = a1.y * ox + a2.y * oy;
+          const nz = a1.z * ox + a2.z * oy;
+          const out = 4 + near * 7;
+          fire.add(from.x + dir.x * d + nx * 1.6, from.y + dir.y * d + ny * 1.6, from.z + dir.z * d + nz * 1.6, nx * out + dir.x * 3, ny * out + dir.y * 3, nz * out + dir.z * 3, 0.4 + near * 0.45 + Math.random() * 0.1, 2.4, 0.8, 0.55, 1, 0.92, 0.95, 1.1);
+        }
+      }
+      shock.add(from, 16, 0.3);
     }
     const railMat = keep(new THREE.MeshBasicMaterial({ color: 0x8ffcf0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
     function updateBeams(dt) {
@@ -4639,6 +5224,7 @@ WorkGames.registerGame('contrail', {
       shock.add(p.pos, sp.emp, 0.7);
       shock.add(p.pos, sp.emp * 0.5, 0.45);
       sortie.empFlash = 1;
+      shake(0.45);
       sortie.fired += 1;
       audio.play('boom');
       say(`EMP: ${silenced} silenced${fried ? `, ${fried} missile${fried > 1 ? 's' : ''} lost` : ''}`, '#8ffcf0', 1.6);
@@ -4659,6 +5245,7 @@ WorkGames.registerGame('contrail', {
         u.expire = simTime + sp.life * (owns('stock') ? 1.5 : 1);
       }
       audio.play('missile');
+      shake(0.08);
       say('Drones away', '#8ffcf0', 1.2);
     }
 
@@ -4671,11 +5258,21 @@ WorkGames.registerGame('contrail', {
       for (const m of missiles) if (m.target === p) m.target = null;
       for (const u of units) if (u.team === 'red' && u.ai) u.ai.lock = 0;
       cloakLook(true);
+      shake(0.12);
       later(sp.cloak, () => cloakLook(false));
       audio.play('lock');
       say('Stealth field', '#8ffcf0', 1.2);
     }
-    const cloakMat = keep(new THREE.MeshBasicMaterial({ color: 0x5ef2e0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+    // Cloaked, the jet is a screen-door ghost: a thin stipple with bright bands rippling over it.
+    const cloakMat = keep(
+      new THREE.ShaderMaterial({
+        uniforms: fxU,
+        vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform float time; varying vec3 vW; ${STIPPLE}
+          void main(){ float band = 0.5 + 0.5 * sin(vW.y * 1.6 + vW.x * 0.5 + vW.z * 0.3 - time * 9.0);
+            STIPPLE_CUT(0.1 + 0.32 * band * band) gl_FragColor = vec4(mix(vec3(0.37, 0.95, 0.88), vec3(1.0), band * 0.4), 1.0); }`,
+      }),
+    );
     function cloakLook(on) {
       if (!player || !player.mesh) return;
       player.mesh.traverse((o) => {
@@ -4873,13 +5470,13 @@ WorkGames.registerGame('contrail', {
         contract,
         threat: card.threat,
         storm,
+        mist: (MIST_BY_BIOME[spec.biome || 'temperate'] ?? 1) * (storm ? 1.3 : 1),
         status: 'active',
         time: 0,
         msgs: [],
         radio: null,
         damageTaken: 0,
         flash: 0,
-        shake: 0,
         earned: 0,
         bounties: 0,
         kills: 0,
@@ -5918,8 +6515,10 @@ WorkGames.registerGame('contrail', {
       updateFlares(dt);
       updateFlak(dt);
       vapour(dt);
+      lowPassFx(dt);
       fire.update(dt);
       smoke.update(dt);
+      haze.update(dt);
       shock.update(dt);
       if (units.some((u) => u.gone)) units = units.filter((u) => !u.gone);
       // Warnings, messages and the end of the sortie.
@@ -5940,7 +6539,7 @@ WorkGames.registerGame('contrail', {
       if (sortie.radio && (sortie.radio.t -= dt) <= 0) sortie.radio = null;
       sortie.flash = Math.max(0, sortie.flash - dt * 2.5);
       sortie.empFlash = Math.max(0, (sortie.empFlash || 0) - dt * 2);
-      sortie.shake = Math.max(0, sortie.shake - dt * 2);
+      rumble(dt);
       if (godMode && player.alive) player.hp = stats.maxHp;
       if (!player.alive) {
         sortie.deadT = (sortie.deadT || 0) + dt;
@@ -5973,6 +6572,208 @@ WorkGames.registerGame('contrail', {
         }
       }
     }
+
+    // ================================================================ camera shake
+    // Trauma: kicks add to it and it drains away, and the view shakes with its square, so small
+    // kicks barely register and big ones rattle. Steady rumbles (the gun, the afterburner, a hard
+    // pull, a stall, low flying, cloud) set a floor instead. The view turns and shifts on smooth
+    // waves, not random jumps. The Camera shake option scales all of it, or turns it off.
+    const SHAKE_SCALE = { off: 0, low: 0.4, full: 1 };
+    const quake = { trauma: 0, floor: 0, t: 0 };
+    const shake = (amount) => {
+      quake.trauma = Math.min(1, quake.trauma + amount);
+    };
+    /** A blast at p shakes the view by its size and how close it is to the camera. */
+    function shakeFrom(p, size) {
+      if (!sortie || !player) return;
+      const k = clamp(1 - p.distanceTo(camera.position) / (250 + 550 * size), 0, 1);
+      if (k > 0) shake(size * k * k * 0.8);
+    }
+    function rumble(dt) {
+      const p = player;
+      let floor = 0;
+      if (p.alive) {
+        if (p.firing) floor = 0.24;
+        if (p.boosting) floor = Math.max(floor, 0.2);
+        if (p.pull > 0.74) floor = Math.max(floor, 0.1 + (p.pull - 0.74) * 0.8);
+        if (p.stalled) floor = Math.max(floor, 0.32);
+        const low = p.pos.y - groundAt(p.pos.x, p.pos.z);
+        if (low < 80) floor = Math.max(floor, 0.16 * (1 - low / 80) * Math.min(1, p.speed / 300));
+        floor = Math.max(floor, cloudDepthAt(p.pos) * 0.3);
+        if (p.boosting && !p.wasBoosting) shake(0.15);
+        p.wasBoosting = p.boosting;
+      } else floor = 0.15;
+      quake.floor = floor;
+      quake.trauma = Math.max(0, quake.trauma - dt * 0.9);
+    }
+    const wave = (t, k) => Math.sin(t * 21.7 + k * 1.7) * 0.5 + Math.sin(t * 37.3 + k * 4.1) * 0.3 + Math.sin(t * 59.9 + k * 2.3) * 0.2;
+    function applyShake(dt) {
+      const s = Math.max(quake.trauma, quake.floor);
+      const amt = s * s * (SHAKE_SCALE[prefs.shake] ?? 1);
+      if (state === 'flying') quake.t += dt;
+      if (amt < 0.0005) return;
+      const t = quake.t;
+      camera.rotateX(amt * 0.05 * wave(t, 1));
+      camera.rotateY(amt * 0.05 * wave(t, 2));
+      camera.rotateZ(amt * 0.07 * wave(t, 3));
+      camera.position.addScaledVector(camUp, amt * 1.4 * wave(t * 0.8, 4));
+    }
+
+
+    // ================================================================ low-flying and speed effects
+    // A stippled blob of shadow on the ground under your jet when you fly low; spray off the sea
+    // and dust off the land when you skim it; a cone of vapour round the jet near its top speed or
+    // in a hard pull at speed; and smoke trailing from it once it is badly hurt.
+    const shadowU = { shadowAmt: { value: 0 } };
+    const dropShadow = new THREE.Mesh(
+      G('drop-shadow', () => new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2)),
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: shadowU,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -8,
+          vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float shadowAmt; varying vec2 vP; ${STIPPLE}
+            void main(){ STIPPLE_CUT(shadowAmt * (1.0 - smoothstep(0.4, 1.0, length(vP)))) gl_FragColor = vec4(0.07, 0.09, 0.08, 1.0); }`,
+        }),
+      ),
+    );
+    dropShadow.visible = false;
+    scene.add(dropShadow);
+    const coneU = { coneAmt: { value: 0 } };
+    const vapourCone = new THREE.Mesh(
+      G('vapour-cone', () => new THREE.ConeGeometry(1, 1, 24, 1, true).rotateX(Math.PI / 2)),
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...coneU },
+          side: THREE.DoubleSide,
+          vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float coneAmt; uniform float time; varying vec3 vP; ${STIPPLE}
+            void main(){ float back = 0.5 - vP.z; float a = atan(vP.y, vP.x);
+              float streak = 0.55 + 0.45 * sin(a * 9.0 + time * 37.0) * sin(a * 4.0 - time * 23.0);
+              STIPPLE_CUT(coneAmt * smoothstep(0.05, 0.6, back) * (1.0 - smoothstep(0.75, 1.0, back)) * streak)
+              gl_FragColor = vec4(0.94, 0.97, 1.0, 1.0); }`,
+        }),
+      ),
+    );
+    vapourCone.visible = false;
+    const shadowQ = new THREE.Quaternion();
+    const yawQ = new THREE.Quaternion();
+    const groundN = V();
+    function lowPassFx(dt) {
+      const p = player;
+      if (!p || !p.alive) return;
+      const g = groundAt(p.pos.x, p.pos.z);
+      const h = p.pos.y - g;
+      // Spray and dust: rooster tails behind and below, thicker the lower and faster you go.
+      if (h < 45 && p.speed > 120) {
+        const k = (1 - h / 45) * Math.min(1, p.speed / 300);
+        const water = heightAt(p.pos.x, p.pos.z) < 0;
+        // Thrown forward with much of the jet's speed, it trails out behind the jet in view of
+        // the chase camera instead of vanishing behind it at once.
+        for (let i = 0; i < 3; i++) {
+          if (Math.random() > k) continue;
+          const back = Math.random() * 10;
+          const x = p.pos.x - p.fwd.x * back + (Math.random() - 0.5) * 8;
+          const z = p.pos.z - p.fwd.z * back + (Math.random() - 0.5) * 8;
+          const y = groundAt(x, z) + 1;
+          const up = (water ? 22 : 10) + Math.random() * 26 * k;
+          const tone = water ? 0.95 : 0.7;
+          haze.add(x, y, z, p.vel.x * 0.88 + (Math.random() - 0.5) * 24, up, p.vel.z * 0.88 + (Math.random() - 0.5) * 24, water ? 1 : 1.5, 2.5, water ? 13 : 20, tone, tone * (water ? 1 : 0.92), tone * (water ? 1.04 : 0.76), 0.8, 1.6);
+        }
+      }
+      // Damage smoke: grey at half hull, black near the end.
+      const hurt = 1 - p.hp / stats.maxHp;
+      if (hurt > 0.5 && Math.random() < (hurt - 0.4) * 2.2 * dt * 30) {
+        const at = tmpV3.copy(p.pos).addScaledVector(p.fwd, -6);
+        const tone = 0.5 - (hurt - 0.5) * 0.7;
+        haze.add(at.x, at.y, at.z, p.vel.x * 0.9, p.vel.y * 0.9 + 3, p.vel.z * 0.9, 1.8, 2.5, 14, tone, tone, tone, 0.8, 1.4);
+      }
+    }
+    function drawLowPassFx(dt) {
+      const p = player;
+      const flying = p && p.alive && sortie && (state === 'flying' || state === 'paused');
+      let amt = 0;
+      if (flying) {
+        const g = groundAt(p.pos.x, p.pos.z);
+        const h = p.pos.y - g;
+        amt = clamp(1 - h / 170, 0, 1) * 0.85;
+        if (amt > 0) {
+          const e = 6;
+          groundN.set(groundAt(p.pos.x - e, p.pos.z) - groundAt(p.pos.x + e, p.pos.z), 2 * e, groundAt(p.pos.x, p.pos.z - e) - groundAt(p.pos.x, p.pos.z + e)).normalize();
+          shadowQ.setFromUnitVectors(UP, groundN);
+          yawQ.setFromAxisAngle(UP, Math.atan2(p.fwd.x, p.fwd.z));
+          dropShadow.quaternion.copy(shadowQ).multiply(yawQ);
+          dropShadow.position.set(p.pos.x, g + 0.6, p.pos.z);
+          const span = 7 * p.mesh.scale.x * (1 + h / 200);
+          dropShadow.scale.set(span, 1, span * 1.25);
+        }
+      }
+      shadowU.shadowAmt.value = amt;
+      dropShadow.visible = amt > 0.01;
+      // The vapour cone, near top speed with the burner lit or pulling hard at speed.
+      let cone = 0;
+      if (flying) cone = Math.max(clamp((p.speed - 300) / 40, 0, 1) * (p.boosting ? 1 : 0.4), p.pull > 0.82 && p.speed > 230 ? 0.6 : 0);
+      coneU.coneAmt.value += (cone * 0.75 - coneU.coneAmt.value) * Math.min(1, dt * 6);
+      if (flying && vapourCone.parent !== p.mesh) {
+        p.mesh.add(vapourCone);
+        vapourCone.position.set(0, 0, -1.5);
+        vapourCone.scale.set(5.5, 5.5, 8);
+      }
+      vapourCone.visible = coneU.coneAmt.value > 0.02 && !!flying && !(p.cloakT > simTime);
+    }
+
+    // ================================================================ incoming-missile markers
+    // Red markers float on a sphere round your jet, one for each missile homing on you, on the
+    // side it is coming from and pointing at it: an arrowhead with a ring that faces the missile.
+    // They grow and pulse faster as it closes, and are drawn over everything, so the jet never
+    // hides one. A missile that is spoofed, jammed or lost drops off at once.
+    const THREAT_R = 14;
+    const THREAT_RANGE = 4500;
+    const threatArrowGeo = G('threat-arrow', () => new THREE.ConeGeometry(1.1, 3, 4).rotateX(Math.PI / 2).translate(0, 0, 1.5));
+    const threatRingGeo = G('threat-ring', () => new THREE.RingGeometry(1.7, 2.15, 20));
+    const threats = Array.from({ length: 8 }, () => {
+      const g = new THREE.Group();
+      const mat = keep(new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      g.add(new THREE.Mesh(threatArrowGeo, mat), new THREE.Mesh(threatRingGeo, mat));
+      g.children.forEach((m) => (m.renderOrder = 30));
+      g.visible = false;
+      scene.add(g);
+      return { g, mat };
+    });
+    function updateThreats() {
+      let n = 0;
+      if (player && player.alive && sortie && (state === 'flying' || state === 'paused')) {
+        const list = [];
+        for (const m of missiles) {
+          if (m.dead || m.target !== player) continue;
+          const d = m.pos.distanceTo(player.pos);
+          if (d < THREAT_RANGE) list.push([d, m]);
+        }
+        list.sort((a, b) => a[0] - b[0]);
+        for (const [d, m] of list.slice(0, threats.length)) {
+          const { g, mat } = threats[n++];
+          const close = 1 - d / THREAT_RANGE;
+          const dir = tmpThreat.subVectors(m.pos, player.pos).normalize();
+          const pulse = 0.5 + 0.5 * Math.sin(fxU.time.value * (5 + close * 22));
+          g.position.copy(player.pos).addScaledVector(dir, THREAT_R);
+          g.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
+          // About the same size on screen wherever it sits on the sphere. Lined up with the view
+          // (a missile dead ahead or on your six) it would sit right over the jet, so it shrinks
+          // and fades there; markers off to the sides stay bold.
+          const toCam = g.position.distanceTo(camera.position);
+          const inLine = clamp((Math.abs(dir.dot(camera.getWorldDirection(tmpThreat2))) - 0.6) / 0.3, 0, 1);
+          g.scale.setScalar((0.55 + close * 0.9) * (1 + pulse * 0.15 * close) * clamp(toCam / 40, 0.4, 1.1) * (1 - inLine * 0.35));
+          mat.opacity = (0.5 + 0.5 * pulse) * (1 - inLine * 0.5);
+          g.visible = true;
+        }
+      }
+      for (; n < threats.length; n++) threats[n].g.visible = false;
+      return n;
+    }
+    const tmpThreat = V();
+    const tmpThreat2 = V();
 
     // ================================================================ rendering
     const camFwd = V(0, 0, 1);
@@ -6042,10 +6843,7 @@ WorkGames.registerGame('contrail', {
       }
       const g = groundAt(camera.position.x, camera.position.z) + 3;
       if (camera.position.y < g) camera.position.y = g;
-      if (sortie && sortie.shake > 0) {
-        const s = sortie.shake * 0.6;
-        camera.position.add(tmpV.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
-      }
+      applyShake(dt);
       const fov = 68 + (p.boosting ? 7 : 0);
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
@@ -6113,6 +6911,7 @@ WorkGames.registerGame('contrail', {
       show.mesh.userData.flame.scale.set(3, 3, 1);
       fire.update(dt);
       smoke.update(dt);
+      haze.update(dt);
       shock.update(dt);
     }
 
@@ -6121,15 +6920,28 @@ WorkGames.registerGame('contrail', {
         syncMeshes();
         updateCamera(dt);
       } else showcaseStep(dt);
+      updateThreats();
+      drawLowPassFx(dt);
       renderer.getDrawingBufferSize(bufSize);
       const scale = viewLines() / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      for (const pool of [fire, smoke]) {
+      for (const pool of [fire, smoke, haze]) {
         pool.uniforms.scale.value = scale;
         pool.uniforms.fogNear.value = scene.fog.near;
         pool.uniforms.fogFar.value = scene.fog.far;
         pool.upload();
       }
       shock.draw();
+      if (state !== 'paused') fxU.time.value += Math.min(dt, 0.1);
+      lightFoliage();
+      regroupFoliage();
+      fxU.fogNear.value = scene.fog.near;
+      fxU.fogFar.value = scene.fog.far;
+      cloudShadowU.cloudOff.value.copy(cloudU.wind.value).multiplyScalar(fxU.time.value);
+      const inCloud = cloudDepthAt(camera.position);
+      veilU.veil.value += (inCloud * 0.85 - veilU.veil.value) * Math.min(1, dt * 6);
+      cloudVeil.visible = veilU.veil.value > 0.01;
+      if (cloudVeil.visible) placeVeil();
+      updateMist(dt);
       updateFlare(dt);
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
@@ -6239,6 +7051,7 @@ WorkGames.registerGame('contrail', {
       { id: 'pitch', label: 'Arrow keys', value: prefs.pitch, choices: [{ value: 'flight', label: '↓ pulls up' }, { value: 'arcade', label: '↑ pulls up' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
+      { id: 'shake', label: 'Camera shake', value: prefs.shake, choices: [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'full', label: 'Full' }] },
       { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
@@ -6900,7 +7713,7 @@ WorkGames.registerGame('contrail', {
         ['R', 'Switch missiles / special'],
         ['T or right click', 'Next target'],
         ['F', 'Flares (spoof missiles locked on you)'],
-        ['MISSILE warning', 'Break hard as it closes in: missiles turn worse against a hard pull'],
+        ['MISSILE warning', 'Red markers round your jet point at each missile homing on you. Break hard as it closes in: missiles turn worse against a hard pull'],
         ['Hard turns', 'Bleed speed, and so do climbs. Each jet turns best at one speed: BEST TURN, beside the throttle'],
         ['LOW SPEED, STALL', 'Too slow, or pulled too hard: the wing lets go. Open the throttle and let the nose drop'],
         ['C', 'Chase or nose camera'],
@@ -7134,11 +7947,85 @@ WorkGames.registerGame('contrail', {
           godMode = v;
         },
         ground: (x, z) => groundAt(x, z),
+        /** Draw the current view once, waiting for the GPU (for frame timing). */
+        drawFrame() {
+          drawScene();
+          const gl = renderer.getContext();
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        },
         setCamera(mode) {
           camMode = mode;
         },
         /** Effects, for screenshots and tests. */
-        fx: { explosion, flak, shock, flare, aim, sunDir: skyUniforms.sunDir.value },
+        fx: {
+          explosion,
+          flak,
+          shock,
+          flare,
+          aim,
+          sunDir: skyUniforms.sunDir.value,
+          clouds: {
+            get count() {
+              return clouds.count;
+            },
+            get puffs() {
+              return cloudPuffs;
+            },
+            depthAt: cloudDepthAt,
+            wind: cloudU.wind.value,
+            time: fxU.time,
+            veil: veilU.veil,
+          },
+          get mist() {
+            return mist.count;
+          },
+          get haze() {
+            return haze.count;
+          },
+          get fire() {
+            return fire.count;
+          },
+          /** Incoming-missile markers showing, and where. */
+          get threats() {
+            return threats.filter((t) => t.g.visible).map((t) => ({ x: t.g.position.x, y: t.g.position.y, z: t.g.position.z, scale: t.g.scale.x }));
+          },
+          quake,
+          shakeFrom,
+          get shadow() {
+            return dropShadow.visible ? shadowU.shadowAmt.value : 0;
+          },
+          get cone() {
+            return vapourCone.visible ? coneU.coneAmt.value : 0;
+          },
+          get bullets() {
+            return bullets;
+          },
+          /** The densest patch of trees near the middle (for screenshots). */
+          forest() {
+            let best = { n: -1, x: 0, z: 0 };
+            const list = [];
+            for (const o of detailGroup.children) {
+              if (!o.isInstancedMesh || !/-far$/.test(o.userData.foliage || '')) continue;
+              const m = new THREE.Matrix4();
+              for (let i = 0; i < o.count; i++) {
+                o.getMatrixAt(i, m);
+                list.push(m.elements[12], m.elements[14]);
+              }
+            }
+            for (let i = 0; i < list.length; i += 18) {
+              if (Math.abs(list[i]) > 6000 || Math.abs(list[i + 1]) > 6000) continue;
+              let n = 0;
+              for (let k = 0; k < list.length; k += 2) if (Math.abs(list[k] - list[i]) < 150 && Math.abs(list[k + 1] - list[i + 1]) < 150) n++;
+              if (n > best.n) best = { n, x: list[i], z: list[i + 1] };
+            }
+            return best;
+          },
+          foliage: {
+            get meshes() {
+              return detailGroup.children.filter((o) => o.userData.foliage).map((o) => ({ kind: o.userData.foliage, count: o.count, tris: o.geometry.index.count / 3 }));
+            },
+          },
+        },
         /** The screen filter: whether it is on and how many lines the 3D view is drawn at. */
         get view() {
           return { filter: retroOn(), lines: viewLines(), screen: bufSize.y };
@@ -7155,7 +8042,6 @@ WorkGames.registerGame('contrail', {
       audio.stop();
       clearWorld();
       clearDetails();
-      for (const c of cloudGroup.children) c.material.dispose();
       if (terrain) terrain.geometry.dispose();
       for (const g of geoCache.values()) g.dispose();
       for (const m of matCache.values()) m.dispose();
