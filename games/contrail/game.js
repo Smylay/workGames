@@ -1081,10 +1081,10 @@ WorkGames.registerGame('contrail', {
     }
 
     // ---------------------------------------------------------------- rising mist
-    // Wisps of mist over water, hollows and low ground: soft stippled cards that lift off the
+    // Wisps of mist in hollows, along shores and over the lowest ground: soft stippled cards that lift off the
     // ground, swell and thin away, a few at a time around the camera. High graphics only, and
     // none in the desert.
-    const MIST_CAP = 120;
+    const MIST_CAP = 80;
     const mist = cardBatch(MIST_CAP, {
       fragment: `vec2 q = vUv; q.y += 0.2 * sin(q.x * 3.0 + vSeed * 6.28 + time * 0.25);
         float d = length(q); if (d > 1.0) discard;
@@ -1114,7 +1114,8 @@ WorkGames.registerGame('contrail', {
           const z = cam.z + tmpVeil.z * d * 0.7 + Math.sin(a) * d * 0.7;
           const g = heightAt(x, z);
           const around = (heightAt(x + 250, z) + heightAt(x - 250, z) + heightAt(x, z + 250) + heightAt(x, z - 250)) / 4;
-          if (!(g < 0 ? Math.random() < 0.2 : g < 200 || g - around < -14)) continue;
+          // Hollows, shorelines and the lowest ground; a little over open water.
+          if (!(g < -25 ? Math.random() < 0.08 : g < 45 || g - around < -12)) continue;
           wisps.push({ x, y: Math.max(0, g) + 3 + Math.random() * 22, z, vy: 1 + Math.random() * 2.4, age: 0, life: 12 + Math.random() * 14, w: 50 + Math.random() * 90, seed: Math.random(), peak: 0.6 + Math.random() * 0.3 });
         }
         const wind = cloudU.wind.value;
@@ -2956,13 +2957,19 @@ WorkGames.registerGame('contrail', {
       skyCol: { value: new THREE.Color() },
       groundCol: { value: new THREE.Color() },
     };
-    const foliageMat = keep(
-      new THREE.ShaderMaterial({
-        uniforms: { ...fxU, ...foliageU },
-        side: THREE.DoubleSide,
-        vertexShader: `attribute float bark; uniform float time; uniform float fogNear; uniform float fogFar;
+    // Detail by distance: a tree within `lodR` of the camera is drawn by the near batch with the
+    // layered model; beyond it, by the far batch with a few crossed cards (it is only a few
+    // pixels tall there). Each batch drops the other's trees in its vertex shader. Bushes have
+    // only a near batch.
+    const foliageMaterial = (side, lodR) =>
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...foliageU, lodSide: { value: side }, lodR },
+          side: THREE.DoubleSide,
+          vertexShader: `attribute float bark; uniform float time; uniform float fogNear; uniform float fogFar; uniform float lodSide; uniform float lodR;
           varying vec2 vUv; varying vec3 vN; varying vec3 vTint; varying float vBark; varying float vFog; varying float vDist;
           void main(){
+            if (lodSide * (distance(instanceMatrix[3].xyz, cameraPosition) - lodR) > 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
             vec3 p = position;
             vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
             float phase = instanceMatrix[3].x * 0.013 + instanceMatrix[3].z * 0.017;
@@ -2989,8 +2996,57 @@ WorkGames.registerGame('contrail', {
             vec3 light = (mix(groundCol, skyCol, n.y * 0.5 + 0.5) + sunCol * max(dot(n, normalize(sunDir)), 0.0)) * 1.35;
             vec3 col = t.rgb * mix(vTint, vec3(0.42, 0.34, 0.27), vBark) * light;
             gl_FragColor = vec4(mix(col, fogColor, vFog), 1.0); }`,
+        }),
+      );
+    const treeLod = { value: 1800 };
+    const bushLod = { value: 1600 };
+    const LOD_MARGIN = 450;
+    const foliageNear = foliageMaterial(1, treeLod);
+    const foliageFar = foliageMaterial(-1, treeLod);
+    const bushNear = foliageMaterial(1, bushLod);
+    /** A conifer far off: two crossed boughs, the whole height. */
+    const coniferFarGeo = G('conifer-far', () =>
+      foliage(({ upright }) => {
+        upright(0.4, 0, 0, 1, 0, 1, 'bough', 0.5);
+        upright(0.4 + Math.PI / 2, 0, 0, 1, 0, 1, 'bough', 0.5);
       }),
     );
+    /** A broadleaf tree far off: two crossed clumps and a flat canopy. */
+    const broadleafFarGeo = G('broadleaf-far', () =>
+      foliage(({ upright, flat }) => {
+        upright(0.2, 0, 0, 0.95, 0.25, 1, 'clump', 0.66);
+        upright(0.2 + Math.PI / 2, 0, 0, 0.95, 0.25, 1, 'clump', 0.66);
+        flat(1, 0, 0, 0.9, 0.62, 'top', 0.66);
+      }),
+    );
+    /** Batches that change with the camera: each holds the trees within its range plus a margin. */
+    let foliageLod = [];
+    const lodAt = V(1e9, 0, 0);
+    function regroupFoliage(force = false) {
+      const c = camera.position;
+      if (!foliageLod.length || (!force && Math.hypot(c.x - lodAt.x, c.z - lodAt.z) < 300)) return;
+      lodAt.copy(c);
+      for (const f of foliageLod) {
+        const r2 = (f.range.value + LOD_MARGIN) ** 2;
+        const near = f.near;
+        const dst = near.instanceMatrix.array;
+        const dcol = near.instanceColor.array;
+        let n = 0;
+        for (let i = 0; i < f.count; i++) {
+          const dx = f.mats[i * 16 + 12] - c.x;
+          const dz = f.mats[i * 16 + 14] - c.z;
+          if (dx * dx + dz * dz > r2) continue;
+          dst.set(f.mats.subarray(i * 16, i * 16 + 16), n * 16);
+          dcol.set(f.cols.subarray(i * 3, i * 3 + 3), n * 3);
+          n++;
+        }
+        near.count = n;
+        near.instanceMatrix.updateRange.count = n * 16;
+        near.instanceMatrix.needsUpdate = true;
+        near.instanceColor.updateRange.count = n * 3;
+        near.instanceColor.needsUpdate = true;
+      }
+    }
     /** Keeps the foliage lit like the rest of the scene (the theatre sets the lights). */
     function lightFoliage() {
       foliageU.sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
@@ -2998,6 +3054,7 @@ WorkGames.registerGame('contrail', {
       foliageU.groundCol.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity);
     }
     function clearDetails() {
+      foliageLod = [];
       for (const o of detailGroup.children) if (o.isInstancedMesh) o.dispose();
       detailGroup.clear();
       for (const g of ownGeos) g.dispose();
@@ -3267,9 +3324,12 @@ WorkGames.registerGame('contrail', {
       }
       const base = new THREE.Color(biome.tree || theatre.tree);
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
-      const plant = (list, geo, w, hgt) => {
+      treeLod.value = low ? 1000 : 1800;
+      bushLod.value = low ? 800 : 1600;
+      const plant = (list, nearGeo, farGeo, w, hgt, kind, range) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, foliageMat, list.length);
+        const mats = new Float32Array(list.length * 16);
+        const cols = new Float32Array(list.length * 3);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const s = V();
@@ -3278,18 +3338,33 @@ WorkGames.registerGame('contrail', {
           q.setFromAxisAngle(UP, (x * 0.37 + z * 0.11) % 6.28);
           s.set(w * k, hgt * k, w * k);
           m.compose(tmpV.set(x, y, z), q, s);
-          mesh.setMatrixAt(i, m);
+          m.toArray(mats, i * 16);
           const hash = (((x * 13.7 + z * 7.3) % 1) + 1) % 1;
           const col = mixCols.length ? mixCols[Math.floor(hash * 997) % mixCols.length] : base;
-          mesh.setColorAt(i, c.copy(col).multiplyScalar(0.8 + hash * 0.4));
+          c.copy(col).multiplyScalar(0.8 + hash * 0.4).toArray(cols, i * 3);
         });
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
-        detailGroup.add(mesh);
+        const batch = (geo, mat, n, which) => {
+          const mesh = new THREE.InstancedMesh(geo, mat, n);
+          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+          mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
+          mesh.userData.foliage = `${kind}-${which}`;
+          detailGroup.add(mesh);
+          return mesh;
+        };
+        if (farGeo) {
+          const far = batch(farGeo, foliageFar, list.length, 'far');
+          far.instanceMatrix.array.set(mats);
+          far.instanceColor.array.set(cols);
+        }
+        const near = batch(nearGeo, kind === 'bush' ? bushNear : foliageNear, list.length, 'near');
+        near.count = 0;
+        foliageLod.push({ near, mats, cols, count: list.length, range: range });
       };
-      plant(cones, coniferGeo(low), 6, 24);
-      plant(crowns, broadleafGeo(low), 9, 13);
-      plant(bushes, bushGeo, 2.8, 2.4);
+      plant(cones, coniferGeo(low), coniferFarGeo, 6, 24, 'conifer', treeLod);
+      plant(crowns, broadleafGeo(low), broadleafFarGeo, 9, 13, 'broadleaf', treeLod);
+      plant(bushes, bushGeo, null, 2.8, 2.4, 'bush', bushLod);
+      lodAt.set(1e9, 0, 0); // the next frame picks the near trees round the camera
       return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25 };
     }
 
@@ -6595,15 +6670,17 @@ WorkGames.registerGame('contrail', {
       if (h < 45 && p.speed > 120) {
         const k = (1 - h / 45) * Math.min(1, p.speed / 300);
         const water = heightAt(p.pos.x, p.pos.z) < 0;
+        // Thrown forward with much of the jet's speed, it trails out behind the jet in view of
+        // the chase camera instead of vanishing behind it at once.
         for (let i = 0; i < 3; i++) {
           if (Math.random() > k) continue;
-          const back = 8 + Math.random() * 30;
-          const x = p.pos.x - p.fwd.x * back + (Math.random() - 0.5) * 10;
-          const z = p.pos.z - p.fwd.z * back + (Math.random() - 0.5) * 10;
+          const back = Math.random() * 10;
+          const x = p.pos.x - p.fwd.x * back + (Math.random() - 0.5) * 8;
+          const z = p.pos.z - p.fwd.z * back + (Math.random() - 0.5) * 8;
           const y = groundAt(x, z) + 1;
-          const up = (water ? 25 : 12) + Math.random() * 30 * k;
+          const up = (water ? 22 : 10) + Math.random() * 26 * k;
           const tone = water ? 0.95 : 0.7;
-          haze.add(x, y, z, p.vel.x * 0.12 + (Math.random() - 0.5) * 20, up, p.vel.z * 0.12 + (Math.random() - 0.5) * 20, water ? 1.1 : 1.8, 3, water ? 14 : 22, tone, tone * (water ? 1 : 0.92), tone * (water ? 1.04 : 0.76), 0.8, 1.4);
+          haze.add(x, y, z, p.vel.x * 0.88 + (Math.random() - 0.5) * 24, up, p.vel.z * 0.88 + (Math.random() - 0.5) * 24, water ? 1 : 1.5, 2.5, water ? 13 : 20, tone, tone * (water ? 1 : 0.92), tone * (water ? 1.04 : 0.76), 0.8, 1.6);
         }
       }
       // Damage smoke: grey at half hull, black near the end.
@@ -6611,7 +6688,7 @@ WorkGames.registerGame('contrail', {
       if (hurt > 0.5 && Math.random() < (hurt - 0.4) * 2.2 * dt * 30) {
         const at = tmpV3.copy(p.pos).addScaledVector(p.fwd, -6);
         const tone = 0.5 - (hurt - 0.5) * 0.7;
-        haze.add(at.x, at.y, at.z, p.vel.x * 0.3, p.vel.y * 0.3 + 3, p.vel.z * 0.3, 1.8, 2.5, 14, tone, tone, tone, 0.8, 1);
+        haze.add(at.x, at.y, at.z, p.vel.x * 0.9, p.vel.y * 0.9 + 3, p.vel.z * 0.9, 1.8, 2.5, 14, tone, tone, tone, 0.8, 1.4);
       }
     }
     function drawLowPassFx(dt) {
@@ -6850,6 +6927,7 @@ WorkGames.registerGame('contrail', {
       shock.draw();
       if (state !== 'paused') fxU.time.value += Math.min(dt, 0.1);
       lightFoliage();
+      regroupFoliage();
       fxU.fogNear.value = scene.fog.near;
       fxU.fogFar.value = scene.fog.far;
       cloudShadowU.cloudOff.value.copy(cloudU.wind.value).multiplyScalar(fxU.time.value);
@@ -7863,6 +7941,12 @@ WorkGames.registerGame('contrail', {
           godMode = v;
         },
         ground: (x, z) => groundAt(x, z),
+        /** Draw the current view once, waiting for the GPU (for frame timing). */
+        drawFrame() {
+          drawScene();
+          const gl = renderer.getContext();
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        },
         setCamera(mode) {
           camMode = mode;
         },
@@ -7912,7 +7996,7 @@ WorkGames.registerGame('contrail', {
             let best = { n: -1, x: 0, z: 0 };
             const list = [];
             for (const o of detailGroup.children) {
-              if (!o.isInstancedMesh || o.geometry === bushGeo) continue;
+              if (!o.isInstancedMesh || !/-far$/.test(o.userData.foliage || '')) continue;
               const m = new THREE.Matrix4();
               for (let i = 0; i < o.count; i++) {
                 o.getMatrixAt(i, m);
@@ -7929,7 +8013,7 @@ WorkGames.registerGame('contrail', {
           },
           foliage: {
             get meshes() {
-              return detailGroup.children.filter((o) => o.isInstancedMesh && o.material === foliageMat).map((o) => ({ count: o.count, tris: o.geometry.index.count / 3 }));
+              return detailGroup.children.filter((o) => o.userData.foliage).map((o) => ({ kind: o.userData.foliage, count: o.count, tris: o.geometry.index.count / 3 }));
             },
             wind: cloudU.wind.value,
             time: fxU.time,
