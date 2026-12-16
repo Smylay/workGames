@@ -323,7 +323,8 @@ WorkGames.registerGame('contrail', {
     const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 
     // ================================================================ state
-    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, ...storage.get('prefs', {}) };
+    let prefs = { pitch: 'flight', sound: 'off', quality: 'high', mouse: 'med', filter: 'on', lines: 360, shake: 'full', ...storage.get('prefs', {}) };
+    if (!['off', 'low', 'full'].includes(prefs.shake)) prefs.shake = 'full';
     if (!['low', 'med', 'high'].includes(prefs.mouse)) prefs.mouse = 'med'; // 'off' meant no mouse roll; the mouse now flies the jet
     let meta = { runs: 0, wins: 0, bestEarned: 0, bestAct: 0, ...storage.get('meta', {}) };
     delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
@@ -1104,7 +1105,7 @@ WorkGames.registerGame('contrail', {
       }
       const cam = camera.position;
       if (state !== 'paused') {
-        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.25 - (cam.y - groundAt(cam.x, cam.z)) / 2400, 0, 1));
+        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.15 - (cam.y - groundAt(cam.x, cam.z)) / 1600, 0, 1));
         camera.getWorldDirection(tmpVeil);
         for (let tries = 0; tries < 8 && wisps.length < want; tries++) {
           const d = 120 + Math.random() * 2300;
@@ -1113,7 +1114,7 @@ WorkGames.registerGame('contrail', {
           const z = cam.z + tmpVeil.z * d * 0.7 + Math.sin(a) * d * 0.7;
           const g = heightAt(x, z);
           const around = (heightAt(x + 250, z) + heightAt(x - 250, z) + heightAt(x, z + 250) + heightAt(x, z - 250)) / 4;
-          if (!(g < 0 ? Math.random() < 0.45 : g < 200 || g - around < -14)) continue;
+          if (!(g < 0 ? Math.random() < 0.2 : g < 200 || g - around < -14)) continue;
           wisps.push({ x, y: Math.max(0, g) + 3 + Math.random() * 22, z, vy: 1 + Math.random() * 2.4, age: 0, life: 12 + Math.random() * 14, w: 50 + Math.random() * 90, seed: Math.random(), peak: 0.6 + Math.random() * 0.3 });
         }
         const wind = cloudU.wind.value;
@@ -3293,9 +3294,12 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ effects
-    // Soft round particles in two pools: additive (fire, flashes) and normal (smoke, vapour).
-    // Sizes are in metres; the shader scales them with distance and fades them into the fog.
-    function particlePool(capacity, additive) {
+    // Round particles in three pools: additive (fire, flashes), blended (smoke trails, vapour)
+    // and stippled (gun and launch smoke, spray and dust: solid with screen-door holes, like the
+    // clouds). Sizes are in metres; the shader scales them with distance and fades them into the fog.
+    function particlePool(capacity, kind) {
+      const additive = kind === 'fire';
+      const stippled = kind === 'stipple';
       const F = 15; // x y z vx vy vz life max s0 s1 r g b a drag
       const data = new Float32Array(capacity * F);
       let count = 0;
@@ -3310,19 +3314,26 @@ WorkGames.registerGame('contrail', {
       const mat = keep(
         new THREE.ShaderMaterial({
           uniforms,
-          transparent: true,
-          depthWrite: false,
-          blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+          transparent: !stippled,
+          depthWrite: stippled,
+          blending: additive ? THREE.AdditiveBlending : stippled ? THREE.NoBlending : THREE.NormalBlending,
           vertexShader: `attribute vec4 acolor; attribute float asize; uniform float scale; uniform float fogNear; uniform float fogFar;
             varying vec4 vColor; varying float vFog;
             void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-              gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+              gl_PointSize = clamp(asize * scale / max(1.0, -mv.z), 1.0, 256.0); vColor = acolor; vFog = smoothstep(fogNear, fogFar, -mv.z);
+              // Thin out anything right in front of the lens, so smoke and sparks the jet leaves
+              // behind don't sweep past the chase camera as huge discs.
+              vColor.a *= smoothstep(asize * 0.6, asize * 0.6 + 22.0, -mv.z); }`,
           // Hard-edged discs in flat bands, not soft gradients: fire has a white-hot core and two
           // dimmer rings; smoke is a cel-shaded puff, lit on its upper left with a darker rim.
-          fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog;
+          fragmentShader: `uniform vec3 fogColor; varying vec4 vColor; varying float vFog; ${STIPPLE}
             void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0; if (d > 1.0) discard;
               ${
-                additive
+                stippled
+                  ? `STIPPLE_CUT(vColor.a * (1.0 - smoothstep(0.55, 1.0, d)))
+              float lit = 1.0 - step(0.55, length(c + vec2(0.14, 0.16)) * 2.0);
+              gl_FragColor = vec4(mix(vColor.rgb * (0.9 + 0.2 * lit), fogColor, vFog), 1.0);`
+                  : additive
                   ? `float a = d < 0.4 ? 0.85 : (d < 0.7 ? 0.45 : 0.14);
               vec3 col = d < 0.4 ? mix(vColor.rgb, vec3(1.0), 0.6) : vColor.rgb;
               gl_FragColor = vec4(col, vColor.a * a * (1.0 - vFog));`
@@ -3335,7 +3346,7 @@ WorkGames.registerGame('contrail', {
       );
       const points = new THREE.Points(geo, mat);
       points.frustumCulled = false;
-      points.renderOrder = additive ? 3 : 2;
+      points.renderOrder = additive ? 3 : stippled ? 0 : 2;
       scene.add(points);
       return {
         uniforms,
@@ -3397,7 +3408,7 @@ WorkGames.registerGame('contrail', {
             col[i * 4] = data[o + 10];
             col[i * 4 + 1] = data[o + 11];
             col[i * 4 + 2] = data[o + 12];
-            col[i * 4 + 3] = data[o + 13] * (1 - t) * (additive ? 1 : Math.min(1, t * 6));
+            col[i * 4 + 3] = data[o + 13] * (1 - t) * (additive || stippled ? 1 : Math.min(1, t * 6));
           }
           geo.setDrawRange(0, count);
           geo.attributes.position.needsUpdate = true;
@@ -3406,8 +3417,16 @@ WorkGames.registerGame('contrail', {
         },
       };
     }
-    const fire = particlePool(2500, true);
-    const smoke = particlePool(5000, false);
+    const fire = particlePool(3000, 'fire');
+    const smoke = particlePool(5000, 'smoke');
+    const haze = particlePool(2500, 'stipple');
+    /** Stippled puffs of smoke: n of them at a point, moving with v plus a random spread. */
+    function puff(p, v, n, spread, s0, s1, life, tone, drag = 1.5) {
+      for (let i = 0; i < n; i++) {
+        const k = 0.75 + Math.random() * 0.5;
+        haze.add(p.x, p.y, p.z, v.x + (Math.random() - 0.5) * spread, v.y + (Math.random() - 0.5) * spread, v.z + (Math.random() - 0.5) * spread, life * k, s0, s1 * k, tone, tone, tone * 1.03, 0.85, drag);
+      }
+    }
 
     function explosion(p, scale = 1, vel = null) {
       const vx = vel ? vel.x * 0.3 : 0;
@@ -3415,6 +3434,7 @@ WorkGames.registerGame('contrail', {
       const vz = vel ? vel.z * 0.3 : 0;
       fire.add(p.x, p.y, p.z, vx, vy, vz, 0.35, 30 * scale, 90 * scale, 1, 0.95, 0.8, 1);
       if (scale >= 0.8) shock.add(p, 40 * scale, 0.35 + 0.15 * Math.min(2, scale));
+      shakeFrom(p, scale);
       for (let i = 0; i < 18 * Math.min(2, scale); i++) {
         const a = Math.random() * Math.PI * 2;
         const b = Math.random() * 2 - 1;
@@ -3468,9 +3488,11 @@ WorkGames.registerGame('contrail', {
     })();
     function flak(p) {
       fire.add(p.x, p.y, p.z, 0, 0, 0, 0.18, 10, 28, 1, 0.8, 0.5, 1);
+      shakeFrom(p, 0.5);
       for (let i = 0; i < 4; i++) smoke.add(p.x + (Math.random() - 0.5) * 12, p.y + (Math.random() - 0.5) * 12, p.z + (Math.random() - 0.5) * 12, 0, 2, 0, 2.2, 14, 34, 0.12, 0.12, 0.12, 0.85, 0.5);
     }
     function splash(p, scale = 1) {
+      shakeFrom(p, 0.3 * scale);
       for (let i = 0; i < 14; i++) smoke.add(p.x + (Math.random() - 0.5) * 20 * scale, 2, p.z + (Math.random() - 0.5) * 20 * scale, (Math.random() - 0.5) * 30, 40 + Math.random() * 60 * scale, (Math.random() - 0.5) * 30, 1.6, 10 * scale, 40 * scale, 0.9, 0.95, 1, 0.8, 0.8);
     }
 
@@ -3746,6 +3768,7 @@ WorkGames.registerGame('contrail', {
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
       smoke.clear();
+      haze.clear();
       shock.clear();
       entityGroup.clear();
     }
@@ -3811,7 +3834,7 @@ WorkGames.registerGame('contrail', {
         const by = how === 'gun' && src && src.kind ? `gun:${src.kind}` : how; // fighter guns or flak
         sortie.taken[by] = (sortie.taken[by] || 0) + amount;
         sortie.flash = Math.min(1, sortie.flash + amount / 40);
-        sortie.shake = Math.min(1.2, sortie.shake + amount / 30);
+        shake(amount / 45);
         audio.play('hit');
         if (u.hp <= 0) {
           u.hp = 0;
@@ -3870,6 +3893,7 @@ WorkGames.registerGame('contrail', {
       player.alive = false;
       player.dying = 2.6;
       sortie.downReason = reason;
+      shake(1);
       explosion(player.pos, 1.4, player.vel);
       audio.play('boom');
     }
@@ -4366,7 +4390,9 @@ WorkGames.registerGame('contrail', {
           u.ai.gunCd = red ? 2 + rand() * 2.5 : 1.4 + rand() * 2.2;
         }
         const spread = (1 - u.skill) * (red ? 0.07 : 0.05) + (red ? 0.015 : 0.01);
-        fireBullet(u, u.pos.clone().addScaledVector(u.fwd, 12), u.fwd, spread, red ? FOE.gunDmg : 6);
+        const from = u.pos.clone().addScaledVector(u.fwd, 12);
+        fireBullet(u, from, u.fwd, spread, red ? FOE.gunDmg : 6);
+        muzzle(u, from, 0.6);
       }
       // Missiles need a lock first. The player's stealth and jammer slow enemy locks.
       if (dist < ENEMY_MISSILE.range && off < 0.4 && u.ai.missileCd <= 0) {
@@ -4399,6 +4425,7 @@ WorkGames.registerGame('contrail', {
       const from = u.pos.clone().addScaledVector(u.fwd, -12 * AIR[u.type].scale);
       const lead = tmpV2.copy(player.pos).addScaledVector(player.vel, dist / BULLET_SPEED).sub(from).normalize();
       fireBullet(u, from, lead, 0.08, 1.2);
+      muzzle(u, from, 0.5);
     }
 
     // ---------------------------------------------------------------- ground and ship defences
@@ -4463,6 +4490,25 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ weapons
+    /** A muzzle flash and a stippled puff of gun smoke that the aircraft leaves behind. */
+    function muzzle(u, at, size) {
+      fire.add(at.x, at.y, at.z, u.vel.x, u.vel.y, u.vel.z, 0.05, 3.2 * size, 1.4 * size, 1, 0.85, 0.45, 1);
+      if (Math.random() < size) haze.add(at.x, at.y, at.z, u.vel.x + (Math.random() - 0.5) * 6, u.vel.y + 2 + (Math.random() - 0.5) * 6, u.vel.z + (Math.random() - 0.5) * 6, 0.55 + Math.random() * 0.35, 1.2 * size, 6.5 * size, 0.8, 0.8, 0.82, 0.75, 4);
+    }
+    /** Smoke where a missile leaves its rail or tube: a puff off a jet, a billowing cloud off a ship or launcher. */
+    function launchSmoke(owner, from, fromGround) {
+      fire.add(from.x, from.y, from.z, 0, 0, 0, 0.12, fromGround ? 14 : 5, fromGround ? 30 : 10, 1, 0.8, 0.45, 1);
+      if (fromGround) {
+        const v = owner.vel || UP;
+        puff(from, smokeV.set(v.x * 0.5, 14, v.z * 0.5), 14, 36, 8, 34, 3.2, 0.88, 0.9);
+        // Backblast: a ring of smoke rolling out across the deck or the ground.
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          haze.add(from.x, from.y - 6, from.z, Math.cos(a) * 34, 3, Math.sin(a) * 34, 2.6 + Math.random(), 10, 36, 0.8, 0.8, 0.82, 0.8, 0.9);
+        }
+      } else puff(from, smokeV.copy(owner.vel).multiplyScalar(0.6), 6, 16, 2.5, 13, 1.3, 0.9, 1.2);
+    }
+    const smokeV = V();
     function fireBullet(owner, from, dir, spread, dmg) {
       if (bullets.length > TRACERS - 2) return;
       const d = dir.clone();
@@ -4506,9 +4552,11 @@ WorkGames.registerGame('contrail', {
         warned: false,
       };
       missiles.push(m);
+      launchSmoke(owner, from, Boolean(o.from));
       if (owner === player) {
         audio.play('missile');
         sortie.fired += 1;
+        shake(o.blast ? 0.22 : 0.1);
       }
       return m;
     }
@@ -4860,15 +4908,16 @@ WorkGames.registerGame('contrail', {
 
       // Gun: hold J or the left mouse button.
       const gunHeld = keysDown('KeyJ') || mouse.gun || (autopilot && autoGun());
+      p.firing = Boolean(gunHeld);
       p.gunT -= dt;
       if (gunHeld) {
         while (p.gunT <= 0) {
           p.gunT += 1 / GUN_RATE;
           const aim = gunAim();
-          p.gunSide = -(p.gunSide || 1);
-          tmpV2.crossVectors(p.up, p.fwd).normalize();
-          const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(tmpV2, p.gunSide * 1.2);
+          // One cannon on the centreline: a single stream of tracer.
+          const from = p.pos.clone().addScaledVector(p.fwd, 9).addScaledVector(p.up, -0.4);
           fireBullet(p, from, aim, 0.004, stats.gunDmg);
+          muzzle(p, from, 1);
           if (rand() < 0.35) audio.play('gun');
         }
       } else p.gunT = Math.max(0, p.gunT);
@@ -4918,6 +4967,7 @@ WorkGames.registerGame('contrail', {
         const mesh = new THREE.Mesh(G('bomb', () => cyl(0.6, 0.6, 3, 6)), P(0x4a4f55));
         entityGroup.add(mesh);
         bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg, cluster: sp.cluster || 0 });
+        shake(0.07);
         audio.play('flare');
       } else if (sp.screen) {
         flakScreen(sp);
@@ -4938,8 +4988,11 @@ WorkGames.registerGame('contrail', {
           const mesh = new THREE.Mesh(missileGeo, missileMat);
           entityGroup.add(mesh);
           const dir = p.fwd.clone().add(V((rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.02)).normalize();
-          bombs.push({ pos: p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5), vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+          const at = p.pos.clone().addScaledVector(tmpV2, (i - 1) * 3).addScaledVector(p.up, -1.5);
+          bombs.push({ pos: at, vel: dir.multiplyScalar(720).add(p.vel), life: 4, mesh, rocket: true, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+          launchSmoke(p, at, false);
         }
+        shake(0.16);
         audio.play('missile');
       } else if (sp.locks > 1) {
         const ready = p.locks.filter((l) => l.p >= 1);
@@ -4964,6 +5017,7 @@ WorkGames.registerGame('contrail', {
       if (player.flares < 1) return say('Flares recharging', '#c9d1d9', 1);
       player.flares -= 1;
       dropFlares(player);
+      shake(0.05);
       audio.play('flare');
     }
     /** Flak screen: shells burst all round the jet, killing incoming missiles and hurting fighters close by. */
@@ -4989,6 +5043,7 @@ WorkGames.registerGame('contrail', {
         later(rand() * 0.45, () => flak(off.add(player.pos)));
       }
       sortie.fired += 1;
+      shake(0.25);
       audio.play('boom');
       say(downed ? `Flak screen: ${downed} missile${downed > 1 ? 's' : ''} down` : 'Flak screen', '#ffd166', 1.4);
     }
@@ -5027,6 +5082,7 @@ WorkGames.registerGame('contrail', {
         hits++;
       }
       if (len < sp.rail) explosion(to, 0.5);
+      railRings(from, dir, len, sp.rail);
       const mesh = new THREE.Mesh(G('beam', () => cyl(1, 1, 1, 6).translate(0, 0, 0.5)), railMat);
       mesh.position.copy(from);
       mesh.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
@@ -5034,9 +5090,30 @@ WorkGames.registerGame('contrail', {
       mesh.frustumCulled = false;
       entityGroup.add(mesh);
       beams.push({ mesh, t: 0 });
+      shake(0.4);
       sortie.fired += 1;
       sortie.hits += hits;
       audio.play('missile');
+    }
+    /** Rings of sparks wound down the slug's path, spiralling round it and widening as they fade. */
+    function railRings(from, dir, len, range) {
+      const a1 = V().crossVectors(dir, Math.abs(dir.y) < 0.9 ? UP : V(1, 0, 0)).normalize();
+      const a2 = V().crossVectors(dir, a1);
+      for (let d = 0; d < len; d += 45) {
+        const near = 1 - d / range;
+        const n = d < 100 ? 14 : 8;
+        for (let i = 0; i < n; i++) {
+          const a = d * 0.02 + (i / n) * Math.PI * 2;
+          const ox = Math.cos(a);
+          const oy = Math.sin(a);
+          const nx = a1.x * ox + a2.x * oy;
+          const ny = a1.y * ox + a2.y * oy;
+          const nz = a1.z * ox + a2.z * oy;
+          const out = 4 + near * 7;
+          fire.add(from.x + dir.x * d + nx * 1.6, from.y + dir.y * d + ny * 1.6, from.z + dir.z * d + nz * 1.6, nx * out + dir.x * 3, ny * out + dir.y * 3, nz * out + dir.z * 3, 0.4 + near * 0.45 + Math.random() * 0.1, 2.4, 0.8, 0.55, 1, 0.92, 0.95, 1.1);
+        }
+      }
+      shock.add(from, 16, 0.3);
     }
     const railMat = keep(new THREE.MeshBasicMaterial({ color: 0x8ffcf0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
     function updateBeams(dt) {
@@ -5072,6 +5149,7 @@ WorkGames.registerGame('contrail', {
       shock.add(p.pos, sp.emp, 0.7);
       shock.add(p.pos, sp.emp * 0.5, 0.45);
       sortie.empFlash = 1;
+      shake(0.45);
       sortie.fired += 1;
       audio.play('boom');
       say(`EMP: ${silenced} silenced${fried ? `, ${fried} missile${fried > 1 ? 's' : ''} lost` : ''}`, '#8ffcf0', 1.6);
@@ -5092,6 +5170,7 @@ WorkGames.registerGame('contrail', {
         u.expire = simTime + sp.life * (owns('stock') ? 1.5 : 1);
       }
       audio.play('missile');
+      shake(0.08);
       say('Drones away', '#8ffcf0', 1.2);
     }
 
@@ -5104,11 +5183,21 @@ WorkGames.registerGame('contrail', {
       for (const m of missiles) if (m.target === p) m.target = null;
       for (const u of units) if (u.team === 'red' && u.ai) u.ai.lock = 0;
       cloakLook(true);
+      shake(0.12);
       later(sp.cloak, () => cloakLook(false));
       audio.play('lock');
       say('Stealth field', '#8ffcf0', 1.2);
     }
-    const cloakMat = keep(new THREE.MeshBasicMaterial({ color: 0x5ef2e0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+    // Cloaked, the jet is a screen-door ghost: a thin stipple with bright bands rippling over it.
+    const cloakMat = keep(
+      new THREE.ShaderMaterial({
+        uniforms: fxU,
+        vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform float time; varying vec3 vW; ${STIPPLE}
+          void main(){ float band = 0.5 + 0.5 * sin(vW.y * 1.6 + vW.x * 0.5 + vW.z * 0.3 - time * 9.0);
+            STIPPLE_CUT(0.1 + 0.32 * band * band) gl_FragColor = vec4(mix(vec3(0.37, 0.95, 0.88), vec3(1.0), band * 0.4), 1.0); }`,
+      }),
+    );
     function cloakLook(on) {
       if (!player || !player.mesh) return;
       player.mesh.traverse((o) => {
@@ -5313,7 +5402,6 @@ WorkGames.registerGame('contrail', {
         radio: null,
         damageTaken: 0,
         flash: 0,
-        shake: 0,
         earned: 0,
         bounties: 0,
         kills: 0,
@@ -6352,8 +6440,10 @@ WorkGames.registerGame('contrail', {
       updateFlares(dt);
       updateFlak(dt);
       vapour(dt);
+      lowPassFx(dt);
       fire.update(dt);
       smoke.update(dt);
+      haze.update(dt);
       shock.update(dt);
       if (units.some((u) => u.gone)) units = units.filter((u) => !u.gone);
       // Warnings, messages and the end of the sortie.
@@ -6374,7 +6464,7 @@ WorkGames.registerGame('contrail', {
       if (sortie.radio && (sortie.radio.t -= dt) <= 0) sortie.radio = null;
       sortie.flash = Math.max(0, sortie.flash - dt * 2.5);
       sortie.empFlash = Math.max(0, (sortie.empFlash || 0) - dt * 2);
-      sortie.shake = Math.max(0, sortie.shake - dt * 2);
+      rumble(dt);
       if (godMode && player.alive) player.hp = stats.maxHp;
       if (!player.alive) {
         sortie.deadT = (sortie.deadT || 0) + dt;
@@ -6407,6 +6497,200 @@ WorkGames.registerGame('contrail', {
         }
       }
     }
+
+    // ================================================================ camera shake
+    // Trauma: kicks add to it and it drains away, and the view shakes with its square, so small
+    // kicks barely register and big ones rattle. Steady rumbles (the gun, the afterburner, a hard
+    // pull, a stall, low flying, cloud) set a floor instead. The view turns and shifts on smooth
+    // waves, not random jumps. The Camera shake option scales all of it, or turns it off.
+    const SHAKE_SCALE = { off: 0, low: 0.4, full: 1 };
+    const quake = { trauma: 0, floor: 0, t: 0 };
+    const shake = (amount) => {
+      quake.trauma = Math.min(1, quake.trauma + amount);
+    };
+    /** A blast at p shakes the view by its size and how close it is to the camera. */
+    function shakeFrom(p, size) {
+      if (!sortie || !player) return;
+      const k = clamp(1 - p.distanceTo(camera.position) / (250 + 550 * size), 0, 1);
+      if (k > 0) shake(size * k * k * 0.8);
+    }
+    function rumble(dt) {
+      const p = player;
+      let floor = 0;
+      if (p.alive) {
+        if (p.firing) floor = 0.24;
+        if (p.boosting) floor = Math.max(floor, 0.2);
+        if (p.pull > 0.74) floor = Math.max(floor, 0.1 + (p.pull - 0.74) * 0.8);
+        if (p.stalled) floor = Math.max(floor, 0.32);
+        const low = p.pos.y - groundAt(p.pos.x, p.pos.z);
+        if (low < 80) floor = Math.max(floor, 0.16 * (1 - low / 80) * Math.min(1, p.speed / 300));
+        floor = Math.max(floor, cloudDepthAt(p.pos) * 0.3);
+        if (p.boosting && !p.wasBoosting) shake(0.15);
+        p.wasBoosting = p.boosting;
+      } else floor = 0.15;
+      quake.floor = floor;
+      quake.trauma = Math.max(0, quake.trauma - dt * 0.9);
+    }
+    const wave = (t, k) => Math.sin(t * 21.7 + k * 1.7) * 0.5 + Math.sin(t * 37.3 + k * 4.1) * 0.3 + Math.sin(t * 59.9 + k * 2.3) * 0.2;
+    function applyShake(dt) {
+      const s = Math.max(quake.trauma, quake.floor);
+      const amt = s * s * (SHAKE_SCALE[prefs.shake] ?? 1);
+      if (state === 'flying') quake.t += dt;
+      if (amt < 0.0005) return;
+      const t = quake.t;
+      camera.rotateX(amt * 0.05 * wave(t, 1));
+      camera.rotateY(amt * 0.05 * wave(t, 2));
+      camera.rotateZ(amt * 0.07 * wave(t, 3));
+      camera.position.addScaledVector(camUp, amt * 1.4 * wave(t * 0.8, 4));
+    }
+
+
+    // ================================================================ low-flying and speed effects
+    // A stippled blob of shadow on the ground under your jet when you fly low; spray off the sea
+    // and dust off the land when you skim it; a cone of vapour round the jet near its top speed or
+    // in a hard pull at speed; and smoke trailing from it once it is badly hurt.
+    const shadowU = { shadowAmt: { value: 0 } };
+    const dropShadow = new THREE.Mesh(
+      G('drop-shadow', () => new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2)),
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: shadowU,
+          polygonOffset: true,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -8,
+          vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float shadowAmt; varying vec2 vP; ${STIPPLE}
+            void main(){ STIPPLE_CUT(shadowAmt * (1.0 - smoothstep(0.4, 1.0, length(vP)))) gl_FragColor = vec4(0.07, 0.09, 0.08, 1.0); }`,
+        }),
+      ),
+    );
+    dropShadow.visible = false;
+    scene.add(dropShadow);
+    const coneU = { coneAmt: { value: 0 } };
+    const vapourCone = new THREE.Mesh(
+      G('vapour-cone', () => new THREE.ConeGeometry(1, 1, 24, 1, true).rotateX(Math.PI / 2)),
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...coneU },
+          side: THREE.DoubleSide,
+          vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float coneAmt; uniform float time; varying vec3 vP; ${STIPPLE}
+            void main(){ float back = 0.5 - vP.z; float a = atan(vP.y, vP.x);
+              float streak = 0.55 + 0.45 * sin(a * 9.0 + time * 37.0) * sin(a * 4.0 - time * 23.0);
+              STIPPLE_CUT(coneAmt * smoothstep(0.05, 0.6, back) * (1.0 - smoothstep(0.75, 1.0, back)) * streak)
+              gl_FragColor = vec4(0.94, 0.97, 1.0, 1.0); }`,
+        }),
+      ),
+    );
+    vapourCone.visible = false;
+    const shadowQ = new THREE.Quaternion();
+    const yawQ = new THREE.Quaternion();
+    const groundN = V();
+    function lowPassFx(dt) {
+      const p = player;
+      if (!p || !p.alive) return;
+      const g = groundAt(p.pos.x, p.pos.z);
+      const h = p.pos.y - g;
+      // Spray and dust: rooster tails behind and below, thicker the lower and faster you go.
+      if (h < 45 && p.speed > 120) {
+        const k = (1 - h / 45) * Math.min(1, p.speed / 300);
+        const water = heightAt(p.pos.x, p.pos.z) < 0;
+        for (let i = 0; i < 3; i++) {
+          if (Math.random() > k) continue;
+          const back = 8 + Math.random() * 30;
+          const x = p.pos.x - p.fwd.x * back + (Math.random() - 0.5) * 10;
+          const z = p.pos.z - p.fwd.z * back + (Math.random() - 0.5) * 10;
+          const y = groundAt(x, z) + 1;
+          const up = (water ? 25 : 12) + Math.random() * 30 * k;
+          const tone = water ? 0.95 : 0.7;
+          haze.add(x, y, z, p.vel.x * 0.12 + (Math.random() - 0.5) * 20, up, p.vel.z * 0.12 + (Math.random() - 0.5) * 20, water ? 1.1 : 1.8, 3, water ? 14 : 22, tone, tone * (water ? 1 : 0.92), tone * (water ? 1.04 : 0.76), 0.8, 1.4);
+        }
+      }
+      // Damage smoke: grey at half hull, black near the end.
+      const hurt = 1 - p.hp / stats.maxHp;
+      if (hurt > 0.5 && Math.random() < (hurt - 0.4) * 2.2 * dt * 30) {
+        const at = tmpV3.copy(p.pos).addScaledVector(p.fwd, -6);
+        const tone = 0.5 - (hurt - 0.5) * 0.7;
+        haze.add(at.x, at.y, at.z, p.vel.x * 0.3, p.vel.y * 0.3 + 3, p.vel.z * 0.3, 1.8, 2.5, 14, tone, tone, tone, 0.8, 1);
+      }
+    }
+    function drawLowPassFx(dt) {
+      const p = player;
+      const flying = p && p.alive && sortie && (state === 'flying' || state === 'paused');
+      let amt = 0;
+      if (flying) {
+        const g = groundAt(p.pos.x, p.pos.z);
+        const h = p.pos.y - g;
+        amt = clamp(1 - h / 170, 0, 1) * 0.85;
+        if (amt > 0) {
+          const e = 6;
+          groundN.set(groundAt(p.pos.x - e, p.pos.z) - groundAt(p.pos.x + e, p.pos.z), 2 * e, groundAt(p.pos.x, p.pos.z - e) - groundAt(p.pos.x, p.pos.z + e)).normalize();
+          shadowQ.setFromUnitVectors(UP, groundN);
+          yawQ.setFromAxisAngle(UP, Math.atan2(p.fwd.x, p.fwd.z));
+          dropShadow.quaternion.copy(shadowQ).multiply(yawQ);
+          dropShadow.position.set(p.pos.x, g + 0.6, p.pos.z);
+          const span = 7 * p.mesh.scale.x * (1 + h / 200);
+          dropShadow.scale.set(span, 1, span * 1.25);
+        }
+      }
+      shadowU.shadowAmt.value = amt;
+      dropShadow.visible = amt > 0.01;
+      // The vapour cone, near top speed with the burner lit or pulling hard at speed.
+      let cone = 0;
+      if (flying) cone = Math.max(clamp((p.speed - 300) / 40, 0, 1) * (p.boosting ? 1 : 0.4), p.pull > 0.82 && p.speed > 230 ? 0.6 : 0);
+      coneU.coneAmt.value += (cone * 0.75 - coneU.coneAmt.value) * Math.min(1, dt * 6);
+      if (flying && vapourCone.parent !== p.mesh) {
+        p.mesh.add(vapourCone);
+        vapourCone.position.set(0, 0, -1.5);
+        vapourCone.scale.set(5.5, 5.5, 8);
+      }
+      vapourCone.visible = coneU.coneAmt.value > 0.02 && !!flying && !(p.cloakT > simTime);
+    }
+
+    // ================================================================ incoming-missile markers
+    // Red markers float on a sphere round your jet, one for each missile homing on you, on the
+    // side it is coming from and pointing at it: an arrowhead with a ring that faces the missile.
+    // They grow and pulse faster as it closes, and are drawn over everything, so the jet never
+    // hides one. A missile that is spoofed, jammed or lost drops off at once.
+    const THREAT_R = 14;
+    const THREAT_RANGE = 4500;
+    const threatArrowGeo = G('threat-arrow', () => new THREE.ConeGeometry(1.1, 3, 4).rotateX(Math.PI / 2).translate(0, 0, 1.5));
+    const threatRingGeo = G('threat-ring', () => new THREE.RingGeometry(1.7, 2.15, 20));
+    const threats = Array.from({ length: 8 }, () => {
+      const g = new THREE.Group();
+      const mat = keep(new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      g.add(new THREE.Mesh(threatArrowGeo, mat), new THREE.Mesh(threatRingGeo, mat));
+      g.children.forEach((m) => (m.renderOrder = 30));
+      g.visible = false;
+      scene.add(g);
+      return { g, mat };
+    });
+    function updateThreats() {
+      let n = 0;
+      if (player && player.alive && sortie && (state === 'flying' || state === 'paused')) {
+        const list = [];
+        for (const m of missiles) {
+          if (m.dead || m.target !== player) continue;
+          const d = m.pos.distanceTo(player.pos);
+          if (d < THREAT_RANGE) list.push([d, m]);
+        }
+        list.sort((a, b) => a[0] - b[0]);
+        for (const [d, m] of list.slice(0, threats.length)) {
+          const { g, mat } = threats[n++];
+          const close = 1 - d / THREAT_RANGE;
+          const dir = tmpThreat.subVectors(m.pos, player.pos).normalize();
+          const pulse = 0.5 + 0.5 * Math.sin(fxU.time.value * (5 + close * 22));
+          g.position.copy(player.pos).addScaledVector(dir, THREAT_R);
+          g.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
+          g.scale.setScalar((0.55 + close * 0.9) * (1 + pulse * 0.15 * close));
+          mat.opacity = 0.5 + 0.5 * pulse;
+          g.visible = true;
+        }
+      }
+      for (; n < threats.length; n++) threats[n].g.visible = false;
+      return n;
+    }
+    const tmpThreat = V();
 
     // ================================================================ rendering
     const camFwd = V(0, 0, 1);
@@ -6476,10 +6760,7 @@ WorkGames.registerGame('contrail', {
       }
       const g = groundAt(camera.position.x, camera.position.z) + 3;
       if (camera.position.y < g) camera.position.y = g;
-      if (sortie && sortie.shake > 0) {
-        const s = sortie.shake * 0.6;
-        camera.position.add(tmpV.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s));
-      }
+      applyShake(dt);
       const fov = 68 + (p.boosting ? 7 : 0);
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
@@ -6547,6 +6828,7 @@ WorkGames.registerGame('contrail', {
       show.mesh.userData.flame.scale.set(3, 3, 1);
       fire.update(dt);
       smoke.update(dt);
+      haze.update(dt);
       shock.update(dt);
     }
 
@@ -6555,9 +6837,11 @@ WorkGames.registerGame('contrail', {
         syncMeshes();
         updateCamera(dt);
       } else showcaseStep(dt);
+      updateThreats();
+      drawLowPassFx(dt);
       renderer.getDrawingBufferSize(bufSize);
       const scale = viewLines() / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      for (const pool of [fire, smoke]) {
+      for (const pool of [fire, smoke, haze]) {
         pool.uniforms.scale.value = scale;
         pool.uniforms.fogNear.value = scene.fog.near;
         pool.uniforms.fogFar.value = scene.fog.far;
@@ -6683,6 +6967,7 @@ WorkGames.registerGame('contrail', {
       { id: 'pitch', label: 'Arrow keys', value: prefs.pitch, choices: [{ value: 'flight', label: '↓ pulls up' }, { value: 'arcade', label: '↑ pulls up' }] },
       { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
       { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Fast' }] },
+      { id: 'shake', label: 'Camera shake', value: prefs.shake, choices: [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'full', label: 'Full' }] },
       { id: 'filter', label: 'Retro filter', value: prefs.filter, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
     ];
 
@@ -7600,6 +7885,27 @@ WorkGames.registerGame('contrail', {
           },
           get mist() {
             return mist.count;
+          },
+          get haze() {
+            return haze.count;
+          },
+          get fire() {
+            return fire.count;
+          },
+          /** Incoming-missile markers showing, and where. */
+          get threats() {
+            return threats.filter((t) => t.g.visible).map((t) => ({ x: t.g.position.x, y: t.g.position.y, z: t.g.position.z, scale: t.g.scale.x }));
+          },
+          quake,
+          shakeFrom,
+          get shadow() {
+            return dropShadow.visible ? shadowU.shadowAmt.value : 0;
+          },
+          get cone() {
+            return vapourCone.visible ? coneU.coneAmt.value : 0;
+          },
+          get bullets() {
+            return bullets;
           },
           /** The densest patch of trees near the middle (for screenshots). */
           forest() {
