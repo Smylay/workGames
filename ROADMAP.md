@@ -283,11 +283,15 @@ Done:
 - [x] Roads are straights joined by eased curves (more and tighter on harder roads, capped by grip at top speed) with bigger hills
 - [x] Sense of speed: ground grit, shorter lane dashes, road studs, overpasses, lower cameras, road buzz and a radial speed blur on High graphics
 - [x] Fixed the flat haze wall on Red Mesa (and Neon Sprawl) downhills: the floor plane now sits under the lowest road in sight
+- [x] Forks: every road now and then splits around an island (trees, a butte, a tower or rock spires by theme) and joins again. Signs warn 480 m ahead, a crash cushion sits at the nose, traffic never changes lanes across the split and heavy vehicles leave the narrow branch
+- [x] Road maker: a custom road on the start screen with every setting the built-in roads use (lanes 1–100, speeds up to 999 km/h, traffic, mix, tunnels, roadworks and forks), presets from the five roads, saved locally, shareable as a text code, with its own best score per set of settings
 
 To do:
 
 - [ ] **Human balance pass.** Traffic density, speed ramps, steering grip (18 m/s²) and the rear-end threshold (35 km/h closing) were tuned with a debug autopilot, which survives 120 s on every road. Nobody has played it by hand yet, so the gap between Easy and Insane is a guess.
 - [ ] Performance check on a slow office PC. High graphics adds the mirror and a full-screen blur pass; Low drops both, halves the scenery and lowers the resolution. Neither has been measured on real hardware.
+- [ ] Forks were tuned with the autopilot only. A one-lane branch can hold you behind slow traffic for a kilometre; whether that feels unfair needs a human.
+- [ ] Custom roads cap traffic at 320 vehicles, so a 100-lane road at full density is thinner than the setting says, and nobody has measured the frame rate on one.
 
 ## Blackseam
 

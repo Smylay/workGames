@@ -62,7 +62,7 @@ WorkGames.games = [
     id: 'fast-lane',
     title: 'Fast Lane',
     description:
-      'Weave through motorway traffic at ever-climbing speed. Skim past lorries for near-miss chains and shrug off a scrape, but hit anything square and the run is over. Brake too hard and the traffic behind runs into you. Five roads, from a quiet forest valley to a neon city at night.',
+      'Weave through motorway traffic at ever-climbing speed. Skim past lorries for near-miss chains and shrug off a scrape, but hit anything square and the run is over. Brake too hard and the traffic behind runs into you. Five roads, from a quiet forest valley to a neon city at night, with forks that split around an island, plus a road maker for your own.',
     genre: 'arcade',
     tags: ['Racing', 'Endless', '3D'],
     players: '1 Player',

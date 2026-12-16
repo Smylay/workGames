@@ -346,8 +346,8 @@
 
 /* ---------------------------------------------------------------- road picker */
 .kit-panel:has(.fl-maps) {
-  width: min(600px, 100%);
-  padding: 1.4rem 1.6rem 1.4rem;
+  width: min(720px, 100%);
+  padding: 1.2rem 1.6rem 1.2rem;
 }
 
 .kit-panel:has(.fl-maps) .kit-text {
@@ -554,5 +554,184 @@
 
   .fl-pops {
     top: 16%;
+  }
+}
+
+
+/* ---------------------------------------------------------------- custom road row */
+.fl-custom {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.fl-map--custom .fl-map__text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-edit {
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- road maker */
+.kit-panel:has(.fl-editor) {
+  width: min(900px, 100%);
+  padding: 1.2rem 1.4rem 1.2rem;
+}
+
+.kit-panel:has(.fl-editor) .kit-text {
+  margin-bottom: 0.7rem;
+}
+
+.kit-panel:has(.fl-editor) .kit-content {
+  max-height: min(62vh, 560px);
+  margin-bottom: 0.9rem;
+}
+
+.fl-editor {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+
+.fl-ed-top,
+.fl-ed-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fl-editor input[type="text"],
+.fl-editor input[type="number"],
+.fl-editor select {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font: inherit;
+}
+
+.fl-editor select option {
+  background: #1d1f24;
+}
+
+.fl-ed-name {
+  flex: 1 1 220px;
+  font-weight: 800;
+}
+
+.fl-ed-select {
+  flex: 0 1 230px;
+}
+
+.fl-ed-code {
+  flex: 1 1 260px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.fl-ed-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #aab3bd;
+  font-size: 0.78rem;
+}
+
+.fl-ed-chip {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 4px solid var(--fl-a, rgba(255, 255, 255, 0.4));
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fl-ed-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.fl-ed-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+/* Three columns: Road and Traffic run full height, Speed and Features stack in the middle. */
+@media (min-width: 860px) {
+  .fl-ed-groups {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .fl-ed-group:nth-child(1),
+  .fl-ed-group:nth-child(3) {
+    grid-row: span 2;
+  }
+}
+
+.fl-ed-group {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 10px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.fl-ed-group legend {
+  padding: 0 4px;
+  color: #aab3bd;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.fl-ed-group--mix {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  column-gap: 14px;
+}
+
+.fl-ed-row {
+  display: grid;
+  grid-template-columns: 1fr 76px;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+}
+
+.fl-ed-row small {
+  color: #8f99a4;
+}
+
+.fl-ed-row input[type="number"] {
+  padding: 2px 6px;
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.fl-ed-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent, #ff8a1a);
+}
+
+@media (max-width: 520px) {
+  .kit-panel:has(.fl-editor) {
+    padding: 1rem 0.8rem;
   }
 }
