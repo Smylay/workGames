@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup 2 · The Stacks</title>
+<style>
+  :root {
+    --wall: #17261f; --wood-d: #3a2414; --wood: #6b4527; --wood-l: #8d6038; --back: #24170e;
+    --brass-a: #a87a32; --brass-b: #f1d48a; --ink: #2d1f0c; --cream: #f5eedb;
+    --serif: Georgia, "Cambria", "Bitstream Charter", serif;
+    --sans: "Segoe UI", Inter, Arial, sans-serif;
+    --cond: "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", "Inter Display", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; color: #f3ead6; font: 15px/1.45 var(--sans);
+    background:
+      radial-gradient(900px 520px at 50% -120px, rgba(255, 214, 140, .22), transparent 70%),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 2px, transparent 2px 44px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.12) 0 1px, transparent 1px 11px),
+      var(--wall); }
+  button { font: inherit; cursor: pointer; }
+
+  /* header */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 24px; max-width: 1240px; margin: 0 auto; padding: 26px 8px 18px; }
+  .plaque { position: relative; padding: 12px 30px 11px; border-radius: 6px; color: var(--ink); text-align: center;
+    background: linear-gradient(160deg, var(--brass-a), var(--brass-b) 45%, #c79a48 60%, var(--brass-a));
+    box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 -2px 0 rgba(0,0,0,.25) inset, 0 10px 24px rgba(0,0,0,.45); }
+  .plaque::before, .plaque::after { content: ""; position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff6d0, #8a6326); box-shadow: 0 1px 1px rgba(0,0,0,.4); }
+  .plaque::before { left: 10px; } .plaque::after { right: 10px; }
+  .plaque h1 { margin: 0; font: 700 25px/1 var(--serif); letter-spacing: .16em; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
+  .plaque p { margin: 5px 0 0; font: italic 13px/1 var(--serif); opacity: .8; }
+  .catalogue { position: relative; width: 340px; padding: 10px 14px 10px; border-radius: 3px; color: #333; transform: rotate(-1.2deg);
+    background: repeating-linear-gradient(transparent 0 21px, #b9cbe0 21px 22px) 0 34px / 100% calc(100% - 34px) no-repeat, var(--cream);
+    box-shadow: 0 8px 18px rgba(0,0,0,.45); }
+  .catalogue::before { content: ""; position: absolute; left: 0; right: 0; top: 30px; height: 2px; background: #d65b5b; }
+  .catalogue small { display: block; font: 700 11px/1 var(--cond); letter-spacing: .14em; color: #8a2f2f; height: 22px; padding-top: 3px; }
+  .catalogue input { width: 100%; border: 0; background: transparent; font: 16px/22px "Courier New", "Liberation Mono", monospace; color: #1e2a55; outline: none; padding: 0; }
+  .catalogue input::placeholder { color: #8a93ad; }
+
+  /* bookcase */
+  .case { max-width: 1240px; margin: 0 auto 90px; padding: 0 26px 26px; border-radius: 6px 6px 2px 2px; position: relative;
+    background:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 1px, transparent 1px 7px, rgba(255,255,255,.04) 7px 8px, transparent 8px 19px),
+      linear-gradient(90deg, var(--wood-d), var(--wood) 6%, var(--wood-l) 50%, var(--wood) 94%, var(--wood-d));
+    box-shadow: 0 30px 60px rgba(0,0,0,.6); }
+  .case::before { content: ""; display: block; height: 26px; margin: 0 -26px 0; border-radius: 6px 6px 0 0;
+    background: linear-gradient(var(--wood-l), var(--wood) 60%, var(--wood-d)); box-shadow: 0 4px 10px rgba(0,0,0,.5); }
+  .shelf { position: relative; }
+  .shelf__space { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 270px; padding: 26px 22px 0;
+    background:
+      linear-gradient(rgba(0,0,0,.55), transparent 22%),
+      linear-gradient(90deg, rgba(0,0,0,.4), transparent 6%, transparent 94%, rgba(0,0,0,.4)),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.25) 0 2px, transparent 2px 120px),
+      var(--back); }
+  .plank { position: relative; height: 26px; background: linear-gradient(#a6764a, #7b5231 18%, #5e3c22 80%, #3d2614); box-shadow: 0 6px 10px rgba(0,0,0,.55); z-index: 2; }
+  .label { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); padding: 2px 14px; border-radius: 2px; color: var(--ink);
+    font: 700 11px/14px var(--cond); letter-spacing: .2em; white-space: nowrap;
+    background: linear-gradient(var(--brass-b), var(--brass-a)); box-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .gap { flex: 1; }
+
+  /* spine */
+  .spine { --c: #345; --a: #9cf; position: relative; flex: none; width: var(--w); height: var(--h); padding: 0; border: 0; border-radius: 2px 2px 0 0; color: #fff;
+    display: flex; flex-direction: column; align-items: center; overflow: hidden; transform-origin: bottom center; transition: transform .16s ease, box-shadow .16s;
+    background:
+      linear-gradient(90deg, rgba(0,0,0,.45), rgba(0,0,0,.05) 16%, rgba(255,255,255,.14) 46%, rgba(255,255,255,0) 60%, rgba(0,0,0,.4)),
+      var(--c);
+    box-shadow: 2px 0 2px rgba(0,0,0,.4); }
+  .spine:hover, .spine:focus-visible { transform: translateY(-14px); box-shadow: 0 10px 18px rgba(0,0,0,.6); outline: none; z-index: 3; }
+  .spine__top { width: 100%; height: 34px; flex: none; display: grid; place-items: center; background: rgba(0,0,0,.42); border-bottom: 2px solid var(--a); }
+  .spine__top i { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 900 10px/1 var(--sans); font-style: normal; color: #111; background: var(--a); }
+  .spine__title { flex: 1; min-height: 0; overflow: hidden; writing-mode: vertical-rl; display: flex; align-items: center; padding: 10px 0; font: 700 15px/1 var(--cond); letter-spacing: .05em; text-transform: uppercase;
+    text-shadow: 0 1px 2px rgba(0,0,0,.5); white-space: nowrap; }
+  .spine__band { width: 100%; height: 5px; background: var(--a); opacity: .9; margin-bottom: 6px; flex: none; }
+  .spine__foot { flex: none; margin-bottom: 8px; padding: 2px 3px; min-width: 20px; border: 1.5px solid rgba(255,255,255,.75); font: 700 9px/1.1 var(--cond); text-align: center; }
+  .spine__top em { font: 800 8px/1 var(--sans); font-style: normal; letter-spacing: .04em; padding: 3px 3px; border-radius: 2px; background: #e43a2f; color: #fff; }
+  .spine .new { position: absolute; top: 42px; right: -3px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    background: #e43a2f; color: #fff; font: 800 7.5px/1 var(--sans); transform: rotate(14deg); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
+
+  /* face-out box */
+  .box { position: relative; flex: none; width: 150px; height: 214px; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: #111; margin: 0 6px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.6), 6px 8px 14px rgba(0,0,0,.55); transition: transform .16s; }
+  .box:hover { transform: translateY(-8px) rotate(-1deg); }
+  .box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .box__band { position: absolute; left: 0; right: 0; top: 0; padding: 5px 8px 6px; text-align: left; background: linear-gradient(rgba(0,0,0,.85), rgba(0,0,0,.55)); border-bottom: 2px solid var(--a); }
+  .box__band small { display: block; font: 700 8px/1 var(--cond); letter-spacing: .22em; color: var(--a); }
+  .box__band b { display: block; margin-top: 3px; font: 800 17px/1 var(--cond); color: #fff; text-transform: uppercase; letter-spacing: .02em; }
+  .box::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, rgba(255,255,255,.2), transparent 32%, transparent 70%, rgba(255,255,255,.07)); pointer-events: none; }
+  .box .due { position: absolute; right: 6px; bottom: 8px; padding: 2px 6px; font: 700 10px/1.2 var(--cond); letter-spacing: .08em; color: #fff; background: #c9372c; transform: rotate(-4deg); }
+  .lean { transform: rotate(-4deg); transform-origin: bottom left; margin-left: 14px; }
+  .lean:hover { transform: rotate(-4deg) translateY(-8px); }
+
+  /* flat stack */
+  .stack { display: flex; flex-direction: column-reverse; align-items: center; margin: 0 10px; flex: none; }
+  .flat { --c: #345; --a: #9cf; height: 30px; width: var(--len); margin-top: -1px; padding: 0 10px; border: 0; border-radius: 2px; color: #fff; display: flex; align-items: center; gap: 8px;
+    font: 700 14px/1 var(--cond); letter-spacing: .05em; text-transform: uppercase; text-align: left; transition: transform .16s;
+    background: linear-gradient(rgba(255,255,255,.14), rgba(0,0,0,0) 40%, rgba(0,0,0,.35)), var(--c); box-shadow: 0 2px 3px rgba(0,0,0,.45); }
+  .flat:nth-child(2) { transform: translateX(8px); } .flat:nth-child(3) { transform: translateX(-5px); }
+  .flat:hover { transform: translateX(16px); }
+  .flat i { width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font: 900 8px/1 var(--sans); font-style: normal; color: #111; background: var(--a); flex: none; }
+
+  /* bits and pieces */
+  .bookend { flex: none; width: 14px; height: 150px; margin: 0 4px; background: linear-gradient(90deg, #222, #555 40%, #2a2a2a); border-radius: 2px 2px 0 0; box-shadow: 2px 0 4px rgba(0,0,0,.5); }
+  .talker { flex: none; align-self: center; width: 170px; padding: 12px 14px 14px; margin: 0 14px; color: #2b2b2b; background: #fff8c9; transform: rotate(2.5deg);
+    font: italic 15px/1.35 var(--serif); box-shadow: 0 6px 12px rgba(0,0,0,.5); }
+  .talker b { display: block; font: 700 11px/1 var(--cond); letter-spacing: .16em; font-style: normal; color: #b03a2e; margin-bottom: 8px; }
+  .plant { flex: none; width: 64px; height: 120px; margin: 0 16px; position: relative; }
+  .plant .pot { position: absolute; bottom: 0; left: 8px; width: 48px; height: 40px; background: linear-gradient(90deg, #a24d2a, #d07448, #9a4524); clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
+  .plant .rim { position: absolute; bottom: 36px; left: 4px; width: 56px; height: 9px; border-radius: 2px; background: #b85a33; }
+  .plant .cac { position: absolute; bottom: 44px; left: 24px; width: 18px; height: 70px; border-radius: 9px 9px 2px 2px; background: linear-gradient(90deg, #2f6b38, #4f9a55, #2f6b38); }
+  .plant .arm { position: absolute; width: 11px; border-radius: 6px; background: linear-gradient(90deg, #2f6b38, #4f9a55); }
+  .plant .arm.l { left: 12px; bottom: 74px; height: 28px; } .plant .arm.r { left: 42px; bottom: 84px; height: 22px; }
+
+  /* tooltip */
+  .tip { position: fixed; z-index: 20; width: 236px; padding: 8px; border-radius: 6px; background: #120c07; border: 1px solid #5a3d22; pointer-events: none;
+    box-shadow: 0 14px 30px rgba(0,0,0,.6); opacity: 0; transition: opacity .12s; }
+  .tip.on { opacity: 1; }
+  .tip img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 3px; display: block; }
+  .tip b { display: block; margin-top: 7px; font: 700 15px/1.2 var(--sans); }
+  .tip small { color: #c9b48d; }
+
+  /* open case */
+  .veil { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(8, 6, 3, .72); backdrop-filter: blur(3px); }
+  .veil[hidden] { display: none; }
+  .open { display: flex; gap: 0; width: min(980px, 94vw); height: 560px; border-radius: 8px; overflow: hidden; box-shadow: 0 40px 90px rgba(0,0,0,.7); animation: pull .28s ease-out; }
+  @keyframes pull { from { transform: translateY(30px) scale(.94) rotate(-1deg); opacity: 0; } }
+  .open__front { position: relative; width: 380px; flex: none; background: #000; }
+  .open__front img { width: 100%; height: 100%; object-fit: cover; }
+  .open__front .box__band { padding: 14px 18px 14px; }
+  .open__front .box__band small { font-size: 10px; }
+  .open__front .box__band b { font-size: 32px; }
+  .open__page { flex: 1; position: relative; padding: 30px 36px; color: #2b2316; overflow: auto;
+    background: linear-gradient(90deg, rgba(0,0,0,.18), transparent 4%), var(--cream); }
+  .open__page h2 { margin: 0 0 4px; font: 700 34px/1.05 var(--serif); }
+  .open__page .meta { margin: 0 0 18px; font: 700 11px/1 var(--cond); letter-spacing: .18em; color: #8a2f2f; }
+  .open__page p { margin: 0 0 14px; font: 16px/1.55 var(--serif); }
+  .open__page .ctl { font-size: 13px; color: #5a4c33; font-family: var(--sans); }
+  .card { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid #b7a989; margin: 18px 0 22px; font-family: var(--cond); }
+  .card div { padding: 7px 10px; border-right: 1px solid #b7a989; }
+  .card div:last-child { border: 0; }
+  .card small { display: block; font-size: 10px; letter-spacing: .16em; color: #8b7b5c; }
+  .card b { font-size: 15px; }
+  .acts { display: flex; gap: 10px; }
+  .btn { padding: 11px 22px; border-radius: 4px; border: 0; font: 700 15px/1 var(--sans); }
+  .btn--play { color: #fff; background: linear-gradient(#2f7a43, #1f5a30); box-shadow: 0 2px 0 #123a1e; }
+  .btn--back { color: #4a3b22; background: transparent; border: 1.5px solid #b7a989; }
+  .stamp { position: absolute; right: 26px; top: 24px; padding: 6px 10px; border: 3px solid #c0392b; border-radius: 4px; color: #c0392b; opacity: .75;
+    font: 800 14px/1 var(--cond); letter-spacing: .16em; transform: rotate(8deg); }
+</style>
+</head>
+<body>
+<script src="../../../games/registry.js"></script>
+<script src="mock.js"></script>
+<script>
+(function () {
+  const { games, genres, byId, recentIds, h, mix } = Mock;
+
+  const widthFor = (g) => { const hi = g.minutes ? g.minutes.hi : 60; return hi <= 5 ? 34 : hi <= 15 ? 40 : hi <= 40 ? 48 : 56; };
+  const heightFor = (g) => { const hi = g.minutes ? g.minutes.hi : 60; return hi > 40 ? 240 : 222; };
+  const colours = (g) => ({ '--c': mix(g.accent, '#0d0a08', 0.58), '--a': g.accent });
+  const short = (p) => (p || '1 Player').replace(' Players', 'P').replace(' Player', 'P').replace(' vs AI', '+AI');
+
+  const tip = h('div', { class: 'tip' });
+  function showTip(g, el) {
+    tip.replaceChildren(h('img', { src: g.cover, alt: '' }), h('b', {}, g.title), h('small', {}, `${g.genreLabel} · ${g.playtime}`));
+    const r = el.getBoundingClientRect();
+    tip.style.left = Math.min(innerWidth - 246, Math.max(10, r.left + r.width / 2 - 118)) + 'px';
+    tip.style.top = Math.max(10, r.top - 190) + 'px';
+    tip.classList.add('on');
+  }
+  const hideTip = () => tip.classList.remove('on');
+
+  function spine(g) {
+    return h('button', {
+      class: 'spine', style: { '--w': widthFor(g) + 'px', '--h': heightFor(g) + 'px', ...colours(g) }, 'aria-label': g.title,
+      onmouseenter: (e) => showTip(g, e.currentTarget), onmouseleave: hideTip, onfocus: (e) => showTip(g, e.currentTarget), onblur: hideTip,
+      onclick: () => openCase(g),
+    },
+      h('span', { class: 'spine__top' }, g.isNew ? h('em', {}, 'NEW') : h('i', {}, 'W')),
+      h('span', { class: 'spine__title', style: { fontSize: g.title.length > 11 ? '13px' : '' } }, g.title),
+      h('span', { class: 'spine__band' }),
+      h('span', { class: 'spine__foot' }, short(g.players)),
+    );
+  }
+  function box(g, extra, due) {
+    return h('button', { class: 'box ' + (extra || ''), style: { '--a': g.accent }, 'aria-label': g.title, onclick: () => openCase(g) },
+      h('img', { src: g.cover, alt: '' }),
+      h('span', { class: 'box__band' }, h('small', {}, 'WORKGAMES · ' + g.genreLabel.toUpperCase()), h('b', {}, g.title)),
+      due ? h('span', { class: 'due' }, due) : null);
+  }
+  function flat(g, len) {
+    return h('button', { class: 'flat', style: { ...colours(g), '--len': len + 'px' }, 'aria-label': g.title,
+      onclick: () => openCase(g), onmouseenter: (e) => showTip(g, e.currentTarget), onmouseleave: hideTip },
+      h('i', {}, 'W'), g.title);
+  }
+  function shelf(label, kids) {
+    return h('section', { class: 'shelf' }, h('div', { class: 'shelf__space' }, kids), h('div', { class: 'plank' }, h('span', { class: 'label' }, label)));
+  }
+
+  // ---- shelves
+  const byGenre = (id) => games.filter((g) => g.genre === id);
+  const arcade = byGenre('arcade');
+  const puzzle = byGenre('puzzle');
+  const board = byGenre('board');
+  const word = byGenre('word');
+  const featured = games.find((g) => g.featured) || games[0];
+
+  const recentDue = ['Due back: Fri', 'Due back: Mon', 'Renewed', 'Due back: Tue'];
+  const shelves = [
+    shelf('STAFF PICKS · RECENTLY BORROWED', [
+      h('div', { class: 'talker' }, h('b', {}, 'STAFF PICK'), `“${featured.title}. Brake late and take the hairpin from the cockpit. Five minutes, tops.”`),
+      box(featured),
+      h('div', { class: 'gap' }),
+      recentIds.slice(0, 4).map((id, i) => box(byId.get(id), '', recentDue[i])),
+      h('div', { class: 'bookend' }),
+    ]),
+    shelf(`ARCADE · ${arcade.length}`, [
+      h('div', { class: 'bookend' }),
+      arcade.filter((g) => !g.featured && g.id !== 'brinkhold').map(spine),
+      h('div', { class: 'gap' }),
+      box(byId.get('brinkhold'), 'lean'),
+    ]),
+    shelf(`PUZZLE · ${puzzle.length}`, [
+      h('div', { class: 'bookend' }),
+      puzzle.slice(3).filter((g) => g.id !== 'atom-works').map(spine),
+      h('div', { class: 'stack' }, puzzle.slice(0, 3).map((g, i) => flat(g, 210 - i * 14))),
+      h('div', { class: 'gap' }),
+      h('div', { class: 'plant' }, h('div', { class: 'cac' }), h('div', { class: 'arm l' }), h('div', { class: 'arm r' }), h('div', { class: 'rim' }), h('div', { class: 'pot' })),
+      box(byId.get('atom-works')),
+    ]),
+    shelf(`BOARD · ${board.length}   ·   WORD · ${word.length}`, [
+      h('div', { class: 'bookend' }),
+      board.filter((g) => g.id !== 'ace-high').map(spine),
+      h('div', { class: 'bookend' }),
+      h('div', { class: 'gap' }),
+      box(byId.get('ace-high')),
+      h('div', { class: 'gap' }),
+      h('div', { class: 'bookend' }),
+      word.filter((g) => g.id !== 'word-guess').map(spine),
+      h('div', { class: 'stack' }, flat(byId.get('word-guess'), 180)),
+    ]),
+  ];
+
+  // ---- search: dims every title that doesn't match
+  const input = h('input', { type: 'search', placeholder: 'Title, genre or tag…', 'aria-label': 'Search the shelves' });
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    document.querySelectorAll('.spine, .box, .flat').forEach((el) => {
+      const g = games.find((x) => x.title === el.getAttribute('aria-label'));
+      const hit = !q || (g && (g.title + ' ' + g.genreLabel + ' ' + g.tags.join(' ')).toLowerCase().includes(q));
+      el.style.opacity = hit ? '' : '.22';
+      el.style.filter = hit ? '' : 'grayscale(1)';
+    });
+  });
+
+  // ---- open case
+  const veil = h('div', { class: 'veil', hidden: true, onclick: (e) => { if (e.target === veil) veil.hidden = true; } });
+  function openCase(g) {
+    hideTip();
+    const onLoan = recentIds.includes(g.id);
+    veil.replaceChildren(h('div', { class: 'open', role: 'dialog', 'aria-label': g.title },
+      h('div', { class: 'open__front', style: { '--a': g.accent } }, h('img', { src: g.cover, alt: '' }),
+        h('span', { class: 'box__band' }, h('small', {}, 'WORKGAMES · ' + g.genreLabel.toUpperCase()), h('b', {}, g.title))),
+      h('div', { class: 'open__page' },
+        onLoan ? h('div', { class: 'stamp' }, 'ON LOAN TO YOU') : null,
+        h('h2', {}, g.title),
+        h('div', { class: 'meta' }, [g.genreLabel, ...g.tags].join('  ·  ').toUpperCase()),
+        h('p', {}, g.description),
+        h('div', { class: 'card' },
+          h('div', {}, h('small', {}, 'PLAYERS'), h('b', {}, g.players || '1 Player')),
+          h('div', {}, h('small', {}, 'SESSION'), h('b', {}, g.playtime || '—')),
+          h('div', {}, h('small', {}, 'DUE BACK'), h('b', {}, 'Whenever'))),
+        h('p', { class: 'ctl' }, h('b', {}, 'How to play: '), g.controls || ''),
+        h('div', { class: 'acts' },
+          h('button', { class: 'btn btn--play', onclick: () => Mock.play(g.id) }, '▶  Play now'),
+          h('button', { class: 'btn btn--back', onclick: () => (veil.hidden = true) }, 'Put it back')))));
+    veil.hidden = false;
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') veil.hidden = true; });
+
+  const head = h('header', { class: 'head' },
+    h('div', { class: 'plaque' }, h('h1', {}, 'THE WORKGAMES LIBRARY'), h('p', {}, `${games.length} titles on the shelves · borrow anything, return whenever`)),
+    h('label', { class: 'catalogue' }, h('small', {}, 'CARD CATALOGUE · SEARCH'), input));
+  const bookcase = h('main', { class: 'case' }, shelves);
+  document.body.append(head, bookcase, tip, veil);
+  Mock.switcher('b-stacks.html');
+})();
+</script>
+</body>
+</html>

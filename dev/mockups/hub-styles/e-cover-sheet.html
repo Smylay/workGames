@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Q4 Capacity Review v3 FINAL</title>
+<style>
+  :root {
+    --chrome: #2e3a4b; --bar: #f6f7f9; --line: #e2e5ea; --grid: #e6e8ec; --head: #f1f3f5; --head-on: #d9e8ec; --sel: #1d7a8c; --sel-fill: #e6f3f5;
+    --text: #1f2328; --muted: #6a737d;
+    --ui: "Segoe UI", Inter, Arial, sans-serif;
+    --cell: Calibri, Carlito, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; background: #fff; color: var(--text); font: 13px/1.3 var(--ui); }
+  button { font: inherit; color: inherit; cursor: default; border: 0; background: none; }
+
+  .title { height: 34px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 0 0 12px; background: var(--chrome); color: #fff; font-size: 12.5px; }
+  .ico { width: 16px; height: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .ico i { background: #9fd3dc; border-radius: 1px; } .ico i:nth-child(1) { background: #fff; }
+  .title .grow { flex: 1; text-align: center; color: #c9d3df; }
+  .win { display: flex; height: 100%; } .win span { width: 46px; display: grid; place-items: center; color: #dfe6ee; }
+  .menu { height: 28px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .menu button { padding: 4px 9px; border-radius: 3px; } .menu button:hover { background: #e7eaee; }
+  .tools { height: 42px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .tools button { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 3px; color: #3d4652; } .tools button:hover { background: #e7eaee; }
+  .tools .sep { width: 1px; height: 22px; background: #d5d9df; margin: 0 6px; }
+  .drop { height: 26px; padding: 0 8px; display: flex; align-items: center; gap: 18px; border: 1px solid #cfd4da; border-radius: 3px; background: #fff; font-family: var(--cell); font-size: 13px; }
+  .fx { height: 30px; flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); font-family: var(--cell); font-size: 14px; }
+  .namebox { width: 90px; height: 100%; display: flex; align-items: center; padding: 0 8px; border-right: 1px solid var(--line); }
+  .fx i { width: 40px; text-align: center; color: var(--muted); font-style: italic; font-family: Georgia, serif; border-right: 1px solid var(--line); }
+  .fx output { padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fx output b { color: #7a3fb0; font-weight: 400; } .fx output s { text-decoration: none; color: #b0541b; }
+
+  .sheet { flex: 1; position: relative; overflow: auto; background: #fff; }
+  table { border-collapse: separate; border-spacing: 0; font: 14px/1 var(--cell); table-layout: fixed; }
+  th, td { height: 24px; padding: 0 7px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  thead th { position: sticky; top: 0; z-index: 3; background: var(--head); color: #59626d; font: 12px var(--ui); text-align: center; border-color: #d6dade; }
+  tbody th { position: sticky; left: 0; z-index: 2; width: 44px; background: var(--head); color: #59626d; font: 12px var(--ui); text-align: center; border-color: #d6dade; }
+  thead th:first-child { left: 0; z-index: 4; }
+  tr.hdr td { font-weight: 700; background: #f4f8f9; }
+  tr.hdr td span { float: right; color: var(--muted); font-size: 10px; border: 1px solid #c7cdd3; border-radius: 2px; padding: 1px 3px; margin-top: 4px; line-height: 1; }
+  tr.on th { background: var(--head-on); color: var(--sel); font-weight: 700; }
+  tr.on td { background: var(--sel-fill); }
+  td.cur { outline: 2px solid var(--sel); outline-offset: -2px; background: #fff !important; position: relative; }
+  td.cur::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 6px; height: 6px; background: var(--sel); border: 1px solid #fff; }
+  thead th.on { background: var(--head-on); color: var(--sel); font-weight: 700; }
+  .num { text-align: right; }
+  .rag { text-align: center; font-weight: 700; }
+  .rag.g { background: #d7f0dc; color: #1e6b33; } .rag.a { background: #fdebc8; color: #8a5a00; } .rag.r { background: #f9d4d0; color: #9b2c22; }
+  tr.on .rag.g { background: #c6e8cd; } tr.on .rag.a { background: #fae0ad; } tr.on .rag.r { background: #f5c2bc; }
+  .bar { display: block; height: 12px; background: linear-gradient(90deg, #8fc6d0, #5aa8b6); border-radius: 1px; }
+  td.link { color: #1a5fb4; text-decoration: underline; text-decoration-color: rgba(26,95,180,.35); }
+
+  .chart { position: absolute; z-index: 5; top: 50px; left: 1000px; width: 400px; background: #fff; border: 1px solid #c8ced5; box-shadow: 0 4px 14px rgba(0,0,0,.12); padding: 12px 14px 12px; font-family: var(--cell); }
+  .chart h4 { margin: 0 0 8px; font: 700 15px var(--cell); text-align: center; color: #3b4450; }
+  .chart img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+  .chart p { margin: 8px 0 0; font-size: 13px; color: #59626d; line-height: 1.3; }
+  .chart .handle { position: absolute; width: 7px; height: 7px; background: #fff; border: 1px solid #6b7682; }
+  .chart .h1 { left: -4px; top: -4px; } .chart .h2 { right: -4px; top: -4px; } .chart .h3 { left: -4px; bottom: -4px; } .chart .h4 { right: -4px; bottom: -4px; }
+  .chart .h5 { left: 50%; top: -4px; } .chart .h6 { left: 50%; bottom: -4px; } .chart .h7 { left: -4px; top: 50%; } .chart .h8 { right: -4px; top: 50%; }
+  .chart svg { display: block; width: 100%; height: auto; }
+
+  .tabs { height: 32px; flex: none; display: flex; align-items: stretch; gap: 0; padding: 0 8px; background: var(--bar); border-top: 1px solid var(--line); font-size: 12.5px; }
+  .tabs .nav { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 4px; color: var(--muted); }
+  .tabs button { padding: 0 16px; border-right: 1px solid var(--line); color: #4a535e; cursor: pointer; }
+  .tabs button.on { background: #fff; color: var(--sel); font-weight: 700; box-shadow: inset 0 -3px 0 var(--sel); }
+  .tabs .grow { flex: 1; }
+  .status { height: 24px; flex: none; display: flex; align-items: center; gap: 24px; padding: 0 12px; background: var(--chrome); color: #c9d3df; font-size: 11.5px; }
+  .status .grow { flex: 1; }
+</style>
+</head>
+<body>
+<script src="../../../games/registry.js"></script>
+<script src="mock.js"></script>
+<script>
+(function () {
+  const { games, genres, recentIds, h } = Mock;
+  const COLS = ['', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+  const WIDTHS = [44, 74, 190, 110, 112, 128, 104, 62, 150, 250];
+  const workstream = { arcade: 'Delivery', puzzle: 'Analysis', board: 'Governance', word: 'Comms' };
+  const rag = (g) => (!g.minutes ? 'g' : g.minutes.hi <= 10 ? 'g' : g.minutes.hi <= 30 ? 'a' : 'r');
+  const last = (g) => { const i = recentIds.indexOf(g.id); return i < 0 ? '' : ['16/12/2026', '16/12/2026', '15/12/2026', '13/12/2026', '09/12/2026'][i] || '01/12/2026'; };
+  let tab = null;
+  let rows = [];
+  let cur = 0;
+  let panic = false;
+
+  // ---- chrome
+  const title = h('div', { class: 'title' }, h('span', { class: 'ico' }, h('i'), h('i'), h('i'), h('i')), 'Q4 Capacity Review v3 FINAL',
+    h('span', { class: 'grow' }, 'All changes saved'), h('span', { class: 'win' }, h('span', {}, '—'), h('span', {}, '▢'), h('span', {}, '✕')));
+  const menu = h('nav', { class: 'menu' }, ['File', 'Edit', 'View', 'Insert', 'Format', 'Data', 'Tools', 'Help'].map((m) => h('button', {}, m)));
+  const sep = () => h('span', { class: 'sep' });
+  const tools = h('div', { class: 'tools' },
+    h('button', {}, '↶'), h('button', {}, '↷'), h('button', {}, '⎙'), sep(),
+    h('span', { class: 'drop' }, 'Calibri', '▾'), h('span', { class: 'drop' }, '11', '▾'), sep(),
+    h('button', { style: { fontWeight: 800 } }, 'B'), h('button', { style: { fontStyle: 'italic' } }, 'I'), h('button', { style: { textDecoration: 'underline' } }, 'U'), sep(),
+    h('button', {}, '≡'), h('button', {}, '≣'), sep(), h('button', {}, '£'), h('button', {}, '%'), h('button', {}, '.00'), sep(),
+    h('button', {}, '⊞'), h('button', {}, 'A→Z'), h('button', {}, '⏷ Filter'), sep(), h('button', {}, 'Σ'));
+  const nameBox = h('span', { class: 'namebox' });
+  const formula = h('output');
+  const fx = h('div', { class: 'fx' }, nameBox, h('i', {}, 'fx'), formula);
+
+  // ---- sheet
+  const sheet = h('div', { class: 'sheet', tabindex: 0 });
+  const thead = h('thead', {}, h('tr', {}, COLS.map((c, i) => h('th', { style: { width: WIDTHS[i] + 'px' } }, c))));
+  const tbody = h('tbody');
+  const chart = h('div', { class: 'chart' });
+  sheet.append(h('table', { style: { width: WIDTHS.reduce((a, b) => a + b, 0) + 'px' } }, thead, tbody), chart);
+
+  function render() {
+    rows = games.filter((g) => !tab || g.genre === tab);
+    cur = Math.min(cur, rows.length - 1);
+    const header = h('tr', { class: 'hdr' }, h('th', {}, 1),
+      ['Ref', 'Project', 'Workstream', 'Resource', 'Est. effort', 'Last activity', 'RAG', 'Tags', 'Notes'].map((t) => h('td', {}, t, h('span', {}, '▾'))));
+    const body = rows.map((g, i) => {
+      const maxHi = 90;
+      const w = g.minutes ? Math.max(9, Math.round((g.minutes.hi / maxHi) * 100)) : 100;
+      return h('tr', { 'data-i': i, onclick: () => select(i), ondblclick: () => Mock.play(g.id) },
+        h('th', {}, i + 2),
+        h('td', {}, 'WG-' + String(games.indexOf(g) + 1).padStart(3, '0')),
+        h('td', { class: 'link' }, g.title),
+        h('td', {}, workstream[g.genre] || g.genreLabel),
+        h('td', {}, (g.players || '1 Player').replace('Player', 'FTE').replace('Players', 'FTE').replace('FTEs', 'FTE')),
+        h('td', {}, h('span', { class: 'bar', style: { width: w + '%' }, title: g.playtime })),
+        h('td', { class: 'num' }, last(g)),
+        h('td', { class: 'rag ' + rag(g) }, rag(g).toUpperCase()),
+        h('td', {}, g.tags.join(', ')),
+        h('td', {}, g.description));
+    });
+    const blanks = Array.from({ length: Math.max(0, 40 - rows.length) }, (_, k) => h('tr', {}, h('th', {}, rows.length + 2 + k), COLS.slice(1).map(() => h('td'))));
+    tbody.replaceChildren(header, ...body, ...blanks);
+    select(cur);
+  }
+
+  function select(i) {
+    cur = Math.max(0, Math.min(rows.length - 1, i));
+    tbody.querySelectorAll('tr.on').forEach((r) => r.classList.remove('on'));
+    tbody.querySelectorAll('td.cur').forEach((c) => c.classList.remove('cur'));
+    const tr = tbody.querySelector(`tr[data-i="${cur}"]`);
+    tr.classList.add('on');
+    tr.children[2].classList.add('cur');
+    thead.querySelectorAll('th').forEach((th, k) => th.classList.toggle('on', k === 2));
+    const g = rows[cur];
+    nameBox.textContent = 'B' + (cur + 2);
+    formula.replaceChildren(h('b', {}, '=OPEN'), '(', h('s', {}, `"${g.title}"`), ')');
+    const tr0 = tr.getBoundingClientRect(), sh = sheet.getBoundingClientRect();
+    // Scroll the sheet itself: scrollIntoView would also scroll the overview page around a preview.
+    if (tr0.bottom > sh.bottom - 10 || tr0.top < sh.top + 50) sheet.scrollTop += tr0.top - sh.top - sh.height / 2;
+    drawChart();
+    count.textContent = `Count: ${rows.length}`;
+  }
+
+  function drawChart() {
+    const g = rows[cur];
+    const handles = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => h('span', { class: 'handle h' + n }));
+    if (!panic) {
+      chart.replaceChildren(...handles, h('h4', {}, 'Fig. 1  Project snapshot: ' + g.title), h('img', { src: g.cover, alt: '' }), h('p', {}, g.description));
+      return;
+    }
+    // Panic view: a plain bar chart of "effort" per workstream.
+    const data = genres.map((gn) => ({ k: workstream[gn.id], v: games.filter((x) => x.genre === gn.id).reduce((s, x) => s + (x.minutes ? x.minutes.hi : 30), 0) }));
+    const max = Math.max(...data.map((d) => d.v));
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 370 220');
+    let inner = '<g font-family="Calibri, Carlito, Arial" font-size="11" fill="#59626d">';
+    for (let t = 0; t <= 4; t++) { const y = 190 - t * 42; inner += `<line x1="40" x2="360" y1="${y}" y2="${y}" stroke="#e6e8ec"/><text x="34" y="${y + 4}" text-anchor="end">${Math.round((max / 4) * t)}</text>`; }
+    data.forEach((d, i) => { const bh = (d.v / max) * 168; const x = 62 + i * 76; inner += `<rect x="${x}" y="${190 - bh}" width="46" height="${bh}" fill="${['#5aa8b6', '#2e6f80', '#9cc9d2', '#c48a3a'][i]}"/><text x="${x + 23}" y="206" text-anchor="middle">${d.k}</text>`; });
+    svg.innerHTML = inner + '</g>';
+    chart.replaceChildren(...handles, h('h4', {}, 'Fig. 1  Effort by workstream (hrs)'), svg, h('p', {}, 'Source: resource tracker, w/c 14 Dec.'));
+  }
+
+  // ---- tabs & status
+  const tabBtns = [{ id: null, label: 'All projects' }, ...genres.map((g) => ({ id: g.id, label: workstream[g.id] }))].map((t) =>
+    h('button', { class: t.id === tab ? 'on' : '', onclick: () => { tab = t.id; cur = 0; tabBtns.forEach((b) => b.classList.toggle('on', b.dataset.id === String(t.id))); render(); }, 'data-id': String(t.id) }, t.label));
+  const tabs = h('div', { class: 'tabs' }, h('span', { class: 'nav' }, '◀', '▶', '+'), tabBtns, h('span', { class: 'grow' }));
+  const count = h('span');
+  const status = h('div', { class: 'status' }, h('span', {}, 'Ready'), h('span', { class: 'grow' }), h('span', {}, 'Enter opens · Esc swaps the chart'), count, h('span', {}, '100%'));
+
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { select(cur + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { select(cur - 1); e.preventDefault(); }
+    else if (e.key === 'Enter') Mock.play(rows[cur].id);
+    else if (e.key === 'Escape') { panic = !panic; drawChart(); }
+  });
+
+  document.body.append(title, menu, tools, fx, sheet, tabs, status);
+  render();
+  select(games.findIndex((g) => g.id === 'contrail'));
+  Mock.switcher('e-cover-sheet.html');
+})();
+</script>
+</body>
+</html>
