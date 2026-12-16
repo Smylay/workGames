@@ -852,50 +852,291 @@ WorkGames.registerGame('contrail', {
           diffuseColor.a *= smoothstep(0.0, 4.0, waterDepth);
           #include <map_fragment>`,
         );
+      withCloudShadow(sh);
     };
     const sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE)), seaMat);
     sea.rotation.x = -Math.PI / 2;
     sea.renderOrder = -1; // the first of the see-through things, so smoke and clouds draw over it
     scene.add(sea);
 
-    // ---------------------------------------------------------------- clouds
-    // Clouds: a cluster of hard-edged puffs in three flat tones, shaded underneath.
-    const cloudTex = canvasTexture((g, s) => {
-      const r = rng(3);
-      const puffs = [];
-      for (let i = 0; i < 16; i++) {
-        const x = s * (0.24 + r() * 0.52);
-        const y = s * (0.42 + r() * 0.2);
-        puffs.push([x, y, s * (0.08 + r() * 0.12) * (1 - Math.abs(x / s - 0.5))]);
-      }
-      const layer = (fill, dy, grow) => {
-        g.fillStyle = fill;
-        for (const [x, y, rad] of puffs) {
-          g.beginPath();
-          g.arc(x, y + dy * s, rad * grow, 0, Math.PI * 2);
-          g.fill();
-        }
+    // ---------------------------------------------------------------- screen-door transparency
+    // See-through things (clouds, mist, leaves, gun smoke) are drawn solid with holes punched in
+    // a fixed 4×4 ordered pattern, the way late-90s consoles faked transparency: a pixel is kept
+    // where its coverage beats the pattern's threshold there. They write depth like solid models,
+    // so nothing has to be sorted. The pattern is per pixel of whatever the scene is drawn into,
+    // so with the retro filter on it lands on the filter's chunky pixels.
+    const STIPPLE = `float stippleAt(vec2 p){ vec2 a = mod(floor(p), 4.0); vec2 b = floor(a * 0.5);
+        return fract(b.x * 0.5 + b.y * b.y * 0.75) * 0.25 + fract(a.x * 0.5 + a.y * a.y * 0.75) + 0.03125; }
+      #define STIPPLE_CUT(a) if ((a) < stippleAt(gl_FragCoord.xy)) discard;`;
+    /** Shared by every effect shader: a clock for slow motion, and the scene fog. */
+    const fxU = { time: { value: 0 }, fogColor: { value: scene.fog.color }, fogNear: { value: 2500 }, fogFar: { value: 11000 } };
+
+    // Cards: flat squares that face the camera but stay upright (they turn about the vertical,
+    // then tip towards the camera, so a roll of the view doesn't spin them), drawn as one
+    // instanced batch. Each card has a centre, a size (half width, half height), a shade and a
+    // seed, and a colour with a coverage the fragment shader turns into stipple.
+    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment }) {
+      const geo = keep(new THREE.InstancedBufferGeometry());
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      const centre = new Float32Array(capacity * 3);
+      const info = new Float32Array(capacity * 4);
+      const look = new Float32Array(capacity * 4);
+      for (const [name, arr, n] of [['centre', centre, 3], ['info', info, 4], ['look', look, 4]]) geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage));
+      geo.instanceCount = 0;
+      const mat = keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...uniforms },
+          vertexShader: `attribute vec3 centre; attribute vec4 info; attribute vec4 look;
+            uniform float time; uniform float fogNear; uniform float fogFar;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            ${Object.keys(uniforms)
+              .map((k) => `uniform ${uniforms[k].type} ${k};`)
+              .join(' ')}
+            void main(){
+              vec3 c = centre; vec2 size = info.xy;
+              ${vertex}
+              vec3 toCam = cameraPosition - c; float dist = length(toCam); vec3 f = toCam / max(dist, 0.001);
+              vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(0.0001, 0.0, 0.0)); vec3 up = cross(f, right);
+              vec4 mv = viewMatrix * vec4(c + right * position.x * size.x + up * position.y * size.y, 1.0);
+              gl_Position = projectionMatrix * mv;
+              vUv = position.xy; vLook = look; vShade = info.z; vSeed = info.w; vDist = dist; vSize = size.x;
+              vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+          fragmentShader: `uniform vec3 fogColor; uniform float fogFar; uniform float time;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            ${STIPPLE}
+            void main(){ ${fragment} }`,
+        }),
+      );
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return {
+        centre,
+        info,
+        look,
+        mesh,
+        capacity,
+        get count() {
+          return geo.instanceCount;
+        },
+        set count(n) {
+          geo.instanceCount = n;
+          mesh.visible = n > 0;
+        },
+        upload() {
+          for (const k of ['centre', 'info', 'look']) geo.attributes[k].needsUpdate = true;
+        },
       };
-      layer('rgba(176,188,206,0.95)', 0.03, 1);
-      layer('rgba(226,232,240,1)', 0, 0.92);
-      layer('rgba(255,255,255,1)', -0.035, 0.7);
-    }, 128);
-    cloudTex.wrapS = cloudTex.wrapT = THREE.ClampToEdgeWrapping;
-    cloudTex.magFilter = THREE.NearestFilter;
-    const cloudGroup = new THREE.Group();
-    scene.add(cloudGroup);
-    function buildClouds(seed, count, tint) {
-      for (const c of cloudGroup.children) c.material.dispose();
-      cloudGroup.clear();
-      const r = rng(seed);
-      for (let i = 0; i < count; i++) {
-        const m = new THREE.SpriteMaterial({ map: cloudTex, color: tint, transparent: true, depthWrite: false, opacity: 0.75 + r() * 0.25 });
-        const s = new THREE.Sprite(m);
-        const size = 900 + r() * 1700;
-        s.scale.set(size * 1.6, size, 1);
-        s.position.set((r() * 2 - 1) * 14000, 1500 + r() * 1700, (r() * 2 - 1) * 14000);
-        cloudGroup.add(s);
+    }
+
+    // ---------------------------------------------------------------- clouds
+    // Each cloud is a cluster of small puffs, flat discs in three tones (a shaded underside, the
+    // body and a sunlit cap), lower puffs darker. The puffs churn slowly about their places and
+    // the whole sky drifts on the wind, so the clusters keep changing shape. Their edges are
+    // stippled, and a puff dissolves as the camera flies into it.
+    const CLOUD_CAP = 2600;
+    const cloudU = { wind: { value: new THREE.Vector2(5, 2), type: 'vec2' } };
+    const clouds = cardBatch(CLOUD_CAP, {
+      uniforms: cloudU,
+      vertex: `float sd = info.w * 6.2832;
+        c += vec3(sin(time * 0.05 + sd), 0.4 * sin(time * 0.07 + sd * 2.0), cos(time * 0.04 + sd * 3.0)) * size.x * 0.14;
+        size *= 1.0 + 0.07 * sin(time * 0.09 + sd * 5.0);
+        c.xz += wind * time;`,
+      fragment: `float d = length(vUv); if (d > 1.0) discard;
+        vec3 col = vec3(0.886, 0.91, 0.94);
+        if (vUv.y < mix(-0.3, -0.8, vShade)) col = vec3(0.69, 0.737, 0.808);
+        if (length(vUv - vec2(-0.2, 0.3)) < mix(0.42, 0.68, vShade)) col = vec3(1.0);
+        float a = (1.0 - smoothstep(0.55 * vLook.a, 1.0, d)) * smoothstep(0.35, 1.3, vDist / vSize) * (1.0 - smoothstep(fogFar * 0.9, fogFar * 1.25, vDist));
+        STIPPLE_CUT(a)
+        gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog), 1.0);`,
+    });
+    /** Every puff as x, y, z, radius (where it sits before the wind moves it), for fly-through checks. */
+    let cloudPuffs = new Float32Array(0);
+
+    // Cloud shadows: each puff's footprint, cast along the sun onto a map of the whole area that
+    // drifts with the clouds. The ground and the sea darken where it is set, stippled at its edges.
+    const SHADOW_SPAN = 34000;
+    const cloudShadowU = {
+      cloudShadow: { value: null },
+      cloudOff: { value: new THREE.Vector2() },
+    };
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = shadowCanvas.height = 256;
+    cloudShadowU.cloudShadow.value = keep(new THREE.CanvasTexture(shadowCanvas));
+    function paintCloudShadows(sunDir) {
+      const g = shadowCanvas.getContext('2d');
+      const s = shadowCanvas.width / SHADOW_SPAN;
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 256, 256);
+      const k = sunDir.y > 0.2 ? 1 / sunDir.y : 5;
+      for (let i = 0; i < cloudPuffs.length; i += 4) {
+        const x = (cloudPuffs[i] - sunDir.x * cloudPuffs[i + 1] * k + SHADOW_SPAN / 2) * s;
+        const z = (cloudPuffs[i + 2] - sunDir.z * cloudPuffs[i + 1] * k + SHADOW_SPAN / 2) * s;
+        const rad = cloudPuffs[i + 3] * 0.95 * s;
+        const grad = g.createRadialGradient(x, z, 0, x, z, rad);
+        grad.addColorStop(0, 'rgba(255,255,255,0.75)');
+        grad.addColorStop(0.6, 'rgba(255,255,255,0.5)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grad;
+        g.fillRect(x - rad, z - rad, rad * 2, rad * 2);
       }
+      cloudShadowU.cloudShadow.value.needsUpdate = true;
+    }
+    /** Shader edits that darken a lit surface under the cloud shadows (terrain and sea). */
+    function withCloudShadow(sh) {
+      Object.assign(sh.uniforms, cloudShadowU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform vec2 cloudOff;\nvarying vec2 vCloudUv;')
+        .replace('#include <project_vertex>', `#include <project_vertex>\nvCloudUv = ((modelMatrix * vec4(transformed, 1.0)).xz - cloudOff) / ${SHADOW_SPAN}.0 + 0.5;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform sampler2D cloudShadow;\nvarying vec2 vCloudUv;\n${STIPPLE}`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\nif (texture2D(cloudShadow, vCloudUv).r > stippleAt(gl_FragCoord.xy)) diffuseColor.rgb *= 0.74;');
+    }
+
+    function buildClouds(seed, count, tint) {
+      const r = rng(seed);
+      const low = prefs.quality === 'low';
+      const col = new THREE.Color(tint);
+      const puffs = [];
+      let n = 0;
+      for (let i = 0; i < count && n < CLOUD_CAP; i++) {
+        const size = 900 + r() * 1700;
+        const cx = (r() * 2 - 1) * 14000;
+        const cz = (r() * 2 - 1) * 14000;
+        const base = 1500 + r() * 1700;
+        const ang = r() * Math.PI;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const density = 0.75 + r() * 0.25;
+        const many = Math.round((low ? 6 : 13) + size / (low ? 280 : 130));
+        for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+          // A point in a flattened disc, the cluster domed in the middle with a flat base.
+          const rr = Math.sqrt(r());
+          const t = r() * Math.PI * 2;
+          const lx = Math.cos(t) * rr * size * 0.75;
+          const lz = Math.sin(t) * rr * size * 0.35;
+          const dome = Math.sqrt(Math.max(0, 1 - rr * rr));
+          const lift = dome * (0.35 + r() * 0.65);
+          const rad = size * (low ? 0.29 : 0.22) * (0.55 + 0.45 * dome) * (0.8 + r() * 0.4);
+          const x = cx + lx * ca - lz * sa;
+          const z = cz + lx * sa + lz * ca;
+          const y = base + lift * size * 0.32 + rad * 0.3;
+          clouds.centre.set([x, y, z], n * 3);
+          clouds.info.set([rad, rad, lift, r()], n * 4);
+          clouds.look.set([col.r, col.g, col.b, density], n * 4);
+          puffs.push(x, y, z, rad);
+          n++;
+        }
+      }
+      cloudPuffs = new Float32Array(puffs);
+      veilU.veilColor.value.setRGB(0.886, 0.91, 0.94).multiply(col);
+      clouds.count = n;
+      clouds.upload();
+      paintCloudShadows(skyUniforms.sunDir.value);
+    }
+    // Inside a cloud the view whites out in stipple, thickest towards the edges of the screen.
+    const veilU = { veil: { value: 0 }, veilColor: { value: new THREE.Color(0xe2e8f0) } };
+    const cloudVeil = new THREE.Mesh(
+      quadGeo,
+      keep(
+        new THREE.ShaderMaterial({
+          uniforms: veilU,
+          transparent: true,
+          depthWrite: false,
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform float veil; uniform vec3 veilColor; varying vec2 vUv; ${STIPPLE}
+            void main(){ STIPPLE_CUT(veil * (0.55 + 0.45 * dot(vUv, vUv))) gl_FragColor = vec4(veilColor, 1.0); }`,
+        }),
+      ),
+    );
+    cloudVeil.frustumCulled = false;
+    cloudVeil.renderOrder = 20;
+    scene.add(cloudVeil);
+    /** The veil hangs 60 m ahead of the camera, filling the view: behind your own jet, in front of the rest. */
+    function placeVeil() {
+      const d = 60;
+      const hh = d * Math.tan((camera.fov * Math.PI) / 360) * 1.05;
+      cloudVeil.position.copy(camera.position).addScaledVector(camera.getWorldDirection(tmpVeil), d);
+      cloudVeil.quaternion.copy(camera.quaternion);
+      cloudVeil.scale.set(hh * camera.aspect, hh, 1);
+    }
+    const tmpVeil = new THREE.Vector3();
+    /** How deep in cloud a point is: 0 in clear air, 1 inside a puff's core. */
+    function cloudDepthAt(p) {
+      const w = cloudU.wind.value;
+      const t = fxU.time.value;
+      let best = 0;
+      for (let i = 0; i < cloudPuffs.length; i += 4) {
+        const rad = cloudPuffs[i + 3];
+        const dy = p.y - cloudPuffs[i + 1];
+        if (dy > rad || dy < -rad) continue;
+        const dx = p.x - cloudPuffs[i] - w.x * t;
+        const dz = p.z - cloudPuffs[i + 2] - w.y * t;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) / rad;
+        if (d < 1) best = Math.max(best, Math.min(1, (1 - d) * 1.8));
+      }
+      return best;
+    }
+
+    // ---------------------------------------------------------------- rising mist
+    // Wisps of mist over water, hollows and low ground: soft stippled cards that lift off the
+    // ground, swell and thin away, a few at a time around the camera. High graphics only, and
+    // none in the desert.
+    const MIST_CAP = 120;
+    const mist = cardBatch(MIST_CAP, {
+      fragment: `vec2 q = vUv; q.y += 0.2 * sin(q.x * 3.0 + vSeed * 6.28 + time * 0.25);
+        float d = length(q); if (d > 1.0) discard;
+        float a = (1.0 - smoothstep(0.35, 1.0, d)) * vLook.a * smoothstep(0.3, 1.2, vDist / vSize);
+        STIPPLE_CUT(a)
+        gl_FragColor = vec4(mix(vLook.rgb, fogColor, vFog * 0.6), 1.0);`,
+    });
+    const MIST_BY_BIOME = { temperate: 1, tropical: 1.2, autumn: 1.1, arctic: 0.8, desert: 0 };
+    let wisps = [];
+    const mistCol = new THREE.Color();
+    const WHITE = new THREE.Color(1, 1, 1);
+    function updateMist(dt) {
+      const amount = sortie && prefs.quality !== 'low' ? sortie.mist || 0 : 0;
+      if (!amount) {
+        wisps = [];
+        mist.count = 0;
+        return;
+      }
+      const cam = camera.position;
+      if (state !== 'paused') {
+        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.25 - (cam.y - groundAt(cam.x, cam.z)) / 2400, 0, 1));
+        camera.getWorldDirection(tmpVeil);
+        for (let tries = 0; tries < 8 && wisps.length < want; tries++) {
+          const d = 120 + Math.random() * 2300;
+          const a = Math.random() * Math.PI * 2;
+          const x = cam.x + tmpVeil.x * d * 0.7 + Math.cos(a) * d * 0.7;
+          const z = cam.z + tmpVeil.z * d * 0.7 + Math.sin(a) * d * 0.7;
+          const g = heightAt(x, z);
+          const around = (heightAt(x + 250, z) + heightAt(x - 250, z) + heightAt(x, z + 250) + heightAt(x, z - 250)) / 4;
+          if (!(g < 0 ? Math.random() < 0.45 : g < 200 || g - around < -14)) continue;
+          wisps.push({ x, y: Math.max(0, g) + 3 + Math.random() * 22, z, vy: 1 + Math.random() * 2.4, age: 0, life: 12 + Math.random() * 14, w: 50 + Math.random() * 90, seed: Math.random(), peak: 0.6 + Math.random() * 0.3 });
+        }
+        const wind = cloudU.wind.value;
+        for (const w of wisps) {
+          w.age += dt;
+          w.y += w.vy * dt;
+          w.x += wind.x * 0.5 * dt;
+          w.z += wind.y * 0.5 * dt;
+        }
+        wisps = wisps.filter((w) => w.age < w.life && Math.abs(w.x - cam.x) < 3400 && Math.abs(w.z - cam.z) < 3400);
+      }
+      mistCol.copy(scene.fog.color).lerp(WHITE, 0.6);
+      let n = 0;
+      for (const w of wisps) {
+        const k = w.age / w.life;
+        const grow = 1 + k * 0.9;
+        mist.centre.set([w.x, w.y, w.z], n * 3);
+        mist.info.set([w.w * grow, w.w * 0.34 * grow, 0, w.seed], n * 4);
+        mist.look.set([mistCol.r, mistCol.g, mistCol.b, w.peak * Math.min(1, Math.sin(Math.PI * k) * 1.6)], n * 4);
+        n++;
+      }
+      mist.count = n;
+      mist.upload();
     }
 
     // ---------------------------------------------------------------- terrain
@@ -1369,6 +1610,7 @@ WorkGames.registerGame('contrail', {
     groundTex.repeat.set((T_HALF * 2) / 120, (T_HALF * 2) / 120);
     // The tile averages about 0.9, so the colour is lifted to keep the palette's brightness.
     const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, color: new THREE.Color(1.11, 1.11, 1.11) }));
+    terrainMat.onBeforeCompile = withCloudShadow;
     /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
     function heightAt(x, z) {
       if (!heights) return SEA_FLOOR;
@@ -1445,8 +1687,7 @@ WorkGames.registerGame('contrail', {
     };
     // Surface textures. Models have no UVs to speak of, so the texture is box-mapped: projected
     // along whichever of the model's own axes the face points along most, in metres, and blown
-    // up in square texels. Hulls get panels (panel lines, rivets, hatches and vents); trees get
-    // mottled leaves.
+    // up in square texels: panel lines, rivets, hatches and vents.
     const panelTex = canvasTexture((g, s) => {
       const r = rng(21);
       const img = g.createImageData(s, s);
@@ -1495,18 +1736,7 @@ WorkGames.registerGame('contrail', {
       g.putImageData(img, 0, 0);
     }, 64);
     panelTex.magFilter = THREE.NearestFilter;
-    const leafTex = canvasTexture((g, s) => {
-      const r = rng(23);
-      const img = g.createImageData(s, s);
-      for (let k = 0; k < s * s; k++) {
-        const v = [190, 220, 245][Math.min(2, Math.floor(r() * r() * 3.6))];
-        img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
-        img.data[k * 4 + 3] = 255;
-      }
-      g.putImageData(img, 0, 0);
-    }, 16);
-    leafTex.magFilter = THREE.NearestFilter;
-    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 }, leaf: { tex: { value: leafTex }, metres: 1.5 } };
+    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 } };
     function boxMapped(mat, kind) {
       const surf = SURFACES[kind];
       mat.userData.surface = kind;
@@ -1527,7 +1757,7 @@ WorkGames.registerGame('contrail', {
       return mat;
     }
     const matCache = new Map();
-    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default), 'leaf' or 'none'. */
+    /** A model material. `tex` picks the box-mapped surface: 'panel' (the default) or 'none'. */
     const P = (color, { tex = 'panel', ...extra } = {}) => {
       const k = `${color}:${tex}:${JSON.stringify(extra)}`;
       if (!matCache.has(k)) {
@@ -2566,17 +2796,206 @@ WorkGames.registerGame('contrail', {
     scene.add(detailGroup);
     const ownGeos = []; // geometry built per sortie, freed on the next build
     const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x5a5852, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
-    const coneGeo = G('tree', () => {
-      const g = new THREE.ConeGeometry(1, 1, 6, 1, true);
-      g.translate(0, 0.5, 0);
+    // Trees and bushes are layered cards, in the manner of late-90s console foliage: crossed
+    // upright cards and flat ones at several heights, cut out of a pixel-art leaf atlas. Leaf
+    // edges are part-covered, so they stipple; far off, leaves fill in solid, so a distant forest
+    // doesn't turn to lace. Normals point out from the middle of the crown, so a tree shades like
+    // a round mass, and the tops sway a little in the wind.
+    const leafAtlas = canvasTexture((g, s) => {
+      const r = rng(29);
+      const img = g.createImageData(s, s);
+      const put = (x, y, tone, alpha) => {
+        const o = (y * s + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = tone;
+        img.data[o + 3] = alpha;
+      };
+      // How much leaf a pixel holds (0 none, 1 deep inside) becomes solid, a stippled fringe or a gap.
+      const leaf = (x, y, d, shade) => {
+        if (d <= 0) return;
+        if (d > 0.3) {
+          if (r() < 0.04) return put(x, y, 150, 255); // a dark gap between leaves
+          put(x, y, Math.round((170 + r() * 85) * shade), 255);
+        } else if (r() < 0.75) put(x, y, Math.round((185 + r() * 70) * shade), Math.round(70 + (d / 0.3) * 120));
+      };
+      // Left half: a conifer bough, drooping layers widening towards the bottom.
+      for (let y = 0; y < s; y++) {
+        const k = y / (s - 1);
+        const band = (y % 11) / 10;
+        const w = 15.5 * Math.pow(k, 0.85) * (0.72 + 0.28 * band) + 1;
+        for (let x = 0; x < 32; x++) leaf(x, y, 1 - Math.abs(x - 15.5 + (r() - 0.5) * 1.6) / w, 1 - band * 0.2);
+      }
+      // Top right: a broadleaf clump, many round lumps.
+      const lumps = [];
+      for (let i = 0; i < 16; i++) {
+        const a = r() * Math.PI * 2;
+        const rr = Math.sqrt(r()) * 9;
+        lumps.push([48 + Math.cos(a) * rr, 16 + Math.sin(a) * rr * 0.9, 3.5 + r() * 4]);
+      }
+      for (let y = 0; y < 32; y++) {
+        for (let x = 32; x < 64; x++) {
+          let d = 0;
+          for (const [lx, ly, lr] of lumps) d = Math.max(d, 1 - Math.hypot(x - lx, y - ly) / lr);
+          leaf(x, y, d * 1.4 - (r() - 0.5) * 0.2, 1 - Math.max(0, y - 16) / 40);
+        }
+      }
+      // Middle right: a round canopy seen from above, ragged at the rim.
+      for (let y = 32; y < 56; y++) {
+        for (let x = 32; x < 64; x++) {
+          const a = Math.atan2(y - 44, x - 48);
+          const rim = 11 + Math.sin(a * 7) * 1.2 + (r() - 0.5) * 1.5;
+          leaf(x, y, (1 - Math.hypot(x - 48, y - 44) / rim) * 1.6, 1);
+        }
+      }
+      // Bottom right: bark.
+      for (let y = 56; y < 64; y++) for (let x = 32; x < 64; x++) put(x, y, Math.round(150 + r() * 60 - ((x + y) % 3 === 0 ? 30 : 0)), 255);
+      g.putImageData(img, 0, 0);
+    }, 64);
+    leafAtlas.wrapS = leafAtlas.wrapT = THREE.ClampToEdgeWrapping;
+    leafAtlas.magFilter = THREE.NearestFilter;
+    // Atlas regions as [u0, v0, u1, v1] (v up).
+    const ATLAS = { bough: [0.01, 0, 0.49, 1], clump: [0.51, 0.5, 0.99, 1], top: [0.51, 0.125, 0.99, 0.5], bark: [0.52, 0.01, 0.98, 0.12] };
+
+    /** Builds a foliage geometry from cards. Each card is four corners, an atlas region and a crown centre for its normals. */
+    function foliage(build) {
+      const pos = [];
+      const nor = [];
+      const uv = [];
+      const bark = [];
+      const idx = [];
+      const card = (corners, region, centreY, isBark = false) => {
+        const base = pos.length / 3;
+        const [u0, v0, u1, v1] = ATLAS[region];
+        const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        corners.forEach(([x, y, z], i) => {
+          pos.push(x, y, z);
+          const n = isBark ? V(x, 0, z) : V(x, (y - centreY) * 1.2 + 0.45, z);
+          if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
+          n.normalize();
+          nor.push(n.x, n.y, n.z);
+          uv.push(...uvs[i]);
+          bark.push(isBark ? 1 : 0);
+        });
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      /** An upright card across the axis at angle a, centred on (cx, cz), from y0 to y1, r either side. */
+      const upright = (a, cx, cz, r, y0, y1, region, centreY) => {
+        const dx = Math.cos(a) * r;
+        const dz = Math.sin(a) * r;
+        card([[cx - dx, y0, cz - dz], [cx + dx, y0, cz + dz], [cx + dx, y1, cz + dz], [cx - dx, y1, cz - dz]], region, centreY);
+      };
+      /** A flat card at height y, half-size r, turned by a. */
+      const flat = (a, cx, cz, r, y, region, centreY) => {
+        const c = Math.cos(a) * r;
+        const sn = Math.sin(a) * r;
+        card([[cx - c + sn, y, cz - sn - c], [cx + c + sn, y, cz + sn - c], [cx + c - sn, y, cz + sn + c], [cx - c - sn, y, cz - sn + c]], region, centreY);
+      };
+      const trunk = (r, top) => {
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + 0.4;
+          const b = ((i + 1) / 4) * Math.PI * 2 + 0.4;
+          card([[Math.cos(a) * r, 0, Math.sin(a) * r], [Math.cos(b) * r, 0, Math.sin(b) * r], [Math.cos(b) * r * 0.6, top, Math.sin(b) * r * 0.6], [Math.cos(a) * r * 0.6, top, Math.sin(a) * r * 0.6]], 'bark', 0, true);
+        }
+      };
+      build({ upright, flat, trunk });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('bark', new THREE.Float32BufferAttribute(bark, 1));
+      g.setIndex(idx);
       return g;
-    });
-    const crownGeo = G('crown', () => {
-      const g = new THREE.IcosahedronGeometry(1, 0);
-      g.scale(1, 0.85, 1);
-      g.translate(0, 0.9, 0);
-      return g;
-    });
+    }
+    /** A conifer, 1 wide (radius) and 1 tall: tiers of crossed boughs, narrowing upwards. */
+    const coniferGeo = (low) =>
+      G(`conifer-${low}`, () =>
+        foliage(({ upright, flat, trunk }) => {
+          if (!low) trunk(0.07, 0.45);
+          const tiers = low ? 2 : 4;
+          for (let i = 0; i < tiers; i++) {
+            const k = i / tiers;
+            const y0 = 0.08 + k * 0.62;
+            const y1 = y0 + (low ? 0.6 : 0.4);
+            const r = 1 - k * 0.7;
+            const a = i * 0.9;
+            const mid = (y0 + y1) / 2;
+            upright(a, 0, 0, r, y0, y1, 'bough', mid);
+            upright(a + Math.PI / 2, 0, 0, r, y0, y1, 'bough', mid);
+            flat(a + Math.PI / 4, 0, 0, r * 0.85, y0 + (y1 - y0) * 0.3, 'top', mid);
+          }
+          upright(0.3, 0, 0, 0.25, 0.72, 1, 'bough', 0.86);
+          upright(0.3 + Math.PI / 2, 0, 0, 0.25, 0.72, 1, 'bough', 0.86);
+        }),
+      );
+    /** A broadleaf tree, 1 wide and 1 tall: a trunk under a crown of crossed clumps and flat canopies. */
+    const broadleafGeo = (low) =>
+      G(`broadleaf-${low}`, () =>
+        foliage(({ upright, flat, trunk }) => {
+          const c = 0.66;
+          if (!low) trunk(0.08, 0.55);
+          for (let i = 0; i < (low ? 2 : 3); i++) upright((i * Math.PI) / (low ? 2 : 3), 0, 0, 0.95, 0.32, 1, 'clump', c);
+          flat(0.3, 0, 0, 0.9, 0.6, 'top', c);
+          if (low) return;
+          flat(1.1, 0, 0, 0.66, 0.84, 'top', c);
+          upright(0.5, 0.38, 0.2, 0.45, 0.5, 0.95, 'clump', c);
+          upright(0.5 + Math.PI / 2, -0.32, -0.24, 0.42, 0.42, 0.82, 'clump', c);
+        }),
+      );
+    /** A bush, 1 wide and 1 tall. */
+    const bushGeo = G('bush', () =>
+      foliage(({ upright, flat }) => {
+        upright(0.2, 0, 0, 1, 0, 1, 'clump', 0.4);
+        upright(0.2 + Math.PI / 2, 0, 0, 1, 0, 1, 'clump', 0.4);
+        flat(0.9, 0, 0, 0.85, 0.55, 'top', 0.4);
+      }),
+    );
+    const foliageU = {
+      map: { value: leafAtlas },
+      sunDir: { value: skyUniforms.sunDir.value },
+      sunCol: { value: new THREE.Color() },
+      skyCol: { value: new THREE.Color() },
+      groundCol: { value: new THREE.Color() },
+    };
+    const foliageMat = keep(
+      new THREE.ShaderMaterial({
+        uniforms: { ...fxU, ...foliageU },
+        side: THREE.DoubleSide,
+        vertexShader: `attribute float bark; uniform float time; uniform float fogNear; uniform float fogFar;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vTint; varying float vBark; varying float vFog; varying float vDist;
+          void main(){
+            vec3 p = position;
+            vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
+            float phase = instanceMatrix[3].x * 0.013 + instanceMatrix[3].z * 0.017;
+            float sway = p.y * p.y * (1.0 - bark);
+            w.x += sin(time * 1.3 + phase) * sway * 0.35;
+            w.z += cos(time * 1.1 + phase) * sway * 0.25;
+            vec4 mv = viewMatrix * w;
+            gl_Position = projectionMatrix * mv;
+            mat3 m = mat3(modelMatrix * instanceMatrix);
+            vN = normalize(m * (normal / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]))));
+            #ifdef USE_INSTANCING_COLOR
+            vTint = instanceColor;
+            #else
+            vTint = vec3(1.0);
+            #endif
+            vUv = uv; vBark = bark; vDist = -mv.z; vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
+        fragmentShader: `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 sunCol; uniform vec3 skyCol; uniform vec3 groundCol; uniform vec3 fogColor;
+          varying vec2 vUv; varying vec3 vN; varying vec3 vTint; varying float vBark; varying float vFog; varying float vDist;
+          ${STIPPLE}
+          void main(){
+            vec4 t = texture2D(map, vUv);
+            STIPPLE_CUT(min(1.0, t.a * (1.0 + vDist / 650.0)))
+            vec3 n = normalize(vN);
+            vec3 light = (mix(groundCol, skyCol, n.y * 0.5 + 0.5) + sunCol * max(dot(n, normalize(sunDir)), 0.0)) * 1.35;
+            vec3 col = t.rgb * mix(vTint, vec3(0.42, 0.34, 0.27), vBark) * light;
+            gl_FragColor = vec4(mix(col, fogColor, vFog), 1.0); }`,
+      }),
+    );
+    /** Keeps the foliage lit like the rest of the scene (the theatre sets the lights). */
+    function lightFoliage() {
+      foliageU.sunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
+      foliageU.skyCol.value.copy(hemi.color).multiplyScalar(hemi.intensity);
+      foliageU.groundCol.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity);
+    }
     function clearDetails() {
       for (const o of detailGroup.children) if (o.isInstancedMesh) o.dispose();
       detailGroup.clear();
@@ -2813,6 +3232,14 @@ WorkGames.registerGame('contrail', {
       const cap = low ? 5000 : 15000;
       const cones = [];
       const crowns = [];
+      // Bushes have their own dice, so the trees stand where they always did.
+      const rb = rng(seed + 606);
+      const bushes = [];
+      const bushCap = low ? 2500 : 9000;
+      const bushAt = (bx, bz) => {
+        const by = heightAt(bx, bz);
+        if (by > 4 && bushes.length < bushCap) bushes.push([bx, by - 0.4, bz, 0.7 + rb() * 0.6]);
+      };
       for (let gz = -10400; gz <= 10400 && cones.length + crowns.length < cap; gz += spacing) {
         for (let gx = -10400; gx <= 10400; gx += spacing) {
           const x = gx + (r() - 0.5) * spacing * 0.9;
@@ -2820,7 +3247,11 @@ WorkGames.registerGame('contrail', {
           const y = heightAt(x, z);
           const steep = (Math.abs(heightAt(x + 40, z) - y) + Math.abs(heightAt(x, z + 40) - y)) / 40;
           const f = forestAt(x, z, y, steep);
-          if (f <= 0 || r() > f) continue;
+          if (f <= 0 || r() > f) {
+            // Bushes: thick along the edges of the woods, a scatter over open country.
+            if (y > 4 && y < 1100 && steep < 0.7 && rb() < (f > 0 ? 0.5 : 0.045) && !clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad) && !nearRoad(x, z)) bushAt(x, z);
+            continue;
+          }
           if (clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad) || nearRoad(x, z)) continue;
           for (let k = 1 + Math.floor(r() * 3); k > 0; k--) {
             const tx = x + (r() - 0.5) * 50;
@@ -2830,13 +3261,14 @@ WorkGames.registerGame('contrail', {
             const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
             (cone ? cones : crowns).push([tx, ty - 1, tz, 0.8 + r() * 0.5]);
           }
+          if (rb() < 0.35) bushAt(x + (rb() - 0.5) * 60, z + (rb() - 0.5) * 60);
         }
       }
       const base = new THREE.Color(biome.tree || theatre.tree);
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
       const plant = (list, geo, w, hgt) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(geo, P(0xffffff, { tex: 'leaf' }), list.length);
+        const mesh = new THREE.InstancedMesh(geo, foliageMat, list.length);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const s = V();
@@ -2854,9 +3286,10 @@ WorkGames.registerGame('contrail', {
         mesh.frustumCulled = false; // r149 culls on the base geometry's bounds, not the instances'
         detailGroup.add(mesh);
       };
-      plant(cones, coneGeo, 6, 24);
-      plant(crowns, crownGeo, 9, 13);
-      return { villages: villages.length, roads, trees: cones.length + crowns.length, roadLength: roadPts.length * 25 };
+      plant(cones, coniferGeo(low), 6, 24);
+      plant(crowns, broadleafGeo(low), 9, 13);
+      plant(bushes, bushGeo, 2.8, 2.4);
+      return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25 };
     }
 
     // ================================================================ effects
@@ -4873,6 +5306,7 @@ WorkGames.registerGame('contrail', {
         contract,
         threat: card.threat,
         storm,
+        mist: (MIST_BY_BIOME[spec.biome || 'temperate'] ?? 1) * (storm ? 1.3 : 1),
         status: 'active',
         time: 0,
         msgs: [],
@@ -6130,6 +6564,16 @@ WorkGames.registerGame('contrail', {
         pool.upload();
       }
       shock.draw();
+      if (state !== 'paused') fxU.time.value += Math.min(dt, 0.1);
+      lightFoliage();
+      fxU.fogNear.value = scene.fog.near;
+      fxU.fogFar.value = scene.fog.far;
+      cloudShadowU.cloudOff.value.copy(cloudU.wind.value).multiplyScalar(fxU.time.value);
+      const inCloud = cloudDepthAt(camera.position);
+      veilU.veil.value += (inCloud * 0.85 - veilU.veil.value) * Math.min(1, dt * 6);
+      cloudVeil.visible = veilU.veil.value > 0.01;
+      if (cloudVeil.visible) placeVeil();
+      updateMist(dt);
       updateFlare(dt);
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
@@ -7138,7 +7582,54 @@ WorkGames.registerGame('contrail', {
           camMode = mode;
         },
         /** Effects, for screenshots and tests. */
-        fx: { explosion, flak, shock, flare, aim, sunDir: skyUniforms.sunDir.value },
+        fx: {
+          explosion,
+          flak,
+          shock,
+          flare,
+          aim,
+          sunDir: skyUniforms.sunDir.value,
+          clouds: {
+            get count() {
+              return clouds.count;
+            },
+            get puffs() {
+              return cloudPuffs;
+            },
+            depthAt: cloudDepthAt,
+          },
+          get mist() {
+            return mist.count;
+          },
+          /** The densest patch of trees near the middle (for screenshots). */
+          forest() {
+            let best = { n: -1, x: 0, z: 0 };
+            const list = [];
+            for (const o of detailGroup.children) {
+              if (!o.isInstancedMesh || o.geometry === bushGeo) continue;
+              const m = new THREE.Matrix4();
+              for (let i = 0; i < o.count; i++) {
+                o.getMatrixAt(i, m);
+                list.push(m.elements[12], m.elements[14]);
+              }
+            }
+            for (let i = 0; i < list.length; i += 18) {
+              if (Math.abs(list[i]) > 6000 || Math.abs(list[i + 1]) > 6000) continue;
+              let n = 0;
+              for (let k = 0; k < list.length; k += 2) if (Math.abs(list[k] - list[i]) < 150 && Math.abs(list[k + 1] - list[i + 1]) < 150) n++;
+              if (n > best.n) best = { n, x: list[i], z: list[i + 1] };
+            }
+            return best;
+          },
+          foliage: {
+            get meshes() {
+              return detailGroup.children.filter((o) => o.isInstancedMesh && o.material === foliageMat).map((o) => ({ count: o.count, tris: o.geometry.index.count / 3 }));
+            },
+            wind: cloudU.wind.value,
+            time: fxU.time,
+            veil: veilU.veil,
+          },
+        },
         /** The screen filter: whether it is on and how many lines the 3D view is drawn at. */
         get view() {
           return { filter: retroOn(), lines: viewLines(), screen: bufSize.y };
@@ -7155,7 +7646,6 @@ WorkGames.registerGame('contrail', {
       audio.stop();
       clearWorld();
       clearDetails();
-      for (const c of cloudGroup.children) c.material.dispose();
       if (terrain) terrain.geometry.dispose();
       for (const g of geoCache.values()) g.dispose();
       for (const m of matCache.values()) m.dispose();
