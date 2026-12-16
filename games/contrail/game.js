@@ -45,27 +45,70 @@ WorkGames.registerGame('contrail', {
     const OUT_OF_AREA_TIME = 10;
 
     // ================================================================ data
+    // Two manufacturers sell airframes, parts and special weapons. A run signs with one of them
+    // and can only buy from it. Korvan's jets are cheap and tough and its parts dear; Lyrae's jets
+    // are dear, fast and agile and its parts cheap. Both lines cover the same roles.
+    const FACTIONS = {
+      korvan: {
+        name: 'Korvan Ordnance',
+        short: 'Korvan',
+        motto: 'heavy metal for hard contracts',
+        upgradeCost: 1.4,
+        traits: ['Cheap airframes, expensive parts', 'Big hulls and deep magazines', 'Slower to turn', 'Ordnance: rockets, cluster bombs, heavy missiles, flak'],
+        hud: '#ffa24a',
+        ink: 0xff6a13,
+      },
+      lyrae: {
+        name: 'Lyrae Aerodynamics',
+        short: 'Lyrae',
+        motto: 'precision at altitude',
+        upgradeCost: 0.6,
+        traits: ['Expensive airframes, cheap parts', 'Fast and agile, light hulls', 'Fewer missiles', 'Systems: railgun, EMP, drones, stealth field'],
+        hud: '#6ff2df',
+        ink: 0x14c8b4,
+      },
+    };
+    // tier 0 is free, tier 1 is the one affordable from the starting credits, the rest are bought mid-run.
     const AIRFRAMES = {
-      wren: { name: 'Wren', role: 'All-rounder', hp: 100, speed: 1, turn: 1, missiles: 60, special: 'swarm', color: 0xc9d1d9, accent: 0x4cc9f0, corner: 750, price: 0, text: 'Balanced and forgiving. Its Swarm locks four targets at once.' },
-      anvil: { name: 'Anvil', role: 'Striker', hp: 140, speed: 0.92, turn: 0.86, missiles: 72, special: 'hammer', color: 0x9aa58a, accent: 0xffd166, corner: 800, price: 3500, text: 'Tough and heavy. Hammer bombs flatten ground targets and ships.' },
-      gale: { name: 'Gale', role: 'Interceptor', hp: 85, speed: 1.15, turn: 0.96, missiles: 56, special: 'lance', color: 0xb8c4d6, accent: 0xff6b6b, corner: 950, price: 5000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
-      shrike: { name: 'Shrike', role: 'Dogfighter', hp: 90, speed: 1.05, turn: 1.25, missiles: 60, special: 'fang', color: 0x8d99ae, accent: 0x80ed99, corner: 650, price: 5000, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
-      nightjar: { name: 'Nightjar', role: 'Stealth', hp: 110, speed: 1.1, turn: 1.15, missiles: 70, special: 'swarm6', color: 0x3a3f4b, accent: 0xb197fc, corner: 820, price: 6500, stealth: true, text: 'Enemies take twice as long to lock on. Six-target Swarm.' },
+      mallet: { faction: 'korvan', tier: 0, name: 'Mallet', role: 'All-rounder', hp: 120, speed: 0.95, turn: 0.92, missiles: 70, special: 'rockets', color: 0x6b6f73, accent: 0xff7a1a, corner: 740, price: 0, text: 'Korvan’s workhorse. Shrugs off hits and carries rocket pods for anything on the ground.' },
+      anvil: { faction: 'korvan', tier: 1, name: 'Anvil', role: 'Striker', hp: 160, speed: 0.9, turn: 0.84, missiles: 80, special: 'cluster', color: 0x7d8466, accent: 0xffb000, corner: 780, price: 3000, text: 'Armoured ground attacker. Cluster bombs carpet a whole site in one pass.' },
+      mastiff: { faction: 'korvan', tier: 2, name: 'Mastiff', role: 'Brawler', hp: 175, speed: 0.98, turn: 1.08, missiles: 76, special: 'salvo', gun: 1.5, color: 0x4b4f55, accent: 0xff5a1f, corner: 680, price: 9000, text: 'A flying gun turret: heavy cannon, thick armour and a four-target Salvo.' },
+      ram: { faction: 'korvan', tier: 2, name: 'Ram', role: 'Interceptor', hp: 130, speed: 1.17, turn: 0.88, missiles: 72, special: 'sledge', color: 0x8a8f96, accent: 0xff8c00, corner: 980, price: 11000, text: 'Twin engines and not much else. Runs bombers down and hits them with heavy missiles.' },
+      bulwark: { faction: 'korvan', tier: 2, name: 'Bulwark', role: 'Arsenal', hp: 220, speed: 0.88, turn: 0.82, missiles: 110, special: 'flak', color: 0x5d6150, accent: 0xffc14d, corner: 760, price: 13000, text: 'A missile truck with a flak screen that swats incoming missiles out of the air.' },
+      colossus: { faction: 'korvan', tier: 3, name: 'Colossus', role: 'Flagship', hp: 230, speed: 1.08, turn: 1.04, missiles: 104, special: 'barrage', gun: 1.3, color: 0x2c2e33, accent: 0xff6a13, corner: 820, price: 22000, text: 'Korvan’s finest. Fast for its size, armoured like a bunker, and its Barrage locks six targets.' },
+      wren: { faction: 'lyrae', tier: 0, name: 'Wren', role: 'All-rounder', hp: 90, speed: 1.02, turn: 1.05, missiles: 56, special: 'swarm', color: 0xdfe6ea, accent: 0x14c8b4, corner: 750, price: 0, text: 'Lyrae’s trainer. Light and forgiving; its Swarm locks four targets at once.' },
+      shrike: { faction: 'lyrae', tier: 1, name: 'Shrike', role: 'Dogfighter', hp: 85, speed: 1.06, turn: 1.3, missiles: 56, special: 'fang', color: 0xc8d3dc, accent: 0x2ee6a6, corner: 640, price: 6500, text: 'Turns tighter than anything. Fang missiles are hard to shake.' },
+      squall: { faction: 'lyrae', tier: 2, name: 'Squall', role: 'Striker', hp: 100, speed: 1.04, turn: 1.1, missiles: 56, special: 'rail', color: 0xb7c3cc, accent: 0x22b8cf, corner: 780, price: 12000, text: 'Lyrae’s ground attacker. Its railgun punches straight through armour and ships.' },
+      gale: { faction: 'lyrae', tier: 2, name: 'Gale', role: 'Interceptor', hp: 80, speed: 1.22, turn: 1.0, missiles: 52, special: 'lance', color: 0xe8eef2, accent: 0x00a6c8, corner: 980, price: 14000, text: 'The fastest airframe. The Lance hits hard from five kilometres.' },
+      nightjar: { faction: 'lyrae', tier: 2, name: 'Nightjar', role: 'Stealth', hp: 95, speed: 1.12, turn: 1.18, missiles: 60, special: 'cloak', stealth: true, color: 0x2f3a44, accent: 0x5ef2e0, corner: 820, price: 18000, text: 'Enemies take twice as long to lock on, and its stealth field hides it completely.' },
+      vega: { faction: 'lyrae', tier: 3, name: 'Vega', role: 'Flagship', hp: 120, speed: 1.2, turn: 1.28, missiles: 64, special: 'drones', stealth: true, color: 0xf2f5f7, accent: 0x00c2a8, corner: 860, price: 30000, text: 'Lyrae’s finest. Fast, agile, hard to lock, and it flies with a pair of attack drones.' },
     };
     const SPECIALS = {
-      swarm: { name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
-      swarm6: { name: 'Swarm VI', short: 'SW6', ammo: 24, locks: 6, range: 3400, cone: 0.9, lockTime: 0.25, dmg: 100, speed: 560, turn: 1.5, price: 900, text: 'Locks up to six targets at once.' },
-      hammer: { name: 'Hammer bombs', short: 'BMB', ammo: 24, bomb: true, dmg: 340, blast: 120, price: 400, text: 'Unguided bombs for ground targets and ships. Drop them on the impact marker.' },
-      lance: { name: 'Lance', short: 'LNC', ammo: 12, locks: 1, range: 5200, cone: 0.32, lockTime: 1.0, dmg: 200, speed: 950, turn: 1.0, price: 500, text: 'Long range, very fast and hard-hitting, but turns poorly.' },
-      fang: { name: 'Fang', short: 'FNG', ammo: 20, locks: 1, range: 1900, cone: 1.2, lockTime: 0.15, dmg: 125, speed: 620, turn: 4.4, price: 500, text: 'Short range and extremely agile. Rarely misses up close.' },
-      rockets: { name: 'Rocket pods', short: 'RKT', ammo: 60, rockets: true, dmg: 75, blast: 50, price: 350, text: 'Salvos of three unguided rockets. Good against ground targets.' },
+      // Korvan: ordnance.
+      rockets: { faction: 'korvan', name: 'Rocket pods', short: 'RKT', ammo: 60, rockets: true, dmg: 75, blast: 50, price: 350, text: 'Salvos of three unguided rockets. Good against ground targets.' },
+      cluster: { faction: 'korvan', name: 'Cluster bombs', short: 'CLU', ammo: 16, bomb: true, cluster: 8, dmg: 120, blast: 55, price: 450, text: 'Bursts over the target into eight bomblets. Drop them on the impact marker.' },
+      salvo: { faction: 'korvan', name: 'Salvo', short: 'SLV', ammo: 20, locks: 4, range: 3000, cone: 0.8, lockTime: 0.4, dmg: 100, speed: 540, turn: 1.45, price: 500, text: 'Locks up to four targets, then fires one missile at each.' },
+      sledge: { faction: 'korvan', name: 'Heavy missiles', short: 'HVY', ammo: 10, locks: 1, range: 3600, cone: 0.45, lockTime: 0.8, dmg: 260, blast: 90, speed: 500, turn: 1.15, price: 550, text: 'Slow, but the warhead wrecks anything within 90 m of the hit.' },
+      flak: { faction: 'korvan', name: 'Flak screen', short: 'FLK', ammo: 6, screen: 450, dmg: 70, price: 600, text: 'A ring of flak around you: destroys incoming missiles and peppers nearby fighters.' },
+      barrage: { faction: 'korvan', name: 'Barrage', short: 'BRG', ammo: 30, locks: 6, range: 3400, cone: 0.9, lockTime: 0.3, dmg: 120, speed: 560, turn: 1.5, price: 900, text: 'Locks up to six targets at once, with heavier warheads.' },
+      // Lyrae: systems.
+      swarm: { faction: 'lyrae', name: 'Swarm', short: 'SWM', ammo: 16, locks: 4, range: 3200, cone: 0.85, lockTime: 0.3, dmg: 100, speed: 560, turn: 1.5, price: 450, text: 'Locks up to four targets, then fires one missile at each.' },
+      fang: { faction: 'lyrae', name: 'Fang', short: 'FNG', ammo: 20, locks: 1, range: 1900, cone: 1.2, lockTime: 0.15, dmg: 125, speed: 620, turn: 4.4, price: 500, text: 'Short range and extremely agile. Rarely misses up close.' },
+      lance: { faction: 'lyrae', name: 'Lance', short: 'LNC', ammo: 12, locks: 1, range: 5200, cone: 0.32, lockTime: 1.0, dmg: 200, speed: 950, turn: 1.0, price: 500, text: 'Long range, very fast and hard-hitting, but turns poorly.' },
+      rail: { faction: 'lyrae', name: 'Railgun', short: 'RLG', ammo: 10, rail: 6000, dmg: 190, price: 650, text: 'An instant slug down the nose that passes through everything in line. No lock needed.' },
+      emp: { faction: 'lyrae', name: 'EMP burst', short: 'EMP', ammo: 4, emp: 1600, stun: 5, dmg: 30, price: 650, text: 'Kills the guidance of every missile within 1.6 km and silences enemy weapons for five seconds.' },
+      drones: { faction: 'lyrae', name: 'Drones', short: 'DRN', ammo: 3, drones: 2, life: 30, price: 700, text: 'Launches two attack drones that fight beside you for 30 seconds.' },
+      cloak: { faction: 'lyrae', name: 'Stealth field', short: 'STL', ammo: 3, cloak: 8, price: 700, text: 'Eight seconds unseen: enemy locks break, missiles lose you and nothing new can lock on.' },
     };
+    // Saves from before the manufacturers: their airframes and specials map onto the new lines.
+    const OLD_SPECIALS = { hammer: 'cluster', swarm6: 'swarm' };
     const AIR = {
       kite: { name: 'Kite', hp: 80, speed: 240, turn: 1.15, bounty: 120, missileCd: 10, scale: 1, color: 0x5c636e, accent: 0xd64545 },
       talon: { name: 'Talon', hp: 140, speed: 235, turn: 1.0, bounty: 180, missileCd: 7.5, scale: 1.18, color: 0x4d5562, accent: 0xe07a2f },
       whale: { name: 'Whale', hp: 320, speed: 165, turn: 0.32, bounty: 260, bomber: true, scale: 2.3, color: 0x59606b, accent: 0xd64545 },
       ace: { name: 'Ace', hp: 300, speed: 272, turn: 1.45, bounty: 600, missileCd: 5.5, flares: 3, scale: 1.05, color: 0x1f2228, accent: 0xff2d55 },
       wing: { name: 'Wingman', hp: 140, speed: 255, turn: 1.3, missileCd: 6, scale: 1, color: 0xaab4c0, accent: 0x4cc9f0 },
+      drone: { name: 'Drone', hp: 45, speed: 285, turn: 1.6, missileCd: 5, scale: 0.55, color: 0xdfe6ea, accent: 0x14c8b4 },
       courier: { name: 'Courier', hp: 700, speed: 120, turn: 0.35, scale: 2.4, bomber: true, color: 0xd8dee6, accent: 0x46d369 },
     };
     const GROUND = {
@@ -144,6 +187,14 @@ WorkGames.registerGame('contrail', {
     delete meta.rep; // reputation and its unlocks are gone: airframes are bought with credits now
     delete meta.unlocked;
     let run = storage.get('run', null); // the run in progress, saved between sorties
+    // A run saved before the manufacturers: keep its airframe if it still exists (the old Anvil
+    // and the Lyrae birds do), otherwise move it to the free jet of the nearest line.
+    if (run) {
+      if (!AIRFRAMES[run.airframe]) run.airframe = 'wren';
+      run.faction = AIRFRAMES[run.airframe].faction;
+      run.special = OLD_SPECIALS[run.special] || run.special;
+      if (!SPECIALS[run.special] || SPECIALS[run.special].faction !== run.faction) run.special = AIRFRAMES[run.airframe].special;
+    }
     let state = 'menu'; // menu | base | brief | flying | paused | over
     let sortie = null; // the sortie being flown
 
@@ -2450,6 +2501,7 @@ WorkGames.registerGame('contrail', {
     // ================================================================ entities
     let units = []; // aircraft, ground units, ships and boss parts
     let missiles = [];
+    const beams = []; // railgun shots, fading
     let bullets = [];
     let bombs = [];
     let flares = [];
@@ -2498,7 +2550,7 @@ WorkGames.registerGame('contrail', {
       const isPlayer = !!opts.player;
       const af = isPlayer ? AIRFRAMES[run.airframe] : null;
       // Enemies borrow shapes: Kites are light fighters, Talons heavy ones, aces dogfighters.
-      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : 'wren';
+      const style = isPlayer ? run.airframe : type === 'talon' ? 'anvil' : type === 'ace' ? 'shrike' : type === 'drone' ? 'drone' : 'wren';
       const mesh = t.bomber ? bomberMesh(t.color, t.accent) : fighterMesh(af ? af.color : t.color, af ? af.accent : opts.accent || t.accent, style);
       mesh.scale.setScalar(t.scale);
       const u = {
@@ -2614,6 +2666,7 @@ WorkGames.registerGame('contrail', {
       bullets = [];
       bombs = [];
       flares = [];
+      beams.length = 0;
       player = null;
       nextId = 1; // ids only need to be unique within a sortie; this keeps a seeded sortie repeatable
       fire.clear();
@@ -3222,6 +3275,11 @@ WorkGames.registerGame('contrail', {
 
     function weaponsAI(u, tg, dist, off, dt) {
       const red = u.team === 'red';
+      // Silenced by an EMP, or shooting at a player hidden by the stealth field: hold fire.
+      if (u.stunT > simTime || (tg === player && player.cloakT > simTime)) {
+        u.ai.lock = 0;
+        return;
+      }
       const wingBoost = !red && stats.wingTrain ? 2 : 1;
       // Guns when lined up and close.
       // Guns fire in short bursts, then pause.
@@ -3291,7 +3349,11 @@ WorkGames.registerGame('contrail', {
       const t = u.type;
       const samLike = t === 'sam' || t === 'corvette' || t === 'launcher';
       const aaLike = t === 'aa' || t === 'corvette' || t === 'turret';
-      const foes = airEnemiesOf(u.team);
+      if (u.stunT > simTime) {
+        if (rand() < dt * 6) fire.add(u.pos.x + (rand() - 0.5) * u.radius, u.pos.y + 6, u.pos.z + (rand() - 0.5) * u.radius, 0, 20, 0, 0.25, 4, 1, 0.45, 1, 0.95, 1);
+        return;
+      }
+      const foes = airEnemiesOf(u.team).filter((f) => !(f === player && player.cloakT > simTime));
       if (!foes.length) return;
       let tg = null;
       let td = Infinity;
@@ -3362,6 +3424,7 @@ WorkGames.registerGame('contrail', {
         // pulling hard (most of what the jet can pull at its speed): a hard break as it closes in
         // makes it overshoot.
         evade: o.evade !== undefined ? o.evade : hostile ? 0.5 : 0,
+        blast: o.blast || 0, // heavy missiles: half damage to everything else within this
         trail: 0,
         mesh,
         seen: new Set(),
@@ -3455,8 +3518,9 @@ WorkGames.registerGame('contrail', {
           if (m.owner === player) sortie.mout.ground += 1;
           explosion(m.pos, 0.6);
           if (m.pos.y < 3) splash(m.pos);
+          if (m.blast) missileBlast(m, null);
           // A near miss on a ground target or ship still does damage.
-          for (const u of units) {
+          else for (const u of units) {
             if (!u.alive || u.dying || u.team === m.team || u.kind === 'air') continue;
             if (u.pos.distanceTo(m.pos) < u.radius + 30) {
               if (m.owner === player) sortie.hits += 1;
@@ -3481,6 +3545,18 @@ WorkGames.registerGame('contrail', {
       // An enemy aircraft always takes at least two missiles: one hit takes at most 55% of it.
       const dmg = u.kind === 'air' && u.team === 'red' ? Math.min(m.dmg, u.maxHp * MISSILE_HIT_CAP) : m.dmg;
       damage(u, dmg, m.owner, m.kind, m.pos);
+      if (m.blast) missileBlast(m, u);
+    }
+    /** A heavy warhead's blast: half damage to every other enemy within its radius. */
+    function missileBlast(m, hit) {
+      explosion(m.pos, 1.5);
+      shock.add(m.pos, m.blast * 1.4, 0.6);
+      for (const u of units) {
+        if (u === hit || !u.alive || u.dying || u.team === m.team) continue;
+        if (u.pos.distanceTo(m.pos) - u.radius > m.blast) continue;
+        const dmg = u.kind === 'air' && u.team === 'red' ? Math.min(m.dmg / 2, u.maxHp * MISSILE_HIT_CAP) : m.dmg / 2;
+        damage(u, dmg, m.owner, m.kind, m.pos);
+      }
     }
     /** Distance from point c to the segment a-b. */
     function segDist(a, b, c) {
@@ -3544,10 +3620,23 @@ WorkGames.registerGame('contrail', {
           }
         }
         const ground = groundAt(b.pos.x, b.pos.z);
+        // A cluster bomb bursts 160 m up into a ring of bomblets.
+        if (b.cluster && !b.dead && b.vel.y < 0 && b.pos.y - Math.max(0, ground) < 160) {
+          for (let i = 0; i < b.cluster; i++) {
+            const a = (i / b.cluster) * Math.PI * 2 + rand() * 0.6;
+            const r = 20 + rand() * 22;
+            const mesh = new THREE.Mesh(G('bomblet', () => cyl(0.35, 0.35, 1.4, 5)), P(0x4a4f55));
+            entityGroup.add(mesh);
+            bombs.push({ pos: b.pos.clone(), vel: b.vel.clone().add(V(Math.cos(a) * r, -4, Math.sin(a) * r)), life: 20, mesh, blast: b.blast, dmg: b.dmg, small: true });
+          }
+          flak(b.pos);
+          b.dead = true;
+          continue;
+        }
         if (b.dead || b.pos.y <= ground + 1 || b.life <= 0) {
           b.dead = true;
-          explosion(b.pos, b.rocket ? 0.6 : 1.3);
-          if (ground < 1) splash(b.pos, b.rocket ? 0.6 : 1.4);
+          explosion(b.pos, b.rocket ? 0.6 : b.small ? 0.8 : 1.3);
+          if (ground < 1) splash(b.pos, b.rocket || b.small ? 0.6 : 1.4);
           for (const u of units) {
             if (!u.alive || u.dying || u.team === 'blue') continue;
             const d = u.pos.distanceTo(b.pos) - u.radius;
@@ -3599,7 +3688,7 @@ WorkGames.registerGame('contrail', {
         lockTime: owns('quicklock') ? 0.5 : 1,
         reach: owns('reach') ? 1.4 : 1,
         reload: owns('reload') ? 0.5 : 1,
-        gunDmg: GUN_DMG * (owns('cannon') ? 2 : 1),
+        gunDmg: GUN_DMG * (af.gun || 1) * (owns('cannon') ? 2 : 1),
         burner: owns('burner') ? 1.15 : 1,
         flares: 2 + (owns('flarepod') ? 2 : 0),
         credits: owns('salvage') ? 1.4 : 1,
@@ -3645,7 +3734,7 @@ WorkGames.registerGame('contrail', {
     function lockParams() {
       if (player.weapon === 'msl') return { range: MISSILE.range * stats.reach, cone: MISSILE.cone, lockTime: MISSILE.lockTime * stats.lockTime, locks: 1 };
       const sp = SPECIALS[run.special];
-      if (sp.bomb || sp.rockets) return null;
+      if (!sp.locks) return null;
       return { range: sp.range * stats.reach, cone: sp.cone, lockTime: sp.lockTime * stats.lockTime, locks: sp.locks };
     }
     const inLockZone = (u, lp) => u.pos.distanceTo(player.pos) < lp.range && angleTo(player, u.pos) < lp.cone;
@@ -3753,8 +3842,18 @@ WorkGames.registerGame('contrail', {
         p.spT = 0.4;
         const mesh = new THREE.Mesh(G('bomb', () => cyl(0.6, 0.6, 3, 6)), P(0x4a4f55));
         entityGroup.add(mesh);
-        bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg });
+        bombs.push({ pos: p.pos.clone().addScaledVector(p.up, -2.5), vel: p.vel.clone().addScaledVector(p.up, -8), life: 30, mesh, blast: sp.blast, dmg: sp.dmg * stats.dmg, cluster: sp.cluster || 0 });
         audio.play('flare');
+      } else if (sp.screen) {
+        flakScreen(sp);
+      } else if (sp.rail) {
+        fireRail(sp);
+      } else if (sp.emp) {
+        empBurst(sp);
+      } else if (sp.drones) {
+        launchDrones(sp);
+      } else if (sp.cloak) {
+        startCloak(sp);
       } else if (sp.rockets) {
         const n = Math.min(3, p.special);
         p.special -= n;
@@ -3779,10 +3878,10 @@ WorkGames.registerGame('contrail', {
       } else {
         const tg = p.lock >= 1 ? p.target : null;
         if (!tg) return say('No lock', '#c9d1d9', 0.8);
-        launchMissile(p, tg, { speed: sp.speed, turn: sp.turn * stats.seeker, dmg: sp.dmg * stats.dmg, life: sp.speed > 800 ? 7 : 5, kind: 'player' });
+        launchMissile(p, tg, { speed: sp.speed, turn: sp.turn * stats.seeker, dmg: sp.dmg * stats.dmg, life: Math.max(5, (sp.range / sp.speed) * 1.3), kind: 'player', blast: sp.blast || 0 });
         p.special -= 1;
         p.lock = 0;
-        p.spT = (sp.speed > 800 ? 2.4 : 1.2) * stats.reload;
+        p.spT = (sp.speed > 800 || sp.blast ? 2.4 : 1.2) * stats.reload;
       }
     }
     function playerFlares() {
@@ -3792,6 +3891,163 @@ WorkGames.registerGame('contrail', {
       dropFlares(player);
       audio.play('flare');
     }
+    /** Flak screen: shells burst all round the jet, killing incoming missiles and hurting fighters close by. */
+    function flakScreen(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 3;
+      const R = sp.screen;
+      let downed = 0;
+      for (const m of missiles) {
+        if (m.dead || m.team === 'blue' || m.pos.distanceTo(p.pos) > R) continue;
+        m.dead = true;
+        flak(m.pos);
+        downed++;
+      }
+      for (const u of units) {
+        if (u.kind !== 'air' || u.team !== 'red' || !u.alive || u.dying) continue;
+        const d = u.pos.distanceTo(p.pos);
+        if (d < R) damage(u, sp.dmg * stats.dmg * (1 - (d / R) * 0.5), p, 'flak', u.pos);
+      }
+      for (let i = 0; i < 16; i++) {
+        const off = V(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize().multiplyScalar(90 + rand() * (R - 90));
+        later(rand() * 0.45, () => flak(off.add(player.pos)));
+      }
+      sortie.fired += 1;
+      audio.play('boom');
+      say(downed ? `Flak screen: ${downed} missile${downed > 1 ? 's' : ''} down` : 'Flak screen', '#ffd166', 1.4);
+    }
+
+    /** Railgun: an instant slug down the nose (or at a target within 4° of it) through everything in line. */
+    function fireRail(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 1.6 * stats.reload;
+      const dir = p.fwd.clone();
+      const tg = p.target;
+      if (tg) {
+        tmpV.subVectors(tg.pos, p.pos);
+        const d = tmpV.length();
+        tmpV.normalize();
+        if (d < sp.rail && Math.acos(clamp(p.fwd.dot(tmpV), -1, 1)) < 0.07) dir.copy(tmpV);
+      }
+      const from = p.pos.clone().addScaledVector(dir, 10);
+      let len = sp.rail;
+      for (let d = 40; d < sp.rail; d += 40) {
+        tmpV2.copy(from).addScaledVector(dir, d);
+        if (tmpV2.y < groundAt(tmpV2.x, tmpV2.z)) {
+          len = d;
+          break;
+        }
+      }
+      const to = from.clone().addScaledVector(dir, len);
+      let hits = 0;
+      for (const u of units) {
+        if (!u.alive || u.dying || u.team !== 'red') continue;
+        if (segDist(from, to, u.pos) > u.radius + 10) continue;
+        // Like missiles, one slug never takes a whole fighter.
+        const dmg = u.kind === 'air' ? Math.min(sp.dmg * stats.dmg, u.maxHp * 0.7) : sp.dmg * stats.dmg;
+        damage(u, dmg, p, 'rail', u.pos);
+        fire.add(u.pos.x, u.pos.y, u.pos.z, 0, 0, 0, 0.3, 8, 30, 0.6, 1, 1, 1);
+        hits++;
+      }
+      if (len < sp.rail) explosion(to, 0.5);
+      const mesh = new THREE.Mesh(G('beam', () => cyl(1, 1, 1, 6).translate(0, 0, 0.5)), railMat);
+      mesh.position.copy(from);
+      mesh.quaternion.setFromUnitVectors(LOCAL_FWD, dir);
+      mesh.scale.set(1.2, 1.2, len);
+      mesh.frustumCulled = false;
+      entityGroup.add(mesh);
+      beams.push({ mesh, t: 0 });
+      sortie.fired += 1;
+      sortie.hits += hits;
+      audio.play('missile');
+    }
+    const railMat = keep(new THREE.MeshBasicMaterial({ color: 0x8ffcf0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    function updateBeams(dt) {
+      for (const b of beams) {
+        b.t += dt;
+        const k = 1 - b.t / 0.35;
+        b.mesh.scale.x = b.mesh.scale.y = 1.2 * Math.max(0.05, k);
+        if (k <= 0) entityGroup.remove(b.mesh);
+      }
+      for (let i = beams.length - 1; i >= 0; i--) if (beams[i].t >= 0.35) beams.splice(i, 1);
+    }
+
+    /** EMP burst: every hostile missile in range loses guidance; enemy weapons in range go quiet. */
+    function empBurst(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = 4;
+      let fried = 0;
+      for (const m of missiles) {
+        if (m.dead || m.team === 'blue' || m.pos.distanceTo(p.pos) > sp.emp) continue;
+        m.target = null;
+        m.life = Math.min(m.life, 1.2);
+        fried++;
+      }
+      let silenced = 0;
+      for (const u of units) {
+        if (u.team !== 'red' || !u.alive || u.dying || u.pos.distanceTo(p.pos) > sp.emp) continue;
+        u.stunT = simTime + sp.stun;
+        if (u.ai) u.ai.lock = 0;
+        damage(u, sp.dmg * stats.dmg, p, 'emp', u.pos);
+        silenced++;
+      }
+      shock.add(p.pos, sp.emp, 0.7);
+      shock.add(p.pos, sp.emp * 0.5, 0.45);
+      sortie.empFlash = 1;
+      sortie.fired += 1;
+      audio.play('boom');
+      say(`EMP: ${silenced} silenced${fried ? `, ${fried} missile${fried > 1 ? 's' : ''} lost` : ''}`, '#8ffcf0', 1.6);
+    }
+
+    /** Drones: two attack drones that fly with the wing until their batteries run out. */
+    function launchDrones(sp) {
+      const p = player;
+      if (units.filter((u) => u.type === 'drone' && u.alive && !u.dying).length >= 4) return say('Four drones already up', '#c9d1d9', 1);
+      p.special -= 1;
+      p.spT = 2;
+      tmpV2.crossVectors(p.up, p.fwd).normalize();
+      for (let i = 0; i < sp.drones; i++) {
+        sortie.drones = (sortie.drones || 0) + 1;
+        const pos = p.pos.clone().addScaledVector(tmpV2, (i ? -1 : 1) * 22).addScaledVector(p.up, -8).addScaledVector(p.fwd, 15);
+        const u = spawnAir('drone', 'blue', pos, p.fwd, { name: `Drone ${sortie.drones}`, skill: 0.7, accent: FACTIONS.lyrae.ink });
+        u.speed = Math.max(u.speed, p.speed);
+        u.expire = simTime + sp.life * (owns('stock') ? 1.5 : 1);
+      }
+      audio.play('missile');
+      say('Drones away', '#8ffcf0', 1.2);
+    }
+
+    /** Stealth field: for a few seconds nothing can see the jet: locks break and missiles lose it. */
+    function startCloak(sp) {
+      const p = player;
+      p.special -= 1;
+      p.spT = sp.cloak + 2;
+      p.cloakT = simTime + sp.cloak;
+      for (const m of missiles) if (m.target === p) m.target = null;
+      for (const u of units) if (u.team === 'red' && u.ai) u.ai.lock = 0;
+      cloakLook(true);
+      later(sp.cloak, () => cloakLook(false));
+      audio.play('lock');
+      say('Stealth field', '#8ffcf0', 1.2);
+    }
+    const cloakMat = keep(new THREE.MeshBasicMaterial({ color: 0x5ef2e0, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+    function cloakLook(on) {
+      if (!player || !player.mesh) return;
+      player.mesh.traverse((o) => {
+        if (!o.isMesh) return;
+        if (on && !o.userData.visibleMat) {
+          o.userData.visibleMat = o.material;
+          o.material = cloakMat;
+        } else if (!on && o.userData.visibleMat) {
+          o.material = o.userData.visibleMat;
+          delete o.userData.visibleMat;
+        }
+      });
+    }
+
     /** Where a bomb dropped now would land (for the impact marker). */
     function bombImpact() {
       const p = player.pos.clone().addScaledVector(player.up, -2.5);
@@ -4004,7 +4260,7 @@ WorkGames.registerGame('contrail', {
       start.y = clearAlt(start, V(0, 0, -3500), 1600);
       player = spawnAir('wing', 'blue', start, V(0, 0, 1), { player: true, name: 'You', hp: stats.maxHp, speed: 250 });
       player.hp = clamp(run.hp, 1, stats.maxHp);
-      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
+      Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, cloakT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
@@ -4997,9 +5253,16 @@ WorkGames.registerGame('contrail', {
       playerWeapons(dt, fireNow);
       for (const u of units) {
         if (u === player || u.gone) continue;
+        if (u.expire && simTime > u.expire && u.alive && !u.dying) {
+          flak(u.pos); // a drone's battery runs out: it self-destructs
+          removeUnit(u);
+          continue;
+        }
+        if (u.stunT > simTime && u.kind === 'air' && rand() < dt * 8) fire.add(u.pos.x, u.pos.y, u.pos.z, (rand() - 0.5) * 30, (rand() - 0.5) * 30, (rand() - 0.5) * 30, 0.2, 3, 1, 0.45, 1, 0.95, 1);
         if (u.kind === 'air') thinkAir(u, dt);
         else thinkGround(u, dt);
       }
+      updateBeams(dt);
       updateMissiles(dt);
       updateBullets(dt);
       updateBombs(dt);
@@ -5027,6 +5290,7 @@ WorkGames.registerGame('contrail', {
       sortie.msgs = sortie.msgs.filter((m) => m.t > 0);
       if (sortie.radio && (sortie.radio.t -= dt) <= 0) sortie.radio = null;
       sortie.flash = Math.max(0, sortie.flash - dt * 2.5);
+      sortie.empFlash = Math.max(0, (sortie.empFlash || 0) - dt * 2);
       sortie.shake = Math.max(0, sortie.shake - dt * 2);
       if (godMode && player.alive) player.hp = stats.maxHp;
       if (!player.alive) {
@@ -5431,7 +5695,7 @@ WorkGames.registerGame('contrail', {
     }
     const MOD_TEXT = { storm: 'Storm: poor visibility, +15% pay', reinforced: 'Reinforced: 50% more enemies, +30% pay', ace: 'Ace sighted: an enemy ace joins in, with a big bounty' };
     /** About a sortie's pay or more: 3,200 cr (rare parts 4,200) in Act I, up by half each act. */
-    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act));
+    const modPrice = (m) => round10((m.rarity > 1 ? 4200 : 3200) * (1 + 0.5 * run.act) * FACTIONS[run.faction].upgradeCost);
     function offerMods(r, n) {
       const pool = MODS.filter((m) => !owns(m.id));
       const out = [];
@@ -5451,7 +5715,7 @@ WorkGames.registerGame('contrail', {
 
     function newRun(airframe) {
       const af = AIRFRAMES[airframe];
-      run = { seed: Math.floor(Math.random() * 1e9), airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
+      run = { seed: Math.floor(Math.random() * 1e9), faction: af.faction, airframe, special: af.special, hp: af.hp, credits: START_CREDITS - af.price, mods: {}, act: 0, step: 0, wingmen: [], kills: 0, earned: 0, sorties: 0, board: null, shop: null, inSortie: false, wingNames: 0 };
       meta.runs += 1;
       saveMeta();
       enterBase();
