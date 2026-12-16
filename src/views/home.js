@@ -1,11 +1,12 @@
-// Browse page: nav, featured billboard, rows of games, search results.
+// The Classic menu style: nav, featured billboard, rows of games, search results.
+// Registered with WG.skins; the other styles live in src/skins/.
 (function (WG) {
   'use strict';
   const { h } = WG;
 
   let savedScroll = 0;
 
-  function renderHome(outlet) {
+  function renderClassic(outlet) {
     const { catalog, store } = WG;
     document.title = 'WorkGames';
 
@@ -98,5 +99,5 @@
     };
   }
 
-  WG.renderHome = renderHome;
+  WG.skins.register({ id: 'classic', label: 'Classic', render: renderClassic });
 })(window.WorkGames);

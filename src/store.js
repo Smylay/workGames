@@ -6,6 +6,8 @@
   const KEYS = {
     list: 'workgames:my-list',
     recent: 'workgames:recent',
+    played: 'workgames:played',
+    skin: 'workgames:skin',
   };
   const MAX_RECENT = 12;
   const listeners = new Set();
@@ -16,6 +18,15 @@
       return Array.isArray(value) ? value : [];
     } catch {
       return [];
+    }
+  }
+
+  function readObject(key) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key));
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
     }
   }
 
@@ -55,7 +66,33 @@
     add(id) {
       const next = [id, ...readArray(KEYS.recent).filter((x) => x !== id)].slice(0, MAX_RECENT);
       write(KEYS.recent, next);
+      const played = readObject(KEYS.played);
+      played[id] = Date.now();
+      write(KEYS.played, played);
       notify({ type: 'recent', id });
+    },
+    /** When the game was last started (ms since 1970), or null if never or before this was kept. */
+    playedAt(id) {
+      const at = readObject(KEYS.played)[id];
+      return typeof at === 'number' ? at : null;
+    },
+  };
+
+  /** The menu style picked in the style switcher (see src/skins.js). */
+  const skin = {
+    get() {
+      try {
+        return localStorage.getItem(KEYS.skin);
+      } catch {
+        return null;
+      }
+    },
+    set(id) {
+      try {
+        localStorage.setItem(KEYS.skin, id);
+      } catch {
+        // Storage unavailable: the choice lasts until the page is closed.
+      }
     },
   };
 
@@ -84,5 +121,5 @@
     });
   }
 
-  WG.store = { subscribe, myList, recent, gameStorage };
+  WG.store = { subscribe, myList, recent, skin, gameStorage };
 })(window.WorkGames);

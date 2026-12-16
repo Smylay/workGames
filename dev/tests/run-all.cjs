@@ -19,8 +19,8 @@ const all = fs
   .filter((f) => /^t-.*\.cjs$/.test(f))
   .sort();
 
-// The menu and every game mounting cleanly: cheap, and worth running for any game change.
-const SMOKE = ['t-all-games.cjs', 't-home.cjs', 't-template.cjs'];
+// The menu (in every style) and every game mounting cleanly: cheap, and worth running for any game change.
+const SMOKE = ['t-all-games.cjs', 't-home.cjs', 't-skins.cjs', 't-template.cjs'];
 // Test files named after something other than the game folder.
 const ALIASES = { 'atom-works': ['atom-works', 'random-lab'] };
 

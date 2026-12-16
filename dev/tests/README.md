@@ -25,7 +25,7 @@ node dev/tests/t-atom-works-puzzles.cjs # one test
 
 `--changed` compares the branch with `origin/main`, counting uncommitted and new files too:
 
-- **A game's files** run that game's tests plus the menu smoke tests (`t-all-games`, `t-home`, `t-template`).
+- **A game's files** run that game's tests plus the menu smoke tests (`t-all-games`, `t-home`, `t-skins`, `t-template`).
 - **A test file** runs that test.
 - **`games/registry.js` or a cover** runs the smoke tests.
 - **A shared helper other than the kit** (such as `games/_shared/gif.js`) runs the tests of the games that load it.
@@ -46,6 +46,7 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `run-all.cjs` | Runs the `t-*.cjs` tests (all, by name, or `--changed`) and prints a pass/fail table |
 | `atom-works-solutions.cjs` | A reference solution for each of the 25 Atom Works puzzles |
 | `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
+| `t-skins.cjs` | The menu styles: the Style picker, every game reachable and playable in each style, search, each style's own controls, phone width |
 | `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots and GIF export |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
 | `t-random-lab*.cjs` | Random Lab: validity across 1,134 settings, the same puzzle in the browser and in Node, inputs near the target, pan and zoom |
