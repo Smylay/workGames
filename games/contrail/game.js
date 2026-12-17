@@ -945,13 +945,19 @@ WorkGames.registerGame('contrail', {
         size *= 1.0 + 0.07 * sin(time * 0.09 + sd * 5.0);
         c.xz += wind * time;`,
       fragment: `float d = length(vUv); if (d > 1.0) discard;
-        vec3 col = vec3(0.886, 0.91, 0.94);
-        if (vUv.y < mix(-0.3, -0.8, vShade)) col = vec3(0.69, 0.737, 0.808);
-        if (length(vUv - vec2(-0.2, 0.3)) < mix(0.42, 0.68, vShade)) col = vec3(1.0);
-        float a = (1.0 - smoothstep(0.55 * vLook.a, 1.0, d)) * smoothstep(0.35, 1.3, vDist / vSize) * (1.0 - smoothstep(fogFar * 0.9, fogFar * 1.25, vDist));
+        // Vertical ambient lighting: white top, sky-blue sides/mid, darker ground-lit bottom
+        float h = clamp(vUv.y * 0.5 + 0.5 + (vShade - 0.5) * 0.25, 0.0, 1.0);
+        vec3 bottomCol = vec3(0.56, 0.64, 0.74);
+        vec3 midCol    = vec3(0.80, 0.89, 0.98);
+        vec3 topCol    = vec3(1.00, 1.00, 1.00);
+        vec3 col = h < 0.45
+          ? mix(bottomCol, midCol, smoothstep(0.0, 0.45, h))
+          : mix(midCol, topCol, smoothstep(0.45, 0.9, h));
+        float a = (1.0 - smoothstep(0.45 * vLook.a, 1.0, d)) * smoothstep(0.35, 1.3, vDist / vSize) * (1.0 - smoothstep(fogFar * 0.9, fogFar * 1.25, vDist));
         STIPPLE_CUT(a)
         gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog), 1.0);`,
     });
+
     /** Every puff as x, y, z, radius (where it sits before the wind moves it), for fly-through checks. */
     let cloudPuffs = new Float32Array(0);
 
