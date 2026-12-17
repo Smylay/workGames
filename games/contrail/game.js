@@ -712,27 +712,43 @@ WorkGames.registerGame('contrail', {
     }
 
     // ---------------------------------------------------------------- sky
-    const skyUniforms = { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunDir: { value: V(0, 1, 0) }, sunColor: { value: new THREE.Color() } };
+    const skyUniforms = {
+      top: { value: new THREE.Color(0x1d56b0) },
+      horizon: { value: new THREE.Color(0xaed3f0) },
+      sunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3).normalize() },
+      sunColor: { value: new THREE.Color(0xfff1d6) },
+      weatherFade: { value: 0.0 },
+      weatherDim: { value: 1.0 },
+    };
     const sky = new THREE.Mesh(
-      keep(new THREE.SphereGeometry(20000, 32, 16)),
+      keep(new THREE.SphereGeometry(22000, 16, 12)),
       keep(
         new THREE.ShaderMaterial({
           uniforms: skyUniforms,
           side: THREE.BackSide,
           depthWrite: false,
           fog: false,
-          vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-          fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vDir;
-            void main(){ float y = max(vDir.y, 0.0); vec3 c = mix(horizon, top, pow(y, 0.55));
-              if (vDir.y < 0.0) c = horizon;
-              float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-              c += sunColor * (step(0.99935, s) * 1.3 + step(0.9965, s) * 0.12 + pow(s, 12.0) * 0.25);
-              gl_FragColor = vec4(c, 1.0); }`,
+          vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor;
+            uniform float weatherFade; uniform float weatherDim;
+            varying vec3 vDir;
+            void main() {
+              vec3 d = normalize(vDir);
+              float h = clamp(d.y, 0.0, 1.0);
+              vec3 sky = mix(horizon, top, pow(h, 0.62));
+              float lum = dot(sky, vec3(0.299, 0.587, 0.114));
+              sky = mix(sky, vec3(lum * 1.04), weatherFade) * weatherDim;
+              float sd = max(dot(d, normalize(sunDir)), 0.0);
+              float sunMask = 1.0 - weatherFade * 0.85;
+              sky += sunColor * (pow(sd, 16.0) * 0.22 + pow(sd, 260.0) * 1.1) * sunMask;
+              gl_FragColor = vec4(sky, 1.0);
+            }`,
         }),
       ),
     );
     sky.renderOrder = -1;
     scene.add(sky);
+
 
     // ---------------------------------------------------------------- lens flare
     // A string of flat hexagons and rings from the sun through the middle of the view, drawn over
@@ -1001,47 +1017,173 @@ WorkGames.registerGame('contrail', {
         .replace('#include <map_fragment>', '#include <map_fragment>\nif (texture2D(cloudShadow, vCloudUv).r > stippleAt(gl_FragCoord.xy)) diffuseColor.rgb *= 0.74;');
     }
 
-    function buildClouds(seed, count, tint) {
+    function buildClouds(seed, weather) {
       const r = rng(seed);
       const low = prefs.quality === 'low';
-      const col = new THREE.Color(tint);
+      const col = new THREE.Color(weather.tint);
       const puffs = [];
       let n = 0;
-      for (let i = 0; i < count && n < CLOUD_CAP; i++) {
-        const size = 900 + r() * 1700;
-        const cx = (r() * 2 - 1) * 14000;
-        const cz = (r() * 2 - 1) * 14000;
-        const base = 1500 + r() * 1700;
-        const ang = r() * Math.PI;
-        const ca = Math.cos(ang);
-        const sa = Math.sin(ang);
-        const density = 0.75 + r() * 0.25;
-        const many = Math.round((low ? 6 : 13) + size / (low ? 280 : 130));
-        for (let k = 0; k < many && n < CLOUD_CAP; k++) {
-          // A point in a flattened disc, the cluster domed in the middle with a flat base.
-          const rr = Math.sqrt(r());
-          const t = r() * Math.PI * 2;
-          const lx = Math.cos(t) * rr * size * 0.75;
-          const lz = Math.sin(t) * rr * size * 0.35;
-          const dome = Math.sqrt(Math.max(0, 1 - rr * rr));
-          const lift = dome * (0.35 + r() * 0.65);
-          const rad = size * (low ? 0.29 : 0.22) * (0.55 + 0.45 * dome) * (0.8 + r() * 0.4);
-          const x = cx + lx * ca - lz * sa;
-          const z = cz + lx * sa + lz * ca;
-          const y = base + lift * size * 0.32 + rad * 0.3;
-          clouds.centre.set([x, y, z], n * 3);
-          clouds.info.set([rad, rad, lift, r()], n * 4);
-          clouds.look.set([col.r, col.g, col.b, density], n * 4);
-          puffs.push(x, y, z, rad);
-          n++;
+
+      function pushPuff(x, y, z, radX, radY, lift, density, shadeBoost = 1.0) {
+        if (n >= CLOUD_CAP) return;
+        clouds.centre.set([x, y, z], n * 3);
+        clouds.info.set([radX, radY, lift, r()], n * 4);
+        clouds.look.set([col.r * shadeBoost, col.g * shadeBoost, col.b * shadeBoost, density], n * 4);
+        puffs.push(x, y, z, radX);
+        n++;
+      }
+
+      if (weather.mode === 'overcast') {
+        // Jittered grid of wide, flat pancake billboards at a unified ceiling with deliberate sky gaps.
+        const cols = low ? 11 : 15;
+        const span = 29000;
+        const step = span / cols;
+        const deckY = 2350;
+        const gapChance = weather.gapChance ?? 0.16;
+
+        for (let gx = 0; gx < cols && n < CLOUD_CAP; gx++) {
+          for (let gz = 0; gz < cols && n < CLOUD_CAP; gz++) {
+            const cx = -span * 0.5 + (gx + 0.5) * step + (r() - 0.5) * step * 0.65;
+            const cz = -span * 0.5 + (gz + 0.5) * step + (r() - 0.5) * step * 0.65;
+            // Leave organic small gaps by skipping occasional cells (never near center spawn).
+            const distFromCenter = Math.hypot(cx, cz);
+            if (distFromCenter > 2200 && r() < gapChance) continue;
+
+            const sub = low ? 2 : 3;
+            for (let k = 0; k < sub && n < CLOUD_CAP; k++) {
+              const ox = (r() - 0.5) * step * 0.7;
+              const oz = (r() - 0.5) * step * 0.7;
+              const radX = step * (1.05 + r() * 0.45);
+              const radY = 260 + r() * 140;
+              const y = deckY + (r() - 0.5) * 260 + k * 70;
+              const lift = 0.25 + k * 0.3;
+              const shade = 0.86 + k * 0.08;
+              pushPuff(cx + ox, y, cz + oz, radX, radY, lift, 0.94, shade);
+            }
+          }
+        }
+      } else {
+        const count = weather.count || 42;
+        for (let i = 0; i < count && n < CLOUD_CAP; i++) {
+          const cx = (r() * 2 - 1) * 14000;
+          const cz = (r() * 2 - 1) * 14000;
+          const ang = r() * Math.PI;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+
+          if (weather.mode === 'cirrus') {
+            // High-altitude wind-sheared wisps
+            const size = 1400 + r() * 2200;
+            const base = 3600 + r() * 1200;
+            const many = low ? 6 : 11;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const along = ((k / many) - 0.5) * size * 1.6 + (r() - 0.5) * 250;
+              const across = (r() - 0.5) * size * 0.22;
+              const radX = size * (0.34 + r() * 0.22);
+              const radY = radX * (0.24 + r() * 0.1);
+              pushPuff(
+                cx + along * ca - across * sa,
+                base + (r() - 0.5) * 140,
+                cz + along * sa + across * ca,
+                radX, radY, 0.75 + r() * 0.25, 0.62 + r() * 0.18
+              );
+            }
+          } else if (weather.mode === 'strato') {
+            // Broad, flat-bottomed stratocumulus sheets
+            const size = 1600 + r() * 2400;
+            const base = 2000 + r() * 900;
+            const many = low ? 8 : 14;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const rr = Math.pow(r(), 0.55);
+              const t = r() * Math.PI * 2;
+              const lx = Math.cos(t) * rr * size * 0.78;
+              const lz = Math.sin(t) * rr * size * 0.45;
+              const radX = size * (low ? 0.42 : 0.34) * (0.85 + r() * 0.35);
+              const radY = radX * (0.36 + r() * 0.12);
+              const lift = (1 - rr) * 0.5 + r() * 0.35;
+              pushPuff(
+                cx + lx * ca - lz * sa,
+                base + lift * 220 + radY * 0.5,
+                cz + lx * sa + lz * ca,
+                radX, radY, lift, 0.88 + r() * 0.12
+              );
+            }
+          } else if (weather.mode === 'thunder') {
+            // Towering cumulonimbus anvils with dark bases and bright tops
+            const size = 1400 + r() * 1900;
+            const base = 1350 + r() * 650;
+            const many = low ? 14 : 26;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const hFrac = k / many; // 0 = base, 1 = anvil top
+              const spread = hFrac > 0.72 ? 0.85 : (0.55 - hFrac * 0.25);
+              const rr = Math.pow(r(), 0.65);
+              const t = r() * Math.PI * 2;
+              const lx = Math.cos(t) * rr * size * spread;
+              const lz = Math.sin(t) * rr * size * spread * 0.7;
+              const radX = size * (hFrac > 0.75 ? 0.38 : 0.28) * (0.85 + r() * 0.3);
+              const radY = radX * (hFrac > 0.75 ? 0.45 : 0.82);
+              const y = base + hFrac * size * 1.15 + radY * 0.5;
+              const shade = 0.74 + hFrac * 0.34;
+              pushPuff(
+                cx + lx * ca - lz * sa, y, cz + lx * sa + lz * ca,
+                radX, radY, hFrac, 0.94 + r() * 0.06, shade
+              );
+            }
+          } else if (weather.mode === 'haze' || weather.mode === 'fogbank') {
+            // Low-altitude wide mist / dust banks hugging terrain and water
+            const isFog = weather.mode === 'fogbank';
+            const size = 1900 + r() * 2600;
+            const base = isFog ? (650 + r() * 650) : (900 + r() * 1100);
+            const many = low ? 6 : 11;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const rr = Math.pow(r(), 0.5);
+              const t = r() * Math.PI * 2;
+              const lx = Math.cos(t) * rr * size * 0.85;
+              const lz = Math.sin(t) * rr * size * 0.55;
+              const radX = size * 0.46 * (0.8 + r() * 0.4);
+              const radY = radX * (isFog ? 0.28 : 0.22);
+              pushPuff(
+                cx + lx * ca - lz * sa,
+                base + (r() - 0.5) * 180,
+                cz + lx * sa + lz * ca,
+                radX, radY, 0.45 + r() * 0.3, isFog ? 0.78 : 0.65
+              );
+            }
+          } else {
+            // Default: 'cumulus' — tight, cohesive flat-bottomed fair-weather clusters
+            const size = 900 + r() * 1700;
+            const base = 1500 + r() * 1700;
+            const density = 0.85 + r() * 0.15;
+            const many = Math.round((low ? 10 : 20) + size / (low ? 200 : 95));
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const rr = Math.pow(r(), 0.65);
+              const t = r() * Math.PI * 2;
+              const lx = Math.cos(t) * rr * size * 0.56;
+              const lz = Math.sin(t) * rr * size * 0.28;
+              const dome = Math.sqrt(Math.max(0, 1 - rr * rr));
+              const lift = dome * (0.25 + r() * 0.75);
+              const radX = size * (low ? 0.36 : 0.29) * (0.65 + 0.35 * dome) * (0.85 + r() * 0.35);
+              const radY = radX * (0.72 + r() * 0.16);
+              pushPuff(
+                cx + lx * ca - lz * sa,
+                base + lift * size * 0.28 + radY * 0.65,
+                cz + lx * sa + lz * ca,
+                radX, radY, lift, density
+              );
+            }
+          }
         }
       }
+
       cloudPuffs = new Float32Array(puffs);
-      veilU.veilColor.value.setRGB(0.886, 0.91, 0.94).multiply(col);
+      const [vr, vg, vb] = weather.veil || [0.886, 0.91, 0.94];
+      veilU.veilColor.value.setRGB(vr, vg, vb).multiply(col);
       clouds.count = n;
       clouds.upload();
       paintCloudShadows(skyUniforms.sunDir.value);
     }
+
+
     // Inside a cloud the view whites out in stipple, thickest towards the edges of the screen.
     const veilU = { veil: { value: 0 }, veilColor: { value: new THREE.Color(0xe2e8f0) } };
     const cloudVeil = new THREE.Mesh(
@@ -1408,6 +1550,58 @@ WorkGames.registerGame('contrail', {
       canyon: ['mountains', 'flatlands'],
       flatlands: ['mountains', 'canyon', 'coast'],
     };
+    const WEATHER_TYPES = {
+      clear: {
+        tint: 0xffffff, skyFade: 0.0, skyDim: 1.0, wind: [4, 1.5], veil: [0.92, 0.94, 0.97],
+        mode: 'cirrus', count: 26,
+      },
+      cumulus: {
+        tint: 0xffffff, skyFade: 0.04, skyDim: 0.98, wind: [6, 2.5], veil: [0.90, 0.92, 0.95],
+        mode: 'cumulus', count: 42,
+      },
+      broken: {
+        tint: 0xe6edf5, skyFade: 0.22, skyDim: 0.90, wind: [9, 3.5], veil: [0.85, 0.88, 0.92],
+        mode: 'strato', count: 54,
+      },
+      overcast: {
+        tint: 0xc2cdd8, skyFade: 0.58, skyDim: 0.74, wind: [7, 2.0], veil: [0.76, 0.80, 0.85],
+        mode: 'overcast', gapChance: 0.16,
+      },
+      storm: {
+        tint: 0xb6c3d1, skyFade: 0.65, skyDim: 0.68, wind: [14, 6.0], veil: [0.70, 0.75, 0.81],
+        mode: 'thunder', count: 48,
+      },
+      haze: {
+        tint: 0xf4e3c8, skyFade: 0.30, skyDim: 0.92, wind: [5, 1.5], veil: [0.91, 0.85, 0.75],
+        mode: 'haze', count: 34,
+      },
+      lowfog: {
+        tint: 0xdce5ee, skyFade: 0.42, skyDim: 0.84, wind: [3, 1.5], veil: [0.84, 0.88, 0.92],
+        mode: 'fogbank', count: 46,
+      },
+    };
+    
+    const BIOME_WEATHERS = {
+      temperate: ['cumulus', 'broken', 'overcast', 'clear'],
+      tropical:  ['cumulus', 'clear', 'storm', 'broken'],
+      desert:    ['clear', 'haze'],
+      autumn:    ['broken', 'overcast', 'lowfog', 'cumulus'],
+      arctic:    ['overcast', 'lowfog', 'broken', 'clear'],
+    };
+
+    function pickWeather(spec, seed, storm = false) {
+      if (storm) return { id: 'storm', ...WEATHER_TYPES.storm };
+      const biomeId = (spec && spec.biome) || 'temperate';
+      let pool = BIOME_WEATHERS[biomeId] || ['cumulus', 'broken', 'clear'];
+      if (spec && (spec.type === 'mountains' || spec.type === 'canyon')) {
+        pool = pool.filter((w) => w !== 'lowfog');
+      }
+      const r = rng((seed ^ 0x5bd1e995) >>> 0);
+      const id = pool[Math.floor(r() * pool.length)];
+      return { id, ...WEATHER_TYPES[id] };
+    }
+
+
     const NAVAL = new Set(['shipping', 'bastion']); // need a long stretch of open water
     // Biomes: a palette, trees, snow line and water colour laid over any terrain shape.
     // Temperate is the theatre's own look. snow scales the terrain's snow line; forest is
@@ -1669,22 +1863,31 @@ WorkGames.registerGame('contrail', {
       return wet / all;
     }
 
-    function applyTheatre(th, storm, biome = BIOMES.temperate) {
+    function applyTheatre(th, storm, biome = BIOMES.temperate, weather = WEATHER_TYPES.cumulus) {
       skyUniforms.top.value.set(th.sky[0]);
       skyUniforms.horizon.value.set(th.sky[1]);
       skyUniforms.sunDir.value.set(...th.sunDir).normalize();
       skyUniforms.sunColor.value.set(th.sun);
-      scene.fog.color.set(th.fog);
-      scene.fog.near = storm ? th.fogNear * 0.5 : th.fogNear;
-      scene.fog.far = storm ? th.fogFar * 0.55 : th.fogFar;
+      skyUniforms.weatherFade.value = weather.skyFade;
+      skyUniforms.weatherDim.value = weather.skyDim;
+
+      const fogCol = new THREE.Color(th.fog);
+      const lum = fogCol.r * 0.299 + fogCol.g * 0.587 + fogCol.b * 0.114;
+      fogCol.lerp(new THREE.Color(lum * 1.04, lum * 1.04, lum * 1.04), weather.skyFade).multiplyScalar(weather.skyDim);
+      scene.fog.color.copy(fogCol);
+
+      const dense = storm || weather.id === 'overcast' || weather.id === 'lowfog';
+      scene.fog.near = dense ? th.fogNear * 0.55 : th.fogNear;
+      scene.fog.far = dense ? th.fogFar * 0.65 : th.fogFar;
       sun.color.set(th.sun);
       sun.position.set(...th.sunDir).multiplyScalar(1000);
-      hemi.intensity = th.hemi * 0.62;
-      sun.intensity = 0.75;
-      flare.gain = storm ? 0 : th.flare ?? 1;
+      hemi.intensity = th.hemi * 0.62 * weather.skyDim;
+      sun.intensity = 0.75 * (1 - weather.skyFade * 0.6);
+      flare.gain = dense ? 0 : th.flare ?? 1;
       seaMat.color.set(biome.sea || th.sea);
       seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
+
 
     // ================================================================ models
     // Everything is built from a few primitives. Aircraft point their nose along +Z.
@@ -5466,8 +5669,11 @@ WorkGames.registerGame('contrail', {
         }
       }
       card.terrain = spec;
-      applyTheatre(th, storm, biomeOf(spec));
-      buildClouds(card.seed + 1, storm ? 90 : 55, storm ? 0x9aa4ae : 0xffffff);
+      const weather = pickWeather(spec, card.seed, storm);
+      applyTheatre(th, storm, biomeOf(spec), weather);
+      cloudU.wind.value.set(weather.wind[0], weather.wind[1]);
+      buildClouds(card.seed + 1, weather);
+
       const contract = CONTRACTS[card.type];
       sortie = {
         card,
@@ -6872,8 +7078,11 @@ WorkGames.registerGame('contrail', {
       const spec = { type, mix: null, biome: pickBiome(rng(seed + 9), act, type) };
       buildTerrain(seed, th, spec);
       buildDetails(seed, th);
-      applyTheatre(th, false, biomeOf(spec));
-      buildClouds(seed + 1, 55, 0xffffff);
+      const showWeather = pickWeather(spec, seed, false);
+      applyTheatre(th, false, biomeOf(spec), showWeather);
+      cloudU.wind.value.set(showWeather.wind[0], showWeather.wind[1]);
+      buildClouds(seed + 1, showWeather);
+
       const id = airframe || (run ? run.airframe : 'wren');
       const af = AIRFRAMES[id];
       const mesh = fighterMesh(af.color, af.accent, id);
