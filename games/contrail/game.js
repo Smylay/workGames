@@ -979,6 +979,8 @@ WorkGames.registerGame('contrail', {
     let cloudPuffs = new Float32Array(0);
     /** Every 2D horizontal shelf as [x, y, z, halfW, halfL, rotY, density], for shadows & fly-throughs. */
     let cloudDeckShelves = [];
+    /** The weather mode the sky was last built for. */
+    let cloudMode = '';
 
     // Horizontal stratus strips & sweeping 2D cloud shelves: stay flat in world XZ so cloud tops
     // and overcast ceilings read as solid, cohesive sheets when viewed from above or below.
@@ -1093,8 +1095,11 @@ WorkGames.registerGame('contrail', {
 
       // 1. Paint exact 1:1 ground shadows from the 2D cloud shelves
       if (cloudDeckShelves.length) {
-        const img = g.getImageData(0, 0, 256, 256);
+        // A fresh opaque-black image, the same as the fill above, so the
+        // canvas is never read back (Chrome warns about repeated readbacks).
+        const img = g.createImageData(256, 256);
         const data = img.data;
+        for (let i = 3; i < data.length; i += 4) data[i] = 255;
         for (let i = 0; i < cloudDeckShelves.length; i++) {
           const [x, y, z, halfW, halfL, rotY, density] = cloudDeckShelves[i];
           const cx = x - sunDir.x * y * k;
@@ -1169,6 +1174,9 @@ WorkGames.registerGame('contrail', {
       let sn = 0;
 
       // Randomize compass wind direction for this sortie while keeping the weather's wind speed
+      // The sky drifts by wind * the effect clock, so restart the clock with each sortie:
+      // otherwise the clouds start already blown downwind by however long the game has been open.
+      fxU.time.value = 0;
       const windSpeed = weather.speed || 30;
       const windAng = r() * Math.PI * 2;
       cloudU.wind.value.set(Math.cos(windAng) * windSpeed, Math.sin(windAng) * windSpeed);
@@ -1192,7 +1200,7 @@ WorkGames.registerGame('contrail', {
       }
 
       // Helper: generates volumetric puff clusters first, then fits the 2D underdeck strictly inside their footprint
-      function spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, sizeMin, sizeMax, flatRatio, density) {
+      function spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, sizeMin, sizeMax, flatRatio, density, budget = Infinity) {
         const ca = Math.cos(rot), sa = Math.sin(rot);
         const shelfScale = Math.min(halfW, halfL) * 0.85;
         let maxAbsX = 0;
@@ -1214,7 +1222,7 @@ WorkGames.registerGame('contrail', {
           const size = Math.max(sizeMin, Math.min(sizeMax, shelfScale * (0.90 + r() * 0.35)));
           const ang = windAng + (r() - 0.5) * 0.45;
           const pca = Math.cos(ang), psa = Math.sin(ang);
-          const many = Math.round((low ? 10 : 18) + size / (low ? 220 : 110));
+          const many = Math.min(Math.round((low ? 10 : 18) + size / (low ? 220 : 110)), Math.max(4, Math.floor(budget / anchors)));
 
           for (let k = 0; k < many && n < CLOUD_CAP; k++) {
             const rr = Math.pow(r(), 0.62);
@@ -1252,7 +1260,7 @@ WorkGames.registerGame('contrail', {
 
       // 1. High-altitude stratus strips (2x larger & 2x more common, stretched along wind)
       if (weather.mode !== 'haze' && weather.mode !== 'fogbank') {
-        const stripCount = weather.mode === 'clear' ? 24 : weather.mode === 'overcast' ? 36 : 30;
+        const stripCount = weather.mode === 'cirrus' ? 24 : weather.mode === 'overcast' ? 36 : 30;
         const sheetWindRot = Math.PI * 0.5 - windAng;
         for (let i = 0; i < stripCount && sn < STRATUS_CAP; i++) {
           const sx = (r() * 2 - 1) * 15500;
@@ -1261,33 +1269,43 @@ WorkGames.registerGame('contrail', {
           const rot = sheetWindRot + (r() - 0.5) * 0.16;
           const halfLen = 3200 + r() * 3200; // 2x longer
           const halfWid = 360 + r() * 380;   // 2x wider
-          const dens = weather.mode === 'clear' ? 0.58 : 0.76;
+          const dens = weather.mode === 'cirrus' ? 0.58 : 0.76;
           pushSheet(sx, sy, sz, halfWid, halfLen, rot, 0.9, dens);
         }
       }
 
       // 2. Main cloud formations (all volumetric cloud modes now start from 2D shelves)
       const sheetWindRot = Math.PI * 0.5 - windAng;
-      if (weather.mode === 'overcast' || weather.mode === 'strato') {
-        const isOvercast = weather.mode === 'overcast';
-        const deckY = isOvercast ? 2450 : (2200 + r() * 500);
-        const shelfCount = isOvercast ? (low ? 9 : 14) : (low ? 5 : 8);
-
+      if (weather.mode === 'overcast') {
+        const cols = low ? 3 : 4;
+        const cells = cols * cols;
+        const step = 27200 / cols;
+        const grow = step / 6800;
+        const anchors = low ? 4 : 6;
+        for (let c = 0; c < cells && sn < STRATUS_CAP; c++) {
+          if (r() < (weather.gapChance || 0)) continue;
+          const sx = ((c % cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2400;
+          const sz = (Math.floor(c / cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2400;
+          const sy = 2450 + (r() - 0.5) * 220;
+          const rot = sheetWindRot + (r() - 0.5) * 0.28;
+          const halfW = (3800 + r() * 1400) * grow;
+          const halfL = (4200 + r() * 1600) * grow;
+          spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, 1100, 2400, 0.68, 1.0, (CLOUD_CAP - n) / (cells - c));
+        }
+      } else if (weather.mode === 'strato') {
+        const deckY = 2200 + r() * 500;
+        const shelfCount = low ? 5 : 8;
         for (let s = 0; s < shelfCount && sn < STRATUS_CAP; s++) {
-          const sx = isOvercast
-            ? (((s % 4) - 1.5) * 6800 + (r() - 0.5) * 2400)
-            : ((r() * 2 - 1) * 11500);
-          const sz = isOvercast
-            ? ((Math.floor(s / 4) - 1.5) * 6800 + (r() - 0.5) * 2400)
-            : ((r() * 2 - 1) * 11500);
+          const sx = (r() * 2 - 1) * 11500;
+          const sz = (r() * 2 - 1) * 11500;
           const sy = deckY + (r() - 0.5) * 220;
           const rot = sheetWindRot + (r() - 0.5) * 0.28;
-          const halfW = isOvercast ? (3800 + r() * 1400) : (2600 + r() * 1500);
-          const halfL = isOvercast ? (4200 + r() * 1600) : (3200 + r() * 1800);
-          const anchors = isOvercast ? (low ? 4 : 6) : (low ? 4 : 7);
-          spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, 1100, 2400, 0.68, 1.0);
+          const halfW = 2600 + r() * 1500;
+          const halfL = 3200 + r() * 1800;
+          const anchors = low ? 4 : 7;
+          spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, 1100, 2400, 0.68, 1.0, (CLOUD_CAP - n) / (shelfCount - s));
         }
-        } else if (weather.mode === 'thunder') {
+      } else if (weather.mode === 'thunder') {
         // Towering thunderheads: flared lower cumulus base + tall central pillar + wide anvil top
         const shelfCount = low ? 5 : 8;
         for (let s = 0; s < shelfCount && sn < STRATUS_CAP; s++) {
@@ -1355,8 +1373,14 @@ WorkGames.registerGame('contrail', {
             pushSheet(sumBaseX / baseCount, base + 90, sumBaseZ / baseCount, maxBaseX * 0.78, maxBaseZ * 0.78, rot, 0.28, 1.0);
           }
         }
-
-        if (weather.mode === 'cirrus') {
+      } else if (weather.mode === 'cirrus') {
+        // Clear weather: a scatter of thin, high wisps stretched along the wind.
+        const wisps = low ? Math.round((weather.count || 26) * 0.6) : weather.count || 26;
+        for (let i = 0; i < wisps && n < CLOUD_CAP && sn < STRATUS_CAP; i++) {
+          const cx = (r() * 2 - 1) * 14000;
+          const cz = (r() * 2 - 1) * 14000;
+          const sheetRot = sheetWindRot + (r() - 0.5) * 0.3;
+          const ca = Math.cos(sheetRot), sa = Math.sin(sheetRot);
           const size = 1400 + r() * 2200;
           const base = 4400 + r() * 1200;
           // Bright, stretched stratus under-ribbon aligned with the cirrus puffs
@@ -1399,6 +1423,7 @@ WorkGames.registerGame('contrail', {
 
       cloudPuffs = new Float32Array(puffs);
       cloudDeckShelves = shelves;
+      cloudMode = weather.mode;
       const [vr, vg, vb] = weather.veil || [0.886, 0.91, 0.94];
       veilU.veilColor.value.setRGB(vr, vg, vb).multiply(col);
       clouds.count = n;
@@ -1418,7 +1443,8 @@ WorkGames.registerGame('contrail', {
       transparent: true,
       depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform float veil; uniform vec3 veilColor; varying vec2 vUv; ${STIPPLE} void main(){ STIPPLE_CUT(veil * (0.55 + 0.45 * dot(vUv, vUv))) gl_FragColor = vec4(veilColor, 1.0); }',
+      fragmentShader: `uniform float veil; uniform vec3 veilColor; varying vec2 vUv; ${STIPPLE}
+        void main(){ STIPPLE_CUT(veil * (0.55 + 0.45 * dot(vUv, vUv))) gl_FragColor = vec4(veilColor, 1.0); }`,
       }),
       ),
       );
@@ -1541,6 +1567,8 @@ WorkGames.registerGame('contrail', {
     let terrain = null;
     let terrainSpec = null; // { type, mix } of the terrain on show
     let forestAt = null; // forest cover (0..1) for the terrain on show
+    let treeLineAt = 640; // the height above which no tree grows, for the terrain on show
+    let debugRoadPts = []; // ?debug only: the road samples of the theatre on show
     let openWater = null; // per grid point: 1 where ships can reach from the open sea
     const SEA_FLOOR = -70;
     const smooth01 = (t) => t * t * (3 - 2 * t);
@@ -1952,6 +1980,7 @@ WorkGames.registerGame('contrail', {
       const biome = biomeOf(spec);
       const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow)) * (biome.snow || 1);
       const treeLine = Math.max(120, Math.min(snow - 140, snow > 1200 ? 1300 : 640));
+      treeLineAt = treeLine;
       const [f0, f1] = biome.forest || [0.52, 0.58];
       // Forest cover: broader woodland footprint with softer edges
       forestAt = (x, z, y, steep) => {
@@ -3867,11 +3896,11 @@ WorkGames.registerGame('contrail', {
         if (!roadHash.has(k)) roadHash.set(k, []);
         roadHash.get(k).push(x, z);
       }
-      const nearRoad = (x, z) => {
+      const nearRoad = (x, z, pad = 0) => {
         for (let a = -1; a <= 1; a++) {
           for (let b = -1; b <= 1; b++) {
             const list = roadHash.get(`${Math.floor(x / 100) + a},${Math.floor(z / 100) + b}`);
-            if (list) for (let k = 0; k < list.length; k += 2) if (Math.hypot(list[k] - x, list[k + 1] - z) < 24) return true;
+            if (list) for (let k = 0; k < list.length; k += 2) if (Math.hypot(list[k] - x, list[k + 1] - z) < 24 + pad) return true;
           }
         }
         return false;
@@ -3892,21 +3921,18 @@ WorkGames.registerGame('contrail', {
       const bushCap = low ? 2600 : 7500;
       const bushAt = (bx, bz) => {
         const by = heightAt(bx, bz);
-        if (by > 4 && bushes.length < bushCap) bushes.push([bx, by - 0.4, bz, 0.75 + rb() * 0.65]);
+        if (by > 4 && by < treeLineAt + 140) bushes.push([bx, by - 0.4, bz, 0.75 + rb() * 0.65]);
       };
+      // Every tree stands below the tree line and off cliffs, like the forest itself.
+      const treeOk = (tx, tz, ty) =>
+        ty > 4 && ty < treeLineAt && (Math.abs(heightAt(tx + 40, tz) - ty) + Math.abs(heightAt(tx, tz + 40) - ty)) / 40 < 0.62;
 
       const isClear = (x, z, pad = 0) =>
         clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad + pad) || nearRoad(x, z);
 
-      const gzRows = [];
-      for (let gz = -10400; gz <= 10400; gz += spacing) gzRows.push(gz);
-      for (let i = gzRows.length - 1; i > 0; i--) {
-        const j = Math.floor(r() * (i + 1));
-        [gzRows[i], gzRows[j]] = [gzRows[j], gzRows[i]];
-      }
-
-      for (const gz of gzRows) {
-        if (cones.length + crowns.length + (broadGroves.length + coneGroves.length) * 4 >= cap) break;
+      // Plant the whole map, then thin evenly to the caps below, so a full map never leaves
+      // bands of it bare.
+      for (let gz = -10400; gz <= 10400; gz += spacing) {
         for (let gx = -10400; gx <= 10400; gx += spacing) {
           const x = gx + (r() - 0.5) * spacing * 1.45;
           const z = gz + (r() - 0.5) * spacing * 1.45;
@@ -3918,7 +3944,7 @@ WorkGames.registerGame('contrail', {
             // Scatter lone sentinel trees and scrub in open fields to break up empty grass
             if (y > 4 && y < 1100 && steep < 0.65 && !isClear(x, z, 20)) {
               if (rb() < (f > 0 ? 0.42 : 0.045)) bushAt(x, z);
-              if (rb() < 0.018 && biome.id !== 'desert') {
+              if (rb() < 0.018 && y < treeLineAt && steep < 0.62) {
                 const cone = style === 'cones' || (style !== 'crowns' && (y > 260 || r() < 0.3));
                 (cone ? cones : crowns).push([x, y - 1, z, 0.75 + r() * 0.35]);
               }
@@ -3928,12 +3954,12 @@ WorkGames.registerGame('contrail', {
           if (isClear(x, z)) continue;
 
           const isCone = style === 'cones' || (style !== 'crowns' && (y > 260 || r() < 0.3));
-          const allowGroves = biome.id !== 'desert';
-
-          // Core groves form at f > 0.76, surrounded by a feathered radial skirt of 5-7 trees
-          if (allowGroves && f > 0.76 && r() < 0.62 && steep < 0.28 && !isClear(x, z, 85)) {
-            const gScale = 0.95 + r() * 0.45;
-            const xStretch = 0.85 + r() * 0.32;
+          // Core groves form at f > 0.76, surrounded by a feathered radial skirt of 5-7 trees.
+          // The road check covers the grove's whole canopy: its tips reach 1.3 widths from its centre.
+          const gScale = 0.95 + r() * 0.45;
+          const xStretch = 0.85 + r() * 0.32;
+          const groveReach = (isCone ? 25 : 35) * 1.3 * gScale * Math.max(1, xStretch);
+          if (f > 0.76 && r() < 0.62 && steep < 0.28 && !isClear(x, z, 85) && !nearRoad(x, z, groveReach)) {
             (isCone ? coneGroves : broadGroves).push([x, y - 2.2, z, gScale, xStretch]);
 
             const skirtCount = low ? 3 : 5 + Math.floor(r() * 3);
@@ -3943,7 +3969,7 @@ WorkGames.registerGame('contrail', {
               const tx = x + Math.cos(ang) * dist;
               const tz = z + Math.sin(ang) * dist;
               const ty = heightAt(tx, tz);
-              if (ty > 4 && !isClear(tx, tz)) {
+              if (treeOk(tx, tz, ty) && !isClear(tx, tz)) {
                 const falloff = 1.05 - ((dist - 48) / 95) * 0.35; // Larger near grove, smaller outward
                 const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
                 (cone ? cones : crowns).push([tx, ty - 1, tz, falloff * (0.85 + r() * 0.3)]);
@@ -3961,7 +3987,7 @@ WorkGames.registerGame('contrail', {
             const tx = x + Math.cos(ang) * dist;
             const tz = z + Math.sin(ang) * dist;
             const ty = heightAt(tx, tz);
-            if (ty < 4 || isClear(tx, tz)) continue;
+            if (!treeOk(tx, tz, ty) || isClear(tx, tz)) continue;
             const cone = style === 'cones' || (style !== 'crowns' && (ty > 260 || r() < 0.3));
             const edgeScale = (0.72 + 0.38 * clamp((f - 0.1) / 0.5, 0, 1)) * (0.85 + r() * 0.4);
             (cone ? cones : crowns).push([tx, ty - 1, tz, edgeScale]);
@@ -3969,6 +3995,18 @@ WorkGames.registerGame('contrail', {
           if (rb() < 0.32) bushAt(x + (rb() - 0.5) * 75, z + (rb() - 0.5) * 75);
         }
       }
+
+      // Thin evenly to the caps (a grove counts as four trees), with dice of their own.
+      const rt = rng(seed + 808);
+      const thin = (list, keep) => {
+        if (keep >= 1) return;
+        let j = 0;
+        for (let i = 0; i < list.length; i++) if (rt() < keep) list[j++] = list[i];
+        list.length = j;
+      };
+      const keepTrees = cap / Math.max(1, cones.length + crowns.length + (broadGroves.length + coneGroves.length) * 4);
+      for (const list of [cones, crowns, broadGroves, coneGroves]) thin(list, keepTrees);
+      thin(bushes, bushCap / Math.max(1, bushes.length));
 
       const base = new THREE.Color(biome.tree || theatre.tree);
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
@@ -4047,6 +4085,7 @@ WorkGames.registerGame('contrail', {
 
 
       lodAt.set(1e9, 0, 0); // the next frame picks the near trees round the camera
+      if (DEBUG) debugRoadPts = roadPts;
       return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25 };
     }
 
@@ -7585,6 +7624,7 @@ WorkGames.registerGame('contrail', {
           vapourCone.visible = false;
         }
       } else {
+        if (p && p._coneState) p._coneState.pulse = 0;
         coneU.coneAmt.value = 0;
         vapourCone.visible = false;
       }
@@ -7722,6 +7762,8 @@ WorkGames.registerGame('contrail', {
       tracerGeo.attributes.color.needsUpdate = true;
     }
 
+    /** The eased field of view in flight, before the sonic pop's punch. */
+    let camFov = 68;
     function updateCamera(dt) {
       const p = player;
       if (!p) return;
@@ -7751,17 +7793,19 @@ WorkGames.registerGame('contrail', {
       const g = groundAt(camera.position.x, camera.position.z) + 3;
       if (camera.position.y < g) camera.position.y = g;
       applyShake(dt);
-      const fov = 68 + (p.boosting ? 7 : 0);
-      if (Math.abs(camera.fov - fov) > 0.05) {
-        camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+      // The view widens while boosting; the sonic pop punches it out a little more on top.
+      // The punch is an offset from the eased field of view, never added into it, so it
+      // doesn't pile up frame on frame; it and the pop's jolt follow the Camera shake setting.
+      camFov += (68 + (p.boosting ? 7 : 0) - camFov) * Math.min(1, dt * 4);
+      const pop = p.alive && p._coneState ? Math.pow(p._coneState.pulse, 2) * (SHAKE_SCALE[prefs.shake] ?? 1) : 0;
+      const fov = camFov + pop * 2.5;
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
         camera.updateProjectionMatrix();
       }
-      if (p && p._coneState && p._coneState.pulse > 0) {
-        const shock = Math.pow(p._coneState.pulse, 2); // sharp initial punch, quick settle
-        camera.fov += shock * 2.5;
-        camera.updateProjectionMatrix();
-        camera.position.x += (Math.random() - 0.5) * shock * 0.45;
-        camera.position.y += (Math.random() - 0.5) * shock * 0.45;
+      if (pop > 0) {
+        camera.position.x += (Math.random() - 0.5) * pop * 0.45;
+        camera.position.y += (Math.random() - 0.5) * pop * 0.45;
       }
 
     }
@@ -8497,7 +8541,7 @@ WorkGames.registerGame('contrail', {
       mouse.gun = false;
       camFwd.copy(player.fwd);
       camUp.copy(UP);
-      camera.fov = 68;
+      camera.fov = camFov = 68;
       camera.updateProjectionMatrix();
       audio.start();
       root.focus({ preventScroll: true });
@@ -8864,6 +8908,7 @@ WorkGames.registerGame('contrail', {
         },
         ground: (x, z) => groundAt(x, z),
         /** Draw the current view once, waiting for the GPU (for frame timing). */
+        camera,
         drawFrame() {
           drawScene();
           const gl = renderer.getContext();
@@ -8888,6 +8933,13 @@ WorkGames.registerGame('contrail', {
               return cloudPuffs;
             },
             depthAt: cloudDepthAt,
+            get mode() {
+              return cloudMode;
+            },
+            /** Cloud shelves and strips as [x, y, z, halfW, halfL, rotY, density]. */
+            get shelves() {
+              return cloudDeckShelves;
+            },
             wind: cloudU.wind.value,
             time: fxU.time,
             veil: veilU.veil,
@@ -8915,6 +8967,26 @@ WorkGames.registerGame('contrail', {
           },
           get bullets() {
             return bullets;
+          },
+          get treeLine() {
+            return treeLineAt;
+          },
+          get roads() {
+            return debugRoadPts;
+          },
+          /** Every tree as [x, y, z, kind]: kind is the batch, e.g. 'conifer' or 'grove-broad'. */
+          trees() {
+            const out = [];
+            const m = new THREE.Matrix4();
+            for (const o of detailGroup.children) {
+              const kind = /^(.*)-far$/.exec(o.userData.foliage || '');
+              if (!o.isInstancedMesh || !kind || kind[1] === 'bush') continue;
+              for (let i = 0; i < o.count; i++) {
+                o.getMatrixAt(i, m);
+                out.push([m.elements[12], m.elements[13], m.elements[14], kind[1]]);
+              }
+            }
+            return out;
           },
           /** The densest patch of trees near the middle (for screenshots). */
           forest() {

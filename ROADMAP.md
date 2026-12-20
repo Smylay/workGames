@@ -122,6 +122,13 @@ One look across the game, set in the late-90s console era: a cool near-future pa
 - [x] **Extras.** A stippled drop shadow under the jet below 170 m; spray off the sea and dust off the land when skimming; a flickering vapour cone near top speed or in a hard pull at speed; smoke trailing from a badly hurt jet; the stealth field as a screen-door shimmer.
 - [ ] **Play it on a real PC.** Checked only in software rendering. The effects should cost a GPU little, but nobody has flown through the clouds or a mist-filled valley on a slow office machine. The look of the stipple on a real screen and the shake's strength both want a human eye.
 
+### Weather and effects pass (Frank's PR #91)
+
+- [x] **Weather.** Seven weather types picked per biome (clear, cumulus, broken, overcast, storm, haze, low fog), with their own sky tint, cloud forms and wind. Clouds sit on flat shelves under their puffs, and high stratus strips stretch along the wind.
+- [x] **Fixes from review.** The in-cloud whiteout draws again; clear weather builds its thin wisps instead of a cumulus field; overcast decks cover the whole theatre within the puff cap; the sky's drift restarts with each sortie; the sonic pop's zoom no longer piles up, follows the Camera shake setting and stops when the jet dies; woods are thinned evenly instead of leaving bare bands; lone and edge trees keep below the tree line; groves keep clear of roads.
+- [x] **Kept as designed.** Deserts have scattered trees and groves; only your own jet shows engine exhaust; wind blows at 14–62 m/s, so a long sortie sees clouds cross the theatre.
+- [ ] **Play it on a real PC.** Nobody has flown the new weather. The cloud cover per weather type, the storm wind and the sonic pop all want a human eye.
+
 ## Swarmbreak
 
 Done:
