@@ -311,9 +311,6 @@ run(
         { dx, dy, n },
       );
     await move(12, 0, 30);
-    // The loop runs at most 0.05 s of game time a frame, so on slow software rendering game time
-    // lags the real time the mouse moves take: give the bank a moment to show.
-    await page.waitForFunction(() => { const P = window.__contrail.player; return P.fwd.clone().cross(P.up).y < -0.2; }, null, { timeout: 2000 }).catch(() => {});
     const turn = await C(page, () => {
       const A = window.__contrail;
       const P = A.player;
