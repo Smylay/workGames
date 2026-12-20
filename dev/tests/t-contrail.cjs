@@ -315,8 +315,13 @@ run(
       const A = window.__contrail;
       const P = A.player;
       const aim = A.aim;
+      // The deepest bank over the turn, in game time: headless Chromium runs the game loop only
+      // now and then while the mouse moves arrive, so a single read can come before the roll does.
       const out = { aimX: aim.x, wing: P.fwd.clone().cross(P.up).y };
-      A.simulate(4, { auto: false, god: true });
+      for (let i = 0; i < 240; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        out.wing = Math.min(out.wing, P.fwd.clone().cross(P.up).y);
+      }
       out.off = (Math.acos(Math.max(-1, Math.min(1, P.fwd.dot(aim)))) * 180) / Math.PI;
       out.x = P.fwd.x;
       out.v = Math.round(P.speed);
