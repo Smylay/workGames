@@ -840,7 +840,8 @@ run(
       return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes, mist: A.fx.mist };
     });
     const kinds = Object.fromEntries(look.foliage.map((f) => [f.kind, f]));
-    assert(look.puffs > 55 * 15, `clouds built from many small puffs (${look.puffs})`);
+    // (Coast seed 77 has clear weather, a few thin wisps; the cumulus check is with the skies below.)
+    assert(look.puffs > 100, `clouds built from small puffs (${look.puffs})`);
     assert(kinds['conifer-far'] && kinds['conifer-near'] && kinds['broadleaf-far'] && kinds['bush-near'], `layered trees and bushes (${JSON.stringify(look.foliage)})`);
     assert(kinds['conifer-near'].tris > kinds['conifer-far'].tris * 4 && kinds['conifer-near'].count < kinds['conifer-far'].count, `detailed trees only near the camera (${JSON.stringify(look.foliage)})`);
     assert(look.mist > 0, `mist rises off low ground (${look.mist})`);
@@ -986,8 +987,9 @@ run(
         const low = A.fx.clouds.shelves.filter((s) => s[1] < 4000);
         return { mode: A.fx.clouds.mode, puffs: A.fx.clouds.count, time: A.fx.clouds.time.value, rows: [...new Set(low.map((s) => Math.round(s[2] / 3400)))].sort((a, b) => a - b).join() };
       };
-      return { clear: sky('temperate:flatlands', 3), overcast: sky('arctic:mountains', 5) };
+      return { cumulus: sky('temperate:flatlands', 1), clear: sky('temperate:flatlands', 3), overcast: sky('arctic:mountains', 5) };
     });
+    assert(skies.cumulus.mode === 'cumulus' && skies.cumulus.puffs > 55 * 15, `cumulus weather is a field of many small puffs (${JSON.stringify(skies.cumulus)})`);
     assert(skies.clear.mode === 'cirrus' && skies.clear.puffs > 100 && skies.clear.puffs < 700, `clear weather is a few thin wisps (${JSON.stringify(skies.clear)})`);
     assert(skies.overcast.mode === 'overcast' && skies.overcast.rows === '-3,-1,1,3' && skies.overcast.puffs <= 2600, `an overcast deck covers every row of the theatre (${JSON.stringify(skies.overcast)})`);
     assert(skies.clear.time < 1 && skies.overcast.time < 1, `the sky's drift restarts with each sortie (${skies.clear.time}, ${skies.overcast.time})`);
