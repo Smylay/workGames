@@ -972,8 +972,8 @@ run(
     const shakeTo = async (label) => {
       await C(page, () => window.__contrail.press('Escape'));
       await page.locator('.kit-option', { hasText: 'Camera shake' }).getByRole('radio', { name: label }).click();
-      await sleep(500);
-      await C(page, () => window.__contrail.press('Escape'));
+      // Options on the pause screen take effect through its buttons.
+      await page.getByRole('button', { name: 'Resume' }).click();
       await page.waitForFunction(() => window.__contrail.state === 'flying');
     };
     await shakeTo('Off');
