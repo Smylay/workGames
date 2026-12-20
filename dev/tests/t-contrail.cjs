@@ -835,6 +835,8 @@ run(
       for (const u of A.units) if (u !== P && u.kind === 'air') u.pos.y += 4000;
     });
     await sleep(1200);
+    // Wisps spawn at random (rarely over open sea), so give the first one a few seconds.
+    await page.waitForFunction(() => window.__contrail.fx.mist > 0, null, { timeout: 6000 }).catch(() => {});
     const look = await C(page, () => {
       const A = window.__contrail;
       return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes, mist: A.fx.mist };
