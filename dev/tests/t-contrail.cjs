@@ -315,8 +315,13 @@ run(
       const A = window.__contrail;
       const P = A.player;
       const aim = A.aim;
+      // The deepest bank over the turn, in game time: headless Chromium runs the game loop only
+      // now and then while the mouse moves arrive, so a single read can come before the roll does.
       const out = { aimX: aim.x, wing: P.fwd.clone().cross(P.up).y };
-      A.simulate(4, { auto: false, god: true });
+      for (let i = 0; i < 240; i++) {
+        A.simulate(1 / 60, { auto: false, god: true });
+        out.wing = Math.min(out.wing, P.fwd.clone().cross(P.up).y);
+      }
       out.off = (Math.acos(Math.max(-1, Math.min(1, P.fwd.dot(aim)))) * 180) / Math.PI;
       out.x = P.fwd.x;
       out.v = Math.round(P.speed);
@@ -835,12 +840,15 @@ run(
       for (const u of A.units) if (u !== P && u.kind === 'air') u.pos.y += 4000;
     });
     await sleep(1200);
+    // Wisps spawn at random (rarely over open sea), so give the first one a few seconds.
+    await page.waitForFunction(() => window.__contrail.fx.mist > 0, null, { timeout: 6000 }).catch(() => {});
     const look = await C(page, () => {
       const A = window.__contrail;
       return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes, mist: A.fx.mist };
     });
     const kinds = Object.fromEntries(look.foliage.map((f) => [f.kind, f]));
-    assert(look.puffs > 55 * 15, `clouds built from many small puffs (${look.puffs})`);
+    // (Coast seed 77 has clear weather, a few thin wisps; the cumulus check is with the skies below.)
+    assert(look.puffs > 100, `clouds built from small puffs (${look.puffs})`);
     assert(kinds['conifer-far'] && kinds['conifer-near'] && kinds['broadleaf-far'] && kinds['bush-near'], `layered trees and bushes (${JSON.stringify(look.foliage)})`);
     assert(kinds['conifer-near'].tris > kinds['conifer-far'].tris * 4 && kinds['conifer-near'].count < kinds['conifer-far'].count, `detailed trees only near the camera (${JSON.stringify(look.foliage)})`);
     assert(look.mist > 0, `mist rises off low ground (${look.mist})`);
@@ -942,6 +950,101 @@ run(
     await sleep(500);
     const skim = await C(page, () => ({ shadow: window.__contrail.fx.shadow, haze: window.__contrail.fx.haze, floor: window.__contrail.fx.quake.floor }));
     assert(skim.shadow > 0.5 && skim.haze > 10 && skim.floor > 0.05, `spray, drop shadow and rumble when skimming the sea (${JSON.stringify(skim)})`);
+
+    // The sonic pop punches the view out by 2.5° on top of the eased field of view, never
+    // piling up frame on frame; with Camera shake off it doesn't punch at all.
+    const popFov = () =>
+      C(page, async () => {
+        const A = window.__contrail;
+        A.player.speed = 250;
+        A.player._coneState = { pulse: 1, wasFast: true };
+        let most = 0;
+        const t0 = performance.now();
+        while (performance.now() - t0 < 900) {
+          await new Promise(requestAnimationFrame);
+          most = Math.max(most, A.camera.fov);
+        }
+        return most;
+      });
+    await sleep(800);
+    const pop = await popFov();
+    assert(pop > 69 && pop < 68 + 2.5 + 0.2, `the sonic pop widens the view by up to 2.5° (${pop.toFixed(2)})`);
+    const shakeTo = async (label) => {
+      await C(page, () => window.__contrail.press('Escape'));
+      await page.locator('.kit-option', { hasText: 'Camera shake' }).getByRole('radio', { name: label }).click();
+      // Options on the pause screen take effect through its buttons.
+      await page.getByRole('button', { name: 'Resume' }).click();
+      await page.waitForFunction(() => window.__contrail.state === 'flying');
+    };
+    await shakeTo('Off');
+    await sleep(800);
+    const still = await popFov();
+    assert(still < 68.05, `no sonic-pop punch with Camera shake off (${still.toFixed(2)})`);
+    await shakeTo('Full');
+    await C(page, () => window.__contrail.press('Escape'));
+    await page.getByRole('button', { name: 'Abort contract' }).click();
+
+    // Skies by weather. Clear weather is a scatter of thin high wisps, not a cumulus field; an
+    // overcast deck covers the whole theatre (every row of its grid, within the puff cap); and
+    // the sky's drift restarts with each sortie, so it never starts blown off the map.
+    const skies = await C(page, () => {
+      const A = window.__contrail;
+      const sky = (terrain, seed) => {
+        A.fly('strike', 1, null, terrain, seed);
+        const low = A.fx.clouds.shelves.filter((s) => s[1] < 4000);
+        return { mode: A.fx.clouds.mode, puffs: A.fx.clouds.count, time: A.fx.clouds.time.value, rows: [...new Set(low.map((s) => Math.round(s[2] / 3400)))].sort((a, b) => a - b).join() };
+      };
+      return { cumulus: sky('temperate:flatlands', 1), clear: sky('temperate:flatlands', 3), overcast: sky('arctic:mountains', 5) };
+    });
+    assert(skies.cumulus.mode === 'cumulus' && skies.cumulus.puffs > 55 * 15, `cumulus weather is a field of many small puffs (${JSON.stringify(skies.cumulus)})`);
+    assert(skies.clear.mode === 'cirrus' && skies.clear.puffs > 100 && skies.clear.puffs < 700, `clear weather is a few thin wisps (${JSON.stringify(skies.clear)})`);
+    assert(skies.overcast.mode === 'overcast' && skies.overcast.rows === '-3,-1,1,3' && skies.overcast.puffs <= 2600, `an overcast deck covers every row of the theatre (${JSON.stringify(skies.overcast)})`);
+    assert(skies.clear.time < 1 && skies.overcast.time < 1, `the sky's drift restarts with each sortie (${skies.clear.time}, ${skies.overcast.time})`);
+
+    // Woods: thinned evenly to the tree cap (no bare bands across the map), no tree above the
+    // tree line, and no grove over a road.
+    const woods = await C(page, () => {
+      const A = window.__contrail;
+      const out = [];
+      for (const [terrain, seed] of [['tropical:coast', 9], ['arctic:mountains', 31]]) {
+        A.fly('strike', 1, null, terrain, seed);
+        const trees = A.fx.trees();
+        const rows = new Set(trees.map((t) => Math.round((t[2] + 10400) / 130)));
+        const groves = trees.filter((t) => t[3].startsWith('grove'));
+        const roads = A.fx.roads;
+        const onRoad = groves.filter((g) => roads.some(([x, z]) => Math.hypot(x - g[0], z - g[2]) < 40)).length;
+        out.push({ terrain, trees: trees.length, rows: rows.size, above: trees.filter((t) => t[1] > A.fx.treeLine + 2).length, groves: groves.length, roads: roads.length, onRoad });
+      }
+      return out;
+    });
+    for (const w of woods) {
+      assert(w.trees > 3000 && w.rows >= 150, `${w.terrain}: woods spread over the whole map (${JSON.stringify(w)})`);
+      assert(w.above === 0, `${w.terrain}: no tree above the tree line (${JSON.stringify(w)})`);
+      assert(w.groves > 100 && w.roads > 0 && w.onRoad === 0, `${w.terrain}: no grove over a road (${JSON.stringify(w)})`);
+    }
+
+    // Ground: lowland farmland carries a patchwork of fields, deserts only a few plots and the
+    // arctic none; each map lays its fields out differently. The frame is drawn so a broken
+    // ground shader shows up as a console error.
+    const fields = await C(page, () => {
+      const A = window.__contrail;
+      const out = {};
+      for (const [name, terrain, seed] of [['farmland', 'temperate:flatlands', 5], ['other', 'temperate:flatlands', 6], ['desert', 'desert:flatlands', 4], ['arctic', 'arctic:mountains', 31]]) {
+        A.fly('strike', 1, null, terrain, seed);
+        const { uniforms, farm } = A.fx.fields;
+        const land = A.terrainMesh.geometry.getAttribute('position');
+        let n = 0;
+        let farmed = 0;
+        for (let i = 0; i < farm.length; i++) if (land.getY(i) > 10) (n++, farm[i] > 0.05 && farmed++);
+        A.drawFrame();
+        out[name] = { share: +(farmed / n).toFixed(3), angle: +uniforms.fieldAngle.value.toFixed(3), seed: uniforms.fieldSeed.value.toArray().map(Math.round).join() };
+      }
+      return out;
+    });
+    assert(fields.farmland.share > 0.4, `lowland farmland is mostly fields (${JSON.stringify(fields.farmland)})`);
+    assert(fields.desert.share > 0 && fields.desert.share < 0.08, `the desert has only a few irrigated plots (${JSON.stringify(fields.desert)})`);
+    assert(fields.arctic.share === 0, `the arctic has no fields (${JSON.stringify(fields.arctic)})`);
+    assert(fields.other.seed !== fields.farmland.seed && fields.other.angle !== fields.farmland.angle, `each map lays out its fields differently (${JSON.stringify(fields)})`);
     await C(page, () => window.__contrail.press('Escape'));
     await page.getByRole('button', { name: 'Abort contract' }).click();
 

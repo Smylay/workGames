@@ -122,6 +122,16 @@ One look across the game, set in the late-90s console era: a cool near-future pa
 - [x] **Extras.** A stippled drop shadow under the jet below 170 m; spray off the sea and dust off the land when skimming; a flickering vapour cone near top speed or in a hard pull at speed; smoke trailing from a badly hurt jet; the stealth field as a screen-door shimmer.
 - [ ] **Play it on a real PC.** Checked only in software rendering. The effects should cost a GPU little, but nobody has flown through the clouds or a mist-filled valley on a slow office machine. The look of the stipple on a real screen and the shake's strength both want a human eye.
 
+### Weather and effects pass (Frank's PR #91)
+
+- [x] **Weather.** Seven weather types picked per biome (clear, cumulus, broken, overcast, storm, haze, low fog), with their own sky tint, cloud forms and wind. Clouds sit on flat shelves under their puffs, and high stratus strips stretch along the wind.
+- [x] **Fixes from review.** The in-cloud whiteout draws again; clear weather builds its thin wisps instead of a cumulus field; overcast decks cover the whole theatre within the puff cap; the sky's drift restarts with each sortie; the sonic pop's zoom no longer piles up, follows the Camera shake setting and stops when the jet dies; woods are thinned evenly instead of leaving bare bands; lone and edge trees keep below the tree line; groves keep clear of roads.
+- [x] **Kept as designed.** Deserts have scattered trees and groves; only your own jet shows engine exhaust; wind blows at 14–62 m/s, so a long sortie sees clouds cross the theatre.
+- [ ] **Play it on a real PC.** Nobody has flown the new weather. The cloud cover per weather type, the storm wind and the sonic pop all want a human eye.
+- [x] **Optimisation pass.** Same clouds, same puff count. Each puff is an octagon instead of a square, drops the parts it would throw away (inside the camera, past the fog) before any colour maths, and the puffs are re-sorted nearest-first every 250 m of travel so hidden ones fail the depth test early. In software rendering the puffs went from about 10 to 7 ms a frame, but the whole frame barely moved (High: main 46–48 ms, Frank's #91 56–58, now 54–60 with the ground below). What's left is the cost of filling the puffs' pixels; a real graphics card should not notice either way.
+- [x] **Ground patterns.** Low, gentle, open ground is a patchwork of fields in each biome's crop colours, about half of them furrowed, with hedgerows between; the layout turns and shifts each sortie. Deserts get a few irrigated plots, the arctic none. Unfarmed ground has broad lusher and drier patches. The detail tile is sampled at two sizes, so it no longer repeats every 120 m. Frank had planned this himself; the owner asked for it here, so check with him before he starts his own version. It costs about 1–3 ms a frame in software rendering.
+- [ ] **Look at the ground on a real screen.** Field size (blocks of 460 × 340 m), crop tints and how strong the mottling is were set from software-rendered screenshots only.
+
 ## Swarmbreak
 
 Done:
