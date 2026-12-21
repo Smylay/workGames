@@ -128,6 +128,8 @@ One look across the game, set in the late-90s console era: a cool near-future pa
 - [x] **Fixes from review.** The in-cloud whiteout draws again; clear weather builds its thin wisps instead of a cumulus field; overcast decks cover the whole theatre within the puff cap; the sky's drift restarts with each sortie; the sonic pop's zoom no longer piles up, follows the Camera shake setting and stops when the jet dies; woods are thinned evenly instead of leaving bare bands; lone and edge trees keep below the tree line; groves keep clear of roads.
 - [x] **Kept as designed.** Deserts have scattered trees and groves; only your own jet shows engine exhaust; wind blows at 14–62 m/s, so a long sortie sees clouds cross the theatre.
 - [ ] **Play it on a real PC.** Nobody has flown the new weather. The cloud cover per weather type, the storm wind and the sonic pop all want a human eye.
+- [ ] **Optimisation pass, if it's slow.** In software rendering the pass costs about 25% more per frame on High (46 → 58 ms), most of it the overcast deck's 2,600 cloud puffs. Cloud density and quality stay as they are (Frank: it's a flight game); any speed-up has to draw the same clouds more cheaply.
+- [ ] **Ground patterns (Frank).** Randomly generated field patterns on the bare ground, and no visible texture tiling, even though tiling is true to the art style. Frank is doing this himself.
 
 ## Swarmbreak
 
