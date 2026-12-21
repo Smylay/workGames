@@ -1948,6 +1948,16 @@ WorkGames.registerGame('contrail', {
       { arctic: 3, temperate: 2, autumn: 1 },
     ];
     const biomeOf = (spec) => BIOMES[(spec && spec.biome) || 'temperate'] || BIOMES.temperate;
+    // Farmland on the low, gentle, open ground: how much of it is farmed, how high the fields go,
+    // how patchy it is (desert plots are rare, like irrigated ground), the hedgerow shade, and
+    // six crop tints laid over the land colour.
+    const FIELDS = {
+      temperate: { amount: 1, top: 520, patch: [0.36, 0.5], hedge: 0.7, tints: [[1, 1, 1], [1.12, 1.1, 0.95], [0.84, 0.93, 0.8], [1.34, 1.18, 0.72], [0.93, 0.79, 0.63], [1.05, 1.13, 0.9]] },
+      autumn: { amount: 1, top: 520, patch: [0.36, 0.5], hedge: 0.68, tints: [[1, 1, 1], [1.26, 1.08, 0.7], [0.88, 0.74, 0.56], [1.12, 0.98, 0.8], [0.93, 0.96, 0.82], [1.36, 1.15, 0.74]] },
+      tropical: { amount: 0.85, top: 480, patch: [0.34, 0.48], hedge: 0.84, tints: [[1, 1, 1], [0.85, 1, 0.82], [1.14, 1.14, 0.86], [1.05, 1.18, 0.95], [0.96, 0.86, 0.7], [1.2, 1.24, 1]] },
+      desert: { amount: 0.7, top: 45, patch: [0.6, 0.66], hedge: 0.86, tints: [[1, 1, 1], [0.62, 0.92, 0.55], [0.7, 0.95, 0.6], [0.92, 0.85, 0.7], [0.56, 0.82, 0.5], [1.05, 1, 0.9]] },
+      arctic: { amount: 0, top: 0, patch: [1, 1], hedge: 1, tints: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]] },
+    };
     function weighted(r, table) {
       const list = Object.entries(table);
       let x = r() * list.reduce((a, [, w]) => a + w, 0);
@@ -2060,6 +2070,8 @@ WorkGames.registerGame('contrail', {
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
+      const farm = new Float32Array(pos.count);
+      const fieldSpec = FIELDS[spec.biome || 'temperate'] || FIELDS.temperate;
       const pal = (biome.land || theatre.land).map((c) => new THREE.Color(c));
       const seaCol = new THREE.Color(biome.sea || theatre.sea);
       const treeCol = new THREE.Color(biome.floor || biome.tree || theatre.tree).multiplyScalar(0.9); // forest floor
@@ -2088,6 +2100,11 @@ WorkGames.registerGame('contrail', {
           if (bands && rock > 0) tmp.lerp(bandCol, rock * 0.45 * (0.5 + 0.5 * Math.sin(y / 22)));
           const f = forestAt(x, z, y, steep);
           if (f > 0) tmp.lerp(treeCol, f * 0.6);
+          // Farmland: low, gentle and open, in broad patches with commons and heath between.
+          if (fieldSpec.amount > 0 && y > 10 && y < fieldSpec.top) {
+            const patch = sstep(fieldSpec.patch[0], fieldSpec.patch[1], forest(x / 2600 + 31.7, z / 2600 - 17.3));
+            farm[k] = fieldSpec.amount * patch * (1 - sstep(0.12, 0.24, steep)) * (1 - sstep(0.02, 0.25, f)) * (1 - sstep(fieldSpec.top * 0.8, fieldSpec.top, y));
+          }
         }
         if (y < 0) tmp.lerp(seaCol, clamp(-y / 50, 0, 1));
         colors[k * 3] = tmp.r;
@@ -2095,6 +2112,12 @@ WorkGames.registerGame('contrail', {
         colors[k * 3 + 2] = tmp.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setAttribute('farm', new THREE.BufferAttribute(farm, 1));
+      fieldU.fieldTint.value = fieldSpec.tints.map((t) => new THREE.Vector3(...t));
+      fieldU.fieldHedge.value = fieldSpec.hedge;
+      const rs = rng(seed + 909);
+      fieldU.fieldSeed.value.set(rs() * 5000, rs() * 5000);
+      fieldU.fieldAngle.value = rs() * Math.PI;
       geo.computeVertexNormals();
       const depth = new Uint8Array(N * N * 4);
       const span = SHALLOW_RANGE[1] - SHALLOW_RANGE[0];
@@ -2155,7 +2178,106 @@ WorkGames.registerGame('contrail', {
     groundTex.repeat.set((T_HALF * 2) / 120, (T_HALF * 2) / 120);
     // The tile averages about 0.9, so the colour is lifted to keep the palette's brightness.
     const terrainMat = keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, color: new THREE.Color(1.11, 1.11, 1.11) }));
-    terrainMat.onBeforeCompile = withCloudShadow;
+    // Fields are laid out in world space: a grid of blocks (turned to a per-sortie angle and
+    // gently warped), each split into two to four fields, each with a crop tint, some furrowed,
+    // with hedgerows between. The farm mask (per vertex) brings them in through stipple.
+    const fieldU = {
+      fieldTint: { value: [] },
+      fieldSeed: { value: new THREE.Vector2() },
+      fieldAngle: { value: 0 },
+      fieldHedge: { value: 0.7 },
+    };
+    for (let i = 0; i < 6; i++) fieldU.fieldTint.value.push(new THREE.Vector3(1, 1, 1));
+    const GROUND_GLSL = `uniform vec3 fieldTint[6]; uniform vec2 fieldSeed; uniform float fieldAngle; uniform float fieldHedge;
+      varying vec3 vGroundPos; varying float vFarm;
+      vec4 fieldHash(vec2 p) {
+        vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+        q += dot(q, q.wzxy + 33.33);
+        return fract((q.xxyz + q.yzzw) * q.zywx);
+      }
+      vec3 pickTint(float f) {
+        if (f < 1.0) return fieldTint[0];
+        if (f < 2.0) return fieldTint[1];
+        if (f < 3.0) return fieldTint[2];
+        if (f < 4.0) return fieldTint[3];
+        if (f < 5.0) return fieldTint[4];
+        return fieldTint[5];
+      }
+      // The 4-tone detail tile, sampled at two periods (120 m and about 173 m) and snapped back
+      // to its four tones, so it no longer repeats every 120 m. The nearest near-repeat is about
+      // 1.5 km off, too far for its 2 m detail to show.
+      float groundTone(vec2 uv) {
+        float a = texture2D(map, uv).r;
+        float b = texture2D(map, uv * 0.6936 + vec2(0.371, 0.713)).r;
+        float v = (a + b) * 0.5;
+        return v < 0.81 ? 0.76 : v < 0.9 ? 0.86 : v < 0.97 ? 0.94 : 1.0;
+      }
+      // Unfarmed ground: broad lusher and drier patches, a few hundred metres across, with
+      // stippled edges, so open country isn't one flat colour.
+      vec3 groundMottle(vec2 w) {
+        vec2 p = w + fieldSeed;
+        float m = sin(dot(p, vec2(0.0041, 0.0023)) + 1.3) * sin(dot(p, vec2(-0.0019, 0.0047)) + 0.4)
+          + 0.5 * sin(dot(p, vec2(0.0097, -0.0071)) + 2.1) + 0.3 * sin(dot(p, vec2(0.019, 0.015)));
+        float cut = stippleAt(gl_FragCoord.xy + vec2(2.0, 1.0));
+        if ((m - 0.22) * 4.0 > cut) return vec3(0.84, 0.91, 0.82);
+        if ((-0.32 - m) * 4.0 > cut) return vec3(1.1, 1.08, 0.93);
+        return vec3(1.0);
+      }
+      vec3 fieldColour(vec2 w) {
+        float ca = cos(fieldAngle), sa = sin(fieldAngle);
+        vec2 p = w + fieldSeed;
+        p = vec2(ca * p.x - sa * p.y, sa * p.x + ca * p.y);
+        p += vec2(sin(p.y * 0.0041 + 1.3), cos(p.x * 0.0037 + 0.4)) * 34.0;
+        vec2 B = vec2(460.0, 340.0);
+        vec2 bp = p / B;
+        vec2 bi = floor(bp);
+        vec2 u = bp - bi;
+        vec4 h = fieldHash(bi);
+        bool across = h.x < 0.5;
+        vec2 uu = across ? u : u.yx;
+        vec2 Bc = across ? B : B.yx;
+        float s1 = 0.3 + 0.4 * h.y;
+        float side = step(s1, uu.x);
+        float lo = side * s1;
+        float hi = mix(s1, 1.0, side);
+        bool split2 = fract(h.w * 5.0 + side * 0.61) < 0.6;
+        float s2 = 0.35 + 0.3 * fract(h.z * 7.0 + side * 0.37);
+        float side2 = split2 ? step(s2, uu.y) : 0.0;
+        float lo2 = split2 ? side2 * s2 : 0.0;
+        float hi2 = split2 ? mix(s2, 1.0, side2) : 1.0;
+        float ex = min(uu.x - lo, hi - uu.x) * Bc.x;
+        float ey = min(uu.y - lo2, hi2 - uu.y) * Bc.y;
+        vec4 f = fieldHash(bi * 3.1 + vec2(side * 1.7, side2 * 2.3));
+        vec3 tint = pickTint(floor(f.x * 6.0));
+        // Furrows across the short side of about half the fields.
+        float wide = (hi - lo) * Bc.x;
+        float tall = (hi2 - lo2) * Bc.y;
+        float run = wide > tall ? uu.y * Bc.y : uu.x * Bc.x;
+        // Furrows and hedgerows are a few metres across, so they fade out with distance rather
+        // than shimmer: furrows by 1.4 km, hedgerows by 3 km.
+        float far = distance(cameraPosition, vGroundPos);
+        if (f.y < 0.5 && far < 1400.0) tint *= fract(run / (7.0 + f.z * 6.0)) < 0.5 ? 0.93 : 1.04;
+        if (min(ex, ey) < 3.5 && far < 3000.0) tint = vec3(fieldHedge, fieldHedge * 1.04, fieldHedge * 0.9);
+        return tint;
+      }`;
+    function withGround(sh) {
+      Object.assign(sh.uniforms, fieldU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float farm;\nvarying vec3 vGroundPos;\nvarying float vFarm;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvGroundPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFarm = farm;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${GROUND_GLSL}`)
+        .replace(
+          '#include <map_fragment>',
+          `diffuseColor.rgb *= groundTone(vUv);
+          if (vFarm > 0.01 && vFarm > stippleAt(gl_FragCoord.xy + vec2(1.0, 2.0))) diffuseColor.rgb *= fieldColour(vGroundPos.xz);
+          else diffuseColor.rgb *= groundMottle(vGroundPos.xz);`,
+        );
+    }
+    terrainMat.onBeforeCompile = (sh) => {
+      withCloudShadow(sh);
+      withGround(sh);
+    };
     /** Raw grid height at a point (below 0 is under water), on the mesh's own triangles. */
     function heightAt(x, z) {
       if (!heights) return SEA_FLOOR;
@@ -9034,6 +9156,10 @@ WorkGames.registerGame('contrail', {
           },
           get roads() {
             return debugRoadPts;
+          },
+          /** The ground shader's field settings for the current map, and each vertex's field weight. */
+          get fields() {
+            return { uniforms: fieldU, farm: terrain && terrain.geometry.getAttribute('farm').array };
           },
           /** Every tree as [x, y, z, kind]: kind is the batch, e.g. 'conifer' or 'grove-broad'. */
           trees() {

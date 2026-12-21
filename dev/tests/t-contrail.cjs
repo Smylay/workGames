@@ -1022,6 +1022,29 @@ run(
       assert(w.above === 0, `${w.terrain}: no tree above the tree line (${JSON.stringify(w)})`);
       assert(w.groves > 100 && w.roads > 0 && w.onRoad === 0, `${w.terrain}: no grove over a road (${JSON.stringify(w)})`);
     }
+
+    // Ground: lowland farmland carries a patchwork of fields, deserts only a few plots and the
+    // arctic none; each map lays its fields out differently. The frame is drawn so a broken
+    // ground shader shows up as a console error.
+    const fields = await C(page, () => {
+      const A = window.__contrail;
+      const out = {};
+      for (const [name, terrain, seed] of [['farmland', 'temperate:flatlands', 5], ['other', 'temperate:flatlands', 6], ['desert', 'desert:flatlands', 4], ['arctic', 'arctic:mountains', 31]]) {
+        A.fly('strike', 1, null, terrain, seed);
+        const { uniforms, farm } = A.fx.fields;
+        const land = A.terrainMesh.geometry.getAttribute('position');
+        let n = 0;
+        let farmed = 0;
+        for (let i = 0; i < farm.length; i++) if (land.getY(i) > 10) (n++, farm[i] > 0.05 && farmed++);
+        A.drawFrame();
+        out[name] = { share: +(farmed / n).toFixed(3), angle: +uniforms.fieldAngle.value.toFixed(3), seed: uniforms.fieldSeed.value.toArray().map(Math.round).join() };
+      }
+      return out;
+    });
+    assert(fields.farmland.share > 0.4, `lowland farmland is mostly fields (${JSON.stringify(fields.farmland)})`);
+    assert(fields.desert.share > 0 && fields.desert.share < 0.08, `the desert has only a few irrigated plots (${JSON.stringify(fields.desert)})`);
+    assert(fields.arctic.share === 0, `the arctic has no fields (${JSON.stringify(fields.arctic)})`);
+    assert(fields.other.seed !== fields.farmland.seed && fields.other.angle !== fields.farmland.angle, `each map lays out its fields differently (${JSON.stringify(fields)})`);
     await C(page, () => window.__contrail.press('Escape'));
     await page.getByRole('button', { name: 'Abort contract' }).click();
 
