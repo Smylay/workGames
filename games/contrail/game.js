@@ -891,10 +891,21 @@ WorkGames.registerGame('contrail', {
     // then tip towards the camera, so a roll of the view doesn't spin them), drawn as one
     // instanced batch. Each card has a centre, a size (half width, half height), a shade and a
     // seed, and a colour with a coverage the fragment shader turns into stipple.
-    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment }) {
+    // `cull` is a GLSL test on the finished card (dist, size) that drops the whole card before
+    // any of it is drawn: only for cards the fragment shader would wholly discard. `round`
+    // draws the card as an octagon round the unit circle, for shaders that discard outside it.
+    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment, cull = '', round = false }) {
       const geo = keep(new THREE.InstancedBufferGeometry());
-      geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      if (round) {
+        const k = 1 / Math.cos(Math.PI / 8);
+        const ring = [];
+        for (let i = 0; i < 8; i++) ring.push(Math.cos(((i + 0.5) * Math.PI) / 4) * k, Math.sin(((i + 0.5) * Math.PI) / 4) * k, 0);
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(ring, 3));
+        geo.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
+      } else {
+        geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+        geo.setIndex([0, 1, 2, 0, 2, 3]);
+      }
       const centre = new Float32Array(capacity * 3);
       const info = new Float32Array(capacity * 4);
       const look = new Float32Array(capacity * 4);
@@ -913,6 +924,7 @@ WorkGames.registerGame('contrail', {
               vec3 c = centre; vec2 size = info.xy;
               ${vertex}
               vec3 toCam = cameraPosition - c; float dist = length(toCam); vec3 f = toCam / max(dist, 0.001);
+              ${cull ? `if (${cull}) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }` : ''}
               vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(0.0001, 0.0, 0.0)); vec3 up = cross(f, right);
               vec4 mv = viewMatrix * vec4(c + right * position.x * size.x + up * position.y * size.y, 1.0);
               gl_Position = projectionMatrix * mv;
@@ -959,7 +971,15 @@ WorkGames.registerGame('contrail', {
         c += vec3(sin(time * 0.05 + sd), 0.4 * sin(time * 0.07 + sd * 2.0), cos(time * 0.04 + sd * 3.0)) * size.x * 0.14;
         size *= 1.0 + 0.07 * sin(time * 0.09 + sd * 5.0);
         c.xz += wind * time;`,
+      // A puff whose near dissolve and far fade multiply below the fragment shader's 0.06 cut is
+      // discarded everywhere, so drop it before it's drawn: the picture is the same.
+      cull: `smoothstep(0.28, 1.05, dist / size.x) * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, dist)) < 0.06`,
+      round: true,
       fragment: `float d = length(vUv); if (d > 1.0) discard;
+        // Stay solid and opaque further out; only dissolve near the far horizon
+        float a = (1.0 - smoothstep(0.58 * vLook.a, 1.0, d)) * smoothstep(0.28, 1.05, vDist / vSize) * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
+        if (a < 0.06) discard;
+        STIPPLE_CUT(a)
         // Vertical ambient lighting: white top, sky-blue sides/mid, darker ground-lit bottom
         float h = clamp(vUv.y * 0.5 + 0.5 + (vShade - 0.5) * 0.25, 0.0, 1.0);
         vec3 bottomCol = vec3(0.60, 0.68, 0.78);
@@ -968,10 +988,6 @@ WorkGames.registerGame('contrail', {
         vec3 col = h < 0.45
           ? mix(bottomCol, midCol, smoothstep(0.0, 0.45, h))
           : mix(midCol, topCol, smoothstep(0.45, 0.9, h));
-        // Stay solid and opaque further out; only dissolve near the far horizon
-        float a = (1.0 - smoothstep(0.58 * vLook.a, 1.0, d)) * smoothstep(0.28, 1.05, vDist / vSize) * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
-        if (a < 0.06) discard;
-        STIPPLE_CUT(a)
         gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog * 0.75), 1.0);`,
     });
 
@@ -981,6 +997,46 @@ WorkGames.registerGame('contrail', {
     let cloudDeckShelves = [];
     /** The weather mode the sky was last built for. */
     let cloudMode = '';
+    // The puffs are drawn nearest first, so the hidden parts of farther ones fail the depth test
+    // before they are shaded. They are opaque stipple, so the order doesn't change the picture;
+    // it is redone when the camera has moved 250 m or the wind has carried the sky 250 m.
+    let cloudMaster = null;
+    const cloudSortAt = new THREE.Vector3(1e9, 0, 0);
+    let cloudSortT = 0;
+    let cloudKey = new Float32Array(0);
+    let cloudIdx = new Uint16Array(0);
+    function sortClouds() {
+      const n = clouds.count;
+      if (!cloudMaster || !n) return;
+      const cam = camera.position;
+      const w = cloudU.wind.value;
+      const t = fxU.time.value;
+      if (cloudSortAt.distanceToSquared(cam) < 250 * 250 && Math.abs(t - cloudSortT) * Math.hypot(w.x, w.y) < 250) return;
+      cloudSortAt.copy(cam);
+      cloudSortT = t;
+      if (cloudKey.length < n) {
+        cloudKey = new Float32Array(n);
+        cloudIdx = new Uint16Array(n);
+      }
+      const { centre, info, look } = cloudMaster;
+      const ox = cam.x - w.x * t;
+      const oz = cam.z - w.y * t;
+      for (let i = 0; i < n; i++) {
+        const dx = centre[i * 3] - ox;
+        const dy = centre[i * 3 + 1] - cam.y;
+        const dz = centre[i * 3 + 2] - oz;
+        cloudKey[i] = dx * dx + dy * dy + dz * dz;
+        cloudIdx[i] = i;
+      }
+      const idx = cloudIdx.subarray(0, n).sort((a, b) => cloudKey[a] - cloudKey[b]);
+      for (let k = 0; k < n; k++) {
+        const i = idx[k];
+        clouds.centre.set(centre.subarray(i * 3, i * 3 + 3), k * 3);
+        clouds.info.set(info.subarray(i * 4, i * 4 + 4), k * 4);
+        clouds.look.set(look.subarray(i * 4, i * 4 + 4), k * 4);
+      }
+      clouds.upload();
+    }
 
     // Horizontal stratus strips & sweeping 2D cloud shelves: stay flat in world XZ so cloud tops
     // and overcast ceilings read as solid, cohesive sheets when viewed from above or below.
@@ -1427,7 +1483,9 @@ WorkGames.registerGame('contrail', {
       const [vr, vg, vb] = weather.veil || [0.886, 0.91, 0.94];
       veilU.veilColor.value.setRGB(vr, vg, vb).multiply(col);
       clouds.count = n;
-      clouds.upload();
+      cloudMaster = { centre: clouds.centre.slice(0, n * 3), info: clouds.info.slice(0, n * 4), look: clouds.look.slice(0, n * 4) };
+      cloudSortAt.set(1e9, 0, 0);
+      sortClouds();
       cloudSheets.count = sn;
       cloudSheets.upload();
       paintCloudShadows(skyUniforms.sunDir.value);
@@ -7897,6 +7955,7 @@ WorkGames.registerGame('contrail', {
       fxU.fogNear.value = scene.fog.near;
       fxU.fogFar.value = scene.fog.far;
       cloudShadowU.cloudOff.value.copy(cloudU.wind.value).multiplyScalar(fxU.time.value);
+      sortClouds();
       const inCloud = cloudDepthAt(camera.position);
       veilU.veil.value += (inCloud * 0.85 - veilU.veil.value) * Math.min(1, dt * 6);
       cloudVeil.visible = veilU.veil.value > 0.01;
@@ -8943,6 +9002,8 @@ WorkGames.registerGame('contrail', {
             wind: cloudU.wind.value,
             time: fxU.time,
             veil: veilU.veil,
+            mesh: clouds.mesh,
+            sheetMesh: cloudSheets.mesh,
           },
           get mist() {
             return mist.count;
