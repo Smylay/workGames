@@ -8,7 +8,7 @@
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
-  const { LW, wrap, wrapPos, along, laneLat, linkPos, roadD, RB } = TP;
+  const { LW, clamp, wrap, wrapPos, along, laneLat, linkPos, roadD, RB } = TP;
 
   const GAP_T = 1.6; // seconds of gap a driver wants before pulling out, plus time to get across
   const STOP_T = 0.7; // seconds a driver must stand still at a stop line
@@ -371,8 +371,9 @@
         const toMe = wrapPos(me.thIn - th) * r.r; // how far it has to come round to my way in
         const left = wrapPos(r.thOut - th) * r.r; // how far it still goes round
         if (om === mv || (om.inLink === mv.inLink && om.lane === mv.lane)) return bs > o.len + 4;
-        // Joining the outside lane: someone staying on the inside is no bother.
-        if (me.r > r.r + 1 && left - toMe > 16) return true;
+        // Joining the outside lane: someone on the inside only matters if they cut across me on
+        // their way out, and not if they'll be gone before I get that far.
+        if (me.r > r.r + 1) return left - toMe > (me.end - me.start) * (r.r / me.r) - 6 || left < 22 || !(toMe <= left + 2 && toMe < 15 + o.v * 0.95);
         if (toMe <= left + 2 && toMe < 15 + o.v * 0.95) return false;
         const past = wrapPos(th - me.thIn) * r.r;
         return !(past < o.len + 4 && bs >= r.start);
@@ -754,6 +755,28 @@
         }
       }
     }
+    /**
+     * Distance from v's nose to o's tail round the same lane of a roundabout, or Infinity if o isn't
+     * in the way. Someone still driving in counts as being on it already: they checked for a gap
+     * before they set off, so now everyone behind lets them in.
+     */
+    function roundGap(v, o) {
+      const a = v.mv.ring;
+      const b = o.mv.ring;
+      const onA = clamp(v.bs - a.start, 0, a.end - a.start);
+      const onB = clamp(o.bs - b.start, 0, b.end - b.start);
+      const outB = Math.max(0, o.bs - b.end);
+      const arc = wrapPos(b.thIn + onB / b.r - a.thIn - onA / a.r) * a.r;
+      const full = Math.PI * 2 * a.r;
+      const shift = o.mv.inArm === v.mv.inArm ? Math.min(0, o.bs - b.start) - Math.min(0, v.bs - a.start) : 0;
+      // Just behind me round the ring reads as nearly a full circle ahead.
+      const d = (arc > full - 40 ? arc - full : arc) + shift + outB;
+      if (v.bs > a.end) return o.mv.outArm === v.mv.outArm && o.mv.outLane === v.mv.outLane && outB > v.bs - a.end ? outB - (v.bs - a.end) - o.len : Infinity;
+      if (d < 0 || (d === 0 && o.id > v.id)) return Infinity;
+      if (arc <= full - 40 && arc > a.end - a.start - onA + 1) return Infinity; // I'm off before I get there
+      if (o.mv.outArm !== v.mv.outArm && outB > o.len + 5) return Infinity; // gone
+      return d - o.len;
+    }
     /** Braking for someone who will be in front soon: gentle, and never right down to a stop. */
     const ease = (v, v0, gap, lv) => Math.max(idm(v, v0, gap, lv), v.v > 9 ? -v.p.b * 0.55 : 0);
 
@@ -773,19 +796,26 @@
           v.maxB = Infinity;
           let gap = Infinity;
           let lv = 0;
+          const me = mv.ring;
           for (const o of N.box) {
-            if (o === v || o.mv !== mv || o.bs <= v.bs) continue;
-            if (o.bs - o.len - v.bs < gap) {
-              gap = o.bs - o.len - v.bs;
+            if (o === v) continue;
+            let g = Infinity;
+            if (o.mv === mv) g = o.bs > v.bs ? o.bs - v.bs - o.len : Infinity;
+            else if (me && Math.abs(o.mv.ring.r - me.r) < 1) g = roundGap(v, o);
+            if (g < gap) {
+              gap = g;
               lv = o.v;
             }
           }
-          if (gap === Infinity) {
+          if (gap === Infinity || me) {
             const vs = mv.outLink.vehicles;
             for (let i = vs.length - 1; i >= 0; i--) {
               if (!inLane(vs[i], mv.outLane)) continue;
-              gap = mv.len - v.bs + vs[i].s - vs[i].len;
-              lv = vs[i].v;
+              const g = mv.len - v.bs + vs[i].s - vs[i].len;
+              if (g < gap) {
+                gap = g;
+                lv = vs[i].v;
+              }
               break;
             }
           }
@@ -795,7 +825,7 @@
             const hx = Math.cos(A.ang);
             const hy = Math.sin(A.ang);
             for (const o of N.box) {
-              if (o === v || o.mv === mv) continue;
+              if (o === v || o.mv === mv || (me && Math.abs(o.mv.ring.r - me.r) < 1)) continue;
               along(o.mv.pl, o.bs - o.len / 2, B);
               const dx = B.x - A.x;
               const dy = B.y - A.y;

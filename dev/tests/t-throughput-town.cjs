@@ -87,6 +87,69 @@ run(
     await sleep(400);
     await shot('town');
 
+    // ---- Nine busy roundabouts in a grid: cars must keep clear of each other and still get through.
+    const rings = await T(() => {
+      const TP = window.WorkGames.throughput;
+      const env = { ground: () => 'land' };
+      const out = [];
+      for (const lanes of [1, 2]) {
+        let plan = TP.newPlan();
+        const draw = (x1, y1, x2, y2) => {
+          const S = { f: lanes, r: lanes, lv: 0 };
+          const from = TP.snap(plan, x1, y1, 0);
+          const to = TP.snap(plan, x2, y2, 0);
+          const [c1, c2] = TP.autoCurve(plan, from, to, S);
+          const road = TP.addRoad(plan, { from, to, c1, c2, ...S }, env);
+          if (road.why) throw new Error(road.why);
+          plan = road.plan;
+        };
+        for (const y of [100, 300, 500]) draw(60, y, 860, y);
+        for (const x of [200, 450, 700]) draw(x, 20, x, 580);
+        for (const id in plan.n) if (TP.segsAt(plan, id).length > 2) plan.n[id].ctl = { type: 'round' };
+        const rand = TP.mulberry32(5);
+        const sim = TP.createSim(plan, {}, rand);
+        const ids = [...sim.net.roads.keys()];
+        const spot = () => {
+          const seg = ids[Math.floor(rand() * ids.length)];
+          return { seg, d: sim.net.roads.get(seg).len * (0.3 + rand() * 0.4), side: rand() < 0.5 ? 1 : -1 };
+        };
+        let clashes = 0;
+        for (let i = 0; i < 4800; i++) {
+          if (i % 7 === 0) {
+            const a = spot();
+            const b = spot();
+            if (a.seg !== b.seg) sim.send(rand() < 0.85 ? 'car' : 'hauler', a, b);
+          }
+          sim.step(0.05);
+          if (i % 10) continue;
+          const at = [...sim.vehicles].map((v) => sim.posOf(v, {}));
+          for (let j = 0; j < at.length; j++) for (let k = j + 1; k < at.length; k++) if (Math.hypot(at[j].x - at[k].x, at[j].y - at[k].y) < 4) clashes++;
+        }
+        out.push({ lanes, clashes, arrived: sim.stats.arrived });
+      }
+      return out;
+    });
+    console.log('roundabouts:', JSON.stringify(rings));
+    for (const r of rings) check(r.clashes <= 20 && r.arrived > 350, `roundabouts should flow without cars clipping: ${JSON.stringify(r)}`);
+
+    // ---- Dropping the quality mid-game must not stop the drawing.
+    const drawn = await T(async () => {
+      const { perf, view } = window.__throughput;
+      const frames = async (n) => {
+        for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+      };
+      await frames(4);
+      for (const level of [3, 1, 2, 1, 3]) {
+        perf.reset(level);
+        await frames(2);
+      }
+      const from = view.stats.frames;
+      await frames(4);
+      perf.reset(1);
+      return view.stats.frames - from;
+    });
+    check(drawn >= 3, `the town should keep being drawn after a change of quality, got ${drawn} frames`);
+
     // ---- Leave, come back, carry on.
     const kept = await state();
     await page.evaluate(() => (location.hash = '/'));

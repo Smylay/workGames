@@ -1780,7 +1780,8 @@
       mood.night = 0.92 * darkness(city.clock().phase);
       air.material.uniforms.uPx.value = size.h * 2.4;
       if (pictures && watch.moved > 0.14) {
-        if (stale && (clock - made > 0.9 || watch.moved < 0.4)) takePictures();
+        // A change of resolution throws the pictures away, so then there's no waiting.
+        if (!noon || (stale && (clock - made > 0.9 || watch.moved < 0.4))) takePictures();
         blend.uniforms.a.value = noon.texture;
         blend.uniforms.b.value = midnight.texture;
         blend.uniforms.d.value = noon.depthTexture;

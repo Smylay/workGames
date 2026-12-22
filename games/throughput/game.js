@@ -510,7 +510,7 @@ WorkGames.registerGame('throughput', {
         const name = p && TP.PLACES[p.type].name;
         if (kind === 'place') {
           G.view.changed('places');
-          if (G.playing) tell(p.type, `${name} has opened. It needs a road.`, goTo);
+          if (G.playing) tell(p.type, name === 'Shops' ? 'New shops have opened. They need a road.' : `${/^[aeiou]/i.test(name) ? 'An' : 'A'} ${name.toLowerCase()} has opened. It needs a road.`, goTo);
         } else if (kind === 'bigger') {
           G.view.changed('places');
           tell(p.type, `${name} has grown. Expect more traffic.`, goTo);
