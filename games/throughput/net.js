@@ -214,7 +214,9 @@
     if (!lv) return 0;
     // A slip road stays level until it is clear of the road it runs beside.
     const room = len - (la ? 0 : ha) - (lb ? 0 : hb);
-    const r = Math.max(20, !la && !lb ? Math.min(RAMP, room / 2) : Math.min(RAMP, room));
+    // Coming off a raised junction it stays level as far as the edge of the junction, if there's room.
+    const flat = la !== lb ? clamp(room - 70, 0, 44) : 0;
+    const r = Math.max(20, !la && !lb ? Math.min(RAMP, room / 2) : Math.min(RAMP, room - flat));
     let k = 1;
     if (!la) k = Math.min(k, ss(0, r, d - ha));
     if (!lb) k = Math.min(k, ss(0, r, len - d - hb));

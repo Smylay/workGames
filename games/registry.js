@@ -90,6 +90,7 @@ WorkGames.games = [
     title: 'Throughput',
     description:
       'Build the roads for a town that will not stop growing. Offices, schools and factories open where they like, homes fill in along your streets, and everyone drives. Lay streets, motorways, slip roads, bridges and tunnels, then tune junctions with signs, lights and roundabouts before the queues lock the town solid.',
+    cover: 'games/throughput/cover.webp',
     genre: 'puzzle',
     tags: ['City building', 'Traffic', 'Strategy'],
     players: '1 Player',

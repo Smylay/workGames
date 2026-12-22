@@ -170,7 +170,9 @@
       float ice=uSnow, t=uTime*(1.-ice); vec2 q=p*.09; float a=fbm(q+vec2(0.,t*.12)), b=fbm(q*1.7-vec2(t*.1,0.)+a);
       vec3 c=mix(uWater[1],uWater[0],smoothstep(2.,-26.,w+(a-.5)*8.)); vec3 v=normalize(uEye-vW);
       vec3 n=normalize(vec3((a-.5)*.5,1.,(b-.5)*.5)); float fr=pow(1.-max(0.,dot(n,v)),3.); vec3 h=normalize(v+uSun);
-      c*=uSky*.75+uSunCol*.24*shadow(vW,.0012,4.); c+=mix(uSky,uSunCol*.3,.3)*fr*.7; c+=uSunCol*pow(max(0.,dot(n,h)),260.)*(1.-ice)*2.2;
+      c*=uSky*.75+uSunCol*.24*shadow(vW,.0012,4.); c+=mix(uSky,uSunCol*.3,.3)*fr*.7; 
+      // Small glints when looking towards the sun, on finer ripples than the ones that tint the water.
+      vec3 f=normalize(vec3((noise(p*.32+t)-.5)*1.5,1.,(noise(p*.32+31.-t)-.5)*1.5)); c+=uSunCol*(pow(max(0.,dot(f,h)),420.)*.45+pow(max(0.,dot(n,h)),24.)*.1)*(1.-ice);
       float fo=smoothstep(.0,.6,sin((w+t*1.2)*.9+a*7.))*smoothstep(-9.,-1.,w); c+=vec3(.5,.55,.55)*fo*.12*(1.-ice);
       float cr=smoothstep(.02,0.,abs(noise(p*.09)-.5))+smoothstep(.015,0.,abs(noise(p*.05+9.)-.5)); c+=cr*.16*ice; c=mix(c,vec3(.72,.8,.9)*(uSky+uSunCol*.2),smoothstep(-12.,2.,w)*.5*ice);
       vec3 g=texture(uGlow,uv+vec2((a-.5)*.012,0.)).rgb; c+=g*g*uNight*3.2;
@@ -569,6 +571,13 @@
           for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3) * K, (x + 0.5 - cx) * K, (y + 0.5 - cy) * K);
       };
       for (const J of net.nodes.values()) {
+        if (J.lv > 0 && J.arms.length > 2) {
+          // Keep trees out from under a raised junction's deck.
+          const r = J.type === 'round' ? TP.RB[J.ringLanes].outer : J.R;
+          disc(J, r + FAR, (k, d) => {
+            air[k] = Math.min(air[k], d - r);
+          });
+        }
         if (J.lv || !J.arms.length) continue;
         const flat = J.arms[0].half;
         if (J.type === 'end' || J.type === 'door') {
@@ -826,9 +835,58 @@
           tri([2.1, 3 * s], [0.3, 1.5 * s], [2.9, 0.9 * s]);
         }
       }
+      // Junction plates lean with the land below them, as the roads up to them do.
+      const onLand = (N, n) => (i, r, y) => {
+        const x = N.x + Math.cos((i / n) * Math.PI * 2) * r;
+        const z = N.y + Math.sin((i / n) * Math.PI * 2) * r;
+        return [x, hill(x, z) + N.z + y, z];
+      };
+      /** A round plate that lies on the land: top at height y, with sides going down to y0. */
+      function dish(N, R, y0, y, col, aux) {
+        const n = 36;
+        const at = onLand(N, n);
+        for (let i = 0; i < n; i++) {
+          for (let k = 0; k < 3; k++) S.quad(at(i + 1, (R * k) / 3, y), at(i + 1, (R * (k + 1)) / 3, y), at(i, (R * (k + 1)) / 3, y), at(i, (R * k) / 3, y), col, aux);
+          if (y0 != null) S.quad(at(i, R, y), at(i + 1, R, y), at(i + 1, R, y0), at(i, R, y0), col, SIDE);
+        }
+      }
+      function raised(N, R) {
+        const n = 60;
+        const at = onLand(N, n);
+        dish(N, R, null, 0.05, TAR, [KIND.road, 0, 0.12, 0]);
+        for (let i = 0; i < n; i++) {
+          const j = i + 1;
+          S.quad(at(i, 0, -2.2), at(i, R, -2.2), at(j, R, -2.2), at(i, 0, -2.2), CONC, SIDE);
+          const mid = ((i + 0.5) / n) * Math.PI * 2;
+          // A wall round the edge, open where roads come in.
+          if (N.arms.some((a) => Math.abs(TP.wrap(mid - a.ang)) < Math.asin(Math.min(1, (a.road.half + 2) / R)))) {
+            S.quad(at(i, R, 0.05), at(j, R, 0.05), at(j, R, -2.2), at(i, R, -2.2), CONC, SIDE);
+            continue;
+          }
+          S.quad(at(j, R - 0.6, 0), at(j, R - 0.6, 2.2), at(i, R - 0.6, 2.2), at(i, R - 0.6, 0), CONC, SIDE);
+          S.quad(at(j, R - 0.6, 2.2), at(j, R + 0.6, 2.2), at(i, R + 0.6, 2.2), at(i, R - 0.6, 2.2), KERB, TOP);
+          S.quad(at(i, R + 0.6, 2.2), at(j, R + 0.6, 2.2), at(j, R + 0.6, -2.2), at(i, R + 0.6, -2.2), CONC, SIDE);
+        }
+      }
+      /** Raised junctions have a round deck of their own. Its radius, or 0. */
+      function plate(id) {
+        const N = net.nodes.get(id);
+        return N.type === 'round' ? TP.RB[N.ringLanes].outer : N.type === 'cross' ? N.R : 0;
+      }
       function deck(R, d0, d1, thick, rails) {
         const hw = R.half + 0.6;
         const p = (d, lat, y) => pt(R, d, lat, y);
+        // A bridge's edge stops where it meets a junction's own deck.
+        const inside = (d, id) => {
+          const N = net.nodes.get(id);
+          along(R.pl, d, q);
+          const r = N.lv > 0 && Math.hypot(q.x - N.x, q.y - N.y) < 60 ? plate(id) : 0;
+          return r && Math.hypot(q.x - N.x, q.y - N.y, hw) < r;
+        };
+        if (R.S.lv > 0 && (inside((d0 + d1) / 2, R.S.a) || inside((d0 + d1) / 2, R.S.b))) {
+          S.quad(p(d0, hw, 0.02), p(d1, hw, 0.02), p(d1, -hw, 0.02), p(d0, -hw, 0.02), TAR, [KIND.road, 0, 0.12, 0]);
+          return;
+        }
         S.quad(p(d0, hw, 0.05), p(d1, hw, 0.05), p(d1, -hw, 0.05), p(d0, -hw, 0.05), TAR, [KIND.road, 0, 0.12, 0]);
         for (const s of [-1, 1]) {
           const o = hw * s;
@@ -845,8 +903,10 @@
       }
       function flyover(R) {
         const thick = (d) => (R.z(d) < 8 ? R.z(d) + 0.3 : 2.2);
-        const d0 = R.la ? 0 : Math.max(3, (R.S.ha || 0) - 2);
-        const d1 = R.lb ? R.len : R.len - Math.max(3, (R.S.hb || 0) - 2);
+        // A roundabout's own deck carries the rest of the way in.
+        const ring = (id) => (net.nodes.get(id).type === 'round' ? Math.sqrt(plate(id) ** 2 - R.half ** 2) - 5 : 0);
+        const d0 = R.la ? ring(R.S.a) : Math.max(3, (R.S.ha || 0) - 2);
+        const d1 = R.len - (R.lb ? ring(R.S.b) : Math.max(3, (R.S.hb || 0) - 2));
         const slip = (id) => ['slip', 'split'].includes(net.nodes.get(id).type);
         const ra = R.la && !slip(R.S.a) ? R.trimA : 0;
         const rb = R.lb && !slip(R.S.b) ? R.trimB : 0;
@@ -859,9 +919,15 @@
           const z = R.z(d);
           along(R.pl, d, q);
           if (z < 10 || kerbAt(q.x, q.y) < 3.4 || city.land.water(q.x, q.y) < -30) continue;
-          const F = S.at(q.x, hill(q.x, q.y) - 6, q.y, q.ang);
-          F.cyl(0, 0, 0, 2.1, 2.1, z + 4, 10, CONC, SIDE);
-          F.box(0, z + 1.4, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
+          // The beam on top is level but the deck leans with the land, so fit it under the lowest side.
+          const mid = hill(q.x, q.y);
+          const w = R.half * 0.9;
+          let low = mid;
+          for (const [u, v] of [[2, w], [2, -w], [-2, w], [-2, -w]]) low = Math.min(low, hill(q.x + Math.cos(q.ang) * u - Math.sin(q.ang) * v, q.y + Math.sin(q.ang) * u + Math.cos(q.ang) * v));
+          const top = z + low - mid;
+          const F = S.at(q.x, mid - 6, q.y, q.ang);
+          F.cyl(0, 0, 0, 2.1, 2.1, top + 4, 10, CONC, SIDE);
+          F.box(0, top + 1.4, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
         }
       }
       function tunnel(R) {
@@ -937,15 +1003,18 @@
         if (N.type === 'round' && N.lv >= 0) {
           const g = TP.RB[N.ringLanes];
           const F = S.at(N.x, hill(N.x, N.y) + N.z, N.y);
-          if (N.lv) F.cyl(0, -2.2, 0, g.outer, g.outer, 2.24, 40, TAR, [KIND.road, 0, 0.12, 0]);
-          F.cyl(0, 0, 0, g.island + 0.3, g.island - 0.1, 0.8, 36, KERB, TOP, false);
-          F.cyl(0, 0.1, 0, g.island - 1, g.island - 1.2, 0.7, 30, lin('#8fb14e'), TOP);
-          for (let i = 0; i < 22; i++) F.blob(Math.cos(i * 0.2856) * (g.island - 4), 1.3, Math.sin(i * 0.2856) * (g.island - 4), 1.6, 0.8, i % 3 ? KIND.blossom : KIND.leaf, 0, i / 22);
+          if (N.lv) raised(N, g.outer);
+          dish(N, g.island, -0.4, 0.8, KERB, TOP);
+          dish(N, g.island - 1.1, 0.5, 0.88, lin('#8fb14e'), TOP);
+          for (let i = 0; i < 22; i++) {
+            const p = onLand(N, 22)(i, g.island - 4, 1.3);
+            S.at(p[0], p[1], p[2]).blob(0, 0, 0, 1.6, 0.8, i % 3 ? KIND.blossom : KIND.leaf, 0, i / 22);
+          }
           F.cyl(0, 0.6, 0, 6, 5.5, 1.4, 16, colours.STONE);
           F.cyl(0, 2, 0, 4.7, 4.7, 0.2, 16, lin('#7fb8c4'), SIDE);
           F.cyl(0, 2, 0, 0.9, 0.6, 5, 8, colours.STONE, SIDE);
           F.cyl(0, 6, 0, 2.3, 2.7, 0.7, 12, colours.STONE);
-        } else if (N.lv > 0 && N.type === 'cross') S.at(N.x, hill(N.x, N.y) + N.z, N.y).cyl(0, -2, 0, N.R, N.R, 2.06, 24, TAR, [KIND.road, 0, 0.12, 0]);
+        } else if (N.lv > 0 && N.type === 'cross') raised(N, N.R);
       }
       swap(marks, ground.P.done());
       swap(built, ground.S.done());
@@ -1290,9 +1359,13 @@
         const age = Math.min(1, (city.sim.time - v.born) * 3 + 0.05); // grows as it leaves the drive
         const c = Math.cos(out.ang);
         const s = Math.sin(out.ang);
-        const { x, y: z, slope: sl } = out;
+        const { x, y: z } = out;
+        const hl = v.len / 2;
+        const nose = hill(x + c * hl, z + s * hl);
+        const tail = hill(x - c * hl, z - s * hl);
+        const sl = out.slope + (nose - tail) / v.len;
         if (out.z < -16.5 || (layer === 'ground' && out.z > 3)) continue; // deep in a tunnel, or on a hidden bridge
-        const y = hill(x, z) + out.z;
+        const y = Math.max(hill(x, z), (nose + tail) / 2) + out.z;
         const ln = Math.hypot(1, sl) / age;
         m4.set(c / ln, (-c * sl) / ln, -s * age, x, sl / ln, 1 / ln, 0, y + 0.12, s / ln, (-s * sl) / ln, c * age, z, 0, 0, 0, 1);
         m.setMatrixAt(i, m4);
@@ -1714,7 +1787,22 @@
       seenNodes = nodes;
       if (box) drawKerbs(...box);
     }
+    /** An inn's jetty goes away if a road is built across it. */
+    function clearJetties() {
+      for (const [key, m] of placeMeshes) {
+        if (!key.endsWith(':jetty')) continue;
+        const a = -m.rotation.y;
+        let ok = true;
+        for (let d = -4; d < 46 && ok; d += 5) {
+          const x = m.position.x + Math.cos(a) * d;
+          const y = m.position.z + Math.sin(a) * d;
+          ok = kerbAt(x, y) > 5 && overAt(x, y) > 3;
+        }
+        m.visible = ok;
+      }
+    }
     function catchUp(now, still) {
+      const jetties = dirty.roads || dirty.places;
       if (dirty.roads) {
         dirty.roads = false;
         kerbsForChange();
@@ -1726,6 +1814,7 @@
         placePlaces();
         dirty.trees = dirty.shade = stale = true;
       }
+      if (jetties) clearJetties();
       if (dirty.homes) {
         // While homes are springing up, keep moving them; in picture mode they just appear.
         dirty.homes = placeHomes(still ? null : now);

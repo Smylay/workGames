@@ -158,13 +158,13 @@ Done:
 - [x] Junctions: give way, stop signs, traffic lights with a phase editor, roundabouts, turn lanes and lane arrows, plus a panel that says what a queue is waiting for
 - [x] Seasons that change the traffic (spring fair, lakeside summer, harvest lorries, snow), a yearly grant, pause to 3× speed, undo, autosave
 - [x] Golden Hour look: tilted miniature with a turning camera, low sun, haze and lit windows; a traffic view coloured green to red
-- [x] Low graphics keeps the town as a picture while the camera is still
+- [x] Low graphics keeps the town as a picture while the camera is still, and drops its own resolution if a PC still can't keep up
+- [x] New cover, photographed in the game (`dev/covers/throughput.cjs`)
 
 To do:
 
 - [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 15 minutes, fixing the worst queues about 25; nobody has played a full run by hand.
 - [ ] Performance check on a real office PC with a town past year 4.
-- [ ] Two-lane roundabouts: cars can brush each other when both lanes leave at once.
 - [ ] Sandbox mode with no gridlock.
 - [ ] Sound.
 
