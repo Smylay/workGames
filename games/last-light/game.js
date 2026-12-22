@@ -1,1090 +1,973 @@
-// Last Light: survive ten minutes of night. Weapons fire on their own; you choose where to
-// stand and which upgrades to take as you level up.
+// Last Light: menus, controls, readouts and the run itself.
+// The rules are in sim.js, the numbers in data.js, the maps in world.js and the drawing in view.js and shapes.js.
 WorkGames.registerGame('last-light', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/last-light/style.css');
-
-    // ================================================================ tuning
-    const H = 540;
-    const MIN_W = 960;
-    const WIN_TIME = 600; // seconds
-    const BASE_SPEED = 150;
-    const BASE_HP = 100;
-    const PICKUP_RADIUS = 75;
-    const MAX_WEAPONS = 6;
-    const MAX_PASSIVES = 6;
-    const MAX_LEVEL = 5;
-
-    const ENEMIES = {
-      wisp: { r: 10, hp: 9, speed: 72, dmg: 6, xp: 1, color: '#9be7ff' },
-      ghoul: { r: 13, hp: 24, speed: 56, dmg: 10, xp: 2, color: '#b5e48c' },
-      bat: { r: 8, hp: 7, speed: 120, dmg: 5, xp: 1, color: '#cdb4db' },
-      brute: { r: 22, hp: 130, speed: 40, dmg: 18, xp: 6, color: '#f4a261' },
-      spitter: { r: 12, hp: 32, speed: 50, dmg: 8, xp: 4, color: '#e9c46a', ranged: true },
-      elite: { r: 28, hp: 900, speed: 52, dmg: 26, xp: 40, color: '#ff6b6b', elite: true },
-      boss: { r: 46, hp: 6000, speed: 58, dmg: 40, xp: 200, color: '#c77dff', boss: true },
-    };
-
-    // Each weapon: per-level stats (index 0 = level 1).
-    const WEAPONS = {
-      bolt: { name: 'Spark Bolt', info: 'Fires at the nearest enemy.', cd: [0.9, 0.8, 0.7, 0.6, 0.5], dmg: [12, 15, 18, 22, 26], count: [1, 1, 2, 2, 3], pierce: [1, 1, 2, 2, 3] },
-      orbit: { name: 'Orbit Shards', info: 'Blades circle around you.', dmg: [8, 10, 12, 15, 18], count: [2, 3, 3, 4, 5], radius: [70, 76, 84, 92, 100], speed: [2.6, 2.8, 3.0, 3.3, 3.6] },
-      frost: { name: 'Frost Pulse', info: 'A ring of cold that hurts and slows.', cd: [3.2, 3.0, 2.7, 2.4, 2.2], dmg: [15, 19, 24, 29, 35], radius: [120, 135, 150, 170, 190] },
-      chain: { name: 'Chain Arc', info: 'Lightning that jumps between enemies.', cd: [2.0, 1.8, 1.6, 1.4, 1.2], dmg: [18, 22, 27, 33, 40], jumps: [2, 3, 3, 4, 5] },
-      bomb: { name: 'Ember Bomb', info: 'Lobbed bombs that leave fire behind.', cd: [2.5, 2.3, 2.0, 1.8, 1.6], dmg: [25, 31, 38, 46, 55], count: [1, 1, 2, 2, 3], radius: [60, 66, 72, 80, 90] },
-      crescent: { name: 'Crescent', info: 'Slashes to either side of you.', cd: [1.2, 1.1, 1.0, 0.9, 0.8], dmg: [20, 25, 31, 38, 45], width: [110, 120, 130, 140, 150] },
-    };
-    const PASSIVES = {
-      might: { name: 'Might', info: '+10% damage' },
-      haste: { name: 'Haste', info: '−7% weapon cooldowns' },
-      reach: { name: 'Reach', info: '+10% area' },
-      swift: { name: 'Swift Boots', info: '+8% move speed' },
-      vigor: { name: 'Vigor', info: '+20 max health' },
-      renew: { name: 'Renewal', info: '+0.4 health per second' },
-      magnet: { name: 'Magnet', info: '+35% pickup range' },
-      armor: { name: 'Armor', info: '−1 damage from every hit' },
-    };
-    const ICON_COLORS = { bolt: '#7cf6ff', orbit: '#c3f0ca', frost: '#a5d8ff', chain: '#ffe066', bomb: '#ff922b', crescent: '#f8f9fa' };
-
-    // ================================================================ DOM
-    const view = kit.viewport(root, signal, { width: MIN_W, height: H, insetTop: 52, padding: 0, background: '#04050a', fit: 'height' });
-    const g = view.ctx;
-    const xpBar = h('div', { class: 'lt-xp' }, h('span', { class: 'lt-xp__fill' }), h('span', { class: 'lt-xp__label' }));
-    root.append(xpBar);
-    const hud = kit.hud(root, [
-      { id: 'time', label: 'Time', value: '0:00' },
-      { id: 'kills', label: 'Defeated' },
-      { id: 'level', label: 'Level', value: '1' },
+    const base = 'games/last-light/';
+    root.classList.add('lt');
+    await Promise.all([
+      kit.css(`${base}style.css`),
+      kit.script('games/_shared/vendor/three.min.js'),
+      kit.script(`${base}data.js`),
+      kit.script(`${base}world.js`),
+      kit.script(`${base}shapes.js`),
+      kit.script(`${base}icons.js`),
     ]);
+    await Promise.all([kit.script(`${base}sim.js`), kit.script(`${base}view.js`)]);
+    if (signal.aborted) return undefined;
+
+    const { WORLDS, WEATHER, WEAPONS, FUSIONS, PASSIVES, FOES, PLAYER, xpNeeded } = window.LastLightData;
+    const { create, carryFrom } = window.LastLightSim;
+    const debug = /[?&]debug\b/.test(location.search);
+    const icon = (id) => window.LastLightIcons.icon(id, FUSIONS);
+    const KINDS = ['planet', 'caves', 'station'];
+    const CLIMB = [
+      { kind: 'planet', line: 'You came down hard. Wake three monoliths and the ground will open.' },
+      { kind: 'caves', line: 'Under the surface. Start three engines and the old lift will run.' },
+      { kind: 'station', line: 'The lift stops at the station that shot you down.' },
+    ];
+
+    let prefs = { world: 'planet', graphics: 'auto', dots: 'full', shake: 'on', scale: 1, ...storage.get('prefs', {}) };
+    const savePrefs = () => storage.set('prefs', prefs);
+    const records = storage.get('worlds', {});
+    const recordOf = (k) => ({ wins: 0, best: 0, tries: 0, far: 0, ...records[k] });
+    const unlocked = () => KINDS.every((k) => recordOf(k).wins > 0);
+
+    // ================================================================ page
+    const canvas = h('canvas', { class: 'lt-canvas' });
+    const over = h('canvas', { class: 'lt-canvas lt-over' });
+    const pen = over.getContext('2d');
+    const bar = (name, label) => {
+      const fill = h('i');
+      const text = h('span', {}, label);
+      return { el: h('div', { class: `lt-bar lt-bar--${name}` }, fill, text), fill, text };
+    };
+    const hp = bar('hp', 'Health');
+    const lamp = bar('lamp', 'Lamp');
+    const dash = bar('dash', 'Dash');
+    const xp = bar('xp', 'Level 1');
+    const build = h('div', { class: 'lt-build' });
+    const goalText = h('strong');
+    const goalNote = h('span');
+    const goalFill = h('i');
+    const goalBar = h('div', { class: 'lt-goal__bar' }, goalFill);
+    const goalEl = h('div', { class: 'lt-goal' }, goalText, goalNote, goalBar);
+    const clock = h('div', { class: 'lt-clock' });
+    const mapCanvas = h('canvas', { class: 'lt-map', width: 300, height: 300 });
+    const mapPen = mapCanvas.getContext('2d');
+    const banner = h('div', { class: 'lt-banner', 'aria-live': 'polite' });
+    const dashButton = h('button', { class: 'lt-dash', type: 'button', hidden: true }, 'Dash');
+    const hud = h('div', { class: 'lt-hud', hidden: true }, xp.el, h('div', { class: 'lt-stats' }, hp.el, lamp.el, dash.el, build), goalEl, clock, mapCanvas);
+    root.append(canvas, over, hud, banner, dashButton);
     const overlay = kit.overlay(root);
 
-    // ================================================================ state
-    let state = 'menu'; // menu | play | levelup | paused | over
-    let W = MIN_W;
-    let player;
-    let enemies = [];
-    let shots = [];
-    let enemyShots = [];
-    let gems = [];
-    let pickups = [];
-    let fx = [];
-    let fires = [];
-    let numbers = [];
-    let weapons = {}; // id → { level, cd, angle? }
-    let passives = {}; // id → level
-    let time = 0;
-    let kills = 0;
-    let level = 1;
-    let xp = 0;
-    let spawnAcc = 0;
-    let nextElite = 120;
-    let nextSwarm = 75;
-    let bossesDone = { 300: false, 540: false };
-    let pendingLevels = 0;
-    let camX = 0;
-    let camY = 0;
-    let flash = 0;
+    let view;
+    try {
+      // Ask on a spare canvas first: Three.js fills the console with errors if there is no WebGL.
+      const spare = document.createElement('canvas');
+      const gl = spare.getContext('webgl2') || spare.getContext('webgl');
+      if (!gl) throw new Error('no WebGL context');
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      view = window.LastLightView.View(canvas);
+    } catch (error) {
+      console.info('[last-light] WebGL unavailable', error);
+      overlay.show({
+        kicker: 'Last Light',
+        title: '3D graphics are turned off',
+        text: 'Last Light needs WebGL, which this browser or PC has disabled. The other games still work.',
+        buttons: [{ label: 'Back to menu', primary: true, onClick: exit }],
+      });
+      return undefined;
+    }
 
-    const rand = (a, b) => a + Math.random() * (b - a);
-    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    const pLevel = (id) => passives[id] || 0;
-    const mult = {
-      dmg: () => 1 + 0.1 * pLevel('might'),
-      cd: () => Math.pow(0.93, pLevel('haste')),
-      area: () => 1 + 0.1 * pLevel('reach'),
-      speed: () => 1 + 0.08 * pLevel('swift'),
-      magnet: () => 1 + 0.35 * pLevel('magnet'),
+    // ================================================================ graphics settings
+    let slow = 0; // how long the frame rate has been poor
+    const fit = () => {
+      const w = root.clientWidth;
+      const t = root.clientHeight;
+      if (w < 2 || t < 2) return;
+      const dpr = window.devicePixelRatio || 1;
+      view.size(w, t, prefs.graphics === 'sharp' ? Math.min(2, dpr) : prefs.graphics === 'fast' ? 0.6 : prefs.scale);
+      const k = Math.min(2, dpr);
+      over.width = w * k;
+      over.height = t * k;
+      pen.setTransform(k, 0, 0, k, 0, 0);
     };
-    const xpNeeded = (l) => Math.floor(5 + (l - 1) * 7 + Math.pow(l - 1, 1.55));
+    function applyPrefs() {
+      view.setDots({ full: 1, soft: 0.55, off: 0.1 }[prefs.dots]);
+      fit();
+    }
+    const watcher = new ResizeObserver(fit);
+    watcher.observe(root);
+    signal.addEventListener('abort', () => watcher.disconnect());
+    /** On Auto, draw fewer pixels when the PC can't keep up. */
+    function watchSpeed(dt) {
+      if (prefs.graphics !== 'auto' || prefs.scale <= 0.5) return;
+      slow = Math.max(0, slow + (dt > 1 / 42 ? dt : -dt * 1.5));
+      if (slow < 2.5) return;
+      slow = 0;
+      prefs.scale = Math.max(0.5, +(prefs.scale - 0.15).toFixed(2));
+      savePrefs();
+      fit();
+    }
 
-    // ================================================================ setup
-    function newGame() {
-      player = { x: 0, y: 0, hp: BASE_HP, maxHp: BASE_HP, facing: 1, hurt: 0, iframes: 0, vx: 0, vy: 0 };
-      enemies = [];
-      shots = [];
-      enemyShots = [];
-      gems = [];
-      pickups = [];
-      fx = [];
-      fires = [];
-      numbers = [];
-      weapons = { bolt: { level: 1, cd: 0.5 } };
-      passives = {};
-      time = 0;
-      kills = 0;
-      level = 1;
-      xp = 0;
-      spawnAcc = 0;
-      nextElite = 120;
-      nextSwarm = 75;
-      bossesDone = { 300: false, 540: false };
-      pendingLevels = 0;
-      state = 'play';
+    // ================================================================ the run
+    let S = null;
+    let mode = 'menu'; // menu, play, cards, paused, over
+    let climb = null; // { at, time } while on the Climb
+    let took = {}; // damage taken, by what dealt it
+    let marks = []; // when each landmark was finished
+    let clockTime = 0;
+    let menuTurn = 0;
+
+    function begin(kind, { carry = null, tier = 0, seed, weather } = {}) {
+      const wx = weather || WEATHER[kit.randInt(WEATHER.length)].id;
+      S = create({ kind, seed: seed || 1 + kit.randInt(1e9), weather: kind === 'planet' ? wx : null, carry, tier });
+      const colours = view.setRun(S);
+      for (const [k, v] of Object.entries(colours)) root.style.setProperty(`--lt-${k}`, v);
+      view.dist = { planet: 50, caves: 44, station: 40 }[kind];
+      view.yaw = Math.PI / 4;
+      marks = [];
+      shown = {};
+      drawBuild();
+    }
+    function play(kind, opts) {
+      took = {};
+      begin(kind, opts);
+      mode = 'play';
+      hud.hidden = false;
       overlay.hide();
-      updateHud();
+      root.classList.remove('lt--menu');
+      dashButton.hidden = !matchMedia('(pointer: coarse)').matches;
+      const W = WORLDS[kind];
+      if (kind === 'planet') {
+        const w = WEATHER.find((q) => q.id === S.weather);
+        announce(w.name, w.rule);
+      } else announce(W.name, W.wake.line);
+      root.focus({ preventScroll: true });
     }
 
-    // ================================================================ spawning
-    function spawnEnemy(type, x, y) {
-      const t = ENEMIES[type];
-      const scale = 1 + time / 110; // enemies toughen over the night
-      const hp = t.hp * (t.boss || t.elite ? 1 + time / 300 : scale);
-      if (x === undefined) {
-        const a = Math.random() * Math.PI * 2;
-        const d = Math.hypot(W, H) / 2 + 40 + Math.random() * 60;
-        x = player.x + Math.cos(a) * d;
-        y = player.y + Math.sin(a) * d;
-      }
-      enemies.push({ type, t, x, y, hp, maxHp: hp, slow: 0, hit: 0, kx: 0, ky: 0, shootCd: rand(1.5, 3), touchCd: 0, wobble: Math.random() * 6 });
-    }
-
-    function director(dt) {
-      const minute = time / 60;
-      const target = Math.min(320, 10 + minute * 20 + minute * minute * 2.2);
-      const rate = 2.2 + minute * 4.2; // spawns per second while below target
-      if (enemies.length < target) spawnAcc += rate * dt;
-      while (spawnAcc >= 1) {
-        spawnAcc -= 1;
-        const roll = Math.random();
-        let type = 'wisp';
-        if (minute >= 1) type = roll < 0.55 ? 'ghoul' : 'wisp';
-        if (minute >= 3 && roll > 0.85) type = 'spitter';
-        if (minute >= 4 && roll > 0.93) type = 'brute';
-        if (minute >= 6 && roll < 0.2) type = 'brute';
-        spawnEnemy(type);
-      }
-      if (time >= nextSwarm) {
-        nextSwarm += rand(35, 55);
-        const a = Math.random() * Math.PI * 2;
-        const d = Math.hypot(W, H) / 2 + 60;
-        const count = 10 + Math.floor(minute * 2);
-        for (let i = 0; i < count; i++) spawnEnemy('bat', player.x + Math.cos(a) * d + rand(-60, 60), player.y + Math.sin(a) * d + rand(-60, 60));
-      }
-      if (time >= nextElite) {
-        nextElite += 60;
-        spawnEnemy('elite');
-      }
-      for (const at of [300, 540]) {
-        if (!bossesDone[at] && time >= at) {
-          bossesDone[at] = true;
-          spawnEnemy('boss');
-          banner(at === 300 ? 'Something big is coming…' : 'The final terror');
-        }
-      }
-    }
-
-    // ================================================================ combat helpers
-    function damage(e, amount, knock = 0, fromX = player.x, fromY = player.y) {
-      if (e.dead) return;
-      const dealt = amount * mult.dmg();
-      e.hp -= dealt;
-      e.hit = 0.1;
-      if (knock && !e.t.boss) {
-        const a = Math.atan2(e.y - fromY, e.x - fromX);
-        e.kx += Math.cos(a) * knock;
-        e.ky += Math.sin(a) * knock;
-      }
-      if (numbers.length < 24) numbers.push({ x: e.x + rand(-6, 6), y: e.y - e.t.r, v: Math.round(dealt), t: 0 });
-      if (e.hp <= 0) kill(e);
-    }
-
-    function kill(e) {
-      e.dead = true;
-      kills += 1;
-      fx.push({ kind: 'pop', x: e.x, y: e.y, r: e.t.r, color: e.t.color, t: 0, life: 0.35 });
-      gems.push({ x: e.x, y: e.y, v: e.t.xp, pull: false });
-      if (e.t.elite || e.t.boss) pickups.push({ kind: 'chest', x: e.x, y: e.y });
-      else if (Math.random() < 0.008) pickups.push({ kind: 'heart', x: e.x, y: e.y });
-      else if (Math.random() < 0.003) pickups.push({ kind: 'magnet', x: e.x, y: e.y });
-    }
-
-    function nearest(x, y, maxD = Infinity, exclude) {
-      let best = null;
-      let bd = maxD * maxD;
-      for (const e of enemies) {
-        if (e.dead || (exclude && exclude.has(e))) continue;
-        const d = (e.x - x) ** 2 + (e.y - y) ** 2;
-        if (d < bd) {
-          bd = d;
-          best = e;
-        }
-      }
-      return best;
-    }
-
-    function hurtPlayer(amount) {
-      if (player.iframes > 0) return;
-      const taken = Math.max(1, amount - pLevel('armor'));
-      player.hp -= taken;
-      player.hurt = 0.25;
-      player.iframes = 0.5;
-      flash = 0.25;
-      if (player.hp <= 0) {
-        player.hp = 0;
-        gameOver(false);
-      }
-    }
-
-    // ================================================================ weapons
-    function fireWeapons(dt) {
-      for (const [id, w] of Object.entries(weapons)) {
-        const L = w.level - 1;
-        const def = WEAPONS[id];
-        if (id === 'orbit') {
-          w.angle = (w.angle || 0) + def.speed[L] * dt;
-          continue;
-        }
-        w.cd -= dt;
-        if (w.cd > 0) continue;
-        w.cd = def.cd[L] * mult.cd();
-        if (id === 'bolt') {
-          const used = new Set();
-          for (let i = 0; i < def.count[L]; i++) {
-            const target = nearest(player.x, player.y, 520, used) || nearest(player.x, player.y, 520);
-            if (!target) break;
-            used.add(target);
-            const a = Math.atan2(target.y - player.y, target.x - player.x);
-            shots.push({ kind: 'bolt', x: player.x, y: player.y, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430, dmg: def.dmg[L], pierce: def.pierce[L], life: 1.4, hitSet: new Set() });
-          }
-        } else if (id === 'frost') {
-          const R = def.radius[L] * mult.area();
-          fx.push({ kind: 'ring', x: player.x, y: player.y, r: R, t: 0, life: 0.45 });
-          for (const e of enemies) {
-            if (!e.dead && (e.x - player.x) ** 2 + (e.y - player.y) ** 2 < (R + e.t.r) ** 2) {
-              e.slow = 2;
-              damage(e, def.dmg[L], 40);
-            }
-          }
-        } else if (id === 'chain') {
-          let from = { x: player.x, y: player.y };
-          const hitSet = new Set();
-          let target = nearest(player.x, player.y, 340);
-          const points = [from];
-          for (let j = 0; target && j <= def.jumps[L]; j++) {
-            hitSet.add(target);
-            damage(target, def.dmg[L]);
-            points.push({ x: target.x, y: target.y });
-            from = target;
-            target = nearest(from.x, from.y, 130 * mult.area(), hitSet);
-          }
-          if (points.length > 1) fx.push({ kind: 'bolt', points, t: 0, life: 0.18 });
-        } else if (id === 'bomb') {
-          for (let i = 0; i < def.count[L]; i++) {
-            const pool = enemies.filter((e) => !e.dead && (e.x - player.x) ** 2 + (e.y - player.y) ** 2 < 420 * 420);
-            const target = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
-            const tx = target ? target.x : player.x + rand(-200, 200);
-            const ty = target ? target.y : player.y + rand(-200, 200);
-            shots.push({ kind: 'bomb', x: player.x, y: player.y, sx: player.x, sy: player.y, tx, ty, t: 0, dur: 0.7, dmg: def.dmg[L], r: def.radius[L] * mult.area() });
-          }
-        } else if (id === 'crescent') {
-          w.side = -(w.side || -player.facing);
-          const width = def.width[L] * mult.area();
-          const cx = player.x + w.side * (width / 2 + 10);
-          fx.push({ kind: 'slash', x: cx, y: player.y, w: width, side: w.side, t: 0, life: 0.22 });
-          for (const e of enemies) {
-            if (e.dead) continue;
-            if (Math.abs(e.x - cx) < width / 2 + e.t.r && Math.abs(e.y - player.y) < 38 + e.t.r) damage(e, def.dmg[L], 70);
-          }
-        }
-      }
-    }
-
-    function updateShots(dt) {
-      for (const s of shots) {
-        if (s.kind === 'bolt') {
-          s.x += s.vx * dt;
-          s.y += s.vy * dt;
-          s.life -= dt;
-          for (const e of enemies) {
-            if (e.dead || s.hitSet.has(e)) continue;
-            if ((e.x - s.x) ** 2 + (e.y - s.y) ** 2 < (e.t.r + 5) ** 2) {
-              s.hitSet.add(e);
-              damage(e, s.dmg, 30, s.x - s.vx, s.y - s.vy);
-              s.pierce -= 1;
-              if (s.pierce <= 0) {
-                s.life = 0;
-                break;
-              }
-            }
-          }
-        } else if (s.kind === 'bomb') {
-          s.t += dt;
-          const k = Math.min(1, s.t / s.dur);
-          s.x = s.sx + (s.tx - s.sx) * k;
-          s.y = s.sy + (s.ty - s.sy) * k - Math.sin(k * Math.PI) * 80;
-          if (k >= 1) {
-            s.life = 0;
-            fx.push({ kind: 'boom', x: s.tx, y: s.ty, r: s.r, t: 0, life: 0.35 });
-            fires.push({ x: s.tx, y: s.ty, r: s.r * 0.8, t: 2, tick: 0 });
-            for (const e of enemies) if (!e.dead && (e.x - s.tx) ** 2 + (e.y - s.ty) ** 2 < (s.r + e.t.r) ** 2) damage(e, s.dmg, 60, s.tx, s.ty);
-          } else s.life = 1;
-        }
-      }
-      shots = shots.filter((s) => s.life > 0);
-
-      // Burning ground.
-      for (const f of fires) {
-        f.t -= dt;
-        f.tick -= dt;
-        if (f.tick <= 0) {
-          f.tick = 0.4;
-          for (const e of enemies) if (!e.dead && (e.x - f.x) ** 2 + (e.y - f.y) ** 2 < (f.r + e.t.r) ** 2) damage(e, 5);
-        }
-      }
-      fires = fires.filter((f) => f.t > 0);
-
-      // Orbit shards hit what they touch.
-      const orbit = weapons.orbit;
-      if (orbit) {
-        const L = orbit.level - 1;
-        const def = WEAPONS.orbit;
-        const R = def.radius[L] * mult.area();
-        orbit.points = [];
-        for (let i = 0; i < def.count[L]; i++) {
-          const a = orbit.angle + (i / def.count[L]) * Math.PI * 2;
-          const p = { x: player.x + Math.cos(a) * R, y: player.y + Math.sin(a) * R };
-          orbit.points.push(p);
-          for (const e of enemies) {
-            if (e.dead || (e.orbitCd || 0) > 0) continue;
-            if ((e.x - p.x) ** 2 + (e.y - p.y) ** 2 < (e.t.r + 12) ** 2) {
-              e.orbitCd = 0.4;
-              damage(e, def.dmg[L], 50, p.x, p.y);
-            }
-          }
-        }
-      }
-
-      for (const s of enemyShots) {
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        s.life -= dt;
-        if ((s.x - player.x) ** 2 + (s.y - player.y) ** 2 < 14 * 14) {
-          hurtPlayer(s.dmg);
-          s.life = 0;
-        }
-      }
-      enemyShots = enemyShots.filter((s) => s.life > 0);
-    }
-
-    // ================================================================ enemies (with a spatial grid for crowding)
-    const CELL = 48;
-    function updateEnemies(dt) {
-      const grid = new Map();
-      for (const e of enemies) {
-        if (e.dead) continue;
-        const key = `${Math.floor(e.x / CELL)},${Math.floor(e.y / CELL)}`;
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(e);
-      }
-      const farLimit = Math.hypot(W, H) * 0.9;
-      for (const e of enemies) {
-        if (e.dead) continue;
-        e.hit = Math.max(0, e.hit - dt);
-        e.slow = Math.max(0, e.slow - dt);
-        e.touchCd = Math.max(0, e.touchCd - dt);
-        if (e.orbitCd) e.orbitCd = Math.max(0, e.orbitCd - dt);
-        const dx = player.x - e.x;
-        const dy = player.y - e.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        // Enemies left far behind reappear ahead of the player.
-        if (dist > farLimit && !e.t.boss) {
-          const a = Math.random() * Math.PI * 2;
-          const d = Math.hypot(W, H) / 2 + 40;
-          e.x = player.x + Math.cos(a) * d;
-          e.y = player.y + Math.sin(a) * d;
-          continue;
-        }
-        let speed = e.t.speed * (e.slow > 0 ? 0.55 : 1);
-        let mx = dx / dist;
-        let my = dy / dist;
-        if (e.t.ranged) {
-          if (dist < 210) {
-            mx = -mx;
-            my = -my;
-          } else if (dist < 260) speed = 0;
-          e.shootCd -= dt;
-          if (e.shootCd <= 0 && dist < 420) {
-            e.shootCd = rand(2.2, 3);
-            enemyShots.push({ x: e.x, y: e.y, vx: (dx / dist) * 180, vy: (dy / dist) * 180, life: 3, dmg: e.t.dmg });
-          }
-        }
-        // Separation from neighbours.
-        let sepX = 0;
-        let sepY = 0;
-        const cx = Math.floor(e.x / CELL);
-        const cy = Math.floor(e.y / CELL);
-        for (let i = -1; i <= 1; i++) {
-          for (let j = -1; j <= 1; j++) {
-            const cell = grid.get(`${cx + i},${cy + j}`);
-            if (!cell) continue;
-            for (const o of cell) {
-              if (o === e) continue;
-              const ox = e.x - o.x;
-              const oy = e.y - o.y;
-              const min = e.t.r + o.t.r;
-              const d2 = ox * ox + oy * oy;
-              if (d2 > 0 && d2 < min * min) {
-                const d = Math.sqrt(d2);
-                sepX += (ox / d) * (min - d);
-                sepY += (oy / d) * (min - d);
-              }
-            }
-          }
-        }
-        e.x += (mx * speed + e.kx) * dt + sepX * 0.25;
-        e.y += (my * speed + e.ky) * dt + sepY * 0.25;
-        e.kx *= Math.pow(0.02, dt);
-        e.ky *= Math.pow(0.02, dt);
-        // Contact damage.
-        if (dist < e.t.r + 12 && e.touchCd <= 0) {
-          e.touchCd = 0.5;
-          hurtPlayer(e.t.dmg * (1 + time / 600));
-        }
-      }
-      enemies = enemies.filter((e) => !e.dead);
-    }
-
-    // ================================================================ pickups & levelling
-    function updatePickups(dt) {
-      const radius = PICKUP_RADIUS * mult.magnet();
-      for (const gem of gems) {
-        const dx = player.x - gem.x;
-        const dy = player.y - gem.y;
-        const d = Math.hypot(dx, dy);
-        if (gem.pull || d < radius) {
-          gem.pull = true;
-          const sp = 380 + (gem.speedUp = (gem.speedUp || 0) + dt * 600);
-          gem.x += (dx / (d || 1)) * sp * dt;
-          gem.y += (dy / (d || 1)) * sp * dt;
-        }
-        if (d < 16) {
-          gem.taken = true;
-          gainXp(gem.v);
-        }
-      }
-      gems = gems.filter((g2) => !g2.taken);
-      // Merge far-away gems so the count stays manageable.
-      if (gems.length > 400) {
-        const keep = gems.slice(-300);
-        const merged = gems.slice(0, -300).reduce((sum, g2) => sum + g2.v, 0);
-        keep[0].v += merged;
-        gems = keep;
-      }
-      for (const p of pickups) {
-        if ((p.x - player.x) ** 2 + (p.y - player.y) ** 2 < 26 * 26) {
-          p.taken = true;
-          if (p.kind === 'heart') {
-            player.hp = Math.min(player.maxHp, player.hp + 30);
-            banner('+30 health', 0.9);
-          } else if (p.kind === 'magnet') {
-            for (const gem of gems) gem.pull = true;
-            banner('Magnet!', 0.9);
-          } else if (p.kind === 'chest') {
-            pendingLevels += 1;
-            banner('Treasure: free upgrade!', 1.2);
-          }
-        }
-      }
-      pickups = pickups.filter((p) => !p.taken);
-    }
-
-    function gainXp(v) {
-      xp += v;
-      while (xp >= xpNeeded(level)) {
-        xp -= xpNeeded(level);
-        level += 1;
-        pendingLevels += 1;
-      }
-    }
-
-    function choices() {
-      const pool = [];
-      const weaponCount = Object.keys(weapons).length;
-      const passiveCount = Object.keys(passives).length;
-      for (const [id, def] of Object.entries(WEAPONS)) {
-        const lv = weapons[id] ? weapons[id].level : 0;
-        if (lv === 0 && weaponCount >= MAX_WEAPONS) continue;
-        if (lv < MAX_LEVEL) pool.push({ kind: 'weapon', id, name: def.name, level: lv + 1, info: lv === 0 ? def.info : nextWeaponInfo(id, lv) });
-      }
-      for (const [id, def] of Object.entries(PASSIVES)) {
-        const lv = passives[id] || 0;
-        if (lv === 0 && passiveCount >= MAX_PASSIVES) continue;
-        if (lv < MAX_LEVEL) pool.push({ kind: 'passive', id, name: def.name, level: lv + 1, info: def.info });
-      }
-      // Random order, nudged towards upgrading what you already have.
-      for (const c of pool) c.score = Math.random() + (weapons[c.id] || passives[c.id] ? 0.35 : 0);
-      pool.sort((a, b) => b.score - a.score);
-      const picks = pool.slice(0, 3);
-      if (!picks.length) picks.push({ kind: 'heal', id: 'heal', name: 'Second Wind', level: 0, info: 'Restore 40% health.' });
-      return picks;
-    }
-
-    function nextWeaponInfo(id, lv) {
-      const def = WEAPONS[id];
-      const parts = [];
-      if (def.dmg) parts.push(`damage ${def.dmg[lv - 1]}→${def.dmg[lv]}`);
-      if (def.count && def.count[lv] !== def.count[lv - 1]) parts.push(`+1 ${id === 'bomb' ? 'bomb' : id === 'orbit' ? 'shard' : 'bolt'}`);
-      if (def.cd) parts.push('faster');
-      if (def.radius && id !== 'orbit') parts.push('bigger');
-      if (def.jumps && def.jumps[lv] !== def.jumps[lv - 1]) parts.push('+1 jump');
-      if (def.pierce && def.pierce[lv] !== def.pierce[lv - 1]) parts.push('+1 pierce');
-      return parts.join(', ');
-    }
-
-    function apply(choice) {
-      if (choice.kind === 'weapon') {
-        if (weapons[choice.id]) weapons[choice.id].level += 1;
-        else weapons[choice.id] = { level: 1, cd: 0.2, angle: 0 };
-      } else if (choice.kind === 'passive') {
-        passives[choice.id] = (passives[choice.id] || 0) + 1;
-        if (choice.id === 'vigor') {
-          player.maxHp += 20;
-          player.hp += 20;
-        }
-      } else player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.4);
-    }
-
-    function showLevelUp() {
-      state = 'levelup';
-      const options = choices();
-      const cards = h(
-        'div',
-        { class: 'lt-choices' },
-        options.map((c, i) =>
-          h(
-            'button',
-            {
-              class: `lt-choice lt-choice--${c.kind}`,
-              type: 'button',
-              onclick: () => {
-                apply(c);
-                pendingLevels -= 1;
-                overlay.hide();
-                state = 'play';
-                updateHud();
-              },
-            },
-            h('span', { class: 'lt-choice__key' }, i + 1),
-            h('span', { class: 'lt-choice__dot', style: `background:${ICON_COLORS[c.id] || (c.kind === 'passive' ? '#b197fc' : '#69db7c')}` }),
-            h('span', { class: 'lt-choice__name' }, c.name, c.level > 1 ? h('em', {}, ` level ${c.level}`) : c.kind !== 'heal' ? h('em', {}, ' new!') : null),
-            h('span', { class: 'lt-choice__info' }, c.info),
-          ),
-        ),
-      );
-      overlay.show({ kicker: `Level ${level}`, title: 'Choose an upgrade', content: cards });
-      const first = cards.querySelector('button');
-      if (first) first.focus({ preventScroll: true });
-    }
-
-    // ================================================================ flow
-    let bannerText = '';
-    let bannerFor = 0;
-    function banner(text, seconds = 2) {
-      bannerText = text;
-      bannerFor = seconds;
-    }
-
-    function gameOver(won) {
-      state = 'over';
-      const survived = Math.floor(time);
-      const best = kit.best(storage, 'bestTime', survived);
-      const bestKills = kit.best(storage, 'bestKills', kills);
-      if (won) storage.set('wins', storage.get('wins', 0) + 1);
-      overlay.show({
-        kicker: won ? 'Dawn breaks' : best.isNew && survived > 0 ? 'New best!' : 'The light goes out',
-        title: won ? 'You survived the night!' : `Survived ${kit.formatTime(survived)}`,
-        stats: [
-          ['Level', level],
-          ['Defeated', kills],
-          ['Best time', kit.formatTime(best.best)],
-          ['Most defeated', bestKills.best],
-        ],
-        content: buildSummary(),
-        buttons: [
-          { label: 'Play again', primary: true, onClick: newGame },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function buildSummary() {
-      const items = [
-        ...Object.entries(weapons).map(([id, w]) => [WEAPONS[id].name, w.level, ICON_COLORS[id]]),
-        ...Object.entries(passives).map(([id, lv]) => [PASSIVES[id].name, lv, '#b197fc']),
-      ];
-      return h(
-        'ul',
-        { class: 'lt-build' },
-        items.map(([name, lv, color]) => h('li', {}, h('span', { class: 'lt-choice__dot', style: `background:${color}` }), name, h('b', {}, ` ${lv}`))),
-      );
-    }
-
-    function pause() {
-      state = 'paused';
-      overlay.show({
-        title: 'Paused',
-        stats: [
-          ['Time', kit.formatTime(time)],
-          ['Health', `${Math.ceil(player.hp)}/${player.maxHp}`],
-        ],
-        content: buildSummary(),
-        buttons: [
-          { label: 'Resume', primary: true, onClick: () => { state = 'play'; overlay.hide(); } },
-          { label: 'Restart', onClick: newGame },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function updateHud() {
-      hud.set('time', kit.formatTime(time));
-      hud.set('kills', kills);
-      hud.set('level', level);
-      xpBar.firstChild.style.width = `${(xp / xpNeeded(level)) * 100}%`;
-      xpBar.lastChild.textContent = `Level ${level}`;
-    }
-
-    // ================================================================ input
-    let pointer = null;
+    // ---------------------------------------------------------------- controls
+    const pointer = { on: false, touch: false, x: 0, y: 0, x0: 0, y0: 0 };
+    let wantDash = false;
     const keys = kit.keyboard(signal, (event) => {
-      if (event.code === 'Escape' || event.code === 'KeyP') {
-        if (state === 'play') pause();
-        else if (state === 'paused') {
-          state = 'play';
-          overlay.hide();
-        }
-      } else if (state === 'levelup' && /^Digit[1-3]$/.test(event.code)) {
-        const btn = overlay.el.querySelectorAll('.lt-choice')[Number(event.code.slice(5)) - 1];
-        if (btn) btn.click();
+      const { code } = event;
+      if (mode === 'play') {
+        if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') wantDash = !event.repeat || wantDash;
+        if ((code === 'Escape' || code === 'KeyP') && !event.repeat) pause();
+      } else if (mode === 'paused' && (code === 'Escape' || code === 'KeyP') && !event.repeat) resume();
+      else if (mode === 'cards' && !event.repeat) {
+        const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code);
+        const m = ['Numpad1', 'Numpad2', 'Numpad3', 'Numpad4'].indexOf(code);
+        if (n >= 0 || m >= 0) choose(Math.max(n, m));
+        if (code === 'KeyR') reroll();
       }
     });
-    view.canvas.addEventListener('pointerdown', (e) => (pointer = view.toWorld(e.clientX, e.clientY)), { signal });
-    view.canvas.addEventListener('pointermove', (e) => pointer && (pointer = view.toWorld(e.clientX, e.clientY)), { signal });
-    window.addEventListener('pointerup', () => (pointer = null), { signal });
-    kit.onHide(signal, () => state === 'play' && pause());
+    over.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (mode !== 'play') return;
+        if (e.button === 2 || (e.pointerType !== 'mouse' && pointer.on)) {
+          wantDash = true;
+          return;
+        }
+        if (e.button !== 0) return;
+        Object.assign(pointer, { on: true, id: e.pointerId, touch: e.pointerType !== 'mouse', x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY });
+        over.setPointerCapture(e.pointerId);
+      },
+      { signal },
+    );
+    over.addEventListener(
+      'pointermove',
+      (e) => {
+        if (pointer.on && e.pointerId === pointer.id) {
+          pointer.x = e.offsetX;
+          pointer.y = e.offsetY;
+        }
+      },
+      { signal },
+    );
+    for (const k of ['pointerup', 'pointercancel'])
+      over.addEventListener(
+        k,
+        (e) => {
+          if (e.pointerId === pointer.id) pointer.on = false;
+        },
+        { signal },
+      );
+    over.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+    dashButton.addEventListener(
+      'pointerdown',
+      (e) => {
+        e.preventDefault();
+        wantDash = true;
+      },
+      { signal },
+    );
 
-    // ================================================================ update
-    function update(dt) {
-      for (const f of fx) f.t += dt;
-      fx = fx.filter((f) => f.t < f.life);
-      for (const n of numbers) n.t += dt;
-      numbers = numbers.filter((n) => n.t < 0.6);
-      flash = Math.max(0, flash - dt);
-      if (bannerFor > 0) bannerFor -= dt;
-      if (state !== 'play') return;
-
-      time += dt;
-      if (time >= WIN_TIME) {
-        for (const e of enemies) fx.push({ kind: 'pop', x: e.x, y: e.y, r: e.t.r, color: '#ffe8a3', t: 0, life: 0.6 });
-        enemies = [];
-        return gameOver(true);
-      }
-
-      // Movement: keys, or hold the mouse/finger to walk towards it.
-      let mx = (keys.isDown('ArrowRight', 'KeyD') ? 1 : 0) - (keys.isDown('ArrowLeft', 'KeyA') ? 1 : 0);
-      let my = (keys.isDown('ArrowDown', 'KeyS') ? 1 : 0) - (keys.isDown('ArrowUp', 'KeyW') ? 1 : 0);
-      if (!mx && !my && pointer) {
-        const dx = pointer.x + camX - player.x;
-        const dy = pointer.y + camY - player.y;
+    /** Which way to walk, turned from screen directions to map directions. */
+    function steer() {
+      let x = (keys.isDown('ArrowRight', 'KeyD') ? 1 : 0) - (keys.isDown('ArrowLeft', 'KeyA') ? 1 : 0);
+      let y = (keys.isDown('ArrowDown', 'KeyS') ? 1 : 0) - (keys.isDown('ArrowUp', 'KeyW') ? 1 : 0);
+      if (!x && !y && pointer.on) {
+        const [cx, cy] = pointer.touch ? [pointer.x0, pointer.y0] : [root.clientWidth / 2, root.clientHeight / 2];
+        const dx = pointer.x - cx;
+        const dy = pointer.y - cy;
         const d = Math.hypot(dx, dy);
         if (d > 12) {
-          mx = dx / d;
-          my = dy / d;
+          x = dx / d;
+          y = dy / d;
         }
       }
-      const len = Math.hypot(mx, my) || 1;
-      const speed = BASE_SPEED * mult.speed();
-      player.vx = (mx / len) * speed;
-      player.vy = (my / len) * speed;
-      player.x += player.vx * dt;
-      player.y += player.vy * dt;
-      if (mx) player.facing = Math.sign(mx);
-      player.hurt = Math.max(0, player.hurt - dt);
-      player.iframes = Math.max(0, player.iframes - dt);
-      player.hp = Math.min(player.maxHp, player.hp + 0.4 * pLevel('renew') * dt);
-
-      director(dt);
-      fireWeapons(dt);
-      updateShots(dt);
-      updateEnemies(dt);
-      if (state !== 'play') return;
-      updatePickups(dt);
-      if (pendingLevels > 0) showLevelUp();
-      updateHud();
+      const out = { x: (x + y) * Math.SQRT1_2, z: (y - x) * Math.SQRT1_2, dash: wantDash };
+      wantDash = false;
+      return out;
     }
 
-    // ================================================================ drawing
-    function hash(x, y) {
-      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-      return s - Math.floor(s);
+    // ---------------------------------------------------------------- what just happened
+    let bannerOff = 0;
+    function announce(title, text = '', long = 3.4) {
+      banner.replaceChildren(h('strong', {}, title), text ? h('span', {}, text) : '');
+      banner.classList.remove('is-on');
+      void banner.offsetWidth; // restart the animation
+      banner.classList.add('is-on');
+      bannerOff = clockTime + long;
+    }
+    const goalLine = () => WORLDS[S.kind].goal;
+    const HEAR = {
+      hurt(e) {
+        const who = e.from ? FOES[e.from.kind].name : 'Shots and hazards';
+        took[who] = (took[who] || 0) + e.v;
+        if (prefs.shake === 'on') view.bump(0.35);
+      },
+      slam: () => prefs.shake === 'on' && view.bump(0.6),
+      wake: () => announce('Old ground', WORLDS[S.kind].wake.line, 2.4),
+      hunted: () => announce('Hunted', 'You stayed too long. More are coming, and they pay little', 3.4),
+      elite: () => announce('Something big', 'It carries a crate', 2.2),
+      lowpower: () => announce('Lamp low', `Any unlit ${goalLine().thing} fills it once`, 2.8),
+      acidsoon: () => announce('Acid coming', 'Get close to rock or ruins', 2.8),
+      goal: () => announce(`Hold the ring`, `${goalLine().verb} the ${goalLine().thing}: standing here charges it, and so do kills`, 3.6),
+      done(e) {
+        marks.push(Math.round(S.time));
+        if (e.n < e.need)
+          announce(`${e.n} of ${e.need}`, S.kind === 'caves' ? 'The old machines are waking' : `Follow the arrow to the next ${goalLine().thing}`);
+        else announce('That woke something', 'Get ready');
+      },
+      open: () => announce('A way opens', 'The engine has cut a path to the next one', 3),
+      boss: (e) => announce(e.name, 'Finish it'),
+      arena: () => announce('Locked in', 'The ring burns', 2.2),
+      merge: () => announce('Golem', 'Shards left together join up', 2),
+      fusion: (e) => announce(e.name, 'Two weapons become one'),
+      bossdown: () => {
+        announce('It is done');
+        if (prefs.shake === 'on') view.bump(1);
+      },
+      level: drawBuild,
+    };
+
+    function step(dt) {
+      const n = dt > 0.034 ? 2 : 1;
+      const go = steer();
+      for (let i = 0; i < n && S.state === 'play'; i++) {
+        S.step(dt / n, go);
+        go.dash = false;
+        for (const e of S.events) if (HEAR[e.k]) HEAR[e.k](e);
+      }
+      if (S.state === 'levelup') showCards();
+      else if (S.state === 'dead') finish(false);
+      else if (S.state === 'won') finish(true);
     }
 
-    function drawGround() {
-      g.fillStyle = '#0f1a12';
-      g.fillRect(0, 0, W, H);
-      const T = 64;
-      const x0 = Math.floor(camX / T) - 1;
-      const y0 = Math.floor(camY / T) - 1;
-      for (let i = x0; i <= x0 + Math.ceil(W / T) + 2; i++) {
-        for (let j = y0; j <= y0 + Math.ceil(H / T) + 2; j++) {
-          const v = hash(i, j);
-          const px = i * T - camX;
-          const py = j * T - camY;
-          g.fillStyle = v < 0.5 ? '#122016' : '#13231a';
-          g.fillRect(px, py, T, T);
-          if (v > 0.86) {
-            g.fillStyle = '#2b3a2f';
-            g.beginPath();
-            g.ellipse(px + 20 + v * 20, py + 30, 7, 4, 0, 0, Math.PI * 2);
-            g.fill();
-          } else if (v > 0.7) {
-            g.strokeStyle = '#25472d';
-            g.lineWidth = 1.5;
-            g.beginPath();
-            g.moveTo(px + 30, py + 40);
-            g.lineTo(px + 26, py + 30);
-            g.moveTo(px + 30, py + 40);
-            g.lineTo(px + 34, py + 29);
-            g.stroke();
-          } else if (v < 0.04) {
-            g.fillStyle = '#e7c6ff';
-            g.beginPath();
-            g.arc(px + 32, py + 32, 2.5, 0, Math.PI * 2);
-            g.fill();
-          }
+    // ================================================================ choosing upgrades
+    let cardsAt = 0;
+    const pairOf = (id) =>
+      Object.values(FUSIONS)
+        .filter((f) => f.from.includes(id))
+        .map((f) => ({ f, other: f.from.find((x) => x !== id) }));
+    function cardNote(c) {
+      if (c.type === 'fusion') return `${WEAPONS[c.from[0]].name} + ${WEAPONS[c.from[1]].name}. Frees a slot.`;
+      if (c.type === 'passive' || c.type === 'heal') return '';
+      const pal = pairOf(c.id).find((p) => S.weapons[p.other]);
+      if (pal) return `With ${WEAPONS[pal.other].name}, both at level ${PLAYER.maxLevel}: ${pal.f.name}`;
+      return '';
+    }
+    /** What one more level changes, read straight from the numbers in data.js. */
+    function gains(id, level) {
+      const d = WEAPONS[id];
+      const at = (k) => [d[k][level - 2], d[k][level - 1]];
+      const out = [];
+      for (const [k, name] of [
+        ['dmg', 'Damage'],
+        ['dps', 'Damage a second'],
+      ])
+        if (d[k]) out.push(`${name} ${at(k).join(' to ')}`);
+      if (d.n && at('n')[0] !== at('n')[1]) out.push(id === 'ricochet' ? 'one more bounce' : id === 'coil' ? 'one more jump' : 'one more at a time');
+      for (const [k, name] of [
+        ['r', 'more reach'],
+        ['len', 'longer'],
+        ['stun', 'longer stun'],
+      ])
+        if (d[k]) out.push(`${Math.round((at(k)[1] / at(k)[0] - 1) * 100)}% ${name}`);
+      if (d.cd) out.push(`fires ${Math.round((1 - at('cd')[1] / at('cd')[0]) * 100)}% sooner`);
+      return `${out.join(', ')}.`;
+    }
+    function showCards() {
+      mode = 'cards';
+      cardsAt = performance.now();
+      const what = (c) =>
+        ({
+          fusion: 'Fusion',
+          path: `${c.of}: path`,
+          weapon: c.level === 1 ? 'New weapon' : `Level ${c.level}`,
+          passive: c.level === 1 ? 'New system' : `System level ${c.level}`,
+          heal: 'Repair',
+        })[c.type];
+      const cards = h(
+        'div',
+        { class: 'lt-cards' },
+        S.choices.map((c, i) => {
+          const note = cardNote(c);
+          return h(
+            'button',
+            { class: `lt-card lt-card--${c.type}`, type: 'button', onclick: () => choose(i) },
+            h('span', { class: 'lt-card__key' }, String(i + 1)),
+            h('span', { class: 'lt-card__icon' }, icon(c.id)),
+            h('span', { class: 'lt-card__what' }, what(c)),
+            h('strong', {}, c.name),
+            h('span', { class: 'lt-card__info' }, c.type === 'weapon' && c.level > 1 ? gains(c.id, c.level) : c.info),
+            note ? h('em', {}, note) : '',
+          );
+        }),
+      );
+      overlay.show({
+        kicker: S.pending > 1 ? `${S.pending} to choose` : `Level ${S.level}`,
+        title: S.choices.some((c) => c.type === 'path') ? 'Choose a path' : 'Choose an upgrade',
+        content: h('div', {}, cards, matchMedia('(pointer: coarse)').matches ? '' : h('p', { class: 'lt-hint' }, 'Press 1, 2 or 3')),
+        buttons: S.rerolls > 0 ? [{ label: `Deal again (${S.rerolls})`, onClick: reroll }] : [],
+      });
+      overlay.el.querySelector('.lt-card').focus({ preventScroll: true });
+    }
+    function choose(i) {
+      // A short pause, so a key you were already holding doesn't pick for you.
+      if (mode !== 'cards' || performance.now() - cardsAt < 220 || !S.choose(i)) return;
+      drawBuild();
+      overlay.hide();
+      mode = 'play';
+      wantDash = false;
+    }
+    function reroll() {
+      if (mode === 'cards' && S.reroll()) showCards();
+    }
+
+    // ================================================================ readouts
+    let shown = {};
+    const put = (key, value, fn) => {
+      if (shown[key] !== value) {
+        shown[key] = value;
+        fn(value);
+      }
+    };
+    const pips = (n, max) =>
+      h(
+        'span',
+        { class: 'lt-pips' },
+        Array.from({ length: max }, (_, i) => h('i', { class: i < n ? 'on' : '' })),
+      );
+    function drawBuild() {
+      if (!S) return;
+      const slots = [];
+      const guns = Object.entries(S.weapons);
+      for (let i = 0; i < PLAYER.slots; i++) {
+        const [id, w] = guns[i] || [];
+        const name = id && (FUSIONS[id] || WEAPONS[id]).name;
+        slots.push(
+          h(
+            'div',
+            { class: `lt-slot${id ? '' : ' is-empty'}${w && w.fused ? ' is-fused' : ''}`, title: name || 'Empty' },
+            id ? icon(id) : '',
+            id && !w.fused ? pips(w.level, PLAYER.maxLevel) : '',
+          ),
+        );
+      }
+      const systems = Object.entries(S.passives).map(([id, n]) =>
+        h('div', { class: 'lt-slot lt-slot--small', title: `${PASSIVES[id].name} ${n}` }, icon(id), pips(n, PLAYER.maxLevel)),
+      );
+      build.replaceChildren(h('div', { class: 'lt-slots' }, slots), h('div', { class: 'lt-slots' }, systems));
+    }
+    function readouts() {
+      const p = S.player;
+      const pct = (v) => `${Math.max(0, Math.min(100, v)).toFixed(0)}%`;
+      put('hp', pct((p.hp / p.max) * 100), (v) => (hp.fill.style.width = v));
+      put('hpt', `Health ${Math.ceil(p.hp)}`, (v) => (hp.text.textContent = v));
+      put('lamp', pct(p.power), (v) => (lamp.fill.style.width = v));
+      put('lampt', S.feeding ? 'Lamp filling' : p.power < 20 ? 'Lamp low' : 'Lamp', (v) => (lamp.text.textContent = v));
+      put('low', p.power < 20, (v) => lamp.el.classList.toggle('is-low', v));
+      const cd = PLAYER.dash.cd * Math.pow(0.85, S.passives.dash || 0);
+      put('dash', pct((1 - p.dashCd / cd) * 100), (v) => (dash.fill.style.width = v));
+      put('xp', pct((S.xp / xpNeeded(S.level)) * 100), (v) => (xp.fill.style.width = v));
+      put('level', `Level ${S.level}`, (v) => (xp.text.textContent = v));
+      put('clock', `${kit.formatTime(Math.floor((climb ? climb.time : 0) + S.time))}  ·  ${S.kills} kills`, (v) => (clock.textContent = v));
+
+      const g = S.goal;
+      const G0 = goalLine();
+      let title = '';
+      let note = '';
+      let fill = null;
+      if (S.boss) {
+        title = S.boss.t.name;
+        fill = S.boss.hp / S.boss.max;
+      } else if (g) {
+        title = `${G0.verb} the ${G0.thing}`;
+        note = `${g.n + 1} of ${g.need}${!g.on && g.left ? `, ${Math.max(5, Math.round(g.left / 5) * 5)} m` : ''}`;
+        if (g.on || g.charge) fill = g.charge / g.full;
+        if (g.charge && !g.on) note = 'Get back in the ring';
+        if (S.hunted) note = 'Hunted: move on to new ground';
+      } else title = 'Something is coming';
+      put('gt', title, (v) => (goalText.textContent = v));
+      put('gn', note, (v) => (goalNote.textContent = v));
+      put('gb', fill == null, (v) => (goalBar.hidden = v));
+      put('gf', pct((fill || 0) * 100), (v) => (goalFill.style.width = v));
+      put('ghunt', S.hunted > 0, (v) => goalEl.classList.toggle('is-hunted', v));
+      put('gboss', !!S.boss, (v) => goalEl.classList.toggle('is-boss', v));
+    }
+
+    // Damage numbers and the arrows around you.
+    let refuel = null;
+    let refuelAt = 0;
+    function drawOver(time) {
+      const w = root.clientWidth;
+      const t = root.clientHeight;
+      pen.clearRect(0, 0, w, t);
+      if (mode === 'menu') return;
+      const c = view.colours;
+      const p = S.player;
+      const spot = (x, y, z) => {
+        const [a, b] = view.project(x, y, z);
+        return [a * w, b * t];
+      };
+      pen.textAlign = 'center';
+      pen.lineJoin = 'round';
+      for (const n of S.nums) {
+        const [x, y] = spot(n.x, n.y + 0.6 + n.t * 2.2, n.z);
+        pen.globalAlpha = Math.min(1, (0.6 - n.t) * 5);
+        pen.font = `900 ${Math.min(30, 13 + Math.sqrt(n.v) * 0.9)}px Impact, Haettenschweiler, "Arial Narrow", sans-serif`;
+        pen.lineWidth = 4;
+        pen.strokeStyle = c.ink;
+        pen.fillStyle = n.v >= 60 ? c.hot : c.paper;
+        pen.strokeText(n.v, x, y);
+        pen.fillText(n.v, x, y);
+      }
+      pen.globalAlpha = 1;
+      if (mode !== 'play') return;
+      const [cx, cy] = spot(p.x, 0.8, p.z);
+      const arrow = (a, far, size, colour) => {
+        const [x, y] = spot(p.x + Math.sin(a) * 5, 0.8, p.z + Math.cos(a) * 5);
+        const q = Math.atan2(y - cy, x - cx);
+        pen.save();
+        pen.translate(cx + Math.cos(q) * far, cy + Math.sin(q) * far * 0.86);
+        pen.rotate(q);
+        pen.beginPath();
+        pen.moveTo(size, 0);
+        pen.lineTo(-size * 0.7, size * 0.75);
+        pen.lineTo(-size * 0.3, 0);
+        pen.lineTo(-size * 0.7, -size * 0.75);
+        pen.closePath();
+        pen.lineWidth = 4;
+        pen.strokeStyle = c.ink;
+        pen.stroke();
+        pen.fillStyle = colour;
+        pen.fill();
+        pen.restore();
+      };
+      const g = S.goal;
+      const out = Math.min(w, t) * 0.27;
+      if (g && !g.on && g.way != null) arrow(g.way, out + Math.sin(time * 5) * 6, 24, c.paper);
+      if (S.boss && Math.hypot(S.boss.x - p.x, S.boss.z - p.z) > 14) arrow(Math.atan2(S.boss.x - p.x, S.boss.z - p.z), out, 24, c.acc);
+      // Running low: also point at the nearest place that can fill the lamp.
+      if (p.power < 35 && time > refuelAt) {
+        refuelAt = time + 1;
+        const M = S.world.U * S.world.N;
+        const near = S.world
+          .landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 26)
+          .filter((l) => !S.used.has(`${l.x},${l.y}`))
+          .sort((a, b) => a.d - b.d)[0];
+        refuel = near ? { x: (near.x + 0.5) * M, z: (near.y + 0.5) * M } : null;
+      }
+      if (p.power < 35 && refuel && !S.feeding) arrow(Math.atan2(refuel.x - p.x, refuel.z - p.z), out - 40, 15, c.hot);
+      if (p.dashCd > 0) {
+        pen.beginPath();
+        pen.lineWidth = 4;
+        pen.strokeStyle = c.paper;
+        pen.arc(cx, cy + 6, 40, Math.PI * 0.75, Math.PI * (0.75 - 0.5 * (1 - p.dashCd / (PLAYER.dash.cd * Math.pow(0.85, S.passives.dash || 0)))), true);
+        pen.stroke();
+      }
+    }
+
+    // The small map: what is around you, and the ground you have already crossed.
+    const cellsWide = 76;
+    const plan = document.createElement('canvas');
+    plan.width = plan.height = cellsWide;
+    const planPen = plan.getContext('2d');
+    const planData = planPen.createImageData(cellsWide, cellsWide);
+    let planAt = 0;
+    const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    function drawMap(time) {
+      if (time - planAt < 0.2 && time > planAt) return;
+      planAt = time;
+      const { world, player: p } = S;
+      const { U, N } = world;
+      const cx = Math.floor(p.x / U);
+      const cz = Math.floor(p.z / U);
+      const [ground, stale] = [rgb(view.colours.ink2), rgb(view.colours.acc)];
+      for (let j = 0; j < cellsWide; j++) {
+        for (let i = 0; i < cellsWide; i++) {
+          const x = cx + i - cellsWide / 2;
+          const z = cz + j - cellsWide / 2;
+          const o = (j * cellsWide + i) * 4;
+          const open = world.code(x, z) !== 1;
+          const left = S.trail.get(`${Math.floor(x / N)},${Math.floor(z / N)}`);
+          const c = left !== undefined && S.time - left > S.wakeAfter ? stale : ground;
+          planData.data[o] = c[0];
+          planData.data[o + 1] = c[1];
+          planData.data[o + 2] = c[2];
+          planData.data[o + 3] = open ? (c === stale ? 130 : 200) : 0;
         }
       }
-    }
-
-    let crowded = false;
-    function drawEnemy(e) {
-      const x = e.x - camX;
-      const y = e.y - camY;
-      const r = e.t.r;
-      const bob = Math.sin(time * 6 + e.wobble) * 1.5;
-      g.save();
-      g.translate(x, y + bob);
-      g.fillStyle = 'rgba(0,0,0,0.35)';
-      g.beginPath();
-      g.ellipse(0, r * 0.9, r * 0.8, r * 0.3, 0, 0, Math.PI * 2);
-      g.fill();
-      // Real blur only for the big ones; a faint halo is far cheaper for the crowd.
-      if (e.t.boss || e.t.elite) {
-        g.shadowColor = e.t.color;
-        g.shadowBlur = 22;
-      } else if (crowded === false) {
-        g.globalAlpha = 0.18;
-        g.fillStyle = e.t.color;
-        g.beginPath();
-        g.arc(0, 0, r * 1.5, 0, Math.PI * 2);
-        g.fill();
-        g.globalAlpha = 1;
-      }
-      g.fillStyle = e.hit > 0 ? '#ffffff' : e.slow > 0 ? '#a5d8ff' : e.t.color;
-      g.beginPath();
-      if (e.type === 'bat') {
-        const flap = Math.sin(time * 18 + e.wobble) * 4;
-        g.moveTo(-r * 1.6, -flap);
-        g.quadraticCurveTo(-r * 0.6, -r, 0, -r * 0.2);
-        g.quadraticCurveTo(r * 0.6, -r, r * 1.6, -flap);
-        g.quadraticCurveTo(r * 0.6, r * 0.6, 0, r * 0.4);
-        g.quadraticCurveTo(-r * 0.6, r * 0.6, -r * 1.6, -flap);
-      } else {
-        g.moveTo(-r, r * 0.8);
-        g.quadraticCurveTo(-r * 1.05, -r, 0, -r);
-        g.quadraticCurveTo(r * 1.05, -r, r, r * 0.8);
-        for (let k = 3; k >= -3; k--) g.lineTo((k / 3) * r, r * (k % 2 ? 0.55 : 0.85));
-      }
-      g.fill();
-      g.shadowBlur = 0;
-      g.fillStyle = '#1a0010';
-      g.beginPath();
-      g.arc(-r * 0.35, -r * 0.2, Math.max(1.6, r * 0.14), 0, Math.PI * 2);
-      g.arc(r * 0.35, -r * 0.2, Math.max(1.6, r * 0.14), 0, Math.PI * 2);
-      g.fill();
-      g.restore();
-      if ((e.t.elite || e.t.boss) && e.hp < e.maxHp) {
-        g.fillStyle = 'rgba(0,0,0,0.6)';
-        g.fillRect(x - r, y - r - 12, r * 2, 5);
-        g.fillStyle = e.t.boss ? '#c77dff' : '#ff6b6b';
-        g.fillRect(x - r, y - r - 12, r * 2 * (e.hp / e.maxHp), 5);
-      }
-    }
-
-    function drawPlayer() {
-      const x = player.x - camX;
-      const y = player.y - camY;
-      g.save();
-      g.translate(x, y);
-      g.fillStyle = 'rgba(0,0,0,0.4)';
-      g.beginPath();
-      g.ellipse(0, 14, 11, 4, 0, 0, Math.PI * 2);
-      g.fill();
-      const walk = Math.hypot(player.vx, player.vy) > 1 ? Math.sin(time * 14) * 2 : 0;
-      g.fillStyle = player.hurt > 0 && Math.floor(player.hurt * 30) % 2 ? '#ff6b6b' : '#3d5a80';
-      g.beginPath();
-      g.moveTo(-9, 14);
-      g.lineTo(-7, -4);
-      g.quadraticCurveTo(0, -12, 7, -4);
-      g.lineTo(9, 14);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#f2e9e4';
-      g.beginPath();
-      g.arc(0, -10, 6, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#22223b';
-      g.beginPath();
-      g.arc(0, -12, 7, Math.PI, 0);
-      g.fill();
-      // Lantern.
-      const lx = player.facing * 11;
-      g.strokeStyle = '#d4a373';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(player.facing * 6, -2);
-      g.lineTo(lx, 2 + walk);
-      g.stroke();
-      g.shadowColor = '#ffd166';
-      g.shadowBlur = 16;
-      g.fillStyle = '#ffd166';
-      g.fillRect(lx - 3, 2 + walk, 6, 8);
-      g.restore();
-      // Health bar.
-      g.fillStyle = 'rgba(0,0,0,0.6)';
-      g.fillRect(x - 18, y + 20, 36, 5);
-      g.fillStyle = player.hp / player.maxHp > 0.35 ? '#ff6b6b' : '#ffd166';
-      g.fillRect(x - 18, y + 20, 36 * (player.hp / player.maxHp), 5);
-    }
-
-    function drawWorld() {
-      // Fires and pickups under everything.
-      for (const f of fires) {
-        g.fillStyle = `rgba(255, 120, 40, ${0.18 + 0.1 * Math.sin(time * 20 + f.x)})`;
-        g.beginPath();
-        g.arc(f.x - camX, f.y - camY, f.r, 0, Math.PI * 2);
-        g.fill();
-      }
-      for (const gem of gems) {
-        const x = gem.x - camX;
-        const y = gem.y - camY;
-        if (x < -10 || y < -10 || x > W + 10 || y > H + 10) continue;
-        g.fillStyle = gem.v >= 25 ? '#ff6b6b' : gem.v >= 5 ? '#69db7c' : '#74c0fc';
-        g.beginPath();
-        g.moveTo(x, y - 5);
-        g.lineTo(x + 4, y);
-        g.lineTo(x, y + 5);
-        g.lineTo(x - 4, y);
-        g.fill();
-      }
-      for (const p of pickups) {
-        const x = p.x - camX;
-        const y = p.y - camY + Math.sin(time * 4) * 2;
-        g.save();
-        g.shadowBlur = 14;
-        if (p.kind === 'heart') {
-          g.shadowColor = g.fillStyle = '#ff6b6b';
-          g.beginPath();
-          g.moveTo(x, y + 7);
-          g.bezierCurveTo(x - 12, y - 2, x - 6, y - 11, x, y - 4);
-          g.bezierCurveTo(x + 6, y - 11, x + 12, y - 2, x, y + 7);
-          g.fill();
-        } else if (p.kind === 'magnet') {
-          g.shadowColor = g.strokeStyle = '#74c0fc';
-          g.lineWidth = 4;
-          g.beginPath();
-          g.arc(x, y, 7, Math.PI, 0, true);
-          g.stroke();
-        } else {
-          g.shadowColor = g.fillStyle = '#ffd166';
-          g.fillRect(x - 10, y - 7, 20, 14);
-          g.fillStyle = '#8a5a00';
-          g.fillRect(x - 10, y - 2, 20, 3);
+      planPen.putImageData(planData, 0, 0);
+      const size = mapCanvas.width;
+      const k = (size / cellsWide) * 1.12;
+      mapPen.setTransform(1, 0, 0, 1, 0, 0);
+      mapPen.clearRect(0, 0, size, size);
+      mapPen.save();
+      mapPen.beginPath();
+      mapPen.arc(size / 2, size / 2, size / 2 - 4, 0, 7);
+      mapPen.fillStyle = view.colours.ink;
+      mapPen.fill();
+      mapPen.clip();
+      mapPen.translate(size / 2, size / 2);
+      mapPen.rotate(Math.PI / 4); // to match the camera
+      mapPen.imageSmoothingEnabled = false;
+      mapPen.drawImage(plan, (-cellsWide / 2 - (p.x / U - cx)) * k, (-cellsWide / 2 - (p.z / U - cz)) * k, cellsWide * k, cellsWide * k);
+      const pin = (x, z, r, colour, edge) => {
+        let a = ((x - p.x) / U) * k;
+        let b = ((z - p.z) / U) * k;
+        const d = Math.hypot(a, b);
+        const far = size / 2 - 16;
+        if (d > far) {
+          if (!edge) return;
+          a *= far / d;
+          b *= far / d;
         }
-        g.restore();
-      }
-      const visible = enemies.filter((e) => e.x - camX > -60 && e.x - camX < W + 60 && e.y - camY > -60 && e.y - camY < H + 60).sort((a, b) => a.y - b.y);
-      crowded = visible.length > 150; // skip decorative halos when the screen is packed
-      for (const e of visible) drawEnemy(e);
-      drawPlayer();
-
-      // Weapons and effects.
-      const orbit = weapons.orbit;
-      if (orbit && orbit.points) {
-        g.save();
-        g.shadowColor = '#c3f0ca';
-        g.shadowBlur = 12;
-        g.fillStyle = '#e6fcf5';
-        for (const p of orbit.points) {
-          g.save();
-          g.translate(p.x - camX, p.y - camY);
-          g.rotate(orbit.angle * 3);
-          g.beginPath();
-          g.moveTo(0, -9);
-          g.lineTo(4, 0);
-          g.lineTo(0, 9);
-          g.lineTo(-4, 0);
-          g.fill();
-          g.restore();
-        }
-        g.restore();
-      }
-      g.save();
-      g.shadowBlur = 12;
-      for (const s of shots) {
-        if (s.kind === 'bolt') {
-          g.shadowColor = g.fillStyle = '#7cf6ff';
-          g.beginPath();
-          g.arc(s.x - camX, s.y - camY, 4, 0, Math.PI * 2);
-          g.fill();
-        } else {
-          g.shadowColor = g.fillStyle = '#ff922b';
-          g.beginPath();
-          g.arc(s.x - camX, s.y - camY, 6, 0, Math.PI * 2);
-          g.fill();
-        }
-      }
-      g.shadowColor = g.fillStyle = '#e9c46a';
-      for (const s of enemyShots) {
-        g.beginPath();
-        g.arc(s.x - camX, s.y - camY, 5, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.restore();
-
-      for (const f of fx) {
-        const k = f.t / f.life;
-        const x = (f.x || 0) - camX;
-        const y = (f.y || 0) - camY;
-        if (f.kind === 'ring') {
-          g.strokeStyle = `rgba(165, 216, 255, ${1 - k})`;
-          g.lineWidth = 6 * (1 - k) + 1;
-          g.beginPath();
-          g.arc(x, y, f.r * (0.3 + 0.7 * k), 0, Math.PI * 2);
-          g.stroke();
-        } else if (f.kind === 'boom') {
-          g.fillStyle = `rgba(255, 146, 43, ${0.6 * (1 - k)})`;
-          g.beginPath();
-          g.arc(x, y, f.r * (0.5 + 0.5 * k), 0, Math.PI * 2);
-          g.fill();
-        } else if (f.kind === 'pop') {
-          g.strokeStyle = f.color;
-          g.globalAlpha = 1 - k;
-          g.lineWidth = 2;
-          g.beginPath();
-          g.arc(x, y, f.r * (1 + k), 0, Math.PI * 2);
-          g.stroke();
-          g.globalAlpha = 1;
-        } else if (f.kind === 'slash') {
-          g.save();
-          g.translate(x, y);
-          g.scale(f.side, 1);
-          g.globalAlpha = 1 - k;
-          g.fillStyle = '#f8f9fa';
-          g.beginPath();
-          g.ellipse(0, 0, f.w / 2, 30, 0, Math.PI * 1.05, Math.PI * 1.95);
-          g.ellipse(0, 4, f.w / 2 - 10, 20, 0, Math.PI * 1.95, Math.PI * 1.05, true);
-          g.fill();
-          g.restore();
-          g.globalAlpha = 1;
-        } else if (f.kind === 'bolt') {
-          g.strokeStyle = `rgba(255, 224, 102, ${1 - k})`;
-          g.lineWidth = 3;
-          g.beginPath();
-          f.points.forEach((p, i) => {
-            const jx = i && i < f.points.length ? rand(-6, 6) : 0;
-            if (i) g.lineTo(p.x - camX + jx, p.y - camY + jx);
-            else g.moveTo(p.x - camX, p.y - camY);
-          });
-          g.stroke();
-        }
-      }
-      g.font = '700 11px Arial, sans-serif';
-      g.textAlign = 'center';
-      for (const n of numbers) {
-        g.globalAlpha = 1 - n.t / 0.6;
-        g.fillStyle = '#fff';
-        g.fillText(n.v, n.x - camX, n.y - camY - n.t * 30);
-      }
-      g.globalAlpha = 1;
+        mapPen.beginPath();
+        mapPen.arc(a, b, r, 0, 7);
+        mapPen.fillStyle = colour;
+        mapPen.fill();
+        mapPen.lineWidth = 3;
+        mapPen.strokeStyle = view.colours.ink;
+        mapPen.stroke();
+      };
+      for (const f of S.foes) if (f.elite) pin(f.x, f.z, 7, view.colours.acc, true);
+      const M = U * N;
+      for (const l of world.landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 11))
+        if (!S.used.has(`${l.x},${l.y}`)) pin((l.x + 0.5) * M, (l.y + 0.5) * M, 8, view.colours.paper);
+      if (S.goal) pin(S.goal.x, S.goal.z, 12, view.colours.hot, true);
+      if (S.boss) pin(S.boss.x, S.boss.z, 12, view.colours.acc, true);
+      pin(p.x, p.z, 7, view.colours.paper);
+      mapPen.restore();
     }
 
-    function drawDarkness() {
-      const px = player.x - camX;
-      const py = player.y - camY;
-      const night = Math.min(1, 0.55 + time / 900);
-      const dawn = time > WIN_TIME - 30 ? (time - (WIN_TIME - 30)) / 30 : 0;
-      const grad = g.createRadialGradient(px, py, 120, px, py, Math.max(W, H) * 0.65);
-      grad.addColorStop(0, 'rgba(4, 4, 18, 0)');
-      grad.addColorStop(1, `rgba(4, 4, 18, ${night * (1 - dawn * 0.8)})`);
-      g.fillStyle = grad;
-      g.fillRect(0, 0, W, H);
-      if (flash > 0) {
-        g.fillStyle = `rgba(255, 60, 60, ${flash * 0.6})`;
-        g.fillRect(0, 0, W, H);
+    // ================================================================ screens
+    const nameOf = (id) =>
+      (
+        WEAPONS[id] ||
+        FUSIONS[id] ||
+        { goal: { name: 'Landmarks' }, spores: { name: 'Spores' }, dash: { name: 'Dash Coil' }, breach: { name: 'Hull breach' } }[id] || { name: id }
+      ).name;
+    /** A small table of who did what, for the pause and end screens. */
+    function tally(title, list, unit = '') {
+      const rows = Object.entries(list)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 7);
+      if (!rows.length) return '';
+      const top = rows[0][1];
+      return h(
+        'div',
+        { class: 'lt-tally' },
+        h('h3', {}, title),
+        rows.map(([k, v]) =>
+          h('div', {}, h('span', {}, k), h('i', { style: `width:${(v / top) * 100}%` }), h('b', {}, `${Math.round(v).toLocaleString('en-GB')}${unit}`)),
+        ),
+      );
+    }
+    const named = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [nameOf(k), v]));
+    const report = () => h('div', { class: 'lt-report' }, tally('Damage you dealt', named(S.dealt)), tally('Damage you took', took));
+    /** Everything worth knowing about a run, as plain text to paste somewhere. */
+    function notes(won) {
+      const list = (o) =>
+        Object.entries(o)
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, v]) => `${k} ${Math.round(v)}`)
+          .join(', ') || 'none';
+      return [
+        `Last Light run: ${climb ? `the Climb, part ${climb.at + 1}, ` : ''}${WORLDS[S.kind].name}${S.weather ? `, ${WEATHER.find((w) => w.id === S.weather).name}` : ''}, map ${S.seed}`,
+        `${won ? 'Won' : 'Died'} at ${kit.formatTime(Math.floor(S.time))}, level ${S.level}, ${S.kills} kills, old ground woken ${S.wakes} times`,
+        `Landmarks done at: ${marks.map((m) => kit.formatTime(m)).join(', ') || 'none'}${S.boss ? `; boss at ${Math.max(0, Math.round((S.boss.hp / S.boss.max) * 100))}% health` : ''}`,
+        `Weapons: ${Object.entries(S.weapons)
+          .map(([k, w]) => `${nameOf(k)}${w.fused ? '' : ` ${w.level}${w.path ? ` (${WEAPONS[k][w.path].name})` : ''}`}`)
+          .join(', ')}`,
+        `Systems: ${
+          Object.entries(S.passives)
+            .map(([k, n]) => `${PASSIVES[k].name} ${n}`)
+            .join(', ') || 'none'
+        }`,
+        `Dealt: ${list(named(S.dealt))}`,
+        `Taken: ${list(took)}`,
+      ].join('\n');
+    }
+    async function copyNotes(won) {
+      const text = notes(won);
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        const box = h('textarea', { style: 'position:fixed;opacity:0' });
+        box.value = text;
+        root.append(box);
+        box.select();
+        ok = document.execCommand('copy');
+        box.remove();
       }
+      kit.toast(root, ok ? 'Run notes copied' : 'This browser blocked copying');
     }
 
-    function draw() {
-      W = Math.max(MIN_W, view.width);
-      if (player) {
-        camX = player.x - W / 2;
-        camY = player.y - H / 2;
+    const settings = () => [
+      {
+        id: 'graphics',
+        label: 'Graphics',
+        value: prefs.graphics,
+        choices: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'sharp', label: 'Sharp' },
+          { value: 'fast', label: 'Fast' },
+        ],
+      },
+      {
+        id: 'dots',
+        label: 'Print dots',
+        value: prefs.dots,
+        choices: [
+          { value: 'full', label: 'Full' },
+          { value: 'soft', label: 'Soft' },
+          { value: 'off', label: 'Off' },
+        ],
+      },
+      {
+        id: 'shake',
+        label: 'Screen shake',
+        value: prefs.shake,
+        choices: [
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ],
+      },
+    ];
+    // Settings take effect as you click them, so you can see what they do to the picture behind.
+    overlay.el.addEventListener(
+      'click',
+      (event) => {
+        const pill = event.target.closest('.kit-seg__btn');
+        const option = pill && settings().find((o) => o.label === pill.parentElement.getAttribute('aria-label'));
+        if (!option) return;
+        const { value } = option.choices.find((c) => c.label === pill.textContent);
+        if (option.id === 'graphics' && value === 'auto' && prefs.graphics !== 'auto') prefs.scale = 1;
+        prefs[option.id] = value;
+        savePrefs();
+        applyPrefs();
+      },
+      { signal },
+    );
+
+    function pause() {
+      if (mode !== 'play') return;
+      mode = 'paused';
+      banner.classList.remove('is-on');
+      overlay.show({
+        kicker: WORLDS[S.kind].name,
+        title: 'Paused',
+        content: report(),
+        options: settings(),
+        buttons: [
+          { label: 'Resume', primary: true, onClick: resume },
+          {
+            label: 'Give up',
+            onClick: () => {
+              climb = null;
+              menu();
+            },
+          },
+        ],
+      });
+    }
+    function resume() {
+      if (mode !== 'paused') return;
+      overlay.hide();
+      mode = 'play';
+      wantDash = false;
+    }
+    kit.onHide(signal, pause);
+
+    function finish(won) {
+      mode = 'over';
+      banner.classList.remove('is-on');
+      const id = climb ? 'climb' : S.kind;
+      const total = Math.floor((climb ? climb.time : 0) + S.time);
+      const last = !climb || climb.at === CLIMB.length - 1;
+      const r = recordOf(id);
+      const opened = !unlocked();
+      if (won && last) {
+        r.wins += 1;
+        r.best = r.best ? Math.min(r.best, total) : total;
       }
-      view.begin();
-      g.save();
-      g.beginPath();
-      g.rect(0, 0, W, H);
-      g.clip();
-      drawGround();
-      if (player) drawWorld();
-      drawDarkness();
-      if (bannerFor > 0) {
-        g.globalAlpha = Math.min(1, bannerFor * 2);
-        g.fillStyle = '#fff';
-        g.font = '900 28px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.fillText(bannerText, W / 2, H * 0.22);
-        g.globalAlpha = 1;
+      if (!won || last) r.tries += 1;
+      r.far = Math.max(r.far, climb ? climb.at + (won ? 1 : 0) : S.goal ? S.goal.n : 3);
+      records[id] = r;
+      storage.set('worlds', records);
+      const stats = [
+        ['Time', kit.formatTime(total)],
+        ['Level', S.level],
+        ['Kills', S.kills],
+      ];
+      const copy = { label: 'Copy run notes', onClick: () => copyNotes(won) };
+      const back = {
+        label: 'Worlds',
+        onClick: () => {
+          climb = null;
+          menu();
+        },
+      };
+      if (won && !last) {
+        const next = CLIMB[climb.at + 1];
+        const carry = carryFrom(S);
+        overlay.show({
+          kicker: `The Climb, ${climb.at + 1} of ${CLIMB.length}`,
+          title: `${WORLDS[S.kind].name} cleared`,
+          text: next.line,
+          stats,
+          content: report(),
+          buttons: [
+            {
+              label: `On to ${WORLDS[next.kind].name}`,
+              primary: true,
+              onClick: () => {
+                climb.time += S.time;
+                climb.at += 1;
+                play(next.kind, { carry, tier: climb.at });
+              },
+            },
+            copy,
+            back,
+          ],
+        });
+        return;
       }
-      g.restore();
+      const again = climb ? 'planet' : S.kind;
+      overlay.show({
+        kicker: climb ? 'The Climb' : WORLDS[S.kind].name,
+        title: won ? (climb ? 'You made it home' : 'The light holds') : 'The light went out',
+        text:
+          won && opened && unlocked()
+            ? 'All three worlds beaten. The Climb is open: all of them in one run, keeping your weapons.'
+            : won
+              ? `${FOES[WORLDS[S.kind].boss].name} is down.`
+              : whatKilled(),
+        stats,
+        content: report(),
+        buttons: [
+          {
+            label: 'Again',
+            primary: true,
+            onClick: () => {
+              if (climb) climb = { at: 0, time: 0 };
+              play(again);
+            },
+          },
+          copy,
+          back,
+        ],
+      });
+    }
+    function whatKilled() {
+      const worst = Object.entries(took).sort((a, b) => b[1] - a[1])[0];
+      const done = S.goal ? S.goal.n : 3;
+      return `${done} of 3 ${WORLDS[S.kind].goal.thing}s${worst ? `. Most damage from: ${worst[0].toLowerCase()}` : ''}.`;
     }
 
-    kit.loop(signal, (dt) => {
-      update(dt);
-      draw();
-    }).start();
+    function menu() {
+      mode = 'menu';
+      hud.hidden = true;
+      dashButton.hidden = true;
+      banner.classList.remove('is-on');
+      root.classList.add('lt--menu');
+      if (prefs.world === 'climb' && !unlocked()) prefs.world = 'planet';
+      const cards = h('div', { class: 'lt-worlds', role: 'radiogroup', 'aria-label': 'World' });
+      const scene = (id) => begin(id === 'climb' ? 'planet' : id);
+      const pickWorld = (id, focus) => {
+        prefs.world = id;
+        savePrefs();
+        for (const c of cards.children) c.setAttribute('aria-checked', String(c.dataset.id === id));
+        if (focus) scene(id);
+      };
+      const tile = (id, name, grade, blurb, locked) => {
+        const r = recordOf(id);
+        const line = locked
+          ? 'Beat all three worlds to open'
+          : r.wins
+            ? `Won ${r.wins}, best ${kit.formatTime(r.best)}`
+            : r.tries
+              ? id === 'climb'
+                ? `Reached world ${Math.min(3, r.far + 1)}`
+                : `Got to ${r.far} of 3`
+              : 'Not tried yet';
+        return h(
+          'button',
+          {
+            class: `lt-world lt-world--${id}`,
+            type: 'button',
+            role: 'radio',
+            'data-id': id,
+            'aria-checked': 'false',
+            disabled: locked || null,
+            onclick: () => pickWorld(id, true),
+            ondblclick: start,
+            onkeydown: (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                pickWorld(id, true);
+                start();
+              }
+            },
+          },
+          h('span', { class: 'lt-world__grade' }, grade),
+          h('strong', {}, name),
+          h('span', {}, blurb),
+          h('small', {}, line),
+        );
+      };
+      function start() {
+        climb = prefs.world === 'climb' ? { at: 0, time: 0 } : null;
+        play(climb ? 'planet' : prefs.world);
+      }
+      cards.append(
+        ...KINDS.map((k) => tile(k, WORLDS[k].name, WORLDS[k].grade, WORLDS[k].blurb)),
+        tile('climb', 'The Climb', 'All three', 'One run, keeping your weapons', !unlocked()),
+      );
+      overlay.show({
+        title: 'Last Light',
+        text: 'Your weapons fire on their own at whatever your lamp can reach. Reach three landmarks, hold each one while it wakes, then beat what comes. Keep moving on: ground you have already crossed wakes up behind you.',
+        content: cards,
+        options: settings(),
+        buttons: [
+          { label: 'Start', primary: true, onClick: start },
+          { label: 'Weapons', onClick: codex },
+        ],
+      });
+      pickWorld(prefs.world, true);
+      overlay.el.querySelector('.btn--primary').focus({ preventScroll: true });
+    }
+    function codex() {
+      const row = (id, d, extra) =>
+        h(
+          'div',
+          { class: 'lt-codex__row' },
+          h('span', { class: 'lt-card__icon' }, icon(id)),
+          h('div', {}, h('strong', {}, d.name), h('p', {}, d.info), extra || ''),
+        );
+      overlay.show({
+        title: 'Weapons',
+        text: `You carry ${PLAYER.slots}. At level 3 each one splits into one of two paths. Two at level ${PLAYER.maxLevel} can fuse into one, which frees a slot.`,
+        content: h(
+          'div',
+          { class: 'lt-codex' },
+          h('h3', {}, 'Fusions'),
+          Object.entries(FUSIONS).map(([id, d]) => row(id, d, h('small', {}, `${WEAPONS[d.from[0]].name} + ${WEAPONS[d.from[1]].name}`))),
+          h('h3', {}, 'Weapons'),
+          Object.entries(WEAPONS).map(([id, d]) => row(id, d, h('small', {}, `${d.a.name}: ${d.a.info} `, h('br'), `${d.b.name}: ${d.b.info}`))),
+        ),
+        buttons: [{ label: 'Back', primary: true, onClick: menu }],
+      });
+      overlay.el.querySelector('.lt-codex').scrollTop = 0;
+    }
 
-    newGame();
-    state = 'menu';
-    overlay.show({
-      title: 'Last Light',
-      text: 'Survive until dawn (10 minutes). Move with WASD / arrow keys, or hold the mouse where you want to go. Your weapons fire on their own. Collect the gems to level up and choose upgrades.',
-      stats: storage.get('bestTime', null) != null ? [['Best time', kit.formatTime(storage.get('bestTime', 0))], ['Nights survived', storage.get('wins', 0)]] : undefined,
-      buttons: [
-        { label: 'Begin', primary: true, onClick: newGame },
-        { label: 'Menu', onClick: exit },
-      ],
+    // ================================================================ go
+    const loop = kit.loop(signal, (dt, now) => {
+      const time = now / 1000;
+      clockTime = time;
+      if (bannerOff && time > bannerOff) {
+        bannerOff = 0;
+        banner.classList.remove('is-on');
+      }
+      if (mode === 'play') {
+        step(dt);
+        watchSpeed(dt);
+      }
+      if (mode === 'menu') {
+        // Look about slowly, with you standing to the right of the panel.
+        menuTurn += dt;
+        view.yaw = Math.PI / 4 + Math.sin(menuTurn * 0.12) * 0.7;
+        const aside = root.clientWidth > 900 ? view.dist * 0.24 : 0;
+        view.look = { x: S.player.x - Math.cos(view.yaw) * aside, z: S.player.z + Math.sin(view.yaw) * aside };
+      } else view.look = null;
+      view.render(time, mode === 'play' || mode === 'menu' ? dt : 0);
+      if (mode !== 'menu') {
+        readouts();
+        drawMap(time);
+      }
+      drawOver(time);
     });
+    applyPrefs();
+    menu();
+    loop.start();
 
-    if (/[?&]debug\b/.test(location.search)) {
+    if (debug) {
       window.__lastLight = {
-        get state() { return state; },
-        get player() { return player; },
-        get enemies() { return enemies; },
-        get weapons() { return weapons; },
-        get passives() { return passives; },
-        get time() { return time; },
-        set time(v) { time = v; },
-        get level() { return level; },
-        get kills() { return kills; },
-        gainXp,
+        get S() {
+          return S;
+        },
+        get mode() {
+          return mode;
+        },
+        get climb() {
+          return climb;
+        },
+        get prefs() {
+          return prefs;
+        },
+        view,
+        play,
+        menu,
+        choose,
+        finish,
+        notes,
+        loop,
+        setClimb: (c) => (climb = c),
+        records,
+        /** Run the rules without waiting for the clock. act(dt) says where to go. */
+        skip(seconds, act) {
+          for (let t = 0; t < seconds && S.state === 'play'; t += 1 / 30) {
+            S.step(1 / 30, act ? act(1 / 30) : {});
+            for (const e of S.events) if (HEAR[e.k]) HEAR[e.k](e);
+          }
+        },
       };
     }
     return () => {
-      if (window.__lastLight) delete window.__lastLight;
+      loop.stop();
+      view.dispose();
+      root.classList.remove('lt', 'lt--menu');
+      if (debug) delete window.__lastLight;
     };
   },
 });

@@ -51,6 +51,9 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-skins.cjs` | The menu styles: the Style picker, every game reachable and playable in each style, search, each style's own controls, phone width |
 | `t-atom-works-*.cjs` | The Shipyards (once called Atom Works): every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots, GIF export, hull shapes, the ship log, zooming and old saves |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
+| `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |
+| `t-last-light-sim.cjs` | Last Light's rules in Node: maps can be crossed, every weapon works, each world can be won, circling loses |
+| `last-light-pilot.cjs` | The bot those runs use. On its own it plays any world a few times and prints how it went, for tuning |
 | `t-random-lab*.cjs` | Random Orders in The Shipyards: validity across 1,566 settings and all three kinds of supplies (raw materials can always be refined into the target), old codes unchanged, the same puzzle in the browser and in Node, a raw-materials puzzle solved, inputs near the target, pan and zoom |
 | other `t-*.cjs` | One or two per game, named after it |
 

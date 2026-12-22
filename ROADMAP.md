@@ -390,6 +390,28 @@ To do:
 - [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
 - [ ] **Cover art.** `cover.svg` still shows the first version, with two bays and a ×10 copier.
 
+## Last Light
+
+Rebuilt from the flat 2D version: walking in a circle beat it, there were six weapons for six slots, and the map was an empty field.
+
+Done:
+
+- [x] Endless maps built by wave function collapse, in three worlds with their own layout and creatures: the Surface (easy, open plains, eight kinds of weather that change the rules, random colours), the Underworks (medium, caverns and passages, spiders and golems) and the Derelict (hard, halls and ducts, robots)
+- [x] Three landmarks and a boss replace the 10-minute timer. A dash on Space
+- [x] Circling loses: ground you have crossed wakes up behind you, and staying in one area gets you hunted (more comes, and it pays almost nothing)
+- [x] 14 weapons in four slots, two paths each from level 3, and 10 fusions of two finished weapons
+- [x] The Climb: all three worlds in one run with one build, once each has been beaten
+- [x] Printed-ink 3D look, with settings for the dots, shake and speed. A new cover, photographed in the game (`dev/covers/last-light.cjs`)
+- [x] "Copy run notes" on the end screen: the build, times and damage as text, for tuning
+
+To do:
+
+- [ ] **Balance from real play.** It was tuned against a bot (`dev/tests/last-light-pilot.cjs`), which won 3 of 8 runs on the planet and 2 of 8 in the caves and on the station. On the station it once held out in a corridor for seven minutes while hunted, so camping there may still be too safe. Every number is in `games/last-light/data.js`.
+- [ ] **Check the speed on an office PC.** It has only run without a graphics card. Auto graphics draws fewer pixels when it can't keep up.
+- [ ] Station doors: welders that cut through shut ones, and a boss that closes them.
+- [ ] Watchers asleep in place in the caves until an engine wakes them, not only arriving afterwards.
+- [ ] Sound. There is none.
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -423,8 +445,9 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 
 - [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
+- [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
 - [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
-- [ ] The other 26 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [ ] The other 24 covers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 

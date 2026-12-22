@@ -45,6 +45,7 @@ function pick(file) {
   if (file === 'dev/tests/atom-works-solutions.cjs') return forGame('atom-works');
   if (file === 'dev/tests/blackseam-bot.cjs') return forGame('blackseam');
   if (file === 'dev/tests/boomtown-bot.cjs') return forGame('ace-high');
+  if (file === 'dev/tests/last-light-pilot.cjs') return forGame('last-light');
   if (file === 'games/registry.js' || /^games\/[^/_]+\/cover\./.test(file)) return SMOKE;
   m = file.match(/^games\/([^/_][^/]*)\//);
   if (m) return [...forGame(m[1]), ...SMOKE];
