@@ -10,6 +10,7 @@
 - `games/registry.js` is the game list, and `games/<id>/game.js` holds one game. The README covers the contract: `WorkGames.registerGame(id, { mount(root, { signal, storage, exit }) })`.
 - `games/_shared/kit.js` is the shared kit: viewport fitting, loop, keyboard, swipe, overlay, hud, toast, best scores and helpers. Use it, not per-game copies. The keyboard helper ignores Ctrl / Alt / Meta combinations and typing in form fields.
 - `games/_shared/gif.js` is an animated GIF encoder (no libraries). Load it on demand with `await kit.script('games/_shared/gif.js')`; Atom Works uses it for replay export.
+- `games/_shared/ink.js`, `cockpit.js`, `toon-scenery.js` and `toon-cars.js` are the shared comic-book look of Apex Circuit and Fast Lane. A change there affects both, so run and look at both. Each place has its own drawing style (`SCENES[..].look`); manga is only for custom roads.
 - Attach listeners with `{ signal }` so they clean up when the game closes.
 - Games that need debugging hooks expose them only when the URL has `?debug`, for example `window.__atomWorks`.
 
