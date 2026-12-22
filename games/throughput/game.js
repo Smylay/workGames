@@ -47,6 +47,7 @@ WorkGames.registerGame('throughput', {
       faster: '<path d="M2 6l6 6-6 6zM9 6l6 6-6 6zM16 6l6 6-6 6z" fill="currentColor"/>',
       all: '<path d="M2 9c4-6 16-6 20 0M5 9v5M19 9v5M3 19h18"/>',
       ground: '<path d="M2 9c4-6 16-6 20 0M5 9v5M19 9v5" opacity=".3"/><path d="M3 19h18" stroke-width="3"/>',
+      flow: '<path d="M4 18c5 0 4-12 9-12h7M4 21h3M12 21h3M16.500 2.500 20 6l-3.500 3.500"/><path d="M11 18h9" opacity=".4"/>',
       below: '<path d="M3 6h18" opacity=".4"/><path d="M4 20v-5a8 6 0 0 1 16 0v5"/>',
       spring: '<circle cx="12" cy="12" r="2.200"/><path d="M12 9.500c-3-6 3-6 0 0M14.300 11.200c5.500-3.500 5.500 3 0 0M13.500 14c4 5.500-2.500 6 0 0M10.500 14c-1 6-7 2.500 0 0M9.700 11c-6-2-2-7 0 0"/>',
       summer: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M5 19l1.700-1.700M17.300 6.700 19 5"/>',
@@ -62,6 +63,27 @@ WorkGames.registerGame('throughput', {
       green: '<path d="M12 21v-7M12 14c-9 1-8-6-4-7 0-5 8-5 8 0 4 1 5 8-4 7M8 21h8"/>',
       car: '<path d="M4 16v-3l2-5h12l2 5v3zM4 16v2.500M20 16v2.500M7.500 13h.01M16.500 13h.01"/>',
     };
+    /** A road type as a small picture seen from above: lanes, reservation, and which way it runs. */
+    function roadPicture({ f, r, mw }) {
+      const lanes = f + r;
+      const gap = mw && r ? 3 : 0;
+      const w = lanes * 5.4 + gap;
+      const x0 = 20 - w / 2;
+      const at = (k) => x0 + k * 5.4 + (k >= f && r ? gap : 0);
+      const slip = mw && !r;
+      let g = `<rect x="${x0 - 1.4}" y="-4" width="${w + 2.8}" height="40" fill="#e9dfca"/><rect x="${x0}" y="-4" width="${w}" height="40" fill="#75696a"/>`;
+      if (gap) g += `<rect x="${at(f) - gap}" y="-4" width="${gap}" height="40" fill="#93b552"/>`;
+      for (let k = 1; k < lanes; k++) if (!gap || k !== f) g += `<path d="M${at(k)} -2v36" stroke="#fff6e0" stroke-width="1" stroke-dasharray="${k === f && r ? '' : '4 4'}"/>`;
+      if (!r) for (let k = 0; k < f; k++) g += `<path d="M${at(k) + 2.7} 22V10m-2 3 2-3.600 2 3.600" stroke="#fff6e0" stroke-width="1.300" fill="none"/>`;
+      // A slip road is shown peeling away from the motorway beside it.
+      if (slip) g = `<g transform="rotate(-24 20 40) translate(-4 0)">${g}</g><rect x="27" y="-4" width="17" height="40" fill="#e9dfca"/><rect x="28.400" y="-4" width="16" height="40" fill="#75696a"/><path d="M34 -2v36" stroke="#fff6e0" stroke-width="1" stroke-dasharray="4 4"/>`;
+      const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      s.setAttribute('viewBox', '0 0 40 32');
+      s.setAttribute('class', 'tp-lanes-pic');
+      s.setAttribute('aria-hidden', 'true');
+      s.innerHTML = g;
+      return s;
+    }
     function ico(name) {
       const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       s.setAttribute('viewBox', '0 0 24 24');
@@ -254,8 +276,12 @@ WorkGames.registerGame('throughput', {
       ['all', 'All'],
       ['ground', 'Ground'],
       ['below', 'Tunnels'],
+      ['flow', 'Traffic'],
     ].map(([id, name]) => h('button', { type: 'button', class: 'tp-btn', 'data-layer': id, onclick: () => tools.setLayer(id) }, ico(id), name));
-    const layerBox = h('section', { class: 'tp-card tp-layers', role: 'group', 'aria-label': 'What to show (U)' }, layers);
+    const layerBox = h('section', { class: 'tp-card tp-layers', role: 'group', 'aria-label': 'What to show (U, or F for traffic)' }, layers);
+    const flowNow = h('b');
+    const flowKey = h('div', { class: 'tp-flowkey', hidden: true }, flowNow, h('i'), h('span', {}, 'Moving'), h('span', {}, 'Stuck'));
+    layerBox.append(flowKey);
 
     const news = h('div', { class: 'tp-news', role: 'log' });
     const banner = h('section', { class: 'tp-card tp-banner', role: 'status', hidden: true });
@@ -316,13 +342,20 @@ WorkGames.registerGame('throughput', {
       for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === tools.tool));
       for (const b of layers) b.setAttribute('aria-pressed', String(b.dataset.layer === tools.layer));
       const t = TP.TOOLS.find((q) => q && q.id === tools.tool);
+      flowKey.hidden = tools.layer !== 'flow';
       strip.hidden = !t;
       stage.dataset.tool = tools.tool || '';
       if (!t) return;
-      tip.textContent = t.tip;
+      const laying = ['road', 'bridge', 'tunnel'].includes(t.id);
+      const type = TP.LANES[tools.lanes];
+      tip.replaceChildren(...(laying ? [h('b', {}, `${type.name}. `), ((t.id === 'road' || (type.mw && !type.r)) && type.tip) || t.tip] : [t.tip]));
       const seg = (list, now, pick) => h('div', { class: 'tp-seg' }, list.map(([id, name]) => h('button', { type: 'button', class: 'tp-btn', 'aria-pressed': String(id === now), onclick: () => (pick(id), tools.refresh(), G.toolChanged()) }, name)));
       const parts = [];
-      if (['road', 'bridge', 'tunnel'].includes(t.id)) parts.push(seg(TP.LANES.map((l, i) => [i, l.name]), tools.lanes, (i) => (tools.lanes = i)));
+      if (laying) {
+        const pic = (l, i) => h('button', { type: 'button', class: 'tp-lanebtn', title: l.name, 'aria-label': l.name, 'aria-pressed': String(i === tools.lanes), onclick: () => ((tools.lanes = i), tools.refresh(), G.toolChanged()) }, roadPicture(l));
+        const all = TP.LANES.map(pic);
+        parts.push(h('div', { class: 'tp-lanepick' }, all.slice(0, 5), h('hr'), all.slice(5)));
+      }
       if (t.id === 'lane') parts.push(seg([[true, 'Both directions'], [false, 'Just the side I click']], tools.laneBoth, (v) => (tools.laneBoth = v))); // prettier-ignore
       extras.replaceChildren(...parts);
     };
@@ -439,6 +472,7 @@ WorkGames.registerGame('throughput', {
       const left = Math.max(0, TP.RULES.countdown - c.alarm);
       jamText.textContent = c.alarm ? `${left} s to clear it` : pc < 2 && c.trend <= 0 ? 'Flowing' : `${pc}%${c.trend > 0.0004 ? ', rising' : c.trend < -0.0004 ? ', easing' : ''}`;
       jamFill.style.clipPath = `inset(0 ${(100 - c.meter * 100).toFixed(1)}% 0 0 round 8px)`;
+      flowNow.textContent = `${Math.round(c.flow * 100)}% flowing`;
       jam.classList.toggle('is-bad', c.meter > 0.7);
       jam.classList.toggle('is-alarm', c.alarm > 0);
       updatePins();
@@ -598,7 +632,7 @@ WorkGames.registerGame('throughput', {
       const ys = pts.map((p) => p.y);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const wide = stage.clientWidth / stage.clientHeight;
-      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 12, span: clamp(Math.max(x1 - x0 + 190, (y1 - y0 + 170) * wide * 0.78), 430, 900), yaw: -14, pitch: 42 };
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 12, span: clamp(Math.max(x1 - x0 + 190, (y1 - y0 + 170) * wide * 0.78), 520, 1300), yaw: -14, pitch: 42 };
     }
     const fresh = (map, pace) => TP.createCity({ map, seed: seeds[map], pace }, hooks);
 
@@ -609,7 +643,7 @@ WorkGames.registerGame('throughput', {
       let map = TP.MAPS[prefs.map] ? prefs.map : 'river';
       const show = () => {
         open(fresh(map, prefs.pace));
-        tools.look({ x: -90, y: 30, span: 900, yaw: -14, pitch: 42 });
+        tools.look({ x: -130, y: 40, span: 1380, yaw: -14, pitch: 42 });
       };
       const cards = Object.entries(TP.MAPS).map(([id, m]) => {
         const best = bestOf(id);
@@ -699,7 +733,7 @@ WorkGames.registerGame('throughput', {
       G.playing = false;
       hud.hidden = true;
       open(city);
-      tools.look({ x: -70, y: 20, span: Math.min(900, city.bounds.x * 1.9), yaw: -14, pitch: 42 });
+      tools.look({ x: -70, y: 20, span: Math.min(1500, city.bounds.x * 1.9), yaw: -14, pitch: 42 });
       const k = city.clock();
       overlay.show({
         title: 'Throughput',
@@ -718,8 +752,10 @@ WorkGames.registerGame('throughput', {
       ['Turn and tilt', 'Right-drag, or Q and E'],
       ['Zoom', 'Wheel, or + and −'],
       ['Pause, speed', 'Space, 1, 2, 3'],
+      ['Motorway, slip road', 'M'],
       ['Undo', 'Z'],
       ['Worst queue', 'N'],
+      ['Traffic view', 'F'],
       ['Bridges, tunnels', 'U'],
       ['Put the tool down', 'Esc or right-click'],
     ];

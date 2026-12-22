@@ -3,7 +3,8 @@
 // Vehicles follow the one in front (the Intelligent Driver Model), change lanes to reach the arrow
 // they need, and cross junctions on curved paths. A junction lets a vehicle in only when its
 // control allows it, its way out has room ("don't block the box"), nothing in conflict is inside,
-// and nobody with right of way is about to arrive. Roads can change under moving traffic.
+// and nobody with right of way is about to arrive. Where a slip road joins or a lane ends nobody
+// stops: two streams zip together. Roads can change under moving traffic.
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
@@ -12,6 +13,7 @@
   const GAP_T = 1.6; // seconds of gap a driver wants before pulling out, plus time to get across
   const STOP_T = 0.7; // seconds a driver must stand still at a stop line
   const LOOK = 110; // how far ahead of a junction drivers start to deal with it
+  const ZIP = 90; // how far before a merge the two streams start to sort themselves out
 
   // Length, width, acceleration, comfortable braking, standing gap, headway (s), speed factor.
   TP.VEHICLES = {
@@ -91,6 +93,7 @@
     }
     function wayCost(link, way) {
       const N = link.to;
+      if (N.flow) return way.moves[0].len / way.moves[0].speed + N.box.length * 0.15 + (way.moves.length < link.n ? 0.4 : 0);
       let c = way.moves[0].len / way.moves[0].speed + (way.turn === 'R' ? 1.2 : way.turn === 'U' ? 5 : 0);
       if (N.type === 'round') c += 1.2 + N.box.length * 0.4;
       else if (N.ctl.type === 'lights') c += 6;
@@ -247,7 +250,7 @@
         if (!best || r.cost < best.r.cost) best = { r, link, s, k };
       }
       if (!best) return any ? 'wait' : 'noway';
-      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, detours: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, maxS: Infinity }, extra);
+      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, maxB: Infinity, detours: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, maxS: Infinity }, extra);
       setWay(v);
       insert(best.link, v);
       sim.vehicles.add(v);
@@ -374,7 +377,6 @@
       } else if (N.type !== 'round' && signAt(N, mv.inArm) === 'stop' && v.stopT < STOP_T) return 'stop';
       if (!exitRoom(mv, v)) return 'full';
       if (N.type === 'round') return ringClear(N, mv, v) ? null : 'gap';
-      if (N.type === 'joint' && !mv.conflicts.size) return null;
       for (const o of N.box) if (o.mv === mv ? o.bs < o.len + v.p.s0 + 1 : mv.conflicts.has(o.mv)) return 'box';
       for (const o of N.reserved) if (o !== v && o.committed !== mv && mv.conflicts.has(o.committed)) return 'box';
       const mine = rank(N, mv);
@@ -402,6 +404,65 @@
         }
       }
       return null;
+    }
+
+    // ================================================================ zipping together
+    /**
+     * Where traffic flows through a node: the nearest thing ahead of v on path mv, counting vehicles
+     * on other paths that will end up in the same lane. rem: how far v still is from the end of mv.
+     * Whoever is nearer the end goes first, so two streams take turns. Fills Z: gap and speed of what
+     * is truly in front, and of what will be (which only needs easing off for).
+     */
+    const Z = { gap: 0, lv: 0, soft: 0, sv: 0 };
+    function zip(v, mv, rem) {
+      const N = mv.N;
+      Z.gap = Z.soft = Infinity;
+      Z.lv = Z.sv = 0;
+      const seen = (o, left, om) => {
+        if (left > rem || (left === rem && o.id >= v.id)) return;
+        const gap = rem - left - o.len;
+        // Side by side until the last part of the merge: that's soon, not now.
+        if (om !== mv && Math.max(rem, left) > mv.len * 0.62) {
+          if (gap < Z.soft) {
+            Z.soft = gap;
+            Z.sv = o.v;
+          }
+        } else if (gap < Z.gap) {
+          Z.gap = gap;
+          Z.lv = o.v;
+        }
+      };
+      for (const o of N.box) {
+        if (o === v) continue;
+        if (o.mv === mv || mv.merges.includes(o.mv)) seen(o, o.mv.len - o.bs, o.mv);
+        else if (mv.parts.includes(o.mv) && o.bs - o.len < o.mv.len * 0.8) {
+          // Peeling off from my lane, but its tail is still in the way.
+          const gap = o.bs - o.len - (mv.len - rem);
+          if (gap > -o.len && gap < Z.gap) {
+            Z.gap = gap;
+            Z.lv = o.v;
+          }
+        }
+      }
+      for (const om of mv.merges) {
+        const L = om.inLink;
+        for (const o of L.vehicles) {
+          const od = L.L - o.s;
+          if (od > ZIP) break;
+          if (o !== v && o.lane === om.lane && moveOf(o) === om) seen(o, om.len + od, om);
+        }
+      }
+      const vs = mv.outLink.vehicles;
+      for (let i = vs.length - 1; i >= 0; i--) {
+        if (!inLane(vs[i], mv.outLane)) continue;
+        const gap = rem + vs[i].s - vs[i].len;
+        if (gap < Z.gap) {
+          Z.gap = gap;
+          Z.lv = vs[i].v;
+        }
+        break;
+      }
+      return Z;
     }
 
     // ================================================================ driving
@@ -522,6 +583,8 @@
           }
           let gap = Infinity;
           let lv = 0;
+          let soft = Infinity;
+          let sv = 0;
           let lead = null;
           for (let j = i - 1; j >= 0; j--) {
             const o = vs[j];
@@ -553,6 +616,27 @@
               gap = d - 0.5;
               lv = 0;
               v.maxS = Math.min(v.maxS, link.L - 0.2);
+            }
+          } else if (N.flow) {
+            // Runs straight through: watch who is ahead on every path into my lane.
+            let mv = moveOf(v);
+            if (!mv && d < 13) mv = v.forced && v.forced.inLink === link ? v.forced : (v.forced = wrongLane(v));
+            if (!mv) v0 = Math.min(v0, 8 + d * 0.35);
+            else {
+              if (d < 16 && (!lead || lead.s - lead.len > link.L - 1) && !v.committed) {
+                v.committed = mv;
+                N.reserved.add(v);
+              }
+              if (d < ZIP) {
+                zip(v, v.committed || mv, d + mv.len);
+                if (Z.gap < gap) {
+                  gap = Z.gap;
+                  lv = Z.lv;
+                }
+                soft = Z.soft;
+                sv = Z.sv;
+              }
+              if (mv.speed < v0 && d < 60) v0 = Math.min(v0, mv.speed + (d / 60) * (v0 - mv.speed));
             }
           } else if (!lead || lead.s - lead.len > link.L - 1) {
             let mv = moveOf(v);
@@ -593,15 +677,27 @@
             if (mv && (mv.turn !== 'S' || N.type === 'round') && d < 44) v0 = Math.min(v0, mv.speed + (d / 44) * Math.max(0, v0 - mv.speed));
           } else if (v.v < 1 && v.since == null && d < 12) v.since = sim.time;
           v.acc = idm(v, v0, gap, lv);
+          if (soft < Infinity) v.acc = Math.min(v.acc, ease(v, v0, soft, sv));
         }
       }
     }
+    /** Braking for someone who will be in front soon: gentle, and never right down to a stop. */
+    const ease = (v, v0, gap, lv) => Math.max(idm(v, v0, gap, lv), v.v > 9 ? -v.p.b * 0.55 : 0);
 
     function stepBoxes() {
       for (const N of sim.net.nodes.values()) {
         if (!N.box.length) continue;
         for (const v of N.box) {
           const mv = v.mv;
+          if (N.flow) {
+            const top = mv.speed * sim.env.speed * v.p.vmul;
+            zip(v, mv, mv.len - v.bs);
+            v.acc = idm(v, top, Z.gap, Z.lv);
+            if (Z.soft < Infinity) v.acc = Math.min(v.acc, ease(v, top, Z.soft, Z.sv));
+            v.maxB = v.bs + Math.max(0, Z.gap - 0.4);
+            continue;
+          }
+          v.maxB = Infinity;
           let gap = Infinity;
           let lv = 0;
           for (const o of N.box) {
@@ -621,7 +717,7 @@
             }
           }
           // Anyone else just ahead of the bumper: merging, or on the ring.
-          if (N.type !== 'joint' && N.type !== 'end') {
+          if (N.type !== 'end') {
             along(mv.pl, v.bs, A);
             const hx = Math.cos(A.ang);
             const hy = Math.sin(A.ang);
@@ -687,7 +783,7 @@
             }
           }
         } else if (v.mv) {
-          v.bs += ds;
+          v.bs = v.bs + ds > v.maxB ? Math.max(v.bs, v.maxB) : v.bs + ds;
           if (v.bs >= v.mv.len) leave.push(v);
         }
       }
@@ -746,7 +842,8 @@
         if (v.lost && v.link) {
           setRoute(v);
           if (v.lost && sim.time - v.lostAt > 6) lose(v);
-        } else if (v.mv && v.stuck > 9) {
+        } else if (v.mv && v.mv.N.flow) continue;
+        else if (v.mv && v.stuck > 9) {
           const mv = v.mv;
           const sp = space(mv.outLink, v.len, v.len, mv.outLane, v);
           if (sp.ahead > 1 && mv.outLink.L > v.len) {

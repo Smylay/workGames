@@ -10,9 +10,9 @@
   const TP = WG.throughput;
   const { mulberry32, makeNoise, clamp, ss, along, nearest, segDist, curveOf, halfOf } = TP;
 
-  const FULL = { x: 850, y: 575 }; // half-size of the finished map
-  const START = { x: 400, y: 275 };
-  const DAY = 78; // seconds in a season at normal speed
+  const FULL = { x: 1700, y: 1150 }; // half-size of the finished map
+  const START = { x: 640, y: 440 };
+  const DAY = 90; // seconds in a season at normal speed
   const STUB = 46; // the drive from a place's door to where your road joins
   const GROW_YEARS = 7;
   TP.DAY = DAY;
@@ -20,12 +20,13 @@
 
   // The knobs for difficulty live together here.
   const RULES = {
-    grant0: 26000,
-    grant: (year) => 15000 + 2500 * year, // paid at the start of each year after the first
-    tax: 14, // per trip that gets there, paid each season
-    grace: 55, // seconds before an unconnected place starts to count
+    grant0: 50000,
+    grant: (year) => 40000 + 10000 * year, // paid at the start of each year after the first
+    tax: 20, // per trip that gets there, paid each season
+    grace: 75, // seconds before an unconnected place starts to count
     firstPop: 42,
-    popEvery: (t) => Math.max(25, 64 - t / 62),
+    popEvery: (t) => Math.max(17, 52 - t / 50),
+    places: (years) => 6 + 4 * years, // about how many there are by then
     jamBase: 5,
     jamPerCar: 0.045,
     fill: 75, // seconds for the meter to fill when queues are at twice the limit
@@ -46,7 +47,7 @@
     lake: { name: 'Lakeside inn', r: 25, jobs: 4, visits: 5, loads: 0 },
     green: { name: 'Village green', r: 30, jobs: 2, visits: 5, loads: 0 },
   };
-  const SIZE = [0, 0.62, 1.2, 2];
+  const SIZE = [0, 1, 1.9, 3];
 
   TP.SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
   TP.EVENTS = [
@@ -65,44 +66,53 @@
 
   // ------------------------------------------------------------------ the land
   /** water(x, y): distance from the shore, negative in water. hill(x, y): height, 0 near water. */
+  const lands = new Map(); // the last few, because working one out takes a moment
   TP.makeLand = function (map, seed) {
+    const key = map + seed;
+    if (!lands.has(key)) {
+      if (lands.size > 3) lands.delete(lands.keys().next().value);
+      lands.set(key, layLand(map, seed));
+    }
+    return lands.get(key);
+  };
+  function layLand(map, seed) {
     const rand = mulberry32(seed);
     const noise = makeNoise(rand);
     const flip = rand() < 0.5 ? -1 : 1;
     const parts = []; // functions returning a signed distance
     if (map === 'river') {
-      const off = (rand() - 0.5) * 160;
-      const w = 27 + rand() * 7;
+      const off = (rand() - 0.5) * 240;
+      const w = 33 + rand() * 9;
       const p1 = rand() * 6;
-      const mid = (x) => flip * (off + 95 * Math.sin(x / 210 + p1) + 55 * Math.sin(x / 97 + p1 * 2)) + noise.at(x / 90, 3.3) * 24;
+      const mid = (x) => flip * (off + 150 * Math.sin(x / 330 + p1) + 80 * Math.sin(x / 150 + p1 * 2)) + noise.at(x / 110, 3.3) * 32;
       const pts = [];
-      for (let x = -1100; x <= 1100; x += 16) pts.push({ x, y: mid(x), w: w * (1 + 0.35 * noise.at(x / 130, 9.1)) });
+      for (let x = -2000; x <= 2000; x += 16) pts.push({ x, y: mid(x), w: w * (1 + 0.35 * noise.at(x / 130, 9.1)) });
       parts.push((x, y) => {
         let d = Infinity;
-        const i0 = clamp(Math.floor((x + 1100) / 16) - 14, 0, pts.length - 2);
+        const i0 = clamp(Math.floor((x + 2000) / 16) - 14, 0, pts.length - 2);
         for (let i = i0; i < Math.min(pts.length - 1, i0 + 29); i++) d = Math.min(d, segDist(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) - pts[i].w);
         return d;
       });
     } else if (map === 'coast') {
-      const at = 150 + rand() * 60;
+      const at = 250 + rand() * 80;
       const p1 = rand() * 6;
-      parts.push((x, y) => at + 60 * Math.sin(x / 260 + p1) + 34 * Math.sin(x / 110 + p1 * 3) + noise.at(x / 80, y / 80) * 22 - y * flip);
-      const ix = (rand() - 0.5) * 420;
+      parts.push((x, y) => at + 95 * Math.sin(x / 420 + p1) + 45 * Math.sin(x / 170 + p1 * 3) + noise.at(x / 80, y / 80) * 22 - y * flip);
+      const ix = (rand() - 0.5) * 640;
       parts.push((x, y) => {
         const yy = y * flip;
-        const t = clamp((at - yy) / 260, 0, 1);
-        return yy < at - 260 ? Math.hypot(x - ix - 40, yy - at + 260) - 6 : Math.abs(x - ix - 40 * Math.sin(t * 3)) - 30 * (1 - t) - 7;
+        const t = clamp((at - yy) / 380, 0, 1);
+        return yy < at - 380 ? Math.hypot(x - ix - 60 * Math.sin(3), yy - at + 380) - 8 : Math.abs(x - ix - 60 * Math.sin(t * 3)) - 36 * (1 - t) - 8;
       });
     }
     if (map === 'lakes' || map === 'hills') {
-      const n = map === 'lakes' ? 5 : 2;
+      const n = map === 'lakes' ? 13 : 6;
       const got = [];
-      for (let tries = 0; got.length < n && tries < 400; tries++) {
-        const near = got.length < 2 && map === 'lakes';
-        const x = (rand() - 0.5) * (near ? 620 : 1500);
-        const y = (rand() - 0.5) * (near ? 420 : 950);
-        const r = map === 'lakes' ? 48 + rand() * 50 : 34 + rand() * 24;
-        if (Math.hypot(x, y) < r + 75 || got.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r + 130)) continue;
+      for (let tries = 0; got.length < n && tries < 700; tries++) {
+        const near = got.length < 3 && map === 'lakes';
+        const x = (rand() - 0.5) * (near ? 1080 : FULL.x * 1.85);
+        const y = (rand() - 0.5) * (near ? 740 : FULL.y * 1.85);
+        const r = map === 'lakes' ? 58 + rand() * 72 : 38 + rand() * 34;
+        if (Math.hypot(x, y) < r + 105 || got.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r + 150)) continue;
         got.push({ x, y, r, k: 0.6 + rand() * 0.5, a: rand() * 3 });
       }
       for (const q of got)
@@ -122,8 +132,8 @@
     const tall = map === 'hills' ? 44 : 24;
     const cut = map === 'hills' ? 0.02 : 0.16;
     const rawHill = (x, y, w) => {
-      const n = noise.fbm(x / 330 + 11, y / 330 + 5);
-      const mid = ss(70, 210, Math.hypot(x, y * 1.2)); // the start is flat
+      const n = noise.fbm(x / 420 + 11, y / 420 + 5);
+      const mid = ss(120, 340, Math.hypot(x, y * 1.2)); // the start is flat
       return tall * ss(cut, 0.55, n) * ss(18, 110, w) * mid;
     };
     // Sample once on a grid; everything else reads the grid.
@@ -155,7 +165,7 @@
       return (g[k] * (1 - s) + g[k + 1] * s) * (1 - t) + (g[k + gw] * (1 - s) + g[k + gw + 1] * s) * t;
     };
     return { map, seed, C, gw, gh, ox, oy, M, wat, hil, water: read(wat), hill: read(hil), noise };
-  };
+  }
 
   // ------------------------------------------------------------------ the city
   /**
@@ -172,7 +182,7 @@
     const rand = mulberry32((saved ? saved.rs : seed) ^ 0x5bd1e995);
     const say = (kind, data) => hooks.say && hooks.say(kind, data);
 
-    const city = { map, seed, pace, land, time: 0, plan: null, sim: null, places: [], homes: [], workers: [], visits: [], exits: [], granted: RULES.grant0, tax: 0, trips: 0, loads: 0, meter: 0, jam: 0, limit: RULES.jamBase, alarm: 0, over: false, value: 0, peak: 0, nextId: 1, nextPop: RULES.firstPop, popNo: 0, undo: [], bounds: { ...START } };
+    const city = { map, seed, pace, land, time: 0, plan: null, sim: null, places: [], homes: [], workers: [], visits: [], exits: [], granted: RULES.grant0, tax: 0, trips: 0, loads: 0, meter: 0, flow: 1, jam: 0, limit: RULES.jamBase, alarm: 0, over: false, value: 0, peak: 0, nextId: 1, nextPop: RULES.firstPop, popNo: 0, undo: [], bounds: { ...START } };
 
     const pick = (list) => list[Math.floor(rand() * list.length)];
     const yearOf = (t) => Math.floor(t / (DAY * 4));
@@ -182,7 +192,7 @@
     };
     const boundsAt = (year) => {
       const k = clamp(year / GROW_YEARS, 0, 1);
-      return { x: Math.round(START.x + (FULL.x - START.x) * k), y: Math.round(START.y + (FULL.y - START.y) * k) };
+      return { x: Math.round((START.x + (FULL.x - START.x) * k) / 40) * 40, y: Math.round((START.y + (FULL.y - START.y) * k) / 40) * 40 };
     };
 
     // ================================================================ what the road tools may do
@@ -257,7 +267,7 @@
       const flat = side < 2;
       const sgn = side % 2 ? 1 : -1;
       const reach = flat ? FULL.x : FULL.y;
-      const span = flat ? 150 : 260;
+      const span = flat ? 220 : 400;
       let best = null;
       for (let i = 0; i < 60; i++) {
         const off = (rand() * 2 - 1) * span;
@@ -283,7 +293,7 @@
       const e = countyRoad(k, side);
       const b = city.bounds;
       const out = exitAt(e, b);
-      const len = k === 0 ? Math.max(b.x * 0.62, 200) : 130;
+      const len = k === 0 ? Math.max(b.x * 0.62, 200) : 220;
       const flat = side < 2;
       const sgn = side % 2 ? 1 : -1;
       const end = { x: flat ? out.x - sgn * len : out.x, y: flat ? out.y : out.y - sgn * len };
@@ -382,7 +392,7 @@
       const r = TP.PLACES[type].r;
       const b = city.bounds;
       let best = null;
-      for (let i = 0; i < 260; i++) {
+      for (let i = 0; i < 420; i++) {
         const x = (rand() * 2 - 1) * (b.x - r - 24);
         const y = (rand() * 2 - 1) * (b.y - r - 24);
         const w = land.water(x, y);
@@ -391,10 +401,10 @@
         if (gap < r + 26) continue;
         let crowd = Infinity;
         for (const p of city.places) crowd = Math.min(crowd, Math.hypot(p.x - x, p.y - y) - TP.PLACES[p.type].r - r);
-        if (crowd < 42) continue;
+        if (crowd < 60) continue;
         if (city.homes.some((h) => Math.hypot(h.x - x, h.y - y) < r + 16)) continue;
-        const want = near || 125 + Math.min(90, city.time / 14);
-        const score = Math.abs(gap - want) / 90 + Math.max(0, 1 - crowd / 160) + land.hill(x, y) / 16 + rand() * 1.1;
+        const want = near || 180 + Math.min(170, city.time / 9);
+        const score = Math.abs(gap - want) / 130 + Math.max(0, 1 - crowd / 260) + land.hill(x, y) / 16 + rand() * 1.1;
         if (best && score >= best.score) continue;
         // The drive points roughly at the nearest road, on dry flat-ish land.
         const face = facing(x, y, r);
@@ -493,7 +503,7 @@
       const out = [];
       for (const id in city.plan.s) {
         const S = city.plan.s[id];
-        if (S.lv || S.free === 'drive') continue;
+        if (S.lv || S.mw || S.free === 'drive') continue;
         const len = curveOf(city.plan, S).len;
         if (len > 70) out.push({ id, len });
       }
@@ -519,7 +529,7 @@
         // Close to work, but not too choosy: long commutes make the traffic.
         const far = Math.hypot(place.x - q.x, place.y - q.y);
         const next = city.homes.some((h) => Math.hypot(h.x - q.x, h.y - q.y) < 30) ? 0.25 : 0; // streets fill up neatly
-        const score = rand() * 1.3 - far / 800 + next - land.hill(q.x, q.y) / 40;
+        const score = rand() * 1.3 - far / 1000 + next - land.hill(q.x, q.y) / 40;
         if (!best || score > best.score) best = { score, q };
       }
       if (!best) return null;
@@ -539,7 +549,7 @@
       const f = TP.follow(was, plan, h.at.seg, h.at.d);
       const tryRoad = (seg) => {
         const S = plan.s[seg];
-        if (!S || S.lv || S.free === 'drive') return null;
+        if (!S || S.lv || S.mw || S.free === 'drive') return null;
         const pl = curveOf(plan, S);
         const hit = nearest(pl, h.x, h.y);
         const gap = hit.d - halfOf(S);
@@ -722,7 +732,9 @@
     function measure() {
       let jam = 0;
       let queued = 0;
+      let pace = 0;
       for (const v of city.sim.vehicles) {
+        pace += Math.min(1, v.v / ((v.link || v.mv).speed * city.sim.env.speed * v.p.vmul * 0.8));
         if (v.wait > 8) jam += clamp((v.wait - 8) / 14, 0, 2.6);
         if (v.wait > 5) queued++;
       }
@@ -736,6 +748,9 @@
         }
       }
       city.queued = queued;
+      // How freely traffic moves, averaged over the last few seconds.
+      const n = city.sim.vehicles.size;
+      city.flow += ((n ? pace / n : 1) - city.flow) * 0.12;
       city.jam = jam;
       city.limit = RULES.jamBase + RULES.jamPerCar * city.sim.vehicles.size;
       const k = jam / city.limit;
@@ -779,7 +794,7 @@
       city.popNo++;
       const c = city.clock();
       const loose = city.places.filter((p) => !p.linked).length;
-      const most = 5 + 2.6 * (city.time / (DAY * 4));
+      const most = RULES.places(city.time / (DAY * 4));
       const must = (c.season === 0 && c.phase > 0.5 && map !== 'hills' && !city.places.some((p) => p.type === 'lake')) || (c.day >= 1 && !city.places.some((p) => p.type === 'farm'));
       if (loose < 3 && (city.places.length < most || must || rand() < 0.25)) {
         if (addPlace(typeFor())) return;
@@ -869,8 +884,8 @@
       city.sim = TP.createSim(city.plan, { arrive, lost }, rand);
       // The coast map's sea is north or south, so its first road comes in from the side.
       openExit(0, rand() < 0.5 ? 0 : 1);
-      addPlace('office', 130);
-      addPlace('shop', 140);
+      addPlace('office', 180);
+      addPlace('shop', 200);
     }
     city.held = 0;
     city.open = 0;

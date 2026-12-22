@@ -3,11 +3,17 @@
 //
 // The plan is plain data, so undo and saving are just JSON:
 //   plan.n[id] = { x, y, ctl?, fix? }      a node: where roads meet or end
-//   plan.s[id] = { a, b, c1, c2, lv, f, r, pa?, pb?, ta?, tb?, free? }
+//   plan.s[id] = { a, b, c1, c2, lv, f, r, mw?, pa?, pb?, ta?, tb?, sa?, sb?, free? }
 //                a cubic Bezier from node a to node b. f lanes run a to b, r lanes run back.
 //                lv is 0 on the ground, 1 above (flyover), -1 below (tunnel).
 //                pa / pb: an extra turn lane where traffic reaches a / b.
 //                ta / tb: lane arrows there, innermost lane first, e.g. ['R', 'LS'].
+//                mw: a motorway: fast, no homes along it, a central reservation when two-way.
+//                sa / sb: that end is a slip road, running alongside the road it joins:
+//                { d: -1 left or 1 right of the traffic, h: which way that traffic heads }, or
+//                { e: 1, ... } where the end of a two-way road splits into two one-way roads.
+//                seat() works out oa / ob (how far that end sits from the node, so it starts in
+//                the kerb lane) and ha / hb (how far along it has pulled clear of the other road).
 //
 // Traffic keeps left. Screen coordinates (y down): a positive change of heading is a right turn,
 // and the right-hand side of heading (cos a, sin a) is (-sin a, cos a).
@@ -18,10 +24,12 @@
   const LW = 7; // lane width (a car is 9 long; one unit is about half a metre)
   const POCKET = 50; // turn lane length
   const RISE = { 1: 24, '-1': -20, 0: 0 };
-  const RAMP = 80; // how long a full ramp is
+  const RAMP = 100; // how long a full ramp is
+  const MEDIAN = 9; // central reservation of a two-way motorway
+  const FAST = 58; // motorway speed; an ordinary street is 28 to 36
   const CLEAR = 12; // height needed where roads cross at different levels
   const MIN_GAP = 46; // shortest road between two junctions: room for a couple of cars to queue
-  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP, RISE });
+  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP, RISE, MEDIAN });
 
   // ------------------------------------------------------------------ random numbers and noise
   function mulberry32(seed) {
@@ -158,18 +166,26 @@
   // ------------------------------------------------------------------ the plan
   TP.newPlan = () => ({ n: {}, s: {}, next: 1 });
   const lanesOf = (S) => S.f + S.r;
-  const halfOf = (S) => (lanesOf(S) * LW) / 2;
+  const medianOf = (S) => (S.mw && S.f && S.r ? MEDIAN : 0);
+  const halfOf = (S) => (lanesOf(S) * LW + medianOf(S)) / 2;
+  TP.medianOf = medianOf;
   TP.halfOf = halfOf;
   TP.segsAt = (plan, id) => {
     const out = [];
     for (const k in plan.s) if (plan.s[k].a === id || plan.s[k].b === id) out.push(k);
     return out;
   };
+  /** Where a road's two ends are: at its nodes, or in the kerb lane beside one for a slip road. */
+  function endsOf(plan, S) {
+    const a = plan.n[S.a];
+    const b = plan.n[S.b];
+    return [S.oa ? { x: a.x + S.oa.x, y: a.y + S.oa.y } : a, S.ob ? { x: b.x + S.ob.x, y: b.y + S.ob.y } : b];
+  }
+  TP.endsOf = endsOf;
   /** Curve of a road as a polyline; cached on the road until its shape changes. */
   const curves = new WeakMap();
   function curveOf(plan, S) {
-    const a = plan.n[S.a];
-    const b = plan.n[S.b];
+    const [a, b] = endsOf(plan, S);
     const key = `${a.x},${a.y},${S.c1.x},${S.c1.y},${S.c2.x},${S.c2.y},${b.x},${b.y}`;
     const hit = curves.get(S);
     if (hit && hit.key === key) return hit.pl;
@@ -194,17 +210,18 @@
   }
   TP.nodeLevel = nodeLevel;
   /** Height of the road surface at distance d along a road, given which ends touch the ground. */
-  function profile(lv, len, la, lb, d) {
+  function profile(lv, len, la, lb, d, ha = 0, hb = 0) {
     if (!lv) return 0;
-    const both = !la && !lb;
-    const r = both ? Math.min(RAMP, len / 2) : Math.min(RAMP, len);
+    // A slip road stays level until it is clear of the road it runs beside.
+    const room = len - (la ? 0 : ha) - (lb ? 0 : hb);
+    const r = Math.max(20, !la && !lb ? Math.min(RAMP, room / 2) : Math.min(RAMP, room));
     let k = 1;
-    if (!la) k = Math.min(k, ss(0, r, d));
-    if (!lb) k = Math.min(k, ss(0, r, len - d));
+    if (!la) k = Math.min(k, ss(0, r, d - ha));
+    if (!lb) k = Math.min(k, ss(0, r, len - d - hb));
     return RISE[lv] * k;
   }
   TP.profile = profile;
-  const heightOf = (plan, S, d) => (S.lv ? profile(S.lv, curveOf(plan, S).len, nodeLevel(plan, S.a), nodeLevel(plan, S.b), d) : 0);
+  const heightOf = (plan, S, d) => (S.lv ? profile(S.lv, curveOf(plan, S).len, nodeLevel(plan, S.a), nodeLevel(plan, S.b), d, S.ha, S.hb) : 0);
   TP.heightOf = heightOf;
 
   /** Cut a road at distance u: returns the two halves' control points. */
@@ -215,8 +232,7 @@
     while (i < n - 1 && pl.cum[i + 1] < u) i++;
     const t = (i + (u - pl.cum[i]) / (pl.cum[i + 1] - pl.cum[i] || 1)) / n;
     const mix = (p, q) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-    const p0 = plan.n[S.a];
-    const p3 = plan.n[S.b];
+    const [p0, p3] = endsOf(plan, S);
     const a = mix(p0, S.c1);
     const b = mix(S.c1, S.c2);
     const c = mix(S.c2, p3);
@@ -224,6 +240,7 @@
     const e = mix(b, c);
     return { at: mix(d, e), first: [a, d], second: [e, c] };
   }
+  const END = ['p', 't', 's', 'o', 'h']; // things a road holds once for each end, e.g. pa and pb
   /** Put a node in the middle of a road. Returns the node id; plan.s gets two roads for one. */
   function splitSeg(plan, id, u) {
     const S = plan.s[id];
@@ -235,13 +252,14 @@
     plan.n[node] = { x: cut.at.x, y: cut.at.y };
     const base = { lv: S.lv, f: S.f, r: S.r };
     if (S.free) base.free = S.free;
+    if (S.mw) base.mw = 1;
     const o = S.was || { id, d0: 0 };
     plan.s[one] = { a: S.a, b: node, c1: cut.first[0], c2: cut.first[1], ...base, was: { id: o.id, d0: o.d0, d1: o.d0 + u } };
     plan.s[two] = { a: node, b: S.b, c1: cut.second[0], c2: cut.second[1], ...base, was: { id: o.id, d0: o.d0 + u, d1: o.d0 + len } };
-    if (S.pa) plan.s[one].pa = 1;
-    if (S.ta) plan.s[one].ta = S.ta;
-    if (S.pb) plan.s[two].pb = 1;
-    if (S.tb) plan.s[two].tb = S.tb;
+    for (const k of END) {
+      if (S[k + 'a']) plan.s[one][k + 'a'] = S[k + 'a'];
+      if (S[k + 'b']) plan.s[two][k + 'b'] = S[k + 'b'];
+    }
     delete plan.s[id];
     // Lights and signs name the arm they belong to.
     for (const [end, now] of [[S.a, one], [S.b, two]]) renameArm(plan.n[end], id, now);
@@ -292,46 +310,203 @@
   /** Heading of a road as it leaves node id. */
   TP.leaving = function (plan, segId, id) {
     const S = plan.s[segId];
-    const N = plan.n[id];
+    const N = endsOf(plan, S)[S.a === id ? 0 : 1];
     const c = S.a === id ? S.c1 : S.c2;
     const far = S.a === id ? S.c2 : S.c1;
     const q = Math.hypot(c.x - N.x, c.y - N.y) > 1 ? c : far;
     return Math.atan2(q.y - N.y, q.x - N.x);
   };
 
-  /** Natural control points for a road between two snaps: carry on smoothly from a loose end. */
-  TP.autoCurve = function (plan, A, B) {
-    const d = Math.hypot(B.x - A.x, B.y - A.y) || 1;
-    const dir = Math.atan2(B.y - A.y, B.x - A.x);
-    const tangent = (P, toward) => {
-      if (P.node) {
-        const at = TP.segsAt(plan, P.node);
+  // ------------------------------------------------------------------ slip roads
+  const slipAt = (S, n) => (S.a === n ? S.sa : S.sb) || null;
+  const holdAt = (S, n) => (S.a === n ? S.ha : S.hb) || 0;
+  TP.slipAt = slipAt;
+  /** The road running straight through node n, leaving slip roads (and road `skip`) out of it. */
+  function hostAt(plan, n, skip) {
+    const at = TP.segsAt(plan, n).filter((k) => k !== skip && !slipAt(plan.s[k], n));
+    if (at.length !== 2) return null;
+    const [p, q] = at.map((k) => ({ S: plan.s[k], k, ang: TP.leaving(plan, k, n), in: (plan.s[k].a === n ? plan.s[k].r : plan.s[k].f) > 0, out: (plan.s[k].a === n ? plan.s[k].f : plan.s[k].r) > 0 }));
+    if (Math.abs(wrap(p.ang - q.ang)) < Math.PI - 0.6) return null;
+    const half = Math.max(halfOf(p.S), halfOf(q.S));
+    const ways = [];
+    for (const [x, y] of [[p, q], [q, p]]) if (x.in && y.out) ways.push({ x: x.k, y: y.k, h: y.ang + wrap(x.ang + Math.PI - y.ang) / 2 });
+    return { half, ways, mw: p.S.mw && q.S.mw };
+  }
+  /** A two-way road that stops at node n: its end can split into a one-way road out and one in. */
+  function stubAt(plan, n, skip) {
+    const at = TP.segsAt(plan, n).filter((k) => k !== skip && !slipAt(plan.s[k], n));
+    if (at.length !== 1 || plan.n[n].fix) return null;
+    const S = plan.s[at[0]];
+    if (!S.f || !S.r) return null;
+    const [to, away] = S.b === n ? [S.f, S.r] : [S.r, S.f]; // lanes towards the end, and back from it
+    return { h: wrap(TP.leaving(plan, at[0], n) + Math.PI), out: -halfOf(S) + (to * LW) / 2, in: halfOf(S) - (away * LW) / 2 };
+  }
+  /**
+   * If a one-way road from or to snap P should be a slip road, how: { d, h, x, y } (which side of the
+   * traffic, which way that heads, and where in the kerb lane the slip road starts). Q is its far end.
+   */
+  function slipFor(plan, P, Q, S, end) {
+    const out = end === 'a' ? S.f > 0 : S.r > 0; // traffic leaves P along the new road
+    if (S.f > 0 === S.r > 0 || (!P.seg && !P.node)) return null;
+    const stub = P.node && stubAt(plan, P.node, null);
+    if (stub) {
+      const taken = TP.segsAt(plan, P.node).some((k) => {
+        const slip = slipAt(plan.s[k], P.node);
+        return slip && slip.d === (out ? -1 : 1);
+      });
+      if (taken || Math.abs(wrap(Math.atan2(Q.y - P.y, Q.x - P.x) - stub.h)) > 1.9) return null;
+      const o = out ? stub.out : stub.in;
+      return { e: 1, d: out ? -1 : 1, h: stub.h, out: true, x: P.x - Math.sin(stub.h) * o, y: P.y + Math.cos(stub.h) * o };
+    }
+    let host;
+    if (P.seg) {
+      const H = plan.s[P.seg];
+      if (!H) return null;
+      host = { half: halfOf(H), mw: H.mw, ways: [] };
+      if (H.f) host.ways.push({ h: P.ang });
+      if (H.r) host.ways.push({ h: P.ang + Math.PI });
+    } else host = hostAt(plan, P.node, null);
+    if (!host || !host.ways.length) return null;
+    const dx = Q.x - P.x;
+    const dy = Q.y - P.y;
+    const lat = (h) => -Math.sin(h) * dx + Math.cos(h) * dy;
+    // Traffic keeps left, so on a two-way road you can only leave or join on the left.
+    const way = host.ways.length > 1 ? host.ways.find((w) => lat(w.h) < 0) || host.ways[0] : host.ways[0];
+    const d = host.ways.length > 1 || lat(way.h) < 0 ? -1 : 1;
+    const bend = Math.abs(wrap(Math.atan2(dy, dx) - way.h - (out ? 0 : Math.PI)));
+    if (bend > (!host.mw ? 0.55 : P.node ? 1.2 : 2)) return null; // an ordinary junction does better
+    const o = d * (host.half - halfOf(S));
+    return { d, h: way.h, out, x: P.x - Math.sin(way.h) * o, y: P.y + Math.cos(way.h) * o };
+  }
+  /**
+   * Put a slip road's end in the kerb lane of the road it joins, turning it with that road, and find
+   * where it pulls clear. Clears the mark and returns false if there is nothing to run beside.
+   */
+  function seat(plan, k, end) {
+    const S = plan.s[k];
+    const slip = S['s' + end];
+    if (!slip) return true;
+    const n = S[end];
+    const N = plan.n[n];
+    const out = (end === 'a' ? S.f : S.r) > 0;
+    const back = (end === 'a' ? S.r : S.f) > 0;
+    const stub = slip.e && out !== back ? stubAt(plan, n, k) : null;
+    const host = !slip.e && out !== back && hostAt(plan, n, k);
+    const way = stub ? stub : host && host.ways.filter((w) => Math.abs(wrap(w.h - slip.h)) < 1).sort((p, q) => Math.abs(wrap(p.h - slip.h)) - Math.abs(wrap(q.h - slip.h)))[0];
+    if (!way || (host && host.ways.length > 1 && slip.d > 0)) {
+      delete S['s' + end];
+      delete S['o' + end];
+      delete S['h' + end];
+      return false;
+    }
+    const lat = stub ? (out ? stub.out : stub.in) : slip.d * (host.half - halfOf(S));
+    const now = { x: -Math.sin(way.h) * lat, y: Math.cos(way.h) * lat };
+    const was = S['o' + end];
+    const turn = wrap(way.h - slip.h);
+    const c = S[end === 'a' ? 'c1' : 'c2'];
+    if (was && (Math.abs(turn) > 1e-6 || Math.hypot(was.x - now.x, was.y - now.y) > 1e-6)) {
+      const x = c.x - N.x - was.x;
+      const y = c.y - N.y - was.y;
+      c.x = N.x + now.x + x * Math.cos(turn) - y * Math.sin(turn);
+      c.y = N.y + now.y + x * Math.sin(turn) + y * Math.cos(turn);
+    }
+    S['s' + end] = { d: slip.d, h: way.h };
+    S['o' + end] = now;
+    if (stub) {
+      S['s' + end].e = 1;
+      return true;
+    }
+    // Walk along it until the two roads no longer overlap.
+    const pl = curveOf(plan, S);
+    const H = plan.s[out ? way.y : way.x];
+    const hpl = curveOf(plan, H);
+    const need = halfOf(H) + halfOf(S) + 0.4;
+    const most = Math.min(170, pl.len * 0.75);
+    const p = {};
+    let d = 6;
+    for (; d < most; d += 3) {
+      along(pl, end === 'a' ? d : pl.len - d, p);
+      if (nearest(hpl, p.x, p.y).d >= need) break;
+    }
+    S['h' + end] = Math.round(d);
+    return true;
+  }
+  /** Seat every slip road again after a change. Returns a reason if one has lost its road. */
+  function settle(plan, id) {
+    let lost = null;
+    for (const k in plan.s) for (const e of ['a', 'b']) if (!seat(plan, k, e)) lost = k;
+    return !lost ? null : lost === id ? 'A slip road has to run the same way as the traffic it joins' : 'That would cut off a slip road';
+  }
+  /** Is there enough road between one slip road and the next? */
+  function crowded(plan) {
+    for (const k in plan.s) {
+      const S = plan.s[k];
+      let need = 0;
+      for (const n of [S.a, S.b]) {
+        const mine = slipAt(S, n);
+        if (mine) need += holdAt(S, n);
+        else
+          for (const o of TP.segsAt(plan, n)) {
+            const O = plan.s[o];
+            const slip = o !== k && slipAt(O, n);
+            if (slip && Math.abs(wrap(TP.leaving(plan, o, n) - TP.leaving(plan, k, n))) < 1) need += holdAt(O, n);
+          }
+      }
+      if (need && curveOf(plan, S).len < need + 14) return slipAt(S, S.a) || slipAt(S, S.b) ? 'Too short for a slip road: it needs room to pull clear' : 'Too close to another junction';
+    }
+    return null;
+  }
+
+  /**
+   * Natural control points for a road between two snaps: carry on smoothly from a loose end, run
+   * alongside a motorway where a slip road joins it. S: { f, r } of the road. Notes A.slip and B.slip.
+   */
+  TP.autoCurve = function (plan, A, B, S = { f: 1, r: 1 }, straight = false) {
+    A.slip = slipFor(plan, A, B, S, 'a');
+    B.slip = slipFor(plan, B, A, S, 'b');
+    const P = A.slip || A;
+    const Q = B.slip || B;
+    const d = Math.hypot(Q.x - P.x, Q.y - P.y) || 1;
+    const dir = Math.atan2(Q.y - P.y, Q.x - P.x);
+    const third = (k) => ({ x: P.x + (Q.x - P.x) * k, y: P.y + (Q.y - P.y) * k });
+    if (straight) return [third(1 / 3), third(2 / 3)];
+    const tangent = (E, toward) => {
+      if (E.slip) return E.slip.out ? E.slip.h + E.slip.d * 0.13 : E.slip.h + Math.PI - E.slip.d * 0.13;
+      if (E.node) {
+        const at = TP.segsAt(plan, E.node);
         if (at.length === 1) {
-          const out = TP.leaving(plan, at[0], P.node) + Math.PI;
+          E.runs = true; // carries on from a loose end
+          const out = TP.leaving(plan, at[0], E.node) + Math.PI;
           return Math.abs(wrap(out - toward)) < 1.9 ? out : null;
         }
         // At a junction: line up with the road opposite if it is nearly straight on.
         for (const s of at) {
-          const out = TP.leaving(plan, s, P.node) + Math.PI;
+          const out = TP.leaving(plan, s, E.node) + Math.PI;
           if (Math.abs(wrap(out - toward)) < 0.35) return out;
         }
-      } else if (P.seg) {
+      } else if (E.seg) {
         // Meet a road squarely.
-        const side = wrap(toward - P.ang) > 0 ? 1 : -1;
-        return P.ang + (side * Math.PI) / 2;
+        const side = wrap(toward - E.ang) > 0 ? 1 : -1;
+        return E.ang + (side * Math.PI) / 2;
       }
       return null;
     };
-    const ta = tangent(A, dir);
-    const tb = tangent(B, dir + Math.PI);
-    const k = d * (ta != null && tb != null ? 0.38 : 0.36);
-    let c1 = ta != null ? { x: A.x + Math.cos(ta) * k, y: A.y + Math.sin(ta) * k } : null;
-    let c2 = tb != null ? { x: B.x + Math.cos(tb) * k, y: B.y + Math.sin(tb) * k } : null;
-    if (!c1 && !c2) {
-      c1 = { x: A.x + (B.x - A.x) / 3, y: A.y + (B.y - A.y) / 3 };
-      c2 = { x: A.x + ((B.x - A.x) * 2) / 3, y: A.y + ((B.y - A.y) * 2) / 3 };
-    } else if (!c1) c1 = { x: A.x + (c2.x - A.x) * 0.5, y: A.y + (c2.y - A.y) * 0.5 };
-    else if (!c2) c2 = { x: B.x + (c1.x - B.x) * 0.5, y: B.y + (c1.y - B.y) * 0.5 };
+    let ta = tangent(A, dir);
+    let tb = tangent(B, dir + Math.PI);
+    // Going from a set direction to open ground: follow part of a circle.
+    const flows = (E) => E.slip || E.runs;
+    if (ta != null && tb == null && flows(A)) tb = dir + Math.PI - wrap(ta - dir);
+    else if (tb != null && ta == null && flows(B)) ta = dir - wrap(tb - dir - Math.PI);
+    // The more a road has to turn, the longer its handles need to be to keep the bend even.
+    const reach = (t, toward) => {
+      const c = Math.cos(Math.min(1.9, Math.abs(wrap(t - toward))) / 2);
+      return Math.min(0.85, 1 / (3 * c * c)) * d;
+    };
+    let c1 = ta != null ? { x: P.x + Math.cos(ta) * reach(ta, dir), y: P.y + Math.sin(ta) * reach(ta, dir) } : null;
+    let c2 = tb != null ? { x: Q.x + Math.cos(tb) * reach(tb, dir + Math.PI), y: Q.y + Math.sin(tb) * reach(tb, dir + Math.PI) } : null;
+    if (!c1 && !c2) return [third(1 / 3), third(2 / 3)];
+    if (!c1) c1 = { x: P.x + (c2.x - P.x) * 0.5, y: P.y + (c2.y - P.y) * 0.5 };
+    else if (!c2) c2 = { x: Q.x + (c1.x - Q.x) * 0.5, y: Q.y + (c1.y - Q.y) * 0.5 };
     return [c1, c2];
   };
 
@@ -368,13 +543,15 @@
   };
 
   /**
-   * Try to add a road. opts: { from, to (snaps), c1, c2, lv, f, r, free }. env: { ground(x, y) }.
-   * Returns { plan, made: [ids], why } with why set (and no plan) when it can't be built.
+   * Try to add a road. opts: { from, to (snaps), c1, c2, lv, f, r, mw, free }. env: { ground(x, y) }.
+   * Returns { plan, made: [ids], why } with why set (and no plan) when it can't be built, and
+   * shape: { pl, z(d), half } for drawing it either way.
    * The old plan is never touched.
    */
   TP.addRoad = function (old, opts, env) {
     const plan = copyPlan(old);
-    const fail = (why) => ({ why });
+    let shape = null;
+    const fail = (why) => ({ why, shape });
     const { from, to, lv } = opts;
     if (Math.hypot(from.x - to.x, from.y - to.y) < MIN_GAP) return fail('Too short');
     const point = (P) => {
@@ -398,11 +575,19 @@
     if (a === b) return fail('Too short');
     const road = { a, b, c1: opts.c1, c2: opts.c2, lv, f: opts.f, r: opts.r };
     if (opts.free) road.free = opts.free;
+    if (opts.mw) road.mw = 1;
+    const mark = ({ d, h, e }) => (e ? { d, h, e } : { d, h });
+    if (from.slip) road.sa = mark(from.slip);
+    if (to.slip) road.sb = mark(to.slip);
 
     // Find every crossing with roads on the same level: each becomes a junction.
     const id0 = 's' + plan.next++;
     plan.s[id0] = road;
+    const lost = settle(plan);
     const mine = curveOf(plan, road);
+    const ends = [nodeLevel(plan, a), nodeLevel(plan, b)];
+    shape = { pl: mine, half: halfOf(road), z: lv ? (d) => profile(lv, mine.len, ends[0], ends[1], d, road.ha, road.hb) : null };
+    if (lost) return fail(lost);
     const why = shapeProblem(plan, id0, env);
     if (why) return fail(why);
     const cuts = [];
@@ -462,11 +647,13 @@
     }
     made.push(rest);
     for (const id of made) delete plan.s[id].was;
+    const tight = settle(plan) || crowded(plan);
+    if (tight) return fail(tight);
     for (const id of made) {
       const bad = placeProblem(plan, id, made, env);
       if (bad) return fail(bad);
     }
-    return { plan, made };
+    return { plan, made, shape };
   };
 
   function crossings(p, q) {
@@ -501,18 +688,9 @@
       const la = nodeLevel(plan, S.a);
       const lb = nodeLevel(plan, S.b);
       const need = !la && !lb ? 110 : !la || !lb ? 60 : MIN_GAP;
-      if (pl.len < need) return S.lv > 0 ? 'Too short to climb: make the bridge longer' : 'Too short to dip: make the tunnel longer';
+      if (pl.len - (la ? 0 : S.ha || 0) - (lb ? 0 : S.hb || 0) < need) return S.lv > 0 ? 'Too short to climb: make the bridge longer' : 'Too short to dip: make the tunnel longer';
     }
-    let minR = Infinity;
-    for (let i = 1; i < pl.pts.length - 1; i++) {
-      const a = pl.pts[i - 1];
-      const b = pl.pts[i];
-      const c = pl.pts[i + 1];
-      const turn = Math.abs(wrap(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)));
-      const step = (pl.cum[i + 1] - pl.cum[i - 1]) / 2;
-      if (turn > 1e-4) minR = Math.min(minR, step / turn);
-    }
-    if (minR < halfOf(S) + 9) return 'That bend is too tight';
+    if (tightest(pl) < halfOf(S) + 9) return 'That bend is too tight';
     if (env && env.ground) {
       const p = {};
       let wet = 0;
@@ -544,11 +722,16 @@
       if (at.length > 5) return 'Five roads is the most one junction can take';
       const mine = TP.leaving(plan, id, n);
       for (const o of at) {
-        if (o === id) continue;
+        if (o === id || slipAt(plan.s[o], n) || slipAt(S, n)) continue;
         const gap = Math.abs(wrap(TP.leaving(plan, o, n) - mine));
         if (gap < (at.length === 2 ? 0.9 : 0.5)) return 'Too sharp an angle between roads';
       }
       if (plan.n[n].fix === 'exit' && at.length > 1) return "The road out of town can't branch at the map edge";
+      const slip = slipAt(S, n);
+      if (slip) {
+        const out = slip.e || (S.a === n ? S.f : S.r) > 0;
+        if (Math.abs(wrap(mine - slip.h - (out ? 0 : Math.PI))) > 0.7) return slip.e ? 'Start straight on from the end of the road' : 'A slip road has to join at a gentle angle';
+      }
     }
     const p = {};
     for (const k in plan.s) {
@@ -556,13 +739,16 @@
       const O = plan.s[k];
       const opl = curveOf(plan, O);
       const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
-      const need = halfOf(S) + halfOf(O) + 1.5;
+      const slips = shared.filter((n) => slipAt(S, n) || slipAt(O, n));
+      const need = halfOf(S) + halfOf(O) + (slips.length ? 0.4 : 1.5);
       for (let d = 3; d < pl.len; d += 7) {
         along(pl, d, p);
         const free = shared.some((n) => Math.hypot(plan.n[n].x - p.x, plan.n[n].y - p.y) < need * 1.7 + 12);
         if (free) continue;
         const hit = nearest(opl, p.x, p.y);
         if (hit.d >= need) continue;
+        // A slip road and the road it joins share the start of it.
+        if (slips.some((n) => (slipAt(S, n) && (S.a === n ? d : pl.len - d) < holdAt(S, n) + 9) || (slipAt(O, n) && (O.a === n ? hit.u : opl.len - hit.u) < holdAt(O, n) + 9))) continue;
         const gap = Math.abs(heightOf(plan, S, d) - heightOf(plan, O, hit.u));
         if (gap < CLEAR) return O.lv !== S.lv ? 'Not enough height to cross here' : 'Too close to another road';
       }
@@ -585,9 +771,11 @@
     const S = plan.s[id];
     S.c1 = { x: c1.x, y: c1.y };
     S.c2 = { x: c2.x, y: c2.y };
+    const lost = settle(plan);
     const pl = curveOf(plan, S);
-    const why = shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
-    return why ? { why } : { plan, made: [id], len: pl.len };
+    const shape = { pl, half: halfOf(S), z: S.lv ? (d) => heightOf(plan, S, d) : null };
+    const why = lost || crowded(plan) || shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
+    return why ? { why, shape } : { plan, made: [id], len: pl.len, shape };
   };
   /** A changed road may pass over or under others, but not make new junctions. */
   function crossProblem(plan, id) {
@@ -611,7 +799,7 @@
     for (const k in S) if (S[k] == null) delete S[k];
     if (S.ta && S.ta.length !== S.r + (S.pa ? 1 : 0)) delete S.ta;
     if (S.tb && S.tb.length !== S.f + (S.pb ? 1 : 0)) delete S.tb;
-    const why = shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
+    const why = settle(plan, id) || crowded(plan) || shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
     return why ? { why } : { plan, made: [id] };
   };
   TP.removeRoad = function (old, id) {
@@ -634,20 +822,25 @@
       // A node left in the middle of one plain road: join the halves up again.
       if (at.length === 2 && !N.fix) mergeAt(plan, n, at);
     }
+    settle(plan);
     return { plan, made: [] };
   };
   /** Undo a split when the two halves still make one smooth curve. */
   function mergeAt(plan, n, [p, q]) {
     const A = plan.s[p];
     const B = plan.s[q];
-    if (A.lv !== B.lv || A.free !== B.free) return;
+    if (A.lv !== B.lv || A.free !== B.free || A.mw !== B.mw || slipAt(A, n) || slipAt(B, n)) return;
     const flipA = A.a === n;
     const flipB = B.b === n;
-    if (A.a === n) [A.a, A.b, A.c1, A.c2, A.f, A.r, A.pa, A.pb, A.ta, A.tb] = [A.b, A.a, A.c2, A.c1, A.r, A.f, A.pb, A.pa, A.tb, A.ta];
-    if (B.b === n) [B.a, B.b, B.c1, B.c2, B.f, B.r, B.pa, B.pb, B.ta, B.tb] = [B.b, B.a, B.c2, B.c1, B.r, B.f, B.pb, B.pa, B.tb, B.ta];
-    const undef = (S) => ['pa', 'pb', 'ta', 'tb'].forEach((k) => S[k] === undefined && delete S[k]);
-    undef(A);
-    undef(B);
+    const flip = (S) => {
+      [S.a, S.b, S.c1, S.c2, S.f, S.r] = [S.b, S.a, S.c2, S.c1, S.r, S.f];
+      for (const k of END) {
+        [S[k + 'a'], S[k + 'b']] = [S[k + 'b'], S[k + 'a']];
+        for (const e of ['a', 'b']) if (S[k + e] === undefined) delete S[k + e];
+      }
+    };
+    if (flipA) flip(A);
+    if (flipB) flip(B);
     if (A.f !== B.f || A.r !== B.r || A.a === B.b) return;
     const N = plan.n[n];
     const u = Math.hypot(N.x - A.c2.x, N.y - A.c2.y);
@@ -655,8 +848,8 @@
     if (u < 0.5 || v < 0.5) return;
     const t = u / (u + v);
     if (Math.abs(wrap(Math.atan2(N.y - A.c2.y, N.x - A.c2.x) - Math.atan2(B.c1.y - N.y, B.c1.x - N.x))) > 0.03) return;
-    const pa = plan.n[A.a];
-    const pb = plan.n[B.b];
+    const pa = endsOf(plan, A)[0];
+    const pb = endsOf(plan, B)[1];
     const c1 = { x: pa.x + (A.c1.x - pa.x) / t, y: pa.y + (A.c1.y - pa.y) / t };
     const c2 = { x: pb.x + (B.c2.x - pb.x) / (1 - t), y: pb.y + (B.c2.y - pb.y) / (1 - t) };
     // Only when the joined curve really is the old one.
@@ -667,10 +860,11 @@
     const id = 's' + plan.next++;
     const S = { a: A.a, b: B.b, c1, c2, lv: A.lv, f: A.f, r: A.r };
     if (A.free) S.free = A.free;
-    if (A.pa) S.pa = 1;
-    if (B.pb) S.pb = 1;
-    if (A.ta) S.ta = A.ta;
-    if (B.tb) S.tb = B.tb;
+    if (A.mw) S.mw = 1;
+    for (const k of END) {
+      if (A[k + 'a']) S[k + 'a'] = A[k + 'a'];
+      if (B[k + 'b']) S[k + 'b'] = B[k + 'b'];
+    }
     S.from = [{ id: p, d0: 0, d1: la, flip: flipA }, { id: q, d0: la, d1: la + lb, flip: flipB }];
     renameArm(plan.n[A.a], p, id);
     renameArm(plan.n[B.b], q, id);
@@ -687,6 +881,7 @@
     const plan = copyPlan(old);
     const N = plan.n[id];
     if (TP.segsAt(plan, id).length < 3) return { why: 'That needs a junction of three roads or more' };
+    if (TP.segsAt(plan, id).some((k) => slipAt(plan.s[k], id))) return { why: 'Traffic runs straight through here' };
     if (type === 'round') {
       const { outer, trim } = TP.ringOf(plan, id);
       for (const k of TP.segsAt(plan, id)) {
@@ -712,15 +907,15 @@
   };
 
   // ------------------------------------------------------------------ money: what a plan is worth
-  const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2.6, below: 3.2, lights: 1200, round: 1800, pocket: 600 };
+  const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2, below: 2.6, fast: 1.2, lights: 1200, round: 1800, pocket: 600 };
   TP.PRICE = PRICE;
   /** Price of one road. env.ground says 'water' / 'hill' / anything else. */
   TP.roadCost = function (plan, S, env) {
     if (S.free) {
       // The county pays for its own two lanes; extra ones are yours.
-      if (S.free === 'drive' || lanesOf(S) <= 2) return 0;
+      if (S.free === 'drive' || (lanesOf(S) <= 2 && !S.mw)) return 0;
       const mine = Object.assign({}, S, { free: null });
-      return TP.roadCost(plan, mine, env) - TP.roadCost(plan, Object.assign(mine, { f: 1, r: 1, pa: 0, pb: 0 }), env);
+      return TP.roadCost(plan, mine, env) - TP.roadCost(plan, Object.assign(mine, { f: 1, r: 1, pa: 0, pb: 0, mw: 0 }), env);
     }
     const pl = curveOf(plan, S);
     const p = {};
@@ -735,7 +930,7 @@
       }
       sum += k;
     }
-    const lanes = 0.6 + 0.7 * lanesOf(S); // a second lane costs less than a second road
+    const lanes = (0.6 + 0.7 * lanesOf(S)) * (S.mw ? PRICE.fast : 1); // a second lane costs less than a second road
     return Math.round((sum / n) * pl.len * lanes * PRICE.lane * 0.1) * 10 + (S.pa ? PRICE.pocket : 0) + (S.pb ? PRICE.pocket : 0);
   };
   TP.planCost = function (plan, env) {
@@ -768,18 +963,14 @@
       const pl = curveOf(plan, S);
       const A = nodes.get(S.a);
       const B = nodes.get(S.b);
-      let minR = 400;
-      for (let i = 1; i < pl.pts.length - 1; i++) {
-        const t = Math.abs(wrap(Math.atan2(pl.pts[i + 1].y - pl.pts[i].y, pl.pts[i + 1].x - pl.pts[i].x) - Math.atan2(pl.pts[i].y - pl.pts[i - 1].y, pl.pts[i].x - pl.pts[i - 1].x)));
-        if (t > 1e-4) minR = Math.min(minR, (pl.cum[i + 1] - pl.cum[i - 1]) / 2 / t);
-      }
+      const minR = tightest(pl);
       const wide = Math.max(S.f, S.r);
-      const speed = Math.min(S.free === 'drive' ? 16 : wide >= 3 ? 36 : wide === 2 ? 33 : 28, Math.sqrt(24 * minR));
+      const speed = Math.min(S.free === 'drive' ? 16 : S.mw ? FAST : wide >= 3 ? 36 : wide === 2 ? 33 : 28, Math.sqrt(24 * minR));
       const road = { id, S, pl, len: pl.len, half: halfOf(S), la: A.lv, lb: B.lv, lv: S.lv, speed, trimA: 0, trimB: 0, fwd: null, back: null, drive: S.free === 'drive' };
-      road.z = (d) => (S.lv ? profile(S.lv, pl.len, A.lv, B.lv, d) : 0);
+      road.z = (d) => (S.lv ? profile(S.lv, pl.len, A.lv, B.lv, d, S.ha, S.hb) : 0);
       roads.set(id, road);
-      A.arms.push({ key: id, road, node: A, atA: true, half: road.half, ang: 0, inLink: null, outLink: null });
-      B.arms.push({ key: id, road, node: B, atA: false, half: road.half, ang: 0, inLink: null, outLink: null });
+      A.arms.push({ key: id, road, node: A, atA: true, half: road.half, ang: 0, inLink: null, outLink: null, slip: S.sa || null, hold: S.ha || 0 });
+      B.arms.push({ key: id, road, node: B, atA: false, half: road.half, ang: 0, inLink: null, outLink: null, slip: S.sb || null, hold: S.hb || 0 });
     }
     for (const N of nodes.values()) {
       N.z = RISE[N.lv];
@@ -788,7 +979,8 @@
       N.arms.forEach((a, i) => (a.idx = i));
       const ctl = plan.n[N.id] && plan.n[N.id].ctl;
       N.ringLanes = N.arms.some((a) => Math.max(a.road.S.f, a.road.S.r) > 1) ? 2 : 1;
-      N.type = N.arms.length === 1 ? (N.fix === 'exit' ? 'exit' : N.fix === 'door' ? 'door' : 'end') : N.arms.length === 2 ? 'joint' : ctl && ctl.type === 'round' ? 'round' : 'cross';
+      N.type = N.arms.length === 1 ? (N.fix === 'exit' ? 'exit' : N.fix === 'door' ? 'door' : 'end') : N.arms.some((a) => a.slip && a.slip.e) ? 'split' : N.arms.length === 2 ? 'joint' : N.arms.some((a) => a.slip) ? 'slip' : ctl && ctl.type === 'round' ? 'round' : 'cross';
+      N.flow = N.type === 'slip' || N.type === 'split' || N.type === 'joint'; // traffic runs through without stopping
       sizeNode(N);
     }
     for (const road of roads.values()) {
@@ -810,7 +1002,7 @@
         const from = dir > 0 ? A : B;
         const to = dir > 0 ? B : A;
         const L = Math.max(4, road.len - road.trimA - road.trimB);
-        const pocket = (dir > 0 ? S.pb : S.pa) && to.arms.length > 2 && to.type !== 'round' ? Math.min(POCKET, L * 0.6) : 0;
+        const pocket = (dir > 0 ? S.pb : S.pa) && to.arms.length > 2 && to.type === 'cross' ? Math.min(POCKET, L * 0.6) : 0;
         const link = { id: links.length, key: road.id + signOfDir(dir), road, dir, from, to, n, pocket, L, speed: road.speed, base: -road.half + n * LW - LW / 2, vehicles: [], next: [], arrows: null };
         links.push(link);
         byKey.set(link.key, link);
@@ -831,13 +1023,31 @@
   }
   TP.buildNetwork = buildNetwork;
 
+  /** The arm a slip road runs beside. */
+  function alongside(N, a) {
+    let best = null;
+    for (const b of N.arms) {
+      const d = Math.abs(wrap(b.ang - a.ang));
+      if (!b.slip && (!best || d < best.d)) best = { d, b };
+    }
+    return best.b;
+  }
   /** How far back from the node each road stops. */
   function sizeNode(N) {
     const arms = N.arms;
     if (N.type === 'end') arms[0].trim = 11;
     else if (N.type === 'exit' || N.type === 'door') arms[0].trim = 0;
     else if (N.type === 'round') for (const a of arms) a.trim = RB[N.ringLanes].trim;
-    else if (N.type === 'joint') {
+    else if (N.type === 'split') for (const a of arms) a.trim = 5;
+    else if (N.type === 'slip') {
+      for (const a of arms) a.trim = 4;
+      for (const a of arms) {
+        if (!a.slip) continue;
+        a.trim = Math.max(8, a.hold);
+        const side = alongside(N, a);
+        side.trim = Math.max(side.trim, a.trim);
+      }
+    } else if (N.type === 'joint') {
       const bend = Math.PI - Math.abs(wrap(arms[0].ang - arms[1].ang));
       const h = Math.max(arms[0].half, arms[1].half);
       const t = clamp(2.5 + Math.tan(Math.min(bend, 2.2) / 2) * (h + 6), 2.5, 34) + (arms[0].half !== arms[1].half ? 8 : 0);
@@ -954,6 +1164,8 @@
   function buildMoves(N) {
     N.moves = [];
     if (N.type === 'exit' || N.type === 'door') return;
+    if (N.type === 'slip') return slipMoves(N);
+    if (N.type === 'split') return splitMoves(N);
     const round = N.type === 'round';
     for (const a of N.arms) {
       const inL = a.inLink;
@@ -1009,6 +1221,94 @@
         }
       }
     }
+    // A fork or a join where no two paths ever cross runs freely too, unless the player signed it.
+    if (N.type === 'cross' && N.ctl.type === 'none' && N.moves.length && !N.moves.some((p) => p.conflicts.size) && N.arms.some((a) => a.road.S.mw || !a.inLink || !a.outLink)) {
+      N.flow = true;
+      for (const p of N.moves) p.speed = Math.min(p.inLink.speed, p.outLink.speed, Math.sqrt(24 * tightest(p.pl)));
+    }
+    if (N.flow) zips(N);
+  }
+  /** The tightest bend on a path. */
+  function tightest(pl) {
+    let r = 400;
+    for (let i = 1; i < pl.pts.length - 1; i++) {
+      const [a, b, c] = [pl.pts[i - 1], pl.pts[i], pl.pts[i + 1]];
+      const t = Math.abs(wrap(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)));
+      if (t > 1e-4) r = Math.min(r, (pl.cum[i + 1] - pl.cum[i - 1]) / 2 / t);
+    }
+    return r;
+  }
+  /** Where traffic flows through, note which paths come together and which come apart. */
+  function zips(N) {
+    for (const p of N.moves) {
+      p.merges = N.moves.filter((q) => q !== p && q.outLink === p.outLink && q.outLane === p.outLane);
+      p.parts = N.moves.filter((q) => q !== p && q.inLink === p.inLink && q.lane === p.lane);
+    }
+  }
+  function addWay(N, a, b, turn, pairs) {
+    const way = { out: b.outLink, turn, lanes: pairs.map((p) => p[0]), moves: [] };
+    for (const [k, to] of pairs) {
+      const mv = makeMove(N, a, b, a.inLink, b.outLink, k, to, turn, false);
+      way.moves.push(mv);
+      N.moves.push(mv);
+    }
+    a.inLink.next.push(way);
+  }
+  /** The end of a two-way road, split into one-way roads: each side runs straight on into its own. */
+  function splitMoves(N) {
+    const main = N.arms.find((a) => !a.slip);
+    for (const b of N.arms) {
+      if (b === main || !main) continue;
+      for (const [x, y] of [[main, b], [b, main]]) {
+        if (!x.inLink || !y.outLink) continue;
+        const m = x.inLink.n;
+        const n = y.outLink.n;
+        addWay(N, x, y, 'S', Array.from({ length: m }, (_, k) => [k, Math.max(0, Math.min(n - 1, k + (n > m ? n - m : 0)))]));
+        x.inLink.arrows = Array(m).fill('S');
+        x.inLink.have = 'S';
+      }
+    }
+    N.moves.forEach((mv, i) => (mv.id = i));
+    zips(N);
+  }
+  /** Slip roads: the main road runs straight on, and lanes peel off or join at the side. */
+  function slipMoves(N) {
+    const main = N.arms.filter((a) => !a.slip);
+    for (const [x, y] of [main, [main[1], main[0]]]) {
+      const inL = x.inLink;
+      const outL = y.outLink;
+      const slips = N.arms.filter((a) => a.slip && a !== x && a !== y);
+      const exit = slips.find((a) => a.outLink && alongside(N, a) === y);
+      const entry = slips.find((a) => a.inLink && alongside(N, a) === x);
+      if (!inL || !outL) continue;
+      const m = inL.n;
+      const spare = Math.max(0, m - outL.n);
+      let on = Array.from({ length: m }, (_, k) => [k, Math.min(k, outL.n - 1)]);
+      const paint = Array(m).fill('S');
+      if (exit) {
+        const left = exit.slip.d < 0;
+        const e = Math.min(exit.outLink.n, m);
+        const lost = Math.min(spare, e); // lanes that go nowhere but the slip road
+        // Lane 0 is next to the middle, so a left-hand slip road takes the highest numbers.
+        const off = Array.from({ length: e }, (_, j) => (left ? [m - e + j, j] : [j, j]));
+        on = left ? on.slice(0, m - lost) : on.slice(lost).map(([k]) => [k, Math.min(k - lost, outL.n - 1)]);
+        for (const [k] of off) paint[k] = on.some((p) => p[0] === k) ? (left ? 'LS' : 'SR') : left ? 'L' : 'R';
+        addWay(N, x, exit, left ? 'L' : 'R', off);
+      }
+      const shift = entry && entry.slip.d > 0 ? Math.min(entry.inLink.n, Math.max(0, outL.n - m)) : 0;
+      addWay(N, x, y, 'S', on.map(([k, to]) => [k, Math.min(outL.n - 1, to + shift)]));
+      if (entry) {
+        const c = entry.inLink;
+        const left = entry.slip.d < 0;
+        addWay(N, entry, y, 'S', Array.from({ length: c.n }, (_, j) => [j, left ? Math.max(0, outL.n - c.n + j) : Math.min(j, outL.n - 1)]));
+        c.arrows = Array(c.n).fill('S');
+        c.have = 'S';
+      }
+      inL.arrows = paint;
+      inL.have = [...new Set(paint.join(''))].join('');
+    }
+    N.moves.forEach((mv, i) => (mv.id = i));
+    zips(N);
   }
 
   function makeMove(N, a, b, inL, outL, lane, outLane, turn, round) {

@@ -3,7 +3,7 @@
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
-  const { LW, RISE, along, nearest, polyline, clamp, curveOf, halfOf, heightOf, nodeLevel } = TP;
+  const { LW, RISE, along, nearest, polyline, clamp, curveOf, halfOf, heightOf, medianOf, nodeLevel } = TP;
 
   const ROAD_LV = { road: 0, bridge: 1, tunnel: -1 };
   const NODE_TOOL = { round: 'round', lights: 'lights', stop: 'stop' };
@@ -22,12 +22,17 @@
     null,
     { id: 'demolish', name: 'Demolish', key: 'X', tip: 'Click a road, or sweep across several. You get back every pound.' },
   ];
+  // What the road, bridge and tunnel tools can lay.
   TP.LANES = [
-    { f: 1, r: 1, name: '2 lanes' },
-    { f: 2, r: 2, name: '4 lanes' },
-    { f: 3, r: 3, name: '6 lanes' },
-    { f: 1, r: 0, name: '1 lane, one-way' },
-    { f: 2, r: 0, name: '2 lanes, one-way' },
+    { f: 1, r: 1, name: 'Street, 2 lanes' },
+    { f: 2, r: 2, name: 'Street, 4 lanes' },
+    { f: 3, r: 3, name: 'Street, 6 lanes' },
+    { f: 1, r: 0, name: 'One-way street, 1 lane' },
+    { f: 2, r: 0, name: 'One-way street, 2 lanes' },
+    { f: 2, r: 2, mw: 1, name: 'Motorway, 4 lanes', tip: 'Fast, with no homes along it. Cross it with a bridge and join it with slip roads.' },
+    { f: 3, r: 3, mw: 1, name: 'Motorway, 6 lanes', tip: 'Fast, with no homes along it. Cross it with a bridge and join it with slip roads.' },
+    { f: 1, r: 0, mw: 1, name: 'Slip road, 1 lane', tip: 'Start on a motorway to leave it, or end on one to join it. Traffic merges without stopping.' },
+    { f: 2, r: 0, mw: 1, name: 'Slip road, 2 lanes', tip: 'Start on a motorway to leave it, or end on one to join it. Traffic merges without stopping.' },
   ];
 
   TP.createTools = function (G) {
@@ -152,15 +157,14 @@
     const isRoadTool = () => T.tool in ROAD_LV;
     function draft(a, b) {
       const lv = ROAD_LV[T.tool];
-      const { f, r } = TP.LANES[T.lanes];
-      let c1 = { x: a.x + (b.x - a.x) / 3, y: a.y + (b.y - a.y) / 3 };
-      let c2 = { x: a.x + ((b.x - a.x) * 2) / 3, y: a.y + ((b.y - a.y) * 2) / 3 };
-      if (!shift) [c1, c2] = TP.autoCurve(G.city.plan, a, b);
-      const out = TP.addRoad(G.city.plan, { from: a, to: b, c1, c2, lv, f, r }, env());
-      return Object.assign(out, { c1, c2, lv, f, r });
+      const { f, r, mw } = TP.LANES[T.lanes];
+      const S = { f, r, mw };
+      const [c1, c2] = TP.autoCurve(G.city.plan, a, b, S, shift);
+      const out = TP.addRoad(G.city.plan, { from: a, to: b, c1, c2, lv, ...S }, env());
+      // Even a road that can't be built needs something to show.
+      if (!out.shape) out.shape = { pl: polyline(TP.bezierPts(a.slip || a, c1, c2, b.slip || b, 24)), half: halfOf(S), z: lv ? () => RISE[lv] : null };
+      return Object.assign(out, { lv, name: TP.LANES[T.lanes].name });
     }
-    /** Curve of a road that couldn't be built, so there is still something to show. */
-    const bare = (a, b, d) => polyline(TP.bezierPts(a, d.c1, d.c2, b, 24));
     function previewRoad() {
       const lv = ROAD_LV[T.tool];
       const b = snapAt(at.x, at.y, lv);
@@ -177,10 +181,8 @@
       const cost = G.city.priceOf(d);
       const short = cost != null && cost > G.city.cash() ? cost - G.city.cash() : 0;
       const tint = d.why || short ? 'bad' : lv > 0 ? 'bridge' : lv < 0 ? 'tunnel' : 'good';
-      const pl = bare(T.from, b, d);
-      const half = ((d.f + d.r) * LW) / 2 + 0.5;
-      const level = (s) => (s.node ? nodeLevel(G.city.plan, s.node) : s.seg ? G.city.plan.s[s.seg].lv : 0);
-      ribbon('draft', { pl, half, z: lv ? (q) => TP.profile(lv, pl.len, level(T.from), level(b), q) : null, tint, through: lv < 0 });
+      const { pl, half, z } = d.shape;
+      ribbon('draft', { pl, half: half + 0.5, z, tint, through: lv < 0 });
       if (d.plan) {
         // Ring the junctions this road would make, so crossing and passing over look different.
         let k = 0;
@@ -189,8 +191,7 @@
           ring('x' + k++, { ...d.plan.n[id], lv: nodeLevel(d.plan, id) }, 'move', 15);
         }
       }
-      const lanes = d.f + d.r;
-      G.quote(d.why || `${lanes} lane${lanes > 1 ? 's' : ''}, ${metres(pl.len)} m, ${money(cost)}` + (short ? `. You need ${money(short)} more` : ''), !!(d.why || short));
+      G.quote(d.why || `${d.name}, ${metres(pl.len)} m, ${money(cost)}` + (short ? `. You need ${money(short)} more` : ''), !!(d.why || short));
       result = d;
     }
     function buildRoad(b) {
@@ -237,7 +238,7 @@
       const whole = (tint) => roadRibbon('hover', P, id, tint);
       if (T.tool === 'demolish') return { key: id, road: id, edit: () => TP.removeRoad(P, id), text: 'Demolish', draw: () => whole('bad') };
       if (T.tool === 'lane') {
-        const mid = -halfOf(S) + S.f * LW;
+        const mid = -halfOf(S) + S.f * LW + medianOf(S) / 2;
         const q = along(curveOf(P, S), hit.u, {});
         const p = view().pick(px, py, heightOf(P, S, hit.u));
         const lat = (p.y - q.y) * Math.cos(q.ang) - (p.x - q.x) * Math.sin(q.ang);
@@ -268,7 +269,7 @@
         const atB = hit.u > hit.len / 2;
         const N = G.city.sim.net.nodes.get(atB ? S.b : S.a);
         const has = atB ? S.pb : S.pa;
-        const ok = N.arms.length > 2 && N.type !== 'round' && (atB ? S.f : S.r);
+        const ok = N.arms.length > 2 && N.type === 'cross' && !N.flow && (atB ? S.f : S.r);
         return {
           key: [id, atB, has].join(),
           road: id,
@@ -309,7 +310,8 @@
       const src = bend && bend.id === T.sel.id ? bend : S;
       const P = G.city.plan;
       const z = (n) => RISE[nodeLevel(P, n)] || 0;
-      return { a: { ...P.n[S.a], z: z(S.a) }, b: { ...P.n[S.b], z: z(S.b) }, c1: { ...src.c1, z: z(S.a) }, c2: { ...src.c2, z: z(S.b) } };
+      const [a, b] = TP.endsOf(P, S);
+      return { a: { ...a, z: z(S.a) }, b: { ...b, z: z(S.b) }, c1: { ...src.c1, z: z(S.a) }, c2: { ...src.c2, z: z(S.b) } };
     }
     T.handles = handles;
     T.grab = (k) => {
@@ -336,9 +338,8 @@
       const e = TP.bendRoad(G.city.plan, bend.id, bend.c1, bend.c2, env());
       const cost = G.city.priceOf(e);
       const short = cost != null && cost > G.city.cash() && cost > 0;
-      const P = G.city.plan;
-      const pl = bare(P.n[S.a], P.n[S.b], bend);
-      ribbon('draft', { pl, half: halfOf(S) + 0.5, z: S.lv ? (q) => TP.profile(S.lv, pl.len, nodeLevel(P, S.a), nodeLevel(P, S.b), q) : null, tint: e.why || short ? 'bad' : 'good', through: S.lv < 0 });
+      const { pl, half, z } = e.shape;
+      ribbon('draft', { pl, half: half + 0.5, z, tint: e.why || short ? 'bad' : 'good', through: S.lv < 0 });
       G.quote(e.why || `${metres(pl.len)} m, ${cost > 0 ? money(cost) + ' more' : cost < 0 ? money(cost) + ' back' : 'same price'}`, !!(e.why || short));
     }
 
@@ -392,6 +393,14 @@
       if (T.tool === 'bridge' && T.layer === 'ground') T.setLayer('all');
       if (T.tool && !(T.tool in NODE_TOOL && T.sel && T.sel.kind === 'node')) G.select(null);
       G.toolChanged();
+    };
+    /** The M key: a motorway, then a slip road, and back, with whichever road tool is out. */
+    T.motorway = function () {
+      T.lanes = T.lanes === 5 && isRoadTool() ? 7 : 5;
+      if (isRoadTool()) {
+        fresh = true;
+        G.toolChanged();
+      } else T.pick('road');
     };
     T.setLayer = function (layer) {
       T.layer = layer;
@@ -661,7 +670,9 @@
       }
       if (e.code === 'KeyZ') return G.undo();
       if (e.code === 'KeyN') return G.worst();
-      if (e.code === 'KeyU') return T.setLayer({ all: 'ground', ground: 'below', below: 'all' }[T.layer]);
+      if (e.code === 'KeyU') return T.setLayer({ all: 'ground', ground: 'below', below: 'all', flow: 'all' }[T.layer]);
+      if (e.code === 'KeyF') return T.setLayer(T.layer === 'flow' ? 'all' : 'flow');
+      if (e.code === 'KeyM') return T.motorway();
       const t = TP.TOOLS.find((q) => q && 'Key' + q.key === e.code);
       if (t) T.pick(t.id);
     });

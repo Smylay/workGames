@@ -336,6 +336,63 @@
 .tp-extras:not(:empty) {
   margin-bottom: 7px;
 }
+.tp-lanepick {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.tp-lanepick hr {
+  flex: none;
+  width: 2px;
+  margin: 4px 5px;
+  border: 0;
+  background: var(--fill);
+}
+.tp-lanebtn {
+  flex: none;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+.tp-lanebtn:hover {
+  background: var(--fill);
+}
+.tp-lanebtn[aria-pressed='true'] {
+  background: var(--on);
+}
+.tp-lanes-pic {
+  display: block;
+  width: 56px;
+  height: 45px;
+  border-radius: 9px;
+  background: #a9c667;
+}
+.tp-hint b {
+  color: var(--ink);
+}
+.tp-flowkey {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: 128px;
+  padding: 4px 8px 6px;
+  font-size: 13.5px;
+}
+.tp-flowkey[hidden] {
+  display: none;
+}
+.tp-flowkey b,
+.tp-flowkey i {
+  width: 100%;
+}
+.tp-flowkey i {
+  height: 9px;
+  margin: 5px 0 3px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #6fae45, #f0c02f 40%, #ec6a22 68%, #c02525);
+}
 .tp-seg {
   display: flex;
   flex-wrap: wrap;
@@ -954,7 +1011,7 @@
     bottom: 104px;
   }
 }
-@media (max-width: 980px) {
+@media (max-width: 1200px) {
   .tp-layers {
     bottom: 108px;
   }

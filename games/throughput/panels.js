@@ -308,12 +308,14 @@
           button(ico('plus'), change({ [k]: n + 1 }), 'tp-btn--icon', { 'aria-label': `More lanes ${name}`, disabled: n >= 3 }),
         );
       };
-      const kind = S.free === 'county' ? 'County road' : S.lv > 0 ? 'Bridge' : S.lv < 0 ? 'Tunnel' : S.f && S.r ? 'Road' : 'One-way road';
+      const slip = !!(S.sa || S.sb) && !(S.f && S.r);
+      const kind = S.free === 'county' ? 'County road' : slip ? 'Slip road' : S.mw ? 'Motorway' : S.lv > 0 ? 'Bridge' : S.lv < 0 ? 'Tunnel' : S.f && S.r ? 'Street' : 'One-way street';
       return [
         head(kind, count),
         dir('f', mid, 'this way'),
         dir('r', mid + Math.PI, 'the other way'),
-        S.free === 'county' ? h('p', { class: 'tp-soft tp-tip' }, 'The county looks after this road. You can widen it but not move it.') : h('p', { class: 'tp-soft tp-tip' }, 'Drag the round handles to bend it.'),
+        S.free === 'county' ? h('p', { class: 'tp-soft tp-tip' }, 'The county looks after this road. You can widen it but not move it.') : h('p', { class: 'tp-soft tp-tip' }, slip ? 'Traffic merges here without stopping. Drag the round handles to bend it.' : S.mw ? 'Fast, with no homes along it. Drag the round handles to bend it.' : 'Drag the round handles to bend it.'),
+        !slip && button([ico('road'), S.mw ? 'Turn into a street' : 'Turn into a motorway'], change({ mw: S.mw ? null : 1 }), 'tp-btn--wide', S.mw || S.lv ? {} : { title: 'Homes along it will have to go' }),
         !S.free && button([ico('demolish'), `Demolish, ${money(back)} back`], () => G.edit(TP.removeRoad(P, id)), 'tp-btn--wide'),
       ];
     }

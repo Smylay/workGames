@@ -10,8 +10,9 @@
   'use strict';
   const TP = WG.throughput;
   const { FULL, LW, along, ss, clamp, linkPos, laneLat, roadD, polyline } = TP;
-  const W = FULL.x * 2;
-  const H = FULL.y * 2;
+  const K = 2; // the kerb map has one pixel for each 2 x 2 units
+  const W = (FULL.x * 2) / K;
+  const H = (FULL.y * 2) / K;
   const FAR = 24; // the kerb map stops counting this far out
   const FILLET = 22; // how round the corners of a junction are
 
@@ -34,7 +35,7 @@
   `;
   const COMMON = `
     uniform float uTime, uSnow, uNight, uFlow; uniform vec3 uSun, uSunCol, uSky, uGround, uEye; uniform vec2 uBoard, uBounds;
-    uniform sampler2D uShadow, uRoad, uLand, uGlow, uSoft, uFields; uniform mat4 uShadowM; uniform vec4 uLandAt;
+    uniform sampler2D uShadow, uRoad, uLand, uGlow, uSoft, uFields; uniform mat4 uShadowM; uniform vec4 uLandAt; uniform vec2 uShadowK;
     uniform vec3 uG[3], uLeaf[3], uPine, uCrop, uWater[2], uFlower[3];
     ${NOISE}
     vec2 bv(vec3 w){ return w.xz/uBoard+.5; }
@@ -44,9 +45,9 @@
     float shadow(vec3 w, float bias, float soft){
       vec4 s=uShadowM*vec4(w,1.); vec3 c=s.xyz*.5+.5;
       if(c.x<0.||c.y<0.||c.x>1.||c.y>1.) return 1.;
-      vec2 px=soft/vec2(textureSize(uShadow,0)); float a=hash(gl_FragCoord.xy*.73)*6.283; mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));
+      vec2 px=soft/vec2(textureSize(uShadow,0))*uShadowK.x; float a=hash(gl_FragCoord.xy*.73)*6.283; mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));
       float t=0.;
-      for(int i=0;i<TAPS;i++){ float f=float(i); vec2 o=r*vec2(cos(f*2.4),sin(f*2.4))*sqrt((f+.5)/float(TAPS)); t+=step(c.z-bias,texture(uShadow,c.xy+o*px).r); }
+      for(int i=0;i<TAPS;i++){ float f=float(i); vec2 o=r*vec2(cos(f*2.4),sin(f*2.4))*sqrt((f+.5)/float(TAPS)); t+=step(c.z-bias*uShadowK.y,texture(uShadow,c.xy+o*px).r); }
       return t/float(TAPS);
     }
     vec3 lit(vec3 base, vec3 n, float s, float wrap){
@@ -222,16 +223,16 @@
       t.generateMipmaps = false;
       return { c, g: c.getContext('2d', { willReadFrequently: false }), t, w, h };
     };
-    const glow = paintable(W / 2, H / 2);
-    const soft = paintable(W / 2, H / 2);
-    const fields = paintable(W / 4, Math.round(H / 4));
+    const glow = paintable(FULL.x / 2, FULL.y / 2); // these are a pixel to 4 units
+    const soft = paintable(FULL.x / 2, FULL.y / 2);
+    const fields = paintable(FULL.x / 2, FULL.y / 2);
     const arr3 = (n) => Array.from({ length: n }, () => V3());
     const U = {
-      uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uSeason: { value: 0 }, uFlow: { value: 1 },
+      uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uSeason: { value: 0 }, uFlow: { value: 1 }, uView: { value: 0 },
       uSun: { value: V3() }, uSunCol: { value: V3() }, uSky: { value: V3() }, uGround: { value: V3() }, uEye: { value: V3() },
-      uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() },
+      uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowK: { value: new THREE.Vector2(1, 1) },
       uNoise: { value: noiseTex }, uRoad: { value: roadTex }, uLand: { value: null }, uLandAt: { value: new THREE.Vector4() }, uGlow: { value: glow.t }, uSoft: { value: soft.t }, uFields: { value: fields.t },
-      uBoard: { value: new THREE.Vector2(W, H) }, uBounds: { value: new THREE.Vector2(400, 275) },
+      uBoard: { value: new THREE.Vector2(FULL.x * 2, FULL.y * 2) }, uBounds: { value: new THREE.Vector2(400, 275) },
       uG: { value: arr3(3) }, uLeaf: { value: arr3(3) }, uPine: { value: V3() }, uCrop: { value: V3() }, uWater: { value: arr3(2) }, uFlower: { value: arr3(3) },
       uWalls: { value: M.WALLS.map((c) => V3(...c)) }, uRoofs: { value: M.ROOFS.map((c) => V3(...c)) }, uDoors: { value: M.AWN.map((c) => V3(...c)) },
     }; // prettier-ignore
@@ -263,16 +264,16 @@
     // ================================================================ the land
     const groundMat = mat(`varying vec3 vW, vN; void main(){ vW=position; vN=normal; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`, GROUND_F);
     const ground = add(empty(), groundMat);
-    const water = add(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2).translate(0, -2.6, 0), mat(FLAT_V, WATER_F), { cast: false });
+    const water = add(new THREE.PlaneGeometry(FULL.x * 2, FULL.y * 2).rotateX(-Math.PI / 2).translate(0, -2.6, 0), mat(FLAT_V, WATER_F), { cast: false });
     const sides = add(empty(), mat(FLAT_V, COMMON + `varying vec3 vW; void main(){ float y=vW.y+noise(vW.xz*.08)*5.; vec3 a=vec3(.42,.27,.17), b=vec3(.56,.4,.26), d=vec3(.3,.2,.15); vec3 c=y>-6.?a:y>-14.?b:y>-21.?a*.8:d; c*=.9+.2*noise(vW.xz*.5+vW.y); gl_FragColor=vec4(c*(uSky*.8+uSunCol*.16),1.); }`, { side: THREE.DoubleSide }), { cast: false });
-    const table = add(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2).translate(0, -30, 0), mat(FLAT_V, COMMON + `uniform vec3 uBack[2]; varying vec3 vW; void main(){ float e=length(max(abs(vW.xz)-uBounds,0.)); vec3 c=mix(uBack[0],uBack[1],smoothstep(0.,1300.,length(vW.xz)*.6)); c*=1.-.42*exp(-e*.022); gl_FragColor=vec4(c,1.); }`, { uniforms: { uBack: { value: [V3(), V3()] } } }), { cast: false });
+    const table = add(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2).translate(0, -30, 0), mat(FLAT_V, COMMON + `uniform vec3 uBack[2]; varying vec3 vW; void main(){ float e=length(max(abs(vW.xz)-uBounds,0.)); vec3 c=mix(uBack[0],uBack[1],smoothstep(0.,2400.,length(vW.xz)*.6)); c*=1.-.42*exp(-e*.022); gl_FragColor=vec4(c,1.); }`, { uniforms: { uBack: { value: [V3(), V3()] } } }), { cast: false });
     void water;
 
     const sink = (w) => 11 * ss(5, -7, w);
     /** Height of the land people build on: hills, but not the river bed. */
     const hill = (x, y) => city.land.hill(x, y);
     function groundTo(b) {
-      const st = 5;
+      const st = b.x > 1200 ? 10 : b.x > 900 ? 8 : 5; // every size of map divides by these
       const nx = Math.round((b.x * 2) / st);
       const nz = Math.round((b.y * 2) / st);
       const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
@@ -348,12 +349,12 @@
       crops.length = 0;
       fields.g.fillStyle = '#000';
       fields.g.fillRect(0, 0, fields.w, fields.h);
-      for (let i = 0; i < 260 && crops.length < 26; i++) {
+      for (let i = 0; i < 900 && crops.length < 80; i++) {
         const x = (r() * 2 - 1) * (FULL.x - 40);
         const y = (r() * 2 - 1) * (FULL.y - 40);
         const c = { x, y, a: Math.floor(r() * 5) * 0.62, w: 34 + r() * 44, h: 26 + r() * 30, k: r() };
         const R = Math.hypot(c.w, c.h) / 2;
-        if (Math.hypot(x, y * 1.3) < 170 || land.water(x, y) < R + 8 || land.hill(x, y) > 3 || crops.some((q) => Math.hypot(q.x - x, q.y - y) < (Math.hypot(q.w, q.h) / 2 + R) * 0.86)) continue;
+        if (Math.hypot(x, y * 1.3) < 260 || land.water(x, y) < R + 8 || land.hill(x, y) > 3 || crops.some((q) => Math.hypot(q.x - x, q.y - y) < (Math.hypot(q.w, q.h) / 2 + R) * 0.86)) continue;
         crops.push(c);
         fields.g.save();
         fields.g.translate((x + FULL.x) / 4, (y + FULL.y) / 4);
@@ -378,10 +379,10 @@
         return false;
       };
       const n = land.noise;
-      for (let i = 0; i < 30000 && woods.length < 2600; i++) {
+      for (let i = 0; i < 90000 && woods.length < (low.on ? 4200 : 7000); i++) {
         const x = (r() * 2 - 1) * (FULL.x - 5);
         const y = (r() * 2 - 1) * (FULL.y - 5);
-        const clump = n.fbm(x / 105 + 30, y / 105 + 4) + ss(4, 26, land.hill(x, y)) * 0.35 + ss(420, 850, Math.hypot(x, y * 1.4)) * 0.12;
+        const clump = n.fbm(x / 105 + 30, y / 105 + 4) + ss(4, 26, land.hill(x, y)) * 0.35 + ss(800, 1700, Math.hypot(x, y * 1.4)) * 0.12;
         if (clump < 0.2 && r() > 0.035) continue;
         if (land.water(x, y) < 8 || inCrop(x, y) || near(x, y)) continue;
         const k = n.fbm(x / 140 + 70, y / 140 + 20) + land.hill(x, y) / 130;
@@ -441,7 +442,7 @@
         m.geometry.attributes.iState.needsUpdate = true;
       });
     }
-    const cellOf = (x, y) => clamp(Math.floor(y + FULL.y), 0, H - 1) * W + clamp(Math.floor(x + FULL.x), 0, W - 1);
+    const cellOf = (x, y) => clamp(Math.floor((y + FULL.y) / K), 0, H - 1) * W + clamp(Math.floor((x + FULL.x) / K), 0, W - 1);
     const kerbAt = (x, y) => roadF[cellOf(x, y)];
     const overAt = (x, y) => airF[cellOf(x, y)];
 
@@ -449,10 +450,10 @@
     const tmp = { size: 0 };
     /** Redraw the kerb map inside a box, from every road that reaches into it. */
     function drawKerbs(x0, y0, x1, y1) {
-      x0 = clamp(Math.floor(x0 + FULL.x), 0, W - 1);
-      x1 = clamp(Math.ceil(x1 + FULL.x), 0, W - 1);
-      y0 = clamp(Math.floor(y0 + FULL.y), 0, H - 1);
-      y1 = clamp(Math.ceil(y1 + FULL.y), 0, H - 1);
+      x0 = clamp(Math.floor((x0 + FULL.x) / K), 0, W - 1);
+      x1 = clamp(Math.ceil((x1 + FULL.x) / K), 0, W - 1);
+      y0 = clamp(Math.floor((y0 + FULL.y) / K), 0, H - 1);
+      y1 = clamp(Math.ceil((y1 + FULL.y) / K), 0, H - 1);
       const w = x1 - x0 + 1;
       const h = y1 - y0 + 1;
       if (w < 1 || h < 1) return;
@@ -492,10 +493,10 @@
           by0 = Math.min(by0, p.y);
           by1 = Math.max(by1, p.y);
         }
-        const X0 = Math.max(x0, Math.floor(bx0 - reach + FULL.x));
-        const X1 = Math.min(x1, Math.ceil(bx1 + reach + FULL.x));
-        const Y0 = Math.max(y0, Math.floor(by0 - reach + FULL.y));
-        const Y1 = Math.min(y1, Math.ceil(by1 + reach + FULL.y));
+        const X0 = Math.max(x0, Math.floor((bx0 - reach + FULL.x) / K));
+        const X1 = Math.min(x1, Math.ceil((bx1 + reach + FULL.x) / K));
+        const Y0 = Math.max(y0, Math.floor((by0 - reach + FULL.y) / K));
+        const Y1 = Math.min(y1, Math.ceil((by1 + reach + FULL.y) / K));
         if (X0 > X1 || Y0 > Y1) continue;
         for (let y = Y0; y <= Y1; y++) {
           const k = (y - y0) * w - x0;
@@ -510,15 +511,15 @@
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const l2 = dx * dx + dy * dy || 1;
-          const sx0 = Math.max(X0, Math.floor(Math.min(a.x, b.x) - reach + FULL.x));
-          const sx1 = Math.min(X1, Math.ceil(Math.max(a.x, b.x) + reach + FULL.x));
-          const sy0 = Math.max(Y0, Math.floor(Math.min(a.y, b.y) - reach + FULL.y));
-          const sy1 = Math.min(Y1, Math.ceil(Math.max(a.y, b.y) + reach + FULL.y));
+          const sx0 = Math.max(X0, Math.floor((Math.min(a.x, b.x) - reach + FULL.x) / K));
+          const sx1 = Math.min(X1, Math.ceil((Math.max(a.x, b.x) + reach + FULL.x) / K));
+          const sy0 = Math.max(Y0, Math.floor((Math.min(a.y, b.y) - reach + FULL.y) / K));
+          const sy1 = Math.min(Y1, Math.ceil((Math.max(a.y, b.y) + reach + FULL.y) / K));
           for (let y = sy0; y <= sy1; y++) {
-            const wy = y + 0.5 - FULL.y - a.y;
+            const wy = (y + 0.5) * K - FULL.y - a.y;
             const k0 = (y - y0) * w - x0;
             for (let x = sx0; x <= sx1; x++) {
-              const wx = x + 0.5 - FULL.x - a.x;
+              const wx = (x + 0.5) * K - FULL.x - a.x;
               let t = (wx * dx + wy * dy) / l2;
               t = t < 0 ? 0 : t > 1 ? 1 : t;
               const ex = wx - dx * t;
@@ -561,10 +562,11 @@
         }
       }
       const disc = (N0, R, fn) => {
-        const cx = N0.x + FULL.x;
-        const cy = N0.y + FULL.y;
+        const cx = (N0.x + FULL.x) / K;
+        const cy = (N0.y + FULL.y) / K;
+        R /= K;
         for (let y = Math.max(y0, Math.floor(cy - R)); y <= Math.min(y1, cy + R); y++)
-          for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3, x + 0.5 - cx, y + 0.5 - cy);
+          for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3) * K, (x + 0.5 - cx) * K, (y + 0.5 - cy) * K);
       };
       for (const J of net.nodes.values()) {
         if (J.lv || !J.arms.length) continue;
@@ -623,9 +625,13 @@
     const flow = add(
       empty(),
       mat(
-        `attribute vec4 q; varying vec4 vQ; void main(){ vQ=q; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-        COMMON + `varying vec4 vQ; void main(){ float j=vQ.x; if(j<.02) discard; float e=smoothstep(1.,.35,abs(vQ.z))*smoothstep(0.,6.,vQ.y)*smoothstep(0.,2.,vQ.w-vQ.y); vec3 c=mix(vec3(1.,.42,.08),vec3(1.,.07,.04),smoothstep(.12,.55,j)); float a=smoothstep(.04,.62,j)*e*(.86+.14*sin(uTime*3.-vQ.y*.12))*uFlow; gl_FragColor=vec4(c*a*1.9*(1.-uNight*.25),a*.85); }`,
-        { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 },
+        `attribute vec4 q; attribute float slow; varying vec4 vQ; varying float vSlow; void main(){ vQ=q; vSlow=slow; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+        COMMON + `uniform float uView; varying vec4 vQ; varying float vSlow; void main(){
+          if(uView>.5){ // the traffic view: green where it flows, red where it stands
+            vec3 c=mix(vec3(.16,.5,.1),vec3(.95,.62,.05),smoothstep(.08,.4,vSlow)); c=mix(c,vec3(1.,.2,.03),smoothstep(.4,.66,vSlow)); c=mix(c,vec3(.72,.015,.02),smoothstep(.66,.95,vSlow));
+            float a=smoothstep(1.,.86,abs(vQ.z)); gl_FragColor=vec4(c*1.25*a,a); return; }
+          float j=vQ.x; if(j<.02) discard; float e=smoothstep(1.,.35,abs(vQ.z))*smoothstep(0.,6.,vQ.y)*smoothstep(0.,2.,vQ.w-vQ.y); vec3 c=mix(vec3(1.,.42,.08),vec3(1.,.07,.04),smoothstep(.12,.55,j)); float a=smoothstep(.04,.62,j)*e*(.86+.14*sin(uTime*3.-vQ.y*.12))*uFlow; gl_FragColor=vec4(c*a*1.9*(1.-uNight*.25),a*.85); }`,
+        { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 },
       ),
       { cast: false, layer: MOVES, order: 2 },
     );
@@ -661,27 +667,54 @@
       };
       const dash = (R, d0, d1, lat, w, col = PAINT) => P.quad(pt(R, d0, lat + w / 2, 0.14), pt(R, d1, lat + w / 2, 0.14), pt(R, d1, lat - w / 2, 0.14), pt(R, d0, lat - w / 2, 0.14), col, SIDE);
       const hidden = (R, d) => R.lv < 0 && R.z(d) < -14;
+      // Roads that share a slip-road junction, so each knows where the other has joined it.
+      const beside = new Map();
+      for (const N of net.nodes.values()) {
+        if (N.type !== 'slip') continue;
+        for (const a of N.arms) for (const b of N.arms) if (a !== b && (a.slip || b.slip)) beside.set(a.road, (beside.get(a.road) || []).concat(b.road));
+      }
+      /** Is the edge on side s of a road, at distance d, open onto a road that has merged with it? */
+      const mouth = (R, d, s) => {
+        const list = beside.get(R);
+        if (!list) return false;
+        along(R.pl, d, q);
+        const lat = (R.half + 0.7) * s;
+        const x = q.x - Math.sin(q.ang) * lat;
+        const y = q.y + Math.cos(q.ang) * lat;
+        const z = R.z(d);
+        return list.some((Q) => {
+          const hit = TP.nearest(Q.pl, x, y);
+          return hit.d < Q.half + 0.4 && hit.u > 0 && hit.u < Q.len && Math.abs(Q.z(hit.u) - z) < 5;
+        });
+      };
 
       for (const R of net.roads.values()) {
         const { S: road, half: hw } = R;
         onto(R.lv);
-        const a = R.trimA + 4;
-        const b = R.len - R.trimB - 4;
+        const armA = net.nodes.get(road.a).arms.find((o) => o.road === R && o.atA);
+        const armB = net.nodes.get(road.b).arms.find((o) => o.road === R && !o.atA);
+        // Paint runs straight on through a slip-road junction, and stops short of any other.
+        const runs = (arm) => (arm.node.type === 'slip' && !arm.slip) || arm.node.type === 'split' || (arm.node.type === 'joint' && arm.node.arms.every((o) => o.road.S.mw && TP.medianOf(o.road.S) === TP.medianOf(road)));
+        const a = runs(armA) ? 0 : R.trimA + (armA.slip ? 0 : 4);
+        const b = R.len - (runs(armB) ? 0 : R.trimB + (armB.slip ? 0 : 4));
+        const gap = TP.medianOf(road);
         const mid = -hw + road.f * LW; // the line between the two directions
+        const laneAt = (k) => -hw + k * LW + (k >= road.f ? gap : 0); // left edge of lane k across the road
+        if (road.mw) motorway(R, a, b, mid, gap);
         if (!R.drive) {
           for (let d = a; d < b - 2; d += 9) {
             if (hidden(R, d)) continue;
             const e = Math.min(b, d + 9);
-            if (road.f && road.r) {
+            if (road.f && road.r && !gap) {
               if (road.f + road.r > 2) for (const o of [-0.6, 0.6]) dash(R, d, e, mid + o, 0.45);
               else dash(R, d, Math.min(b, d + 4.6), mid, 0.55);
             }
-            for (let k = 1; k < road.f + road.r; k++) if (k !== road.f || !road.r) dash(R, d, Math.min(b, d + 4), -hw + k * LW, 0.5);
+            for (let k = 1; k < road.f + road.r; k++) if (k !== road.f || !road.r) dash(R, d, Math.min(b, d + (road.mw ? 5 : 4)), laneAt(k), 0.5);
           }
           // One-way arrows.
           if (!road.f || !road.r) {
             const dir = road.f ? 1 : -1;
-            for (let d = a + 16; d < b - 8; d += 46) if (!hidden(R, d)) for (let k = 0; k < road.f + road.r; k++) arrow(R, d, -hw + (k + 0.5) * LW, dir, 'S', 1.15);
+            for (let d = a + 16; d < b - 8; d += road.mw ? 80 : 46) if (!hidden(R, d)) for (let k = 0; k < road.f + road.r; k++) arrow(R, d, -hw + (k + 0.5) * LW, dir, 'S', 1.15);
           }
         }
         for (const L of [R.fwd, R.back]) {
@@ -690,7 +723,7 @@
           const end = roadD(L, L.L - 0.9);
           const side = L.dir; // lateral positions flip with the direction of travel
           const m = L.n + (L.pocket ? 1 : 0);
-          if (N.type === 'cross' || N.type === 'round') {
+          if ((N.type === 'cross' && !N.flow) || N.type === 'round') {
             const inner = laneLat(L, 0) + LW / 2;
             const outer = laneLat(L, m - 1) - LW / 2;
             const sign = N.type === 'round' ? 'yield' : N.ctl.type === 'lights' ? 'lights' : N.ctl.signs[R.id];
@@ -720,6 +753,7 @@
           }
         }
         if (R.lv) R.lv > 0 ? flyover(R) : tunnel(R);
+        else if (road.mw) rivers(R);
         else if (!R.drive) {
           rivers(R);
           // Lamps, and trees along anything wider than two lanes.
@@ -734,6 +768,44 @@
               if (k % 4 < 2) lampsAt.push({ x, y, ang: q.ang - (s2 * Math.PI) / 2 });
             } else avenue.push({ x: x - Math.sin(q.ang) * s2 * 2, y: y + Math.cos(q.ang) * s2 * 2, z: hill(x, y), kind: 0, s: 0.62 + rr() * 0.14, q: rr() * 0.75, yaw: rr() * 6 });
           }
+        }
+      }
+      /** What only motorways have: solid edge lines, and a central reservation with planting or a barrier. */
+      function motorway(R, a, b, mid, gap) {
+        for (let d = a; d < b - 1; d += 6) {
+          if (hidden(R, d)) continue;
+          const e = Math.min(b, d + 6);
+          for (const s of [-1, 1]) {
+            const open = mouth(R, (d + e) / 2, s);
+            if (open && R.S.f + R.S.r > 1) dash(R, d, d + 2.6, (R.half - 0.2) * s, 0.5);
+            else if (!open) dash(R, d, e, (R.half - 1.1) * s, 0.42);
+          }
+          if (gap) for (const s of [-1, 1]) dash(R, d, e, mid + gap / 2 + (gap / 2 + 0.7) * s, 0.42);
+        }
+        if (!gap) return;
+        const c = mid + gap / 2;
+        const w = gap / 2 - 0.5;
+        const grass = lin('#8fae4c');
+        for (let d = a, k = 0; d < b - 0.5; d += 6, k++) {
+          if (hidden(R, d)) continue;
+          const e = Math.min(b, d + 6);
+          along(R.pl, d, q);
+          const bare = Math.abs(R.z(d)) > 0.6 || city.land.water(q.x, q.y) < 9;
+          const y = bare ? 1.9 : 0.75;
+          const h = bare ? 0.7 : w;
+          for (const s of [-1, 1]) {
+            const [g, i] = s > 0 ? [e, d] : [d, e];
+            S.quad(pt(R, g, c + h * s, 0), pt(R, i, c + h * s, 0), pt(R, i, c + h * s, y), pt(R, g, c + h * s, y), bare ? CONC : KERB, SIDE);
+            if (!bare) S.quad(pt(R, g, c + h * s, y), pt(R, i, c + h * s, y), pt(R, i, c + (h - 0.8) * s, y), pt(R, g, c + (h - 0.8) * s, y), KERB, TOP);
+          }
+          const t = bare ? h : h - 0.8;
+          S.quad(pt(R, d, c + t, y), pt(R, e, c + t, y), pt(R, e, c - t, y), pt(R, d, c - t, y), bare ? KERB : grass, TOP);
+          if (bare) continue;
+          // Low shrubs in drifts, with a tree every so often.
+          const p = pt(R, d + 3, c + (rr() - 0.5) * 2.4, 0.9);
+          const F = S.at(p[0], p[1], p[2]);
+          if (k % 9 === 4 && b - d > 24 && d - a > 18) avenue.push({ x: p[0], y: p[2], z: p[1], kind: 0, s: 0.5 + rr() * 0.12, q: rr() * 0.75, yaw: rr() * 6 });
+          else if (Math.sin(k * 0.42 + R.len) > -0.35) F.blob(0, 0.4, 0, 1.5 + rr() * 0.7, 0.75, Math.sin(k * 0.21) > 0 ? KIND.blossom : KIND.leaf, 0, rr());
         }
       }
       function arrow(R, d, lat, dir, turns, k) {
@@ -760,24 +832,28 @@
         S.quad(p(d0, hw, 0.05), p(d1, hw, 0.05), p(d1, -hw, 0.05), p(d0, -hw, 0.05), TAR, [KIND.road, 0, 0.12, 0]);
         for (const s of [-1, 1]) {
           const o = hw * s;
-          const e = o + s * 1.2;
-          const top = rails ? 2.2 : 0.05;
+          const open = mouth(R, (d0 + d1) / 2, s);
+          const e = o + s * (open ? 0 : 1.2);
+          const top = rails && !open ? 2.2 : 0.05;
           const [a, b] = s > 0 ? [d1, d0] : [d0, d1]; // so that every face points outwards
           const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0, y0), p(b, l0, y0), p(b, l1, y1), p(a, l1, y1), col, aux);
-          if (rails) wall(o, 0, o, top, CONC);
-          wall(o, top, e, top, KERB, TOP);
-          wall(e, top, e, -thick(d0), CONC);
+          if (rails && !open) wall(o, 0, o, top, CONC);
+          if (!open) wall(o, top, e, top, KERB, TOP);
+          if (!open) wall(e, top, e, -thick(d0), CONC);
           wall(e, -thick(d0), 0, -thick(d0), CONC);
         }
       }
       function flyover(R) {
         const thick = (d) => (R.z(d) < 8 ? R.z(d) + 0.3 : 2.2);
-        const d0 = R.la ? 0 : 3;
-        const d1 = R.lb ? R.len : R.len - 3;
+        const d0 = R.la ? 0 : Math.max(3, (R.S.ha || 0) - 2);
+        const d1 = R.lb ? R.len : R.len - Math.max(3, (R.S.hb || 0) - 2);
+        const slip = (id) => ['slip', 'split'].includes(net.nodes.get(id).type);
+        const ra = R.la && !slip(R.S.a) ? R.trimA : 0;
+        const rb = R.lb && !slip(R.S.b) ? R.trimB : 0;
         for (let d = d0; d < d1 - 0.01; d += 6) {
           const e = Math.min(d1, d + 6);
           const m = (d + e) / 2;
-          deck(R, d, e, thick, R.z(m) > 1.4 && m > (R.la ? R.trimA : 0) && m < R.len - (R.lb ? R.trimB : 0));
+          deck(R, d, e, thick, R.z(m) > 1.4 && m > ra && m < R.len - rb);
         }
         for (let d = 30; d < R.len - 20; d += 44) {
           const z = R.z(d);
@@ -795,9 +871,10 @@
         const st = lin('#cdbfa8');
         for (const [end, dir, open] of [[0, 1, !R.la], [R.len, -1, !R.lb]]) {
           if (!open) continue;
-          let d = 0;
+          const from = (dir > 0 ? R.S.ha : R.S.hb) || 0;
+          let d = from;
           const at = (u) => end + dir * u;
-          for (; d < Math.min(80, R.len / 2); d += 4) {
+          for (; d < Math.min(TP.RAMP + from, R.len / 2 + from / 2); d += 4) {
             const z = R.z(at(d));
             const shade = z < -14.5;
             const a = at(d);
@@ -812,8 +889,8 @@
             }
           }
           // The mouth: a stone arch where the cutting ends.
-          let m = 0;
-          while (m < R.len / 2 && R.z(at(m)) > -13.2) m += 0.5;
+          let m = from;
+          while (m < R.len / 2 + from / 2 && R.z(at(m)) > -13.2) m += 0.5;
           along(R.pl, at(m), q);
           const F = S.at(q.x, hill(q.x, q.y), q.y, q.ang + (dir > 0 ? Math.PI : 0));
           const z = R.z(at(m));
@@ -852,7 +929,7 @@
       for (const N of net.nodes.values()) {
         onto(N.lv);
         // A junction out over the water needs something to stand on.
-        if (!N.lv && N.arms.length > 1 && N.type !== 'joint' && city.land.water(N.x, N.y) < N.R * 0.7) {
+        if (!N.lv && N.arms.length > 1 && !N.flow && city.land.water(N.x, N.y) < N.R * 0.7) {
           const w = N.type === 'round' ? TP.RB[N.ringLanes].outer + 1 : N.R + 2;
           S.at(N.x, 0, N.y).cyl(0, -1.8, 0, w, w, 1.82, 32, TAR, [KIND.road, 0, 0.12, 0]);
           S.at(N.x, 0, N.y).cyl(0, -10, 0, w * 0.4, w * 0.5, 9, 16, colours.STONE, SIDE);
@@ -911,8 +988,9 @@
       const pos = [];
       const att = [];
       const idx = [];
+      const before = new Map(flowGeo.links.filter((e) => !e.way).map((e) => [e.L.key, e]));
       flowGeo.links = [];
-      for (const L of net.links) {
+      for (const L of [...net.links].sort((p, o) => p.road.lv - o.road.lv)) {
         const n = Math.max(2, Math.ceil(L.L / 7));
         const lat = laneLat(L, (L.n - 1) / 2);
         const hw = (L.n * LW) / 2 - 0.6;
@@ -930,11 +1008,41 @@
           const b = base + i * 2;
           if (i < n) idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
         }
-        flowGeo.links.push({ L, base, n, heat: new Float32Array(n + 1) });
+        // Carry the colours over from before the roads changed.
+        const was = before.get(L.key);
+        const slow = new Float32Array(n + 1);
+        if (was) for (let i = 0; i <= n; i++) slow[i] = was.slow[Math.round((i / n) * was.n)];
+        flowGeo.links.push({ L, base, n, heat: new Float32Array(n + 1), slow });
+      }
+      // And across the junctions that traffic runs straight through.
+      for (const N of net.nodes.values()) {
+        if (!N.flow) continue;
+        for (const a of N.arms) for (const way of a.inLink ? a.inLink.next : []) {
+          const [p, o] = [way.moves[0], way.moves[way.moves.length - 1]];
+          const line = polyline(p.pl.pts.map((e, i) => ({ x: (e.x + o.pl.pts[i].x) / 2, y: (e.y + o.pl.pts[i].y) / 2 })));
+          const n = Math.max(1, Math.ceil(line.len / 7));
+          const hw = (way.moves.length * LW) / 2 - 0.6;
+          const base = pos.length / 3;
+          for (let i = 0; i <= n; i++) {
+            const s = (line.len * i) / n;
+            along(line, s, q);
+            for (const k of [-1, 1]) {
+              const x = q.x - Math.sin(q.ang) * hw * k;
+              const z = q.y + Math.cos(q.ang) * hw * k;
+              pos.push(x, hill(x, z) + N.z + 0.24, z);
+              att.push(0, s + 8, k, line.len + 16);
+            }
+            const b = base + i * 2;
+            if (i < n) idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+          }
+          const from = flowGeo.links.find((e) => e.L === a.inLink);
+          flowGeo.links.push({ way, from, L: a.inLink, base, n });
+        }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('q', new THREE.Float32BufferAttribute(att, 4));
+      g.setAttribute('slow', new THREE.Float32BufferAttribute(new Float32Array(att.length / 4), 1));
       g.setIndex(idx);
       swap(flow, g);
     }
@@ -942,7 +1050,7 @@
     // ================================================================ homes and workplaces
     const homeMeshes = M.homes.map((geo) => {
       const g = geo.clone();
-      const max = 160;
+      const max = 420;
       g.setAttribute('iState', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
       const m = new THREE.InstancedMesh(g, homeMat, max);
       m.frustumCulled = false;
@@ -1055,7 +1163,7 @@
     function paintLight() {
       const dot = (P, s, x, y, r, a) => {
         P.g.globalAlpha = a;
-        P.g.drawImage(s, (x - r + FULL.x) / 2, (y - r + FULL.y) / 2, r, r);
+        P.g.drawImage(s, (x - r + FULL.x) / 4, (y - r + FULL.y) / 4, r / 2, r / 2);
       };
       for (const P of [glow, soft]) {
         P.g.globalCompositeOperation = 'source-over';
@@ -1228,9 +1336,33 @@
     function heatQueues(dt) {
       const a = flow.geometry.attributes.q;
       if (!a) return;
+      const sl = flow.geometry.attributes.slow;
       const ease = Math.min(1, dt * 1.6);
+      const learn = Math.min(1, dt * 0.9);
+      const forget = Math.exp(-dt / 25);
       for (const e of flowGeo.links) {
-        const { L, base, n, heat } = e;
+        const { L, base, n, heat, slow } = e;
+        if (e.way) {
+          // A junction shares the colour of the road leading into it.
+          const { heat: hot, slow: was, n: m } = e.from;
+          for (let i = 0; i <= n * 2 + 1; i++) {
+            a.setX(base + i, hot[m]);
+            sl.setX(base + i, was[m]);
+          }
+          continue;
+        }
+        // How slow traffic has been on each stretch lately, for the traffic view.
+        const top = L.speed * city.sim.env.speed;
+        for (let i = 0; i <= n; i++) slow[i] *= forget;
+        for (const v of L.vehicles) {
+          const w = clamp((0.85 - v.v / (top * v.p.vmul)) / 0.7, 0, 1);
+          const i1 = Math.min(n, Math.ceil((v.s / L.L) * n));
+          for (let i = Math.max(0, Math.floor(((v.s - v.len - 4) / L.L) * n)); i <= i1; i++) slow[i] += (w - slow[i]) * learn;
+        }
+        for (let i = 0; i <= n; i++) {
+          sl.setX(base + i * 2, slow[i]);
+          sl.setX(base + i * 2 + 1, slow[i]);
+        }
         let still = 0;
         for (const v of L.vehicles) if (v.v < 3) still++;
         const k = Math.min(1, still / (2.5 * L.n));
@@ -1246,6 +1378,7 @@
         }
       }
       a.needsUpdate = true;
+      sl.needsUpdate = true;
     }
 
     // ================================================================ see-through ribbons for tools
@@ -1310,7 +1443,10 @@
     const depthMat = keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }));
     function bakeShadow() {
       const b = city.bounds;
-      sunCam.position.copy(U.uSun.value).multiplyScalar(1500);
+      const far = Math.hypot(b.x, b.y) + 150;
+      sunCam.position.copy(U.uSun.value).multiplyScalar(far);
+      sunCam.near = 1;
+      sunCam.far = far * 2;
       sunCam.lookAt(0, 0, 0);
       sunCam.updateMatrixWorld();
       // Fit the board as tightly as it goes.
@@ -1323,6 +1459,8 @@
       }
       Object.assign(sunCam, { left: -rx - 10, right: rx + 10, top: ry + 45, bottom: -ry - 25 });
       sunCam.updateProjectionMatrix();
+      // The bias and the softness were tuned for a small board.
+      U.uShadowK.value.set(clamp(((SH / (rx * 2)) * 960) / 4096, 0.42, 1.6), 2990 / (far * 2));
       U.uShadowM.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse);
       const shown = scene.children.map((o) => o.visible);
       scene.children.forEach((o) => (o.visible = o.visible && casters.has(o)));
@@ -1398,12 +1536,12 @@
     const down = ps({ t: tx() }, `varying vec2 vUv; uniform sampler2D t; void main(){ vec2 p=1./vec2(textureSize(t,0)); vec3 c=texture(t,vUv).rgb*.25; for(int i=0;i<4;i++){ vec2 o=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.); c+=min(texture(t,vUv+o*p).rgb,vec3(14.))*.1875; } gl_FragColor=vec4(min(c,vec3(14.)),1.); }`);
     const up = ps({ t: tx(), s: tx(), k: { value: 0.6 } }, `varying vec2 vUv; uniform sampler2D t,s; uniform float k; void main(){ vec2 p=1./vec2(textureSize(t,0)); vec3 c=texture(t,vUv).rgb*.25; for(int i=0;i<4;i++){ vec2 o=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.); c+=texture(t,vUv+o*p).rgb*.1875; } gl_FragColor=vec4(mix(texture(s,vUv).rgb,c,k),1.); }`);
     const last = ps(
-      { tS: tx(), tD: tx(), tB: tx(), t1: tx(), t2: tx(), inv: { value: new THREE.Matrix4() }, near: { value: 1 }, far: { value: 2 }, D: { value: 1 }, uTime: U.uTime, uNight: U.uNight, uNoise: U.uNoise, uBounds: U.uBounds, haze: { value: V3() }, hazeK: { value: 0.5 }, dof: { value: 1 }, expo: { value: 1 }, dim: { value: 0 }, grey: { value: 0 } },
-      `varying vec2 vUv; uniform sampler2D tS,tD,tB,t1,t2; uniform mat4 inv; uniform float near,far,D,uTime,uNight,hazeK,dof,expo,dim,grey; uniform vec3 haze; uniform vec2 uBounds;
+      { tS: tx(), tD: tx(), tB: tx(), t1: tx(), t2: tx(), inv: { value: new THREE.Matrix4() }, near: { value: 1 }, far: { value: 2 }, D: { value: 1 }, uTime: U.uTime, uNight: U.uNight, uNoise: U.uNoise, uBounds: U.uBounds, haze: { value: V3() }, hazeK: { value: 0.5 }, dof: { value: 1 }, expo: { value: 1 }, dim: { value: 0 }, grey: { value: 0 }, uView: U.uView },
+      `varying vec2 vUv; uniform sampler2D tS,tD,tB,t1,t2; uniform mat4 inv; uniform float near,far,D,uTime,uNight,hazeK,dof,expo,dim,grey,uView; uniform vec3 haze; uniform vec2 uBounds;
       ${NOISE}
       vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
       void main(){
-        vec2 uv=vUv; vec3 c=texture(tS,uv).rgb; float d=texture(tD,uv).r; float z=near*far/(far-d*(far-near));
+        vec2 uv=vUv; vec4 cs=texture(tS,uv); vec3 c=cs.rgb; float d=texture(tD,uv).r; float z=near*far/(far-d*(far-near));
         vec4 wp=inv*vec4(uv*2.-1.,d*2.-1.,1.); wp/=wp.w;
         if(dof>0.){ float b=abs(vUv.y-.47); float k=smoothstep(.16,.52,b)*dof; c=mix(c,texture(t1,uv).rgb,smoothstep(0.,.4,k)); c=mix(c,texture(t2,uv).rgb,smoothstep(.4,1.,k)*.8); }
         float drift=fbm(wp.xz*.006+uTime*vec2(.02,.008));
@@ -1412,7 +1550,7 @@
         c=mix(c,haze,h);
         float r=smoothstep(1.25,.0,distance(vUv*vec2(1.25,1.),vec2(.0,1.16))); c+=haze*r*r*.3*(1.-uNight*.8);
         vec3 b=texture(tB,uv).rgb; c=mix(c,b,.2); c+=b*.2*(.35+.55*uNight);
-        c=aces(c*expo*.92); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.08-grey); c=pow(c,vec3(1./2.2))*(1.-dim);
+        c=aces(c*expo*.92); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.08-grey); c=mix(c,vec3(1.,.95,.88)*(.2+l*.62),uView*.94*smoothstep(.1,.9,cs.a)); c=pow(c,vec3(1./2.2))*(1.-dim);
         c*=1.-.36*smoothstep(.46,.9,length((vUv-.5)*vec2(1.,.85)));
         c+=(hash(vUv*vec2(1920.,1080.)+fract(uTime))-.5)*.012;
         gl_FragColor=vec4(c,1.);
@@ -1563,7 +1701,7 @@
       const roads = new Map();
       for (const R of city.sim.net.roads.values()) {
         const S = R.S;
-        const key = [S.c1.x, S.c1.y, S.c2.x, S.c2.y, R.pl.pts[0].x, R.pl.pts[0].y, R.len, S.f, S.r, S.lv, R.la, R.lb, S.pa || 0, S.pb || 0, R.trimA.toFixed(1), R.trimB.toFixed(1)].join();
+        const key = [S.c1.x, S.c1.y, S.c2.x, S.c2.y, R.pl.pts[0].x, R.pl.pts[0].y, R.len, S.f, S.r, S.lv, R.la, R.lb, S.pa || 0, S.pb || 0, S.mw || 0, S.ha || 0, S.hb || 0, R.trimA.toFixed(1), R.trimB.toFixed(1)].join();
         roads.set(R.id, { key, pts: R.pl.pts, reach: R.half + LW + FAR });
       }
       const nodes = new Map();
@@ -1638,7 +1776,7 @@
       }
       watch.moved = moving ? 0 : watch.moved + dt;
       aim();
-      last.uniforms.dof.value = low.on ? 0 : 0.85 * (1 - ss(46, 66, eye.pitch));
+      last.uniforms.dof.value = low.on || U.uView.value ? 0 : 0.85 * (1 - ss(46, 66, eye.pitch));
       mood.night = 0.92 * darkness(city.clock().phase);
       air.material.uniforms.uPx.value = size.h * 2.4;
       if (pictures && watch.moved > 0.14) {
@@ -1720,6 +1858,8 @@
         flow.material.depthTest = to !== 'below';
         last.uniforms.grey.value = to === 'below' ? 0.55 : 0;
         last.uniforms.dim.value = to === 'below' ? 0.2 : 0;
+        U.uView.value = to === 'flow' ? 1 : 0;
+        if (to === 'flow') flow.material.depthTest = false; // tunnels show through too
         dirty.shade = stale = true;
       },
       get pictures() {
