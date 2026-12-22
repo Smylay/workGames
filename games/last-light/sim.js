@@ -287,7 +287,7 @@
       if (f.t.armour) d = Math.max(d * 0.35, d - f.t.armour);
       f.hp -= d;
       f.calm = false;
-      f.flash = 0.09;
+      if (!f.t.boss || S.time > (f.flashAt || 0)) { f.flash = 0.09; f.flashAt = S.time + 0.45; } // a boss under steady fire shouldn't glow the whole time
       S.dealt[src] = (S.dealt[src] || 0) + Math.min(d, f.hp + d);
       if (knock && !f.t.boss && !f.elite && f.t.speed) {
         const a = Math.atan2(f.z - z, f.x - x);
