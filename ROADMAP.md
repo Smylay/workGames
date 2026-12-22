@@ -396,12 +396,14 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 
 - [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
-- [ ] The other 27 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
+- [ ] The other 26 covers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
 - [x] Apex Circuit and Fast Lane: one shared comic-book look (inked outlines, flat anime colour, motion blur and speed lines), with a different drawing style for each place, exaggerated cars, full interiors for the cockpit view, and matching menus and HUDs. Manga is an art style for custom roads in Fast Lane.
 - [x] Apex Circuit: pick from five settings for the circuit (Island, Greenwood, Red Rock, Snowfield, Neon Night)
+- [x] Throughput: rebuilt as a city traffic game in a warm miniature look
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
 ## Housekeeping

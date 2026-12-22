@@ -920,6 +920,7 @@
 .tp .kit-stats {
   justify-content: flex-start;
   gap: 28px;
+  margin-bottom: 18px;
 }
 .tp .kit-stat dt {
   color: var(--soft);
@@ -1009,6 +1010,12 @@
   }
   .tp-options {
     bottom: 104px;
+  }
+}
+@media (max-width: 1420px) {
+  /* No room beside the road options, so the tips go above them. */
+  .tp-coach {
+    bottom: 212px;
   }
 }
 @media (max-width: 1200px) {

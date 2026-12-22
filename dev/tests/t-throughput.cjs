@@ -92,6 +92,11 @@ run(
     await page.mouse.move(first.to.x, first.to.y, { steps: 4 });
     await sleep(300);
     await shot('first-road');
+    const clash = await page.evaluate(() => {
+      const [a, b] = ['.tp-coach', '.tp-options'].map((q) => document.querySelector(q).getBoundingClientRect());
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    });
+    check(!clash, 'the tips should not cover the road options');
     await page.mouse.up();
     await sleep(900);
     const begun = await state();

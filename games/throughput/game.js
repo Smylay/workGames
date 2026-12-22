@@ -793,6 +793,7 @@ WorkGames.registerGame('throughput', {
       storage.remove(SAVE);
       G.setSpeed(0);
       endLesson();
+      banner.hidden = true;
       const s = c.score();
       const { best, isNew } = kit.best(storage, 'best:' + c.map, s.trips);
       const worst = hotspots()[0];

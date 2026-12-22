@@ -174,6 +174,7 @@ run(
     await page.waitForSelector(`${overlay} >> text=/trips/i`);
     await sleep(400);
     await shot('over');
+    check(await page.evaluate(() => document.querySelector('.tp-banner').hidden), 'the gridlock warning should be gone once the run is over');
     check(await T(() => Object.keys(localStorage).some((k) => /throughput/.test(k) && /best/i.test(k + localStorage[k]))), 'the score should be kept as a best');
     check(await T(() => window.__throughput.city.over), 'a gridlock bar that stays full should end the run');
   },
