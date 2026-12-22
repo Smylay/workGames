@@ -1,1275 +1,1022 @@
-// Ace High: a poker roguelike. Play poker hands to beat each table's target score, earn money,
-// and buy charms and playbooks that bend the scoring rules. Eight rounds of three tables.
+// Boomtown: a poker roguelike where your cards are the stages of a firework.
+//
+// It replaced a game called Ace High, and keeps that game's id so My List, best round and wins carry over.
+//   rules.js   what a hand is worth, the shop, the run (no page, so the tests can play it in Node)
+//   art.js     colours, brush strokes, faces, the rocket       town.js   the town and what's in the sky
+//   world.js   the animated scene                              labels.js logo, packets and badges as SVG
+//   sound.js   the noises                                      this file the page: panels, cards, shop, menus
 WorkGames.registerGame('ace-high', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/ace-high/style.css');
-
-    // ================================================================ rules & content
-    const SUITS = ['♠', '♥', '♣', '♦'];
-    const SUIT_NAMES = ['Spades', 'Hearts', 'Clubs', 'Diamonds'];
-    const isRed = (s) => s === 1 || s === 3;
-    const RANK_LABEL = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
-    const rankLabel = (r) => RANK_LABEL[r] || String(r);
-    const cardPoints = (r) => (r === 14 ? 11 : r >= 11 ? 10 : r);
-    const isFace = (r) => r >= 11 && r <= 13;
-
-    const HANDS = {
-      high: { name: 'High Card', points: 5, mult: 1, up: [10, 1] },
-      pair: { name: 'Pair', points: 10, mult: 2, up: [15, 1] },
-      twopair: { name: 'Two Pair', points: 18, mult: 2, up: [20, 1] },
-      trips: { name: 'Three of a Kind', points: 25, mult: 3, up: [20, 2] },
-      straight: { name: 'Straight', points: 30, mult: 4, up: [30, 2] },
-      flush: { name: 'Flush', points: 32, mult: 4, up: [25, 2] },
-      fullhouse: { name: 'Full House', points: 40, mult: 5, up: [25, 2] },
-      quads: { name: 'Four of a Kind', points: 55, mult: 7, up: [30, 3] },
-      sflush: { name: 'Straight Flush', points: 90, mult: 9, up: [40, 4] },
-    };
-    const HAND_TYPES = Object.keys(HANDS);
-    const BOOK_WEIGHT = { high: 1, pair: 3, twopair: 3, trips: 3, straight: 3, flush: 3, fullhouse: 2, quads: 1, sflush: 1 };
-
-    const ROUNDS = 8;
-    const BASE_TARGET = [250, 650, 1600, 4000, 9000, 17000, 30000, 48000];
-    const TABLES = [
-      { name: 'Small Table', factor: 1, reward: 3 },
-      { name: 'Big Table', factor: 1.5, reward: 4 },
-      { name: 'Boss Table', factor: 2, reward: 5 },
-    ];
-    const BOSSES = {
-      dry: { name: 'Dry Spell', text: 'No discards at this table.' },
-      eclipse: { name: 'Eclipse', text: 'One suit scores nothing.' },
-      squeeze: { name: 'The Squeeze', text: 'You hold one card fewer.' },
-      toll: { name: 'Toll Booth', text: 'Every hand you play costs $1.' },
-      tower: { name: 'The Tower', text: 'The target is 50% higher.' },
-      mask: { name: 'Masquerade', text: 'Face cards score nothing.' },
-      short: { name: 'Short Shift', text: 'Only 3 hands at this table.' },
-    };
-    const HAND_SIZE = 8;
-    const HANDS_PER_TABLE = 4;
-    const DISCARDS_PER_TABLE = 3;
-    const MAX_CHARMS = 5;
-    const MAX_SELECT = 5;
-    const BOOK_PRICE = 3;
-    const START_MONEY = 4;
-
-    // Charms. Hooks: card(ctx, card, charm) for each scored card (+points / +mult only),
-    // hand(ctx, charm) once per hand (+points, +mult, ×mult), after(ctx, charm) once the hand
-    // is scored, discard(state, cards, charm), payout(state) at the end of a table, and
-    // passive { hands, discards, handSize }. info(charm) shows a live value.
-    const CHARMS = {
-      penny: { name: 'Lucky Penny', glyph: '¢', rarity: 1, price: 4, text: '+4 Mult.', hand: () => ({ mult: 4 }) },
-      stack: { name: 'Tall Stack', glyph: '≡', rarity: 1, price: 4, text: '+40 Points.', hand: () => ({ points: 40 }) },
-      matchmaker: { name: 'Matchmaker', glyph: '∞', rarity: 1, price: 5, text: '+8 Mult if the hand contains a Pair.', hand: (c) => c.has.pair && { mult: 8 } },
-      twins: { name: 'Twin Engines', glyph: '‖', rarity: 1, price: 5, text: '+60 Points if the hand contains Two Pair.', hand: (c) => c.has.twopair && { points: 60 } },
-      triple: { name: 'Triple Threat', glyph: '∴', rarity: 2, price: 6, text: '×2 Mult if the hand contains Three of a Kind.', hand: (c) => c.has.trips && { xmult: 2 } },
-      edge: { name: 'Straight Edge', glyph: '/', rarity: 2, price: 6, text: '+12 Mult if the hand is a Straight.', hand: (c) => c.has.straight && { mult: 12 } },
-      tide: { name: 'Tide Pool', glyph: '≈', rarity: 2, price: 6, text: '+80 Points if the hand is a Flush.', hand: (c) => c.has.flush && { points: 80 } },
-      court: { name: 'Royal Court', glyph: '♛', rarity: 1, price: 5, text: 'Scored J, Q and K give +20 Points.', card: (c, card) => isFace(card.r) && { points: 20 } },
-      lowrider: { name: 'Low Rider', glyph: '↓', rarity: 1, price: 5, text: 'Scored 2, 3, 4 and 5 give +4 Mult.', card: (c, card) => card.r <= 5 && { mult: 4 } },
-      sleeve: { name: 'Ace Up the Sleeve', glyph: 'A', rarity: 2, price: 6, text: 'Scored Aces give +20 Points and +4 Mult.', card: (c, card) => card.r === 14 && { points: 20, mult: 4 } },
-      compass: {
-        name: 'Compass',
-        glyph: '✦',
-        rarity: 1,
-        price: 5,
-        text: 'Scored cards of the compass suit give +5 Mult. The suit changes every table.',
-        info: (ch, st) => `Suit now: ${SUITS[st.compass]} ${SUIT_NAMES[st.compass]}`,
-        card: (c, card) => card.s === c.state.compass && { mult: 5 },
-      },
-      snowball: {
-        name: 'Snowball',
-        glyph: '*',
-        rarity: 2,
-        price: 6,
-        text: 'Gains +1 Mult every hand you play.',
-        info: (ch) => `Now +${ch.n || 0} Mult`,
-        hand: (c, ch) => (ch.n || 0) > 0 && { mult: ch.n },
-        after: (c, ch) => (ch.n = (ch.n || 0) + 1),
-      },
-      allowance: { name: 'Allowance', glyph: '$', rarity: 1, price: 5, text: 'Earn $3 at the end of every table.', payout: () => 3 },
-      recycler: {
-        name: 'Recycler',
-        glyph: '↻',
-        rarity: 1,
-        price: 5,
-        text: '+3 Points for every card you have discarded this run.',
-        info: (ch) => `Now +${3 * (ch.n || 0)} Points`,
-        hand: (c, ch) => (ch.n || 0) > 0 && { points: 3 * ch.n },
-        discard: (st, cards, ch) => (ch.n = (ch.n || 0) + cards.length),
-      },
-      feather: { name: 'Featherweight', glyph: '°', rarity: 2, price: 6, text: '×2 Mult when you play 3 or fewer cards.', hand: (c) => c.played.length <= 3 && { xmult: 2 } },
-      closer: { name: 'The Closer', glyph: 'Ω', rarity: 2, price: 7, text: '×2.5 Mult on the last hand of a table.', hand: (c) => c.isLast && { xmult: 2.5 } },
-      glass: { name: 'Glass Cannon', glyph: '◇', rarity: 3, price: 8, text: '×3 Mult, but one hand fewer at every table.', hand: () => ({ xmult: 3 }), passive: { hands: -1 } },
-      pockets: { name: 'Deep Pockets', glyph: '+', rarity: 2, price: 6, text: 'Hold one more card.', passive: { handSize: 1 } },
-      second: { name: 'Second Thoughts', glyph: '↺', rarity: 1, price: 5, text: 'One more discard at every table.', passive: { discards: 1 } },
-      streak: {
-        name: 'Hot Streak',
-        glyph: '»',
-        rarity: 3,
-        price: 7,
-        text: 'Gains ×0.25 Mult each time you play the same hand type as last time. Switching resets it.',
-        info: (ch) => `Now ×${fmt(1 + 0.25 * (ch.n || 0))} Mult`,
-        hand: (c, ch) => {
-          const n = c.type === c.state.lastType ? (ch.n || 0) + 1 : 0;
-          return n > 0 && { xmult: 1 + 0.25 * n };
-        },
-        after: (c, ch) => (ch.n = c.type === c.state.lastType ? (ch.n || 0) + 1 : 0),
-      },
-      collector: { name: 'Collector', glyph: 'Σ', rarity: 2, price: 6, text: '+3 Mult for each charm you have.', hand: (c) => ({ mult: 3 * c.state.charms.length }) },
-      prism: { name: 'Prism', glyph: '◈', rarity: 2, price: 6, text: '×2 Mult if the played cards include all four suits.', hand: (c) => new Set(c.played.map((x) => x.s)).size === 4 && { xmult: 2 } },
-      roller: {
-        name: 'High Roller',
-        glyph: '◎',
-        rarity: 2,
-        price: 6,
-        text: '+1 Mult for every $4 you have.',
-        info: (ch, st) => `Now +${Math.floor(st.money / 4)} Mult`,
-        hand: (c) => c.state.money >= 4 && { mult: Math.floor(c.state.money / 4) },
-      },
-      dice: { name: 'Loaded Dice', glyph: '⁙', rarity: 2, price: 5, text: '1 in 4 chance of ×4 Mult.', hand: (c) => c.roll() < 0.25 && { xmult: 4 } },
-    };
-    const RARITY = { 1: 'Common', 2: 'Uncommon', 3: 'Rare' };
-    const RARITY_WEIGHT = { 1: 60, 2: 32, 3: 8 };
-
-    // ================================================================ helpers
-    const fmt = (n) => (Number.isInteger(n) ? n.toLocaleString('en-US') : String(Math.round(n * 100) / 100));
-    const randInt = kit.randInt;
-    const shuffle = kit.shuffle;
-    const pick = (list) => list[randInt(list.length)];
-    function weighted(entries) {
-      const total = entries.reduce((s, [, w]) => s + w, 0);
-      let r = Math.random() * total;
-      for (const [v, w] of entries) if ((r -= w) < 0) return v;
-      return entries[entries.length - 1][0];
+    const at = 'games/ace-high/';
+    const loading = [kit.css(`${at}font.css`), kit.css(`${at}style.css`)];
+    for (const file of ['rules', 'art', 'town', 'world', 'labels', 'sound']) await kit.script(`${at}${file}.js`);
+    await Promise.all(loading);
+    // The canvas writes with these fonts, so wait for them (they are inside the stylesheet).
+    if (document.fonts) {
+      const fonts = ['900 40px "Boomtown Display"', '800 40px "Boomtown Display"', '600 18px "Boomtown Text"', '700 18px "Boomtown Text"'];
+      await Promise.race([Promise.all(fonts.map((f) => document.fonts.load(f))), new Promise((done) => setTimeout(done, 1500))]).catch(() => {});
     }
+    if (signal.aborted) return undefined;
 
-    // ================================================================ hand evaluation
-    /** Best poker hand formed by 1-5 played cards, and the cards that score in it. */
-    function evaluate(cards) {
-      const byRank = new Map();
-      for (const c of cards) byRank.set(c.r, [...(byRank.get(c.r) || []), c]);
-      const groups = [...byRank.values()].sort((a, b) => b.length - a.length || b[0].r - a[0].r);
-      const counts = groups.map((g) => g.length);
-      const five = cards.length === 5;
-      const flush = five && cards.every((c) => c.s === cards[0].s);
-      let straight = false;
-      if (five && byRank.size === 5) {
-        const ranks = [...byRank.keys()].sort((a, b) => a - b);
-        straight = ranks[4] - ranks[0] === 4 || ranks.join() === '2,3,4,5,14';
-      }
-      let type;
-      let scoring;
-      if (straight && flush) [type, scoring] = ['sflush', cards];
-      else if (counts[0] === 4) [type, scoring] = ['quads', groups[0]];
-      else if (counts[0] === 3 && counts[1] === 2) [type, scoring] = ['fullhouse', cards];
-      else if (flush) [type, scoring] = ['flush', cards];
-      else if (straight) [type, scoring] = ['straight', cards];
-      else if (counts[0] === 3) [type, scoring] = ['trips', groups[0]];
-      else if (counts[0] === 2 && counts[1] === 2) [type, scoring] = ['twopair', [...groups[0], ...groups[1]]];
-      else if (counts[0] === 2) [type, scoring] = ['pair', groups[0]];
-      else [type, scoring] = ['high', [groups[0][0]]];
-      const inHand = new Set(scoring);
-      return {
-        type,
-        scoring: cards.filter((c) => inHand.has(c)),
-        has: { pair: counts[0] >= 2, twopair: counts[0] >= 2 && counts[1] >= 2, trips: counts[0] >= 3, straight, flush },
-      };
-    }
-
-    const handBase = (st, type) => {
-      const lvl = st.levels[type];
-      const b = HANDS[type];
-      return { points: b.points + b.up[0] * (lvl - 1), mult: b.mult + b.up[1] * (lvl - 1), level: lvl };
+    const { rules: R, art, labels, town, World, createSound } = WorkGames.boomtown;
+    const { SUITS, HANDS, HAND_TYPES, FITTINGS } = R;
+    const { SUIT_ART, P } = art;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /** An element filled with markup from labels.js. Nothing in it comes from outside the game. */
+    const drawn = (tag, props, markup) => {
+      const el = h(tag, props);
+      el.innerHTML = markup;
+      return el;
     };
 
-    function debuffed(st, card) {
-      const boss = st.t && st.t.boss;
-      return (boss === 'eclipse' && card.s === st.t.eclipse) || (boss === 'mask' && isFace(card.r));
-    }
+    // ================================================================ options and saves
+    const DEFAULTS = { sound: false, shake: 1, filter: true, effects: 'auto', speed: 'normal' };
+    const options = { ...DEFAULTS, ...storage.get('options', {}) };
+    const sound = createSound();
+    let sortBy = storage.get('sort', 'rank') === 'suit' ? 'suit' : 'rank';
 
-    /**
-     * Score a hand. Returns the events the UI animates and the total. With dry=true nothing is
-     * changed (used by the autoplay bot to compare options).
-     */
-    function scoreHand(st, cards, dry = false) {
-      const ev = evaluate(cards);
-      const base = handBase(st, ev.type);
-      let points = base.points;
-      let mult = base.mult;
-      const events = [{ kind: 'base', type: ev.type, level: base.level, points, mult }];
-      const ctx = {
-        state: st,
-        type: ev.type,
-        played: cards,
-        scoring: ev.scoring,
-        has: ev.has,
-        isLast: st.t.hands === 1,
-        roll: dry ? () => 1 : Math.random,
-      };
-      const round2 = (v) => Math.round(v * 100) / 100;
-      for (const card of ev.scoring) {
-        if (debuffed(st, card)) {
-          events.push({ kind: 'card', id: card.id, debuffed: true, points, mult });
-          continue;
-        }
-        points += cardPoints(card.r);
-        events.push({ kind: 'card', id: card.id, add: { points: cardPoints(card.r) }, points, mult });
-        st.charms.forEach((ch, i) => {
-          const def = CHARMS[ch.id];
-          const fx = def.card && def.card(ctx, card, ch);
-          if (!fx) return;
-          points += fx.points || 0;
-          mult += fx.mult || 0;
-          events.push({ kind: 'card', id: card.id, charm: i, add: fx, points, mult });
-        });
-      }
-      // Charms: every + first, then every ×, so the order you bought them in never matters.
-      const times = [];
-      st.charms.forEach((ch, i) => {
-        const def = CHARMS[ch.id];
-        const fx = def.hand && def.hand(ctx, ch);
-        if (!fx) return;
-        if (fx.points || fx.mult) {
-          points += fx.points || 0;
-          mult += fx.mult || 0;
-          events.push({ kind: 'charm', charm: i, add: { points: fx.points, mult: fx.mult }, points, mult });
-        }
-        if (fx.xmult) times.push([i, fx.xmult]);
-      });
-      for (const [i, x] of times) {
-        mult = round2(mult * x);
-        events.push({ kind: 'charm', charm: i, add: { xmult: x }, points, mult });
-      }
-      const total = Math.floor(points * mult);
-      if (!dry) for (const ch of st.charms) CHARMS[ch.id].after && CHARMS[ch.id].after(ctx, ch);
-      return { type: ev.type, scoring: ev.scoring, events, points, mult, total };
-    }
+    let run = null; // see rules.newRun()
+    let stack = []; // the cards on the rocket, bottom first (the same objects as in run.hand)
+    let selected = null; // a stage picked up for swapping
+    let mode = 'title'; // title | build | fly | land | shop | over
+    let shownScore = 0; // the score on the panel lags behind run.score until the rocket has landed
 
-    // ================================================================ run state
-    // Everything lives in one plain object so a run can be saved and restored as JSON.
-    function newRun() {
-      const deck = [];
-      for (let s = 0; s < 4; s++) for (let r = 2; r <= 14; r++) deck.push({ id: deck.length, r, s });
-      const st = {
-        v: 1,
-        round: 1,
-        table: 0,
-        boss: null,
-        lastBoss: null,
-        money: START_MONEY,
-        deck,
-        draw: [],
-        hand: [],
-        charms: [],
-        levels: Object.fromEntries(HAND_TYPES.map((t) => [t, 1])),
-        played: Object.fromEntries(HAND_TYPES.map((t) => [t, 0])),
-        lastType: null,
-        compass: randInt(4),
-        phase: 'intro',
-        t: null,
-        shop: null,
-        cashout: null,
-        stats: { bestHand: 0, hands: 0 },
-      };
-      pickBoss(st);
-      return st;
-    }
-
-    function pickBoss(st) {
-      const options = Object.keys(BOSSES).filter((b) => b !== st.lastBoss);
-      st.boss = pick(options);
-      st.lastBoss = st.boss;
-    }
-
-    const passive = (st, key) => st.charms.reduce((s, ch) => s + ((CHARMS[ch.id].passive && CHARMS[ch.id].passive[key]) || 0), 0);
-
-    function tableTarget(st) {
-      const boss = st.table === 2 ? st.boss : null;
-      return Math.round(BASE_TARGET[st.round - 1] * TABLES[st.table].factor * (boss === 'tower' ? 1.5 : 1));
-    }
-
-    function startTable(st) {
-      const boss = st.table === 2 ? st.boss : null;
-      st.t = {
-        target: tableTarget(st),
-        score: 0,
-        hands: Math.max(1, (boss === 'short' ? 3 : HANDS_PER_TABLE) + passive(st, 'hands')),
-        discards: boss === 'dry' ? 0 : DISCARDS_PER_TABLE + passive(st, 'discards'),
-        handSize: HAND_SIZE + passive(st, 'handSize') - (boss === 'squeeze' ? 1 : 0),
-        boss,
-        eclipse: boss === 'eclipse' ? randInt(4) : -1,
-      };
-      st.compass = randInt(4);
-      st.draw = shuffle(st.deck.map((c) => c.id));
-      st.hand = [];
-      drawUp(st);
-      st.phase = 'play';
-    }
-
-    function drawUp(st) {
-      while (st.hand.length < st.t.handSize && st.draw.length) st.hand.push(st.draw.pop());
-    }
-
-    const card = (st, id) => st.deck[id];
-
-    function playHand(st, ids) {
-      const cards = ids.map((id) => card(st, id));
-      const res = scoreHand(st, cards);
-      st.t.score += res.total;
-      st.t.hands -= 1;
-      if (st.t.boss === 'toll') st.money = Math.max(0, st.money - 1);
-      st.hand = st.hand.filter((id) => !ids.includes(id));
-      st.played[res.type] += 1;
-      st.lastType = res.type;
-      st.stats.hands += 1;
-      st.stats.bestHand = Math.max(st.stats.bestHand, res.total);
-      drawUp(st);
-      if (st.t.score >= st.t.target) winTable(st);
-      else if (st.t.hands <= 0 || !st.hand.length) st.phase = 'lost';
-      return res;
-    }
-
-    function discardCards(st, ids) {
-      if (st.t.discards <= 0) return;
-      st.t.discards -= 1;
-      const cards = ids.map((id) => card(st, id));
-      for (const ch of st.charms) CHARMS[ch.id].discard && CHARMS[ch.id].discard(st, cards, ch);
-      st.hand = st.hand.filter((id) => !ids.includes(id));
-      drawUp(st);
-      if (!st.hand.length) st.phase = 'lost';
-    }
-
-    function winTable(st) {
-      const lines = [[`${TABLES[st.table].name} beaten`, TABLES[st.table].reward]];
-      if (st.t.hands > 0) lines.push([`Unused hands (${st.t.hands})`, st.t.hands]);
-      const interest = Math.min(5, Math.floor(st.money / 5));
-      if (interest > 0) lines.push(['Interest ($1 per $5, up to $5)', interest]);
-      for (const ch of st.charms) {
-        const pay = CHARMS[ch.id].payout && CHARMS[ch.id].payout(st);
-        if (pay) lines.push([CHARMS[ch.id].name, pay]);
-      }
-      const total = lines.reduce((s, [, v]) => s + v, 0);
-      st.money += total;
-      st.cashout = { lines, total, score: st.t.score, target: st.t.target };
-      if (st.round === ROUNDS && st.table === 2) st.phase = 'won';
-      else {
-        st.phase = 'cashout';
-        makeShop(st);
-      }
-    }
-
-    function nextTable(st) {
-      if (st.table === 2) {
-        st.round += 1;
-        st.table = 0;
-        pickBoss(st);
-      } else st.table += 1;
-      st.t = null;
-      st.shop = null;
-      st.cashout = null;
-      st.phase = 'intro';
-    }
-
-    // ---------------------------------------------------------------- shop
-    function charmOffer(st, taken) {
-      const owned = new Set([...st.charms.map((c) => c.id), ...taken]);
-      const pool = Object.keys(CHARMS).filter((id) => !owned.has(id));
-      if (!pool.length) return null;
-      const rarities = [1, 2, 3].filter((r) => pool.some((id) => CHARMS[id].rarity === r));
-      const rarity = weighted(rarities.map((r) => [r, RARITY_WEIGHT[r]]));
-      const id = pick(pool.filter((cid) => CHARMS[cid].rarity === rarity));
-      return { kind: 'charm', id, price: CHARMS[id].price };
-    }
-
-    function bookOffer() {
-      return { kind: 'book', type: weighted(HAND_TYPES.map((t) => [t, BOOK_WEIGHT[t]])), price: BOOK_PRICE };
-    }
-
-    function stockShop(st) {
-      const a = charmOffer(st, []);
-      const b = charmOffer(st, a ? [a.id] : []);
-      let b1 = bookOffer();
-      let b2 = bookOffer();
-      for (let i = 0; i < 5 && b2.type === b1.type; i++) b2 = bookOffer();
-      st.shop.offers = [a, b, b1, b2].filter(Boolean);
-    }
-
-    function makeShop(st) {
-      st.shop = { offers: [], reroll: 4 };
-      stockShop(st);
-    }
-
-    function buy(st, index) {
-      const offer = st.shop.offers[index];
-      if (!offer || offer.sold || st.money < offer.price) return false;
-      if (offer.kind === 'charm') {
-        if (st.charms.length >= MAX_CHARMS) return false;
-        st.charms.push({ id: offer.id });
-      } else st.levels[offer.type] += 1;
-      st.money -= offer.price;
-      offer.sold = true;
-      return true;
-    }
-
-    const sellPrice = (ch) => Math.max(1, Math.floor(CHARMS[ch.id].price / 2));
-    function sell(st, index) {
-      const ch = st.charms[index];
-      if (!ch) return;
-      st.money += sellPrice(ch);
-      st.charms.splice(index, 1);
-    }
-
-    function reroll(st) {
-      if (st.money < st.shop.reroll) return false;
-      st.money -= st.shop.reroll;
-      st.shop.reroll += 1;
-      stockShop(st);
-      return true;
-    }
-
-    // ================================================================ persistence
-    let S = null; // the current run
     const save = () => {
-      if (S && S.phase !== 'lost' && S.phase !== 'won') storage.set('run', S);
+      if (run && (run.phase === 'build' || run.phase === 'shop')) storage.set('run', run);
       else storage.remove('run');
     };
     function loadRun() {
       const saved = storage.get('run', null);
-      if (!saved || saved.v !== 1 || !Array.isArray(saved.deck) || saved.deck.length !== 52) return null;
-      if (saved.charms.some((c) => !CHARMS[c.id])) saved.charms = saved.charms.filter((c) => CHARMS[c.id]);
-      return saved;
+      if (!saved || saved.v !== 2 || !['build', 'shop'].includes(saved.phase)) return null;
+      const whole = Array.isArray(saved.hand) && saved.hand.length && Array.isArray(saved.deck) && saved.fittings.every((f) => FITTINGS[f.id]) && HAND_TYPES.every((t) => saved.levels[t] >= 1);
+      return whole && (saved.phase === 'build' || saved.shop) ? saved : null;
     }
-    let speed = storage.get('speed', 1);
+    /** Best round and wins are shared with the old game. Heights are new. */
+    function recordBests() {
+      kit.best(storage, 'bestRound', R.roundOf(run));
+      kit.best(storage, 'bestReach', run.stats.best);
+    }
 
-    // ================================================================ DOM
-    const blindName = h('h2', { class: 'ah-blind__name' });
-    const blindRule = h('p', { class: 'ah-blind__rule' });
-    const targetEl = h('span', { class: 'ah-target__value' });
-    const scoreEl = h('span', { class: 'ah-score__value' });
-    const handName = h('div', { class: 'ah-handname' });
-    const pointsEl = h('span', { class: 'ah-box ah-box--points' }, '0');
-    const multEl = h('span', { class: 'ah-box ah-box--mult' }, '0');
-    const handsEl = h('span', { class: 'ah-count__value' });
-    const discardsEl = h('span', { class: 'ah-count__value' });
-    const moneyEl = h('span', { class: 'ah-money' });
-    const roundEl = h('span', { class: 'ah-count__value' });
-    const speedBtn = h('button', { class: 'ah-small', type: 'button', onclick: () => cycleSpeed(), title: 'Scoring animation speed' });
-    const side = h(
-      'aside',
-      { class: 'ah-side' },
-      h('div', { class: 'ah-blind' }, blindName, blindRule),
-      h('div', { class: 'ah-target' }, h('span', { class: 'ah-label' }, 'Target'), targetEl),
-      h('div', { class: 'ah-score' }, h('span', { class: 'ah-label' }, 'Score'), scoreEl),
-      h('div', { class: 'ah-calc' }, handName, h('div', { class: 'ah-boxes' }, pointsEl, h('span', { class: 'ah-times' }, '×'), multEl)),
-      h(
-        'div',
-        { class: 'ah-counts' },
-        h('div', { class: 'ah-count ah-count--hands' }, h('span', { class: 'ah-label' }, 'Hands'), handsEl),
-        h('div', { class: 'ah-count ah-count--discards' }, h('span', { class: 'ah-label' }, 'Discards'), discardsEl),
-        h('div', { class: 'ah-count' }, h('span', { class: 'ah-label' }, 'Money'), moneyEl),
-        h('div', { class: 'ah-count' }, h('span', { class: 'ah-label' }, 'Round'), roundEl),
-      ),
-      h(
-        'div',
-        { class: 'ah-sidebtns' },
-        h('button', { class: 'ah-small', type: 'button', onclick: () => showHands() }, 'Hands'),
-        h('button', { class: 'ah-small', type: 'button', onclick: () => showDeck() }, 'Deck'),
-        speedBtn,
-        h('button', { class: 'ah-small', type: 'button', onclick: () => showMenu() }, 'Menu'),
-      ),
-    );
-    const charmRow = h('div', { class: 'ah-charms' });
-    const charmCount = h('span', { class: 'ah-charms__count' });
-    const stage = h('div', { class: 'ah-stage' });
-    const handRow = h('div', { class: 'ah-hand' });
-    const playBtn = h('button', { class: 'btn btn--primary ah-act ah-act--play', type: 'button', onclick: () => doPlay(), title: 'Play the selected cards (Enter)' }, 'Play hand');
-    const discardBtn = h('button', { class: 'btn ah-act ah-act--discard', type: 'button', onclick: () => doDiscard(), title: 'Discard the selected cards (D)' }, 'Discard');
-    const sortBtn = h('button', { class: 'ah-small', type: 'button', onclick: () => toggleSort(), title: 'Sort by rank or suit (S)' });
-    const actions = h('div', { class: 'ah-actions' }, playBtn, sortBtn, discardBtn);
-    const main = h(
+    // ================================================================ the page
+    root.classList.add('bt-root');
+    signal.addEventListener('abort', () => root.classList.remove('bt-root'));
+    for (const name of ['band', 'awning', 'wallpaper']) root.style.setProperty(`--bt-${name}`, labels[name]());
+
+    const scene = h('canvas', { class: 'bt-scene', role: 'img', 'aria-label': 'Your rocket over Boomtown' });
+
+    // Left: how the sky is going.
+    const el = {};
+    const make = (name, tag, props, ...children) => (el[name] = h(tag, props, ...children));
+    const scorePanel = h(
       'section',
-      { class: 'ah-main' },
-      h('div', { class: 'ah-charmbar' }, h('span', { class: 'ah-label' }, 'Charms'), charmCount, charmRow),
-      stage,
-      handRow,
-      actions,
+      { class: 'bt-panel bt-score', 'aria-label': 'This sky' },
+      h('div', { class: 'bt-score__top' }, make('where', 'span', { class: 'bt-label' }), make('cash', 'span', { class: 'bt-cash' })),
+      make('score', 'div', { class: 'bt-score__value' }),
+      make('goal', 'div', { class: 'bt-score__goal' }),
+      make('bars', 'div', { class: 'bt-bars', 'aria-hidden': 'true' }, Array.from({ length: 16 }, () => h('i'))),
+      h('div', { class: 'bt-rockets' }, make('rocketIcons', 'span', { class: 'bt-rockets__icons', 'aria-hidden': 'true' }), make('rockets', 'span', {}), make('stars', 'span', { class: 'bt-stars', title: 'Every star makes every rocket ×1.1 for the rest of the run' })),
     );
-    const app = h('div', { class: 'ah' }, side, main);
-    root.append(app);
-    // Keep focus where it was when clicking, so Enter still plays the hand afterwards.
-    app.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button, .ah-hand .ah-card')) e.preventDefault();
-    });
+    const planPanel = h('section', { class: 'bt-panel bt-panel--small bt-plan', 'aria-label': 'Your rocket' }, make('planA', 'div', {}), make('planB', 'div', { class: 'bt-plan__more' }));
+    const bossPanel = make('boss', 'section', { class: 'bt-panel bt-panel--small bt-boss', 'aria-label': 'Boss sky' });
+    const leftSide = h('div', { class: 'bt-left' }, scorePanel, bossPanel, planPanel);
+
+    // Right: fittings and the small buttons.
+    make('fittings', 'div', { class: 'bt-fittings' });
+    const smallButton = (label, onclick, title) => h('button', { class: 'bt-small', type: 'button', onclick, title }, label);
+    const rightSide = h(
+      'div',
+      { class: 'bt-right' },
+      el.fittings,
+      h('div', { class: 'bt-smalls' }, smallButton('Blasts', () => showBlasts(), 'What every poker hand is worth'), smallButton('Deck', () => showDeck(), 'Cards still to come'), smallButton('Menu', () => showMenu(), 'Pause (Esc)')),
+    );
+
+    // Over the scene.
+    make('hand', 'div', { class: 'bt-hand' }, make('handName', 'span', {}), make('handBlast', 'span', { class: 'bt-hand__blast' }));
+    const stageButtons = Array.from({ length: R.MAX_STAGES }, (_, i) => h('button', { class: 'bt-stage', type: 'button', onclick: () => tapStage(i) }));
+    const stageTags = stageButtons.map(() => h('div', { class: 'bt-tag', 'aria-hidden': 'true' }, h('b'), h('span')));
+    make('stages', 'div', { class: 'bt-stages' }, stageButtons, stageTags);
+    make('caption', 'div', { class: 'bt-caption', 'aria-hidden': 'true' });
+    make('height', 'div', { class: 'bt-height', 'aria-hidden': 'true' });
+    make('hit', 'div', { class: 'bt-hit', 'aria-hidden': 'true' });
+    make('slam', 'div', { class: 'bt-slam', 'aria-hidden': 'true' });
+    make('live', 'div', { class: 'bt-live', 'aria-live': 'polite' });
+    make('faster', 'button', { class: 'bt-small bt-faster', type: 'button', onclick: () => go() }, 'Speed up');
+
+    // Bottom: the cards, and the result that slides up in their place.
+    make('cards', 'div', { class: 'bt-cards' });
+    make('redraw', 'button', { class: 'bt-btn bt-btn--pine bt-redraw', type: 'button', onclick: () => redraw(), title: 'Swap every card that isn’t on the rocket (D)' });
+    make('ignite', 'button', { class: 'bt-btn bt-ignite', type: 'button', onclick: () => go(), title: 'Launch (Enter)' }, 'Ignite');
+    make('hint', 'p', { class: 'bt-hint' });
+    make('sort', 'button', { class: 'bt-small bt-sort', type: 'button', onclick: () => toggleSort(), title: 'Sort by rank or suit (S)' });
+    const tray = h('section', { class: 'bt-tray', 'aria-label': 'Your cards' }, el.cards, h('div', { class: 'bt-actions' }, el.redraw, el.ignite, h('div', { class: 'bt-tray__foot' }, el.hint, el.sort)));
+    make('next', 'button', { class: 'bt-btn bt-next', type: 'button', onclick: () => go() });
+    const landing = h(
+      'section',
+      { class: 'bt-landing', 'aria-label': 'Result' },
+      h('div', { class: 'bt-seen' }, make('seenLead', 'div', { class: 'bt-seen__lead' }), make('seen', 'div', { class: 'bt-seen__place' }), make('recap', 'div', { class: 'bt-seen__recap' })),
+      el.next,
+    );
+
+    const table = h('div', { class: 'bt-ui bt-table' }, el.hand, el.stages, leftSide, rightSide, tray, landing, el.caption, el.height, el.hit, el.slam, el.faster, el.live);
+    const shopLayer = h('div', { class: 'bt-shop', hidden: true });
+    const filter = h('div', { class: 'bt-filter', 'aria-hidden': 'true' });
+    root.append(scene, table, shopLayer);
     const overlay = kit.overlay(root);
+    root.append(filter);
+    // Keep focus where it was when clicking, so Enter still launches afterwards.
+    root.addEventListener(
+      'mousedown',
+      (event) => {
+        if (event.target.closest('.bt-table button, .bt-shop button')) event.preventDefault();
+      },
+      { signal },
+    );
 
-    let selected = new Set();
-    let sortBy = storage.get('sort', 'rank');
-    let busy = false;
-    let shownIds = new Set(); // hand cards already on screen (new ones get a deal-in animation)
+    // ================================================================ the scene
+    const world = new World(scene, {
+      calm,
+      on: {
+        height: (metres) => setHeight(metres),
+        caption: (text) => (el.caption.textContent = text),
+        hit: (text, color, repeat, stage) => popHit(text, color, repeat, stage),
+        slam: (text, color) => popSlam(text, color),
+        sound: (kind, volume, step) => sound.play(kind, volume, step),
+        done: () => land(),
+      },
+    });
 
-    // ---------------------------------------------------------------- card elements
-    function cardEl(c, { small = false, extra = '' } = {}) {
-      const label = rankLabel(c.r);
-      const suit = SUITS[c.s];
-      return h(
-        'div',
-        { class: `ah-card${isRed(c.s) ? ' is-red' : ''}${small ? ' ah-card--small' : ''}${extra}`, 'data-id': c.id },
-        h('span', { class: 'ah-card__corner' }, label, h('br'), suit),
-        h('span', { class: `ah-card__pip${isFace(c.r) || c.r === 14 ? ' ah-card__pip--face' : ''}` }, isFace(c.r) ? label : suit),
-        h('span', { class: 'ah-card__corner ah-card__corner--br' }, label, h('br'), suit),
-      );
-    }
-
-    function sortedHand() {
-      const cards = S.hand.map((id) => card(S, id));
-      return sortBy === 'suit' ? cards.sort((a, b) => a.s - b.s || b.r - a.r) : cards.sort((a, b) => b.r - a.r || a.s - b.s);
-    }
-
-    function charmTile(ch, i, { shop = false } = {}) {
-      const def = CHARMS[ch.id];
-      const info = def.info ? def.info(ch, S) : '';
-      return h(
-        'div',
-        { class: `ah-charm ah-charm--r${def.rarity}`, 'data-charm': i, tabindex: '0' },
-        h('span', { class: 'ah-charm__glyph' }, def.glyph),
-        h('span', { class: 'ah-charm__name' }, def.name),
-        h('span', { class: 'ah-tip' }, h('strong', {}, def.name), h('span', {}, def.text), info && h('em', {}, info), h('small', {}, RARITY[def.rarity])),
-        shop &&
-          h(
-            'button',
-            {
-              class: 'ah-charm__sell',
-              type: 'button',
-              onclick: () => {
-                sell(S, i);
-                save();
-                render();
-              },
-            },
-            `Sell $${sellPrice(ch)}`,
-          ),
-      );
-    }
-
-    // ================================================================ render
-    function render() {
-      if (!S) return;
-      const t = S.t;
-      const tableInfo = TABLES[S.table];
-      const boss = S.table === 2 ? BOSSES[S.boss] : null;
-      blindName.textContent = tableInfo.name;
-      blindRule.textContent = boss ? `${boss.name}: ${bossText(S)}` : `Reward $${tableInfo.reward}`;
-      blindRule.classList.toggle('is-boss', !!boss);
-      targetEl.textContent = fmt(t ? t.target : tableTarget(S));
-      scoreEl.textContent = fmt(t ? t.score : 0);
-      handsEl.textContent = t ? t.hands : '–';
-      discardsEl.textContent = t ? t.discards : '–';
-      moneyEl.textContent = `$${S.money}`;
-      roundEl.textContent = `${S.round}/${ROUNDS}`;
-      speedBtn.textContent = `Speed ${speed}×`;
-      sortBtn.textContent = `Sort: ${sortBy === 'rank' ? 'Rank' : 'Suit'}`;
-
-      const inShop = S.phase === 'shop';
-      charmCount.textContent = `${S.charms.length}/${MAX_CHARMS}`;
-      charmRow.replaceChildren(
-        ...S.charms.map((ch, i) => charmTile(ch, i, { shop: inShop })),
-        ...Array.from({ length: MAX_CHARMS - S.charms.length }, () => h('div', { class: 'ah-charm ah-charm--empty' })),
-      );
-
-      app.classList.toggle('is-shop', inShop);
-      if (inShop) {
-        renderShop();
-        handRow.replaceChildren();
-        actions.hidden = true;
-        showPreview(null);
-        return;
-      }
-      actions.hidden = S.phase !== 'play';
-      if (S.phase !== 'play') {
-        stage.replaceChildren();
-        handRow.replaceChildren();
-        showPreview(null);
-        return;
-      }
-      if (!stage.querySelector('.ah-played')) stage.replaceChildren(h('p', { class: 'ah-stage__hint' }, 'Pick up to 5 cards, then play them as a poker hand or discard them for new ones.'));
-      renderHand();
-      updateSelection();
-    }
-
-    function bossText(st) {
-      if (st.boss === 'eclipse' && st.t && st.t.eclipse >= 0) return `${SUIT_NAMES[st.t.eclipse]} (${SUITS[st.t.eclipse]}) score nothing.`;
-      return BOSSES[st.boss].text;
-    }
-
-    function renderHand() {
-      const cards = sortedHand();
-      fitHand(cards.length);
-      const next = new Set();
-      handRow.replaceChildren(
-        ...cards.map((c, i) => {
-          next.add(c.id);
-          const el = cardEl(c, { extra: `${selected.has(c.id) ? ' is-selected' : ''}${shownIds.has(c.id) ? '' : ' is-dealt'}${debuffed(S, c) ? ' is-debuffed' : ''}` });
-          el.style.setProperty('--i', String(i));
-          el.setAttribute('role', 'button');
-          el.setAttribute('tabindex', '0');
-          el.setAttribute('aria-pressed', String(selected.has(c.id)));
-          el.setAttribute('aria-label', `${rankLabel(c.r)} of ${SUIT_NAMES[c.s]}`);
-          el.addEventListener('click', () => toggleCard(c.id));
-          el.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              e.stopPropagation();
-              toggleCard(c.id);
-            }
-          });
-          return el;
-        }),
-      );
-      shownIds = next;
-    }
-
-    function fitHand(n) {
-      const slots = Math.max(n, 8);
-      const w = Math.floor(Math.min(88, (handRow.clientWidth - (slots - 1) * 8) / slots));
-      if (w > 20) handRow.style.setProperty('--w', `${w}px`);
-    }
-    const handObserver = new ResizeObserver(() => S && fitHand(S.hand.length));
-    handObserver.observe(handRow);
-    signal.addEventListener('abort', () => handObserver.disconnect());
-
-    function toggleCard(id) {
-      if (busy || S.phase !== 'play') return;
-      if (selected.has(id)) selected.delete(id);
-      else if (selected.size < MAX_SELECT) selected.add(id);
-      else return kit.toast(root, 'You can pick up to 5 cards.');
-      for (const el of handRow.children) {
-        const on = selected.has(Number(el.dataset.id));
-        el.classList.toggle('is-selected', on);
-        el.setAttribute('aria-pressed', String(on));
-      }
-      updateSelection();
-    }
-
-    function updateSelection() {
-      const cards = [...selected].map((id) => card(S, id));
-      playBtn.disabled = busy || !cards.length;
-      discardBtn.disabled = busy || !cards.length || S.t.discards <= 0;
-      sortBtn.disabled = busy;
-      if (!busy) showPreview(cards.length ? evaluate(cards) : null);
-    }
-
-    function showPreview(ev) {
-      if (!ev) {
-        handName.textContent = S && S.phase === 'play' ? 'Select cards' : '';
-        pointsEl.textContent = '0';
-        multEl.textContent = '0';
-        return;
-      }
-      const b = handBase(S, ev.type);
-      handName.replaceChildren(HANDS[ev.type].name, h('small', {}, ` lvl ${b.level}`));
-      pointsEl.textContent = fmt(b.points);
-      multEl.textContent = fmt(b.mult);
-    }
-
-    function renderShop() {
-      const shop = S.shop;
-      const next = S.table === 2 ? { round: S.round + 1, table: 0 } : { round: S.round, table: S.table + 1 };
-      const nextBoss = next.table === 2 ? BOSSES[S.boss] : null;
-      const offers = shop.offers.map((o, i) => {
-        const affordable = S.money >= o.price;
-        const full = o.kind === 'charm' && S.charms.length >= MAX_CHARMS;
-        let body;
-        if (o.kind === 'charm') {
-          const def = CHARMS[o.id];
-          body = [
-            h('div', { class: `ah-offer__art ah-charm--r${def.rarity}` }, h('span', { class: 'ah-charm__glyph' }, def.glyph)),
-            h('strong', { class: 'ah-offer__name' }, def.name),
-            h('span', { class: 'ah-offer__kind' }, `${RARITY[def.rarity]} charm`),
-            h('p', { class: 'ah-offer__text' }, def.text),
-          ];
-        } else {
-          const b = handBase(S, o.type);
-          const up = HANDS[o.type].up;
-          body = [
-            h('div', { class: 'ah-offer__art ah-offer__art--book' }, h('span', {}, 'lvl'), h('b', {}, b.level + 1)),
-            h('strong', { class: 'ah-offer__name' }, `${HANDS[o.type].name} Playbook`),
-            h('span', { class: 'ah-offer__kind' }, 'Level up a hand'),
-            h('p', { class: 'ah-offer__text' }, `${HANDS[o.type].name}: ${fmt(b.points)} × ${fmt(b.mult)} → ${fmt(b.points + up[0])} × ${fmt(b.mult + up[1])}`),
-          ];
-        }
-        return h(
-          'div',
-          { class: `ah-offer${o.sold ? ' is-sold' : ''}` },
-          ...body,
-          h(
-            'button',
-            {
-              class: 'btn btn--primary ah-offer__buy',
-              type: 'button',
-              disabled: o.sold || !affordable || full,
-              onclick: () => {
-                if (buy(S, i)) {
-                  save();
-                  render();
-                }
-              },
-            },
-            o.sold ? 'Bought' : full ? 'Charms full' : `Buy $${o.price}`,
-          ),
-        );
+    let ui = { k: 1, tall: false }; // page pixels per interface unit, and whether it is a phone-shaped screen
+    const sharpness = { most: 1.5, now: 1.5 };
+    function layout() {
+      const [w, hh] = [root.clientWidth || 1, root.clientHeight || 1];
+      const tall = w / hh < 0.9;
+      const k = tall ? Math.min(w / 420, hh / 780) : Math.min(w / 1280, hh / 780);
+      ui = { k, tall };
+      root.classList.toggle('is-tall', tall);
+      root.style.setProperty('--bt-k', k);
+      sharpness.now = Math.min(sharpness.now, sharpness.most);
+      const onTitle = mode === 'title';
+      world.setView({
+        w, h: hh,
+        res: Math.min(window.devicePixelRatio || 1, sharpness.now),
+        bottom: (onTitle ? 16 : tall ? 306 : 168) * k,
+        inset: tall && !onTitle ? 170 * k : 0, // the top of a phone screen belongs to the score panel
       });
-      stage.replaceChildren(
-        h(
-          'div',
-          { class: 'ah-shop' },
-          h('div', { class: 'ah-shop__head' }, h('h3', {}, 'Shop'), h('span', { class: 'ah-shop__money' }, `You have $${S.money}`)),
-          h('div', { class: 'ah-shop__offers' }, offers),
-          h(
-            'div',
-            { class: 'ah-shop__foot' },
-            h(
-              'button',
-              {
-                class: 'btn btn--secondary',
-                type: 'button',
-                disabled: S.money < shop.reroll,
-                onclick: () => {
-                  if (reroll(S)) {
-                    save();
-                    render();
-                  }
-                },
-              },
-              `Reroll $${shop.reroll}`,
-            ),
-            h('span', { class: 'ah-shop__next' }, `Next: Round ${next.round}, ${TABLES[next.table].name}${nextBoss ? ` (${nextBoss.name})` : ''}`),
-            h(
-              'button',
-              {
-                class: 'btn btn--primary',
-                type: 'button',
-                onclick: () => {
-                  nextTable(S);
-                  save();
-                  showIntro();
-                },
-              },
-              'Next table →',
-            ),
-          ),
-          h('p', { class: 'ah-shop__tip' }, 'Interest: you earn $1 for every $5 you hold at the end of a table (up to $5). Sell charms for half their price.'),
-        ),
-      );
+      placeStages();
+      if (onTitle && !world.leaving) world.title(TITLE_CARDS);
+    }
+    /** Scene units to interface units. */
+    const toUi = (x, y) => world.toPage(x, y).map((n) => n / ui.k);
+    function placeStages() {
+      const step = (art.STAGE_H * world.view.k) / ui.k;
+      stageButtons.forEach((button, i) => {
+        const [x, y] = toUi(640 - art.STAGE_W / 2, 612 - art.STAGE_H * (i + 1));
+        Object.assign(button.style, { left: `${x}px`, top: `${y}px`, width: `${(art.STAGE_W * world.view.k) / ui.k}px`, height: `${step}px` });
+        const [tx] = toUi(640 + art.STAGE_W / 2 + 3, 0);
+        Object.assign(stageTags[i].style, { left: `${tx}px`, top: `${y}px`, height: `${step}px` });
+      });
     }
 
-    // ================================================================ actions
-    async function doPlay() {
-      if (busy || S.phase !== 'play' || !selected.size) return;
-      const ids = sortedHand().filter((c) => selected.has(c.id)).map((c) => c.id);
-      const before = S.t.score;
-      const res = playHand(S, ids);
-      selected = new Set();
-      save();
-      busy = true;
-      updateButtons();
-      try {
-        await animateScore(res, ids, before);
-      } catch (error) {
-        if (!signal.aborted) throw error;
+    function applyOptions() {
+      sound.on = options.sound;
+      world.shakeScale = options.shake;
+      sharpness.most = options.effects === 'light' ? 0.75 : 1.5;
+      if (options.effects !== 'light' && sharpness.now < 1) sharpness.now = 1;
+      world.light = options.effects === 'light';
+      root.classList.toggle('has-filter', options.filter && options.effects !== 'light');
+      storage.set('options', options);
+      layout();
+    }
+
+    let paper = null;
+    labels.paperTile().then((url) => {
+      if (signal.aborted) {
+        if (url) URL.revokeObjectURL(url);
         return;
       }
-      busy = false;
-      stage.replaceChildren();
-      render();
-      afterHand();
+      paper = url;
+      if (url) filter.style.backgroundImage = `url(${url})`;
+    });
+
+    // Draw every frame, and quietly lower the quality on a machine that can't keep up.
+    let average = 0.016;
+    let slowFor = 0;
+    const loop = kit.loop(signal, (dt) => {
+      if (!shopLayer.hidden) return; // the shop covers the scene
+      if (!(overlay.visible && mode === 'fly')) world.step(dt); // a menu pauses the flight
+      world.draw();
+      const [sx, sy] = world.shift;
+      table.style.translate = Math.abs(sx) + Math.abs(sy) > 0.6 ? `${(-sx * 0.4).toFixed(1)}px ${(sy * 0.4).toFixed(1)}px` : 'none';
+      average += (dt - average) * 0.04;
+      slowFor = average > 0.025 ? slowFor + dt : 0;
+      if (slowFor < 1.2 || document.hidden) return;
+      slowFor = 0;
+      average = 0.016;
+      if (sharpness.now > 1) sharpness.now = 1;
+      else if (options.effects === 'auto' && !world.light) {
+        world.light = true;
+        sharpness.now = 0.75;
+        root.classList.remove('has-filter');
+        kit.toast(root, 'Effects turned down to keep it smooth');
+      } else return;
+      layoutWhenStill = true;
+    });
+    // Changing the canvas size mid-flight would show, so wait for the rocket to come down.
+    let layoutWhenStill = false;
+
+    // ================================================================ big words
+    /** A font size that fits these words into this many units of width. */
+    const fit = (text, most, width) => Math.min(most, Math.floor(width / (0.44 * Math.max(1, text.length))));
+    let lastHeight = '';
+    function setHeight(metres) {
+      const text = R.say(metres);
+      if (text === lastHeight) return;
+      lastHeight = text;
+      el.height.textContent = text;
+      const low = world.phase === 'wide' || world.phase === 'rest'; // after the bang it drops to the foot of the screen
+      root.classList.toggle('is-low', low);
+      el.height.style.fontSize = `${ui.tall ? fit(text, 60, 380) : low ? fit(text, 100, 560) : fit(text, 126, 400)}px`;
+    }
+    function restart(node, words, color) {
+      node.textContent = words;
+      node.style.color = color;
+      node.classList.remove('is-on');
+      void node.offsetWidth; // so the animation starts again
+      node.classList.add('is-on');
+    }
+    function popHit(text, color, repeat, stage) {
+      const side = stage % 2 ? 1 : -1;
+      const [x, y] = toUi(ui.tall ? 725 : 806 + repeat * 14, 300 + (stage % 2) * 44 - Math.min(repeat, 6) * 24);
+      Object.assign(el.hit.style, { left: `${x}px`, top: `${y}px`, rotate: `${side * (3 + Math.min(repeat, 5) * 2)}deg` });
+      restart(el.hit, text, color);
+    }
+    function popSlam(text, color) {
+      const [x, y] = toUi(640, 250);
+      Object.assign(el.slam.style, { left: `${x}px`, top: `${y}px`, fontSize: `${fit(text, 300, (ui.tall ? 1.05 : 0.85) * (root.clientWidth / ui.k))}px` });
+      restart(el.slam, text, color);
     }
 
-    function doDiscard() {
-      if (busy || S.phase !== 'play' || !selected.size || S.t.discards <= 0) return;
-      discardCards(S, [...selected]);
-      selected = new Set();
+    // ================================================================ the table
+    const handOrder = (a, b) => (sortBy === 'suit' ? a.s - b.s || b.r - a.r : b.r - a.r || a.s - b.s);
+    const known = new WeakSet(); // cards already dealt on screen
+    const color = (suit) => SUIT_ART[suit].bright;
+
+    function cardButton(card, i) {
+      const on = stack.includes(card);
+      const { name, job } = SUITS[card.s];
+      const fresh = !known.has(card);
+      known.add(card);
+      const button = h(
+        'button',
+        { class: `bt-card bt-card--${card.s}${on ? ' is-used' : ''}${fresh && !calm ? ' is-new' : ''}`, type: 'button', style: `--i:${i}`, 'data-card': `${card.r}.${card.s}`, 'aria-pressed': String(on), 'aria-label': `${R.rankLabel(card.r)} of ${name}, ${job}`, onclick: () => toggleCard(card) },
+        h('span', { class: 'bt-card__face' }, h('span', { class: 'bt-card__rank' }, R.rankLabel(card.r)), h('span', { class: 'bt-card__job' }, job)),
+      );
+      button.firstChild.insertAdjacentHTML('beforeend', labels.pip(card.s, 27) + labels.cardFoot(card.s));
+      return button;
+    }
+
+    /** What the rocket on the pad would do, or null if it has no stages. */
+    const plan = () => (stack.length ? R.fly(run, stack) : null);
+
+    function renderTable() {
+      const building = mode === 'build';
+      root.dataset.mode = mode;
+      run.hand.sort(handOrder);
+      stack = stack.filter((c) => run.hand.includes(c));
+      const flight = building ? plan() : null;
+
+      // Score panel
+      el.where.textContent = `Round ${skyShown.round}, ${['first', 'second', 'boss'][skyShown.index]} sky`;
+      el.cash.textContent = `$${run.money}`;
+      const words = R.say(shownScore);
+      el.score.textContent = words;
+      el.score.style.fontSize = `${fit(words, ui.tall ? 46 : 72, ui.tall ? 190 : 282)}px`;
+      el.goal.textContent = `Be seen from ${R.place(skyShown.target)}: ${R.say(skyShown.target)}`;
+      const share = shownScore / skyShown.target;
+      const lit = Math.min(16, Math.round(share * 16));
+      [...el.bars.children].forEach((bar, i) => (bar.className = i >= lit ? '' : share >= 1 ? 'is-won' : i > 11 ? 'is-hot' : i > 5 ? 'is-warm' : 'is-lit'));
+      el.rocketIcons.innerHTML = Array.from({ length: skyShown.rockets }, (_, i) => labels.rocketIcon(i < skyShown.left)).join('');
+      el.rockets.textContent = skyShown.left === 1 ? '1 rocket left' : `${skyShown.left} rockets left`;
+      el.stars.textContent = skyShown.stars ? `★ ${skyShown.stars}` : '';
+      const boss = R.BOSSES[skyShown.bossId];
+      el.boss.classList.toggle('is-now', skyShown.boss);
+      el.boss.replaceChildren(h('b', {}, skyShown.boss ? boss.name : `Boss ahead: ${boss.name}`), ' ', skyShown.bossRule);
+
+      // Plan panel and the name of the hand
+      el.planA.textContent = flight ? `Lifts off at ${R.say(flight.lift)}` : 'No stages yet';
+      el.planB.textContent = flight ? (flight.bonuses.length ? flight.bonuses.join(', ') : `${stack.length} ${stack.length === 1 ? 'stage' : 'stages'}, then the blast ×${flight.blast}`) : 'The first card goes at the bottom';
+      el.handName.textContent = flight ? HANDS[flight.hand.type].name : 'Pick your cards';
+      el.handBlast.textContent = flight ? `×${flight.blast}` : '';
+
+      // The stages on the rocket
+      stageButtons.forEach((button, i) => {
+        const card = stack[i];
+        const step = flight && flight.steps[i];
+        button.disabled = !card || !building;
+        button.setAttribute('aria-label', card ? `Stage ${i + 1}, ${R.rankLabel(card.r)} of ${SUITS[card.s].name}, ${SUITS[card.s].job}, ${step ? step.label : ''}` : `Empty stage ${i + 1}`);
+        button.setAttribute('aria-pressed', String(selected === i));
+        const tag = stageTags[i];
+        tag.hidden = !step;
+        if (!step) return;
+        tag.style.setProperty('--c', color(card.s));
+        tag.children[0].textContent = step.label;
+        tag.children[1].textContent = step.times > 1 ? `Fires ${{ 2: 'twice', 3: 'three times' }[step.times] || `${step.times} times`}` : card.s === R.CHAIN && i < stack.length - 1 ? 'Next one fires again' : 'Fires once';
+      });
+      if (building) {
+        world.cards = Array.from({ length: R.MAX_STAGES }, (_, i) => stack[i] || null);
+        world.selected = selected;
+      }
+
+      // Fittings
+      el.fittings.replaceChildren(
+        ...run.fittings.map((f) => {
+          const def = FITTINGS[f.id];
+          const off = f.id === run.off;
+          const item = h('div', { class: `bt-fitting${off ? ' is-off' : ''}`, tabindex: '0', title: `${def.name}: ${def.text}`, style: `--shadow:${labels.shadowOf(f.id)}` }, h('span', { class: 'bt-fitting__words' }, h('b', {}, def.name), h('span', {}, off ? 'Switched off in this sky' : fittingText(f))));
+          item.insertAdjacentHTML('afterbegin', labels.badge(f.id, def.badge));
+          return item;
+        }),
+        ...(run.fittings.length ? [] : [h('p', { class: 'bt-fittings__none' }, 'No fittings yet. The shop opens when you clear a sky.')]),
+      );
+
+      // Cards and buttons
+      el.cards.replaceChildren(...run.hand.map(cardButton));
+      el.redraw.textContent = `Redraw ${run.redraws}`;
+      el.redraw.disabled = !building || run.redraws <= 0 || !run.deck.length || stack.length >= run.hand.length;
+      el.ignite.disabled = !building || !stack.length;
+      el.sort.textContent = sortBy === 'rank' ? 'By suit' : 'By rank';
+      el.hint.textContent = selected != null ? 'Tap another stage to swap them, or this one again to take it off.' : stack.length > 1 ? 'The bottom stage burns first. Drag stages, or tap two, to change the order.' : 'Tap cards to stack them. Redraw swaps the ones you leave.';
+    }
+    function fittingText(f) {
+      if (f.id === 'gossip') return `Now +${6 * (f.n || 0)}%, +6% for every rocket`;
+      if (f.id === 'encore') return run.lastHand ? `Another ${HANDS[run.lastHand].name}: ×${1 + 0.25 * ((f.n || 0) + 1)}` : FITTINGS.encore.text;
+      return FITTINGS[f.id].text;
+    }
+
+    // The panel keeps showing the sky you just launched in until you move on, even though run is already past it.
+    let skyShown = null;
+    function noteSky() {
+      const boss = R.isBoss(run);
+      skyShown = {
+        round: R.roundOf(run), index: run.sky % 3, boss, bossId: run.boss.id, bossRule: R.BOSSES[run.boss.id].rule(run.boss), target: run.target,
+        rockets: run.rockets + run.launched, left: run.rockets, stars: run.stars,
+      };
+      shownScore = run.score;
+    }
+
+    // ---------------------------------------------------------------- building
+    function toggleCard(card) {
+      if (mode !== 'build') return;
+      selected = null;
+      if (stack.includes(card)) stack = stack.filter((c) => c !== card);
+      else if (stack.length < R.MAX_STAGES) {
+        stack = [...stack, card];
+        world.bump();
+        sound.play('hit', 0.25, 0);
+      } else {
+        kit.toast(root, 'Five stages is the most a rocket can carry');
+        return;
+      }
+      renderTable();
+    }
+    function moveStage(from, to) {
+      const next = stack.slice();
+      next.splice(to, 0, ...next.splice(from, 1));
+      stack = next;
+      world.bump(3, 0.1);
+      sound.play('tick', 0.6);
+    }
+    let justDragged = false;
+    function tapStage(i) {
+      if (mode !== 'build' || !stack[i]) return;
+      if (justDragged) {
+        justDragged = false;
+        return;
+      }
+      if (selected == null) selected = i;
+      else if (selected === i) {
+        stack = stack.filter((c, k) => k !== i);
+        selected = null;
+      } else {
+        const next = stack.slice();
+        [next[i], next[selected]] = [next[selected], next[i]];
+        stack = next;
+        selected = null;
+        world.bump(5, 0.16);
+        sound.play('hit', 0.3, 0);
+      }
+      renderTable();
+    }
+    // Drag a stage up or down the rocket; the others make room as it passes.
+    let drag = null;
+    el.stages.addEventListener(
+      'pointerdown',
+      (event) => {
+        justDragged = false;
+        const i = stageButtons.indexOf(event.target.closest('.bt-stage'));
+        if (mode !== 'build' || i < 0 || !stack[i]) return;
+        drag = { id: event.pointerId, i, y: event.clientY, moved: false };
+      },
+      { signal },
+    );
+    window.addEventListener(
+      'pointermove',
+      (event) => {
+        const rect = root.getBoundingClientRect();
+        const [x, y] = [event.clientX - rect.left, event.clientY - rect.top];
+        const [cx, cy] = mode === 'title' ? [rect.width * 0.4, rect.height * 0.5] : world.toPage(640, 290);
+        world.look = [art.clamp((x - cx) / (rect.width * 0.26), -1, 1), art.clamp((y - cy) / (rect.height * 0.33), -1, 1)];
+        if (mode === 'title') {
+          root.style.setProperty('--bt-gaze-x', `${art.clamp((x / rect.width - 0.2) * 34, -14, 18).toFixed(0)}px`);
+          root.style.setProperty('--bt-gaze-y', `${art.clamp((y / rect.height - 0.3) * 26, -12, 14).toFixed(0)}px`);
+        }
+        if (!drag || event.pointerId !== drag.id || mode !== 'build') return;
+        if (!drag.moved && Math.abs(event.clientY - drag.y) < 10) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          selected = drag.i;
+          renderTable();
+        }
+        const [, base] = world.toPage(0, 612);
+        const to = art.clamp(Math.floor((base - y) / (art.STAGE_H * world.view.k)), 0, stack.length - 1);
+        if (to === drag.i) return;
+        moveStage(drag.i, to);
+        drag.i = selected = to;
+        renderTable();
+      },
+      { signal },
+    );
+    const endDrag = () => {
+      if (drag && drag.moved) {
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 60); // the click that follows a drag isn't a tap
+        selected = null;
+        if (mode === 'build') renderTable();
+      }
+      drag = null;
+    };
+    window.addEventListener('pointerup', endDrag, { signal });
+    window.addEventListener('pointercancel', endDrag, { signal });
+
+    function redraw() {
+      if (mode !== 'build' || !R.redraw(run, stack.map((c) => run.hand.indexOf(c)))) return;
+      selected = null;
+      sound.play('tick', 0.8);
       save();
-      render();
-      afterHand();
+      renderTable();
     }
-
-    function afterHand() {
-      if (S.phase === 'cashout') showCashout();
-      else if (S.phase === 'won') showVictory();
-      else if (S.phase === 'lost') showGameOver();
-    }
-
-    function updateButtons() {
-      playBtn.disabled = true;
-      discardBtn.disabled = true;
-      sortBtn.disabled = true;
-    }
-
     function toggleSort() {
-      if (busy) return;
       sortBy = sortBy === 'rank' ? 'suit' : 'rank';
       storage.set('sort', sortBy);
-      render();
+      renderTable();
     }
 
-    function cycleSpeed() {
-      speed = speed === 1 ? 2 : speed === 2 ? 3 : 1;
-      storage.set('speed', speed);
-      render();
+    // ---------------------------------------------------------------- launching
+    /** The big button, whatever it is just now. */
+    function go() {
+      if (mode === 'build') launch();
+      else if (mode === 'fly') {
+        world.fast = 2.8;
+        el.faster.hidden = true;
+      } else if (mode === 'land') moveOn();
     }
 
-    // ---------------------------------------------------------------- scoring animation
-    const pause = (ms) =>
-      new Promise((resolve, reject) => {
-        setTimeout(() => (signal.aborted ? reject(new Error('aborted')) : resolve()), ms / speed);
-      });
-
-    function floatText(target, text, cls) {
-      const r = target.getBoundingClientRect();
-      const base = root.getBoundingClientRect();
-      const el = h('span', { class: `ah-float ${cls}` }, text);
-      el.style.left = `${r.left - base.left + r.width / 2}px`;
-      el.style.top = `${r.top - base.top + r.height * 0.45}px`;
-      root.append(el);
-      setTimeout(() => el.remove(), 900);
-    }
-
-    function pulse(el) {
-      el.classList.remove('is-pulse');
-      void el.offsetWidth;
-      el.classList.add('is-pulse');
-    }
-
-    function describe(add) {
-      const parts = [];
-      if (add.points) parts.push([`+${fmt(add.points)}`, 'is-points']);
-      if (add.mult) parts.push([`+${fmt(add.mult)} Mult`, 'is-mult']);
-      if (add.xmult) parts.push([`×${fmt(add.xmult)} Mult`, 'is-xmult']);
-      return parts;
-    }
-
-    async function animateScore(res, ids, before) {
-      // Move the played cards from the hand to the table.
-      for (const el of [...handRow.children]) if (ids.includes(Number(el.dataset.id))) el.classList.add('is-leaving');
-      const scoringIds = new Set(res.scoring.map((c) => c.id));
-      const played = h(
-        'div',
-        { class: 'ah-played' },
-        ids.map((id) => cardEl(card(S, id), { extra: `${scoringIds.has(id) ? ' is-scoring' : ' is-idle'}${debuffed(S, card(S, id)) ? ' is-debuffed' : ''}` })),
-      );
-      const total = h('div', { class: 'ah-total' });
-      stage.replaceChildren(played, total);
-      await pause(260);
-      for (const el of [...handRow.children]) if (el.classList.contains('is-leaving')) el.remove();
-
-      for (const e of res.events) {
-        if (e.kind === 'base') {
-          handName.replaceChildren(HANDS[e.type].name, h('small', {}, ` lvl ${e.level}`));
-          pointsEl.textContent = fmt(e.points);
-          multEl.textContent = fmt(e.mult);
-          pulse(handName);
-          await pause(420);
-          continue;
-        }
-        const target = e.kind === 'card' && e.charm == null ? played.querySelector(`[data-id="${e.id}"]`) : charmRow.querySelector(`[data-charm="${e.charm}"]`);
-        if (e.kind === 'card' && e.charm != null) {
-          const cardTarget = played.querySelector(`[data-id="${e.id}"]`);
-          if (cardTarget) pulse(cardTarget);
-        }
-        if (target) pulse(target);
-        if (e.debuffed) {
-          if (target) floatText(target, 'Nothing', 'is-debuff');
-          await pause(300);
-          continue;
-        }
-        for (const [text, cls] of describe(e.add)) if (target) floatText(target, text, cls);
-        pointsEl.textContent = fmt(e.points);
-        multEl.textContent = fmt(e.mult);
-        if (e.add.points) pulse(pointsEl);
-        if (e.add.mult || e.add.xmult) pulse(multEl);
-        await pause(e.kind === 'card' ? 300 : 380);
-      }
-      total.textContent = fmt(res.total);
-      total.classList.add('is-shown');
-      await pause(500);
-      // Count the table score up.
-      const steps = 14;
-      for (let i = 1; i <= steps; i++) {
-        scoreEl.textContent = fmt(Math.round(before + (res.total * i) / steps));
-        await pause(32);
-      }
-      pulse(scoreEl);
-      await pause(360);
-    }
-
-    // ================================================================ overlays
-    function showStart() {
-      const saved = loadRun();
-      const bestRound = storage.get('bestRound', 0);
-      const wins = storage.get('wins', 0);
-      overlay.show({
-        title: 'Ace High',
-        text: 'Play poker hands to beat each table’s target. Score = Points × Mult. Spend your winnings on charms that bend the rules. Survive 8 rounds of 3 tables to beat the house.',
-        stats: [
-          ['Best round', bestRound ? `${bestRound}/${ROUNDS}` : '–'],
-          ['Wins', String(wins)],
-        ],
-        buttons: [
-          ...(saved ? [{ label: `Continue (Round ${saved.round})`, primary: true, onClick: () => resume(saved) }] : []),
-          { label: 'New run', primary: !saved, onClick: () => beginRun() },
-          { label: 'How to play', onClick: () => showHelp(showStart) },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function showHelp(back) {
-      const rows = HAND_TYPES.slice()
-        .reverse()
-        .map((t) => h('tr', {}, h('td', {}, HANDS[t].name), h('td', {}, `${HANDS[t].points} × ${HANDS[t].mult}`)));
-      overlay.show({
-        title: 'How to play',
-        content: h(
-          'div',
-          { class: 'ah-help' },
-          h('p', {}, 'Each table gives you a few hands and discards. Pick up to 5 cards and play them: the best poker hand they form gives base Points × Mult, and every card that is part of that hand adds its own points (2–10 face value, J/Q/K 10, A 11).'),
-          h('p', {}, 'Reach the target before you run out of hands. You get money for each win, $1 for each unused hand, and $1 interest per $5 you hold (up to $5).'),
-          h('p', {}, 'In the shop, charms add Points or Mult when their condition is met (up to 5 at once), and playbooks level up a hand type for good. Every third table is a boss with a nasty rule.'),
-          h('p', {}, 'Keys: 1–9 pick cards, Enter plays, D discards, S sorts, Esc clears the selection.'),
-          h('table', { class: 'ah-table' }, h('tbody', {}, rows)),
-        ),
-        buttons: [{ label: 'Back', primary: true, onClick: back }],
-      });
-    }
-
-    function beginRun() {
-      S = newRun();
+    function launch() {
+      if (!stack.length) return;
+      const cards = stack.slice();
+      skyShown.left = run.rockets - 1;
+      const flight = R.launch(run, cards.map((c) => run.hand.indexOf(c)));
+      if (!flight) return;
+      // The result is settled and saved before the rocket moves, so closing the game can't undo it.
       save();
-      showIntro();
-    }
-
-    function resume(saved) {
-      S = saved;
-      selected = new Set();
-      shownIds = new Set();
-      render();
-      if (S.phase === 'intro') showIntro();
-      else if (S.phase === 'cashout') showCashout();
-      else overlay.hide();
-    }
-
-    function showIntro() {
-      render();
-      const table = TABLES[S.table];
-      const boss = S.table === 2 ? BOSSES[S.boss] : null;
-      overlay.show({
-        kicker: `Round ${S.round} of ${ROUNDS}`,
-        title: boss ? `Boss: ${boss.name}` : table.name,
-        text: boss ? boss.text : `Score at least ${fmt(tableTarget(S))} to win $${table.reward}.`,
-        stats: [
-          ['Target', fmt(tableTarget(S))],
-          ['Reward', `$${table.reward}`],
-          ['Money', `$${S.money}`],
-        ],
-        buttons: [
-          {
-            label: 'Deal',
-            primary: true,
-            onClick: () => {
-              startTable(S);
-              selected = new Set();
-              shownIds = new Set();
-              save();
-              overlay.hide();
-              render();
-              if (S.t.boss === 'eclipse') kit.toast(root, `${SUIT_NAMES[S.t.eclipse]} score nothing at this table.`, 2200);
-            },
-          },
-          { label: 'Hands', onClick: () => showHands(showIntro) },
-        ],
-      });
-    }
-
-    function showCashout() {
-      const c = S.cashout;
-      overlay.show({
-        kicker: `Scored ${fmt(c.score)} of ${fmt(c.target)}`,
-        title: 'Table beaten!',
-        content: h(
-          'table',
-          { class: 'ah-table ah-table--cash' },
-          h(
-            'tbody',
-            {},
-            c.lines.map(([label, v]) => h('tr', {}, h('td', {}, label), h('td', {}, `+$${v}`))),
-            h('tr', { class: 'is-total' }, h('td', {}, 'Total'), h('td', {}, `+$${c.total}`)),
-          ),
-        ),
-        buttons: [
-          {
-            label: 'To the shop',
-            primary: true,
-            onClick: () => {
-              S.phase = 'shop';
-              save();
-              overlay.hide();
-              render();
-            },
-          },
-        ],
-      });
-    }
-
-    function recordBest() {
-      const reached = S.phase === 'won' ? ROUNDS : S.round;
-      kit.best(storage, 'bestRound', reached);
-      kit.best(storage, 'bestHand', S.stats.bestHand);
-    }
-
-    function showGameOver() {
-      recordBest();
-      save();
-      const t = S.t;
-      overlay.show({
-        kicker: `Round ${S.round}, ${TABLES[S.table].name}`,
-        title: 'Busted',
-        text: `You scored ${fmt(t.score)} of the ${fmt(t.target)} needed.`,
-        stats: [
-          ['Round', `${S.round}/${ROUNDS}`],
-          ['Best hand', fmt(S.stats.bestHand)],
-          ['Hands played', String(S.stats.hands)],
-        ],
-        buttons: [
-          { label: 'New run', primary: true, onClick: () => beginRun() },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function showVictory() {
-      recordBest();
-      storage.set('wins', storage.get('wins', 0) + 1);
-      save();
-      overlay.show({
-        kicker: 'All 8 rounds cleared',
-        title: 'You beat the house!',
-        text: `Final boss beaten with ${fmt(S.cashout.score)} points.`,
-        stats: [
-          ['Best hand', fmt(S.stats.bestHand)],
-          ['Hands played', String(S.stats.hands)],
-          ['Money', `$${S.money}`],
-        ],
-        buttons: [
-          { label: 'New run', primary: true, onClick: () => beginRun() },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function showHands(back) {
-      const rows = HAND_TYPES.slice()
-        .reverse()
-        .map((t) => {
-          const b = handBase(S, t);
-          return h('tr', {}, h('td', {}, HANDS[t].name), h('td', {}, `lvl ${b.level}`), h('td', {}, `${fmt(b.points)} × ${fmt(b.mult)}`), h('td', {}, `played ${S.played[t]}`));
-        });
-      overlay.show({
-        title: 'Hand levels',
-        content: h('table', { class: 'ah-table' }, h('tbody', {}, rows)),
-        buttons: [{ label: 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
-      });
-    }
-
-    function showDeck() {
-      if (busy) return;
-      const left = new Set(S.t && S.phase === 'play' ? S.draw : S.deck.map((c) => c.id));
-      const grid = h(
-        'div',
-        { class: 'ah-deck' },
-        [0, 1, 2, 3].map((s) =>
-          h(
-            'div',
-            { class: 'ah-deck__row' },
-            S.deck
-              .filter((c) => c.s === s)
-              .sort((a, b) => b.r - a.r)
-              .map((c) => cardEl(c, { small: true, extra: left.has(c.id) ? '' : ' is-gone' })),
-          ),
-        ),
-      );
-      overlay.show({
-        title: 'Deck',
-        text: S.t && S.phase === 'play' ? `${S.draw.length} cards left to draw. Faded cards are in your hand or already used.` : 'Your full deck.',
-        content: grid,
-        buttons: [{ label: 'Close', primary: true, onClick: () => overlay.hide() }],
-      });
-    }
-
-    function showMenu() {
-      if (busy) return;
-      overlay.show({
-        title: 'Paused',
-        text: 'Your run is saved automatically, so you can leave and continue later.',
-        buttons: [
-          { label: 'Resume', primary: true, onClick: () => overlay.hide() },
-          { label: 'How to play', onClick: () => showHelp(showMenu) },
-          { label: 'Abandon run', onClick: confirmAbandon },
-          { label: 'Menu', onClick: exit },
-        ],
-      });
-    }
-
-    function confirmAbandon() {
-      overlay.show({
-        title: 'Abandon this run?',
-        text: 'It counts as a loss and can’t be continued.',
-        buttons: [
-          {
-            label: 'Abandon',
-            primary: true,
-            onClick: () => {
-              S.phase = 'lost';
-              recordBest();
-              save();
-              showStart();
-            },
-          },
-          { label: 'Keep playing', onClick: showMenu },
-        ],
-      });
-    }
-
-    // ================================================================ input
-    kit.keyboard(signal, (event) => {
-      if (overlay.visible || !S || busy) return;
-      const k = event.key;
-      if (S.phase !== 'play') {
-        if (k === 'Escape') showMenu();
+      recordBests();
+      if (run.phase === 'won' && !run.endless) storage.set('wins', storage.get('wins', 0) + 1);
+      const show = { ...flight, cards, name: HANDS[flight.hand.type].name, tier: run.last.tier };
+      mode = 'fly';
+      stack = [];
+      selected = null;
+      lastHeight = '';
+      el.faster.hidden = false;
+      renderTable();
+      if (calm) {
+        world.still(show);
+        land();
         return;
       }
-      if (/^[1-9]$/.test(k)) {
-        const cards = sortedHand();
-        const c = cards[Number(k) - 1];
-        if (c) toggleCard(c.id);
-      } else if (k === 'Enter') {
-        if (document.activeElement && document.activeElement.closest('.ah-card, .ah-small, .btn')) return;
-        doPlay();
-      } else if (k === 'd' || k === 'D') doDiscard();
-      else if (k === 's' || k === 'S') toggleSort();
-      else if (k === 'Escape') {
-        if (selected.size) {
-          selected = new Set();
-          render();
-        } else showMenu();
+      setHeight(0);
+      world.launch(show);
+      if (options.speed === 'fast') world.fast = 1.9;
+    }
+
+    function land() {
+      const { last } = run;
+      mode = 'land';
+      shownScore = run.score;
+      skyShown.stars = run.stars;
+      lastHeight = '';
+      setHeight(last.end);
+      el.caption.textContent = 'This rocket';
+      renderTable();
+      const place = R.place(last.end);
+      const won = last.cleared;
+      const almost = last.end < skyShown.target && place === R.place(skyShown.target); // that place is the target, so it doesn't count yet
+      el.seenLead.textContent = `${won ? `Sky cleared${last.stars ? `, ${last.stars} ${last.stars === 1 ? 'star' : 'stars'} earned` : ''}. ` : ''}${almost ? 'Not quite seen from' : 'Seen from'}`;
+      el.seen.textContent = place[0].toUpperCase() + place.slice(1);
+      el.seen.style.fontSize = `${fit(place, ui.tall ? 50 : 70, ui.tall ? 380 : 420)}px`;
+      const paid = last.pay.reduce((sum, [, n]) => sum + n, 0);
+      el.recap.textContent = won
+        ? `Paid $${paid}: ${last.pay.map(([what, n]) => `${what.toLowerCase()} $${n}`).join(', ')}`
+        : `${R.say(last.climb)} climb × ${last.blast} blast. ${R.say(skyShown.target - run.score)} to go`;
+      el.next.textContent = { build: 'Build again', shop: 'To the shop', lost: 'Last orders', won: 'Take a bow' }[run.phase];
+      el.live.textContent = `This rocket reached ${R.say(last.end)}, ${almost ? 'not quite ' : ''}seen from ${place}. ${won ? 'Sky cleared.' : ''}`;
+      if (layoutWhenStill) {
+        layoutWhenStill = false;
+        layout();
+      }
+    }
+
+    function moveOn() {
+      root.classList.remove('is-low');
+      if (run.phase === 'build') build();
+      else if (run.phase === 'shop') openShop();
+      else if (run.phase === 'won') showWon();
+      else showLost();
+    }
+
+    function build() {
+      mode = 'build';
+      stack = [];
+      selected = null;
+      shopLayer.hidden = true;
+      overlay.hide();
+      noteSky();
+      world.reset();
+      world.setRound(Math.min(8, R.roundOf(run)));
+      layout();
+      renderTable();
+    }
+
+    // ================================================================ the corner shop
+    let keeperMood = 'calm';
+    function openShop() {
+      mode = 'shop';
+      keeperMood = 'calm';
+      shopLayer.hidden = false;
+      overlay.hide();
+      renderShop(0);
+    }
+
+    // Some fittings can't show a gain on one sample rocket. Say what they depend on instead.
+    const DEPENDS = { hat: 'Pays every sky', again: 'Helps every sky', spare: 'Helps every sky', gossip: 'Grows as you fly', encore: 'Grows as you repeat', opening: 'First rocket only', finale: 'Last rocket only' };
+    function reach(fittings) {
+      return R.fly({ ...run, off: null, fittings, rockets: 2, launched: 1, lastHand: null }, run.last.cards).end;
+    }
+    function shake(size) {
+      if (calm || !options.shake) return;
+      shopLayer.style.setProperty('--bt-jolt', `${size * options.shake}px`);
+      shopLayer.classList.remove('is-jolted');
+      void shopLayer.offsetWidth;
+      shopLayer.classList.add('is-jolted');
+    }
+    function shopDo(reason, size) {
+      if (reason) {
+        keeperMood = 'no';
+        shake(6);
+        kit.toast(root, reason);
+      } else {
+        keeperMood = 'glad';
+        shake(size);
+        sound.play('hit', 0.7, 0);
+        save();
+      }
+      renderShop();
+    }
+
+    function renderShop(scroll = shopLayer.querySelector('.bt-shop__scroll')?.scrollTop || 0) {
+      root.dataset.mode = 'shop';
+      const now = reach(run.fittings);
+      const full = run.fittings.length >= R.MAX_FITTINGS;
+      const nextBoss = (run.sky + 1) % 3 === 2;
+      const nextTarget = R.targetFor(run.sky + 1) * (nextBoss && run.boss.id === 'cloud' ? 3 : 1);
+      const nextRound = Math.floor((run.sky + 1) / 3) + 1;
+
+      const fittingCard = (offer, i) => {
+        const def = FITTINGS[offer.id];
+        const gain = offer.sold ? 0 : Math.round((reach([...run.fittings, { id: offer.id }]) / now - 1) * 100);
+        const verdict = offer.sold ? 'Bolted on' : DEPENDS[offer.id] || (gain > 0 ? `+${gain.toLocaleString('en-US')}% on that rocket` : 'No gain on that rocket');
+        const card = h(
+          'article',
+          { class: `bt-pack${offer.sold ? ' is-sold' : ''}`, style: `--shadow:${offer.sold ? P.mint : labels.shadowOf(offer.id)}` },
+          def.rarity > 1 && h('span', { class: `bt-pack__rarity is-${def.rarity}` }, R.RARITY[def.rarity]),
+          drawn('div', { class: 'bt-pack__art' }, labels.packet(offer.id)),
+          h('h3', { class: 'bt-pack__name' }, def.name),
+          h('p', { class: 'bt-pack__text' }, def.text),
+          h('div', { class: 'bt-pack__tags' }, def.tags.map((t) => h('span', {}, t))),
+          h('div', { class: `bt-pack__gain${offer.sold || gain > 0 || DEPENDS[offer.id] ? ' is-good' : ''}` }, verdict),
+          h('button', { class: `bt-buy${!offer.sold && run.money >= offer.price && !full ? '' : ' is-poor'}`, type: 'button', disabled: offer.sold, 'aria-label': `Buy ${def.name} for $${offer.price}`, onclick: () => shopDo(R.buy(run, i), 22) }, offer.sold ? 'Owned' : `Buy $${offer.price}`),
+        );
+        return card;
+      };
+      const blastCard = (offer, i) => {
+        const hand = HANDS[offer.type];
+        const level = run.levels[offer.type];
+        const before = R.blastOf(run, offer.type) - (offer.sold ? hand.upBlast : 0);
+        return h(
+          'article',
+          { class: `bt-blast${offer.sold ? ' is-sold' : ''}` },
+          h('h3', {}, hand.name, h('small', {}, offer.sold ? `Level ${level}` : `To level ${level + 1}`)),
+          h('div', { class: 'bt-blast__change' }, h('span', {}, `×${before}`), h('i', { 'aria-hidden': 'true' }, '→'), h('b', {}, `×${before + hand.upBlast}`), h('small', {}, `+${hand.upLift} m lift`)),
+          h('button', { class: `bt-buy bt-buy--wide${!offer.sold && run.money >= offer.price ? '' : ' is-poor'}`, type: 'button', disabled: offer.sold, 'aria-label': `Upgrade ${hand.name} for $${offer.price}`, onclick: () => shopDo(R.buy(run, i), 12) }, offer.sold ? 'Upgraded' : `Upgrade $${offer.price}`),
+        );
+      };
+
+      const offers = run.shop.offers.map((offer, i) => [offer, offer.kind === 'fitting' ? fittingCard(offer, i) : blastCard(offer, i)]);
+      const { reroll } = run.shop;
+      const rack = h(
+        'div',
+        { class: 'bt-rack' },
+        Array.from({ length: R.MAX_FITTINGS }, (_, i) => {
+          const f = run.fittings[i];
+          if (!f) return h('div', { class: 'bt-slot is-empty' }, 'Empty slot');
+          const def = FITTINGS[f.id];
+          const price = R.sellPrice(f.id);
+          const sell = h('button', { class: 'bt-small', type: 'button', 'aria-label': `Sell ${def.name} for $${price}`, onclick: () => shopDo(R.sell(run, i) ? null : 'Nothing to sell', 8) }, `Sell $${price}`);
+          const slot = h('div', { class: 'bt-slot', title: `${def.name}: ${def.text}` }, h('b', {}, def.name), sell);
+          slot.insertAdjacentHTML('afterbegin', labels.badge(f.id, def.badge));
+          return slot;
+        }),
+      );
+      const shelves = h(
+        'div',
+        { class: 'bt-shop__scroll' },
+        h('header', { class: 'bt-shop__head' }, h('h1', {}, 'The corner shop'), drawn('div', { class: 'bt-keeper' }, labels.shopkeeper(keeperMood)), h('div', { class: 'bt-shop__cash' }, h('span', {}, 'Cash'), h('b', {}, `$${run.money}`))),
+        h('div', { class: 'bt-packs' }, offers.filter(([o]) => o.kind === 'fitting').map(([, card]) => card)),
+        h('div', { class: 'bt-blasts' }, h('h2', {}, 'Bigger blasts'), offers.filter(([o]) => o.kind === 'blast').map(([, card]) => card), h('p', {}, `“That rocket” is your last one, bottom to top: ${run.last.cards.map(R.cardName).join(' ')}`)),
+        ui.tall && rack, // a phone has no room for it in the footer
+      );
+      shopLayer.replaceChildren(
+        h(
+          'div',
+          { class: 'bt-ui bt-shop__in' },
+          shelves,
+          h(
+            'footer',
+            { class: 'bt-shop__foot' },
+            h('div', { class: 'bt-shop__reach' }, h('span', {}, 'That rocket would now reach'), h('b', { style: `font-size:${fit(R.say(now), 62, 400)}px` }, R.say(now))),
+            h('div', { class: 'bt-shop__next' }, h('span', {}, `Next: round ${nextRound}, ${['first', 'second', 'boss'][(run.sky + 1) % 3]} sky`), h('b', {}, R.say(nextTarget)), h('span', { class: nextBoss ? 'is-boss' : '' }, `${nextBoss ? '' : 'Boss ahead: '}${R.BOSSES[run.boss.id].rule(run.boss)}`)),
+            h(
+              'div',
+              { class: 'bt-shop__buttons' },
+              h('button', { class: `bt-btn bt-btn--pine bt-reroll${run.money < reroll ? ' is-poor' : ''}`, type: 'button', title: 'New stock (R)', onclick: () => restock() }, `Reroll $${reroll}`),
+              h('button', { class: 'bt-btn bt-leave', type: 'button', title: 'On to the next sky (Enter)', onclick: () => leaveShop() }, 'Next sky'),
+            ),
+            !ui.tall && rack,
+          ),
+        ),
+      );
+      shelves.scrollTop = scroll;
+    }
+    const restock = () => shopDo(R.reroll(run) ? null : 'Not enough cash', 10);
+    function leaveShop() {
+      if (mode !== 'shop' || !R.leaveShop(run)) return;
+      save();
+      build();
+      recordBests();
+      popSlam(R.isBoss(run) ? 'Boss sky' : run.sky % 3 === 0 ? `Round ${R.roundOf(run)}` : 'Next sky', P.mustard);
+      sound.play('hit', 0.6, 0);
+    }
+
+    // ================================================================ title and menus
+    const TITLE_CARDS = [[6, 1], [13, 0], [13, 2], [13, 1], [6, 3]].map(([r, s]) => ({ r, s }));
+    const show = (o, kind = '') => {
+      overlay.el.className = `kit-overlay ${kind}`;
+      overlay.show(o);
+    };
+
+    function showTitle() {
+      mode = 'title';
+      run = null;
+      root.dataset.mode = 'title';
+      root.classList.remove('is-low');
+      shopLayer.hidden = true;
+      layout();
+      const saved = loadRun();
+      const old = storage.get('run', null);
+      const oldGame = old && old.v === 1;
+      const reach = storage.get('bestReach', null);
+      const stats = [
+        ['Furthest seen', reach ? R.say(reach) : 'Not yet'],
+        ['Best round', storage.get('bestRound', null) || 'None'],
+        ['Runs won', storage.get('wins', 0)],
+      ];
+      show(
+        {
+          title: 'Boomtown',
+          content: drawn('div', {}, labels.logo()),
+          text: oldGame ? 'Ace High is now Boomtown. Your best round and wins are safe, but the old run can’t carry on.' : 'Build a rocket. Light it. Wake the neighbours.',
+          stats,
+          buttons: [
+            saved && { label: `Continue, round ${R.roundOf(saved)}`, primary: true, onClick: () => resume(saved) },
+            { label: 'New run', primary: !saved, onClick: () => (saved ? confirmNewRun(saved) : newRun()) },
+            { label: 'How to play', onClick: () => showHelp(showTitle) },
+            { label: 'Options', onClick: () => showOptions(showTitle) },
+          ].filter(Boolean),
+        },
+        'is-title',
+      );
+    }
+    function newRun() {
+      run = R.newRun();
+      save();
+      kit.best(storage, 'bestRound', 1);
+      const start = () => {
+        build();
+        if (!storage.get('helped', false)) {
+          storage.set('helped', true);
+          showHelp(() => overlay.hide());
+        }
+      };
+      overlay.hide();
+      world.sendOff(start);
+    }
+    function resume(saved) {
+      run = saved;
+      noteSky();
+      if (run.phase === 'shop') {
+        world.reset();
+        openShop();
+      } else build();
+    }
+    function confirmNewRun(saved) {
+      show({ title: 'Start again?', text: `This throws away your run in round ${R.roundOf(saved)}.`, buttons: [{ label: 'Keep it', primary: true, onClick: showTitle }, { label: 'New run', onClick: newRun }] });
+    }
+
+    /** Menus opened during a run come back to it. */
+    const back = () => overlay.hide();
+    function showMenu() {
+      if (mode === 'title' || mode === 'over') return;
+      show({
+        title: 'Paused',
+        stats: [['Round', R.roundOf(run)], ['Best rocket', run.stats.best ? R.say(run.stats.best) : 'None yet']],
+        buttons: [
+          { label: 'Carry on', primary: true, onClick: back },
+          { label: 'How to play', onClick: () => showHelp(showMenu) },
+          { label: 'Blasts', onClick: () => showBlasts(showMenu) },
+          { label: 'Deck', onClick: () => showDeck(showMenu) },
+          { label: 'Options', onClick: () => showOptions(showMenu) },
+          { label: 'Give up this run', onClick: confirmGiveUp },
+          { label: 'Save and quit', onClick: exit },
+        ],
+      });
+    }
+    function confirmGiveUp() {
+      show({
+        title: 'Give up this run?',
+        text: 'It can’t be brought back.',
+        buttons: [
+          { label: 'Keep playing', primary: true, onClick: back },
+          {
+            label: 'Give up',
+            onClick: () => {
+              run.phase = 'lost';
+              save();
+              showLost();
+            },
+          },
+        ],
+      });
+    }
+
+    function showHelp(then) {
+      const suit = (s, text) => {
+        const row = h('li', { style: `--c:${color(s)}` }, h('span', {}, h('b', {}, `${SUITS[s].job} `), text));
+        row.insertAdjacentHTML('afterbegin', labels.pip(s, 26, color(s)));
+        return row;
+      };
+      show(
+        {
+          title: 'How to play',
+          content: h(
+            'div',
+            { class: 'bt-help' },
+            h('p', {}, 'Every card you stack is a stage of the rocket. They burn ', h('b', {}, 'from the bottom up'), ', and each suit does its own job:'),
+            h('ul', { class: 'bt-help__suits' }, suit(0, 'adds height'), suit(1, 'multiplies the height so far'), suit(2, 'makes the next stage fire again'), suit(3, 'copies the stage below it')),
+            h('p', {}, 'So order matters: fuel first and boosts on top beats the other way round. Then the ', h('b', {}, 'poker hand'), ' goes off at the top and multiplies everything.'),
+            h('p', {}, 'Reach the target with four rockets to clear the sky, then spend your money in the shop. Every third sky has a boss. Clear eight rounds to win.'),
+            h('p', {}, h('b', {}, 'Beat a target ten times over'), ' to earn a star: every star makes every rocket ×1.1 for the rest of the run. Your best rocket in one sky also gives the next sky a head start.'),
+            h('p', { class: 'bt-help__keys' }, h('b', {}, 'Keys: '), '1–8 cards, Enter ignite, D redraw, S sort, ↑ ↓ move the picked stage, Esc menu'),
+          ),
+          buttons: [{ label: 'Got it', primary: true, onClick: then }],
+        },
+        'is-wide',
+      );
+    }
+
+    function showBlasts(then = back) {
+      show(
+        {
+          title: 'Blasts',
+          text: 'Upgrade them in the shop.',
+          content: h(
+            'table',
+            { class: 'bt-table-list' },
+            h('thead', {}, h('tr', {}, h('th', {}, 'Hand'), h('th', {}, 'Level'), h('th', {}, 'Lift'), h('th', {}, 'Blast'))),
+            h('tbody', {}, HAND_TYPES.slice().reverse().map((t) => h('tr', { class: run.levels[t] > 1 ? 'is-up' : '' }, h('td', {}, HANDS[t].name), h('td', {}, run.levels[t]), h('td', {}, `${R.liftOf(run, t)} m`), h('td', {}, `×${R.blastOf(run, t)}`)))),
+          ),
+          buttons: [{ label: 'Back', primary: true, onClick: then }],
+        },
+      );
+    }
+    function showDeck(then = back) {
+      const left = new Set(run.deck.map((c) => `${c.r}.${c.s}`));
+      show(
+        {
+          title: 'Still to come',
+          text: `${run.deck.length} cards left in the deck.`,
+          content: h(
+            'div',
+            { class: 'bt-deck' },
+            SUITS.map((_, s) => {
+              const row = h('div', { style: `--c:${color(s)}` }, Array.from({ length: 13 }, (__, i) => h('span', { class: left.has(`${14 - i}.${s}`) ? 'is-left' : '' }, R.rankLabel(14 - i))));
+              row.insertAdjacentHTML('afterbegin', labels.pip(s, 20, color(s)));
+              return row;
+            }),
+          ),
+          buttons: [{ label: 'Back', primary: true, onClick: then }],
+        },
+        'is-wide',
+      );
+    }
+
+    function showOptions(then) {
+      const yesNo = [{ value: true, label: 'On' }, { value: false, label: 'Off' }];
+      show({
+        title: 'Options',
+        options: [
+          { id: 'sound', label: 'Sound', value: options.sound, choices: yesNo },
+          { id: 'shake', label: 'Screen shake', value: options.shake, choices: [{ value: 1, label: 'Full' }, { value: 0.4, label: 'Low' }, { value: 0, label: 'Off' }] },
+          { id: 'speed', label: 'Launches', value: options.speed, choices: [{ value: 'normal', label: 'Normal' }, { value: 'fast', label: 'Fast' }] },
+          { id: 'filter', label: 'Print filter', value: options.filter, choices: yesNo },
+          { id: 'effects', label: 'Effects', value: options.effects, choices: [{ value: 'auto', label: 'Automatic' }, { value: 'full', label: 'Full' }, { value: 'light', label: 'Light' }] },
+        ],
+        buttons: [
+          {
+            label: 'Done',
+            primary: true,
+            onClick: (values) => {
+              Object.assign(options, values);
+              sharpness.now = 1.5;
+              applyOptions();
+              sound.play('hit', 0.6, 0);
+              then();
+            },
+          },
+        ],
+      });
+    }
+
+    // ---------------------------------------------------------------- endings
+    const summary = () => [
+      ['Best rocket', run.stats.best ? R.say(run.stats.best) : 'None'],
+      ['Seen from', run.stats.best ? R.place(run.stats.best).replace(/^the /, '') : 'Nowhere'],
+      ['Stars', run.stars],
+    ];
+    function showLost() {
+      mode = 'over';
+      shopLayer.hidden = true;
+      root.dataset.mode = 'over';
+      const short = run.target > run.score ? `You needed ${R.say(run.target)} and got to ${R.say(run.score)}. ` : '';
+      show({
+        kicker: `Round ${R.roundOf(run)}, ${['first', 'second', 'boss'][run.sky % 3]} sky`,
+        title: 'The town goes back to bed',
+        text: `${short}${run.endless ? 'You had already won, so the neighbours forgive you.' : 'They were promised a show.'}`,
+        stats: summary(),
+        buttons: [{ label: 'New run', primary: true, onClick: () => again() }, { label: 'Title screen', onClick: showTitle }, { label: 'Quit', onClick: exit }],
+      });
+    }
+    function showWon() {
+      mode = 'over';
+      root.dataset.mode = 'over';
+      const last = run.endless;
+      show({
+        kicker: last ? 'There is nowhere further to go' : 'All eight rounds cleared',
+        title: last ? 'You ran out of numbers' : 'They saw that from the Sun',
+        text: last ? 'No target is left that a computer can count to. That really is the end.' : 'You have won. You can stop here, or keep going into endless skies, where the targets run away from you.',
+        stats: summary(),
+        buttons: [
+          !last && {
+            label: 'Keep going',
+            primary: true,
+            onClick: () => {
+              R.goOn(run);
+              save();
+              openShop();
+            },
+          },
+          { label: 'New run', primary: last, onClick: () => again() },
+          { label: 'Title screen', onClick: showTitle },
+        ].filter(Boolean),
+      });
+    }
+    function again() {
+      run = R.newRun();
+      save();
+      build();
+    }
+
+    // ================================================================ keys
+    kit.keyboard(signal, (event) => {
+      // Without this, the Enter that ends a run would also press the button on the screen it opens.
+      if (event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'Space') event.preventDefault();
+      if (event.code === 'Escape') {
+        if (!overlay.visible) showMenu();
+        else if (mode !== 'title' && mode !== 'over') back();
+        return;
+      }
+      if (overlay.visible || event.repeat) return;
+      if (mode === 'shop') {
+        if (event.code === 'Enter') leaveShop();
+        else if (event.code === 'KeyR') restock();
+        return;
+      }
+      if (event.code === 'Enter' || event.code === 'NumpadEnter' || (event.code === 'Space' && mode !== 'build')) {
+        go();
+        return;
+      }
+      if (mode !== 'build') return;
+      const digit = /^(?:Digit|Numpad)([1-8])$/.exec(event.code);
+      if (digit) {
+        const card = run.hand[digit[1] - 1];
+        if (card) toggleCard(card);
+      } else if (event.code === 'KeyD') redraw();
+      else if (event.code === 'KeyS') toggleSort();
+      else if (event.code === 'Backspace') {
+        stack = [];
+        selected = null;
+        renderTable();
+      } else if ((event.code === 'ArrowUp' || event.code === 'ArrowDown') && stack.length) {
+        // The first press picks up the top stage; after that the arrows carry it.
+        const to = selected == null ? stack.length - 1 : selected + (event.code === 'ArrowUp' ? 1 : -1);
+        if (to < 0 || to >= stack.length) return;
+        if (selected != null) moveStage(selected, to);
+        selected = to;
+        renderTable();
+      } else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
+        if (!stack.length) return;
+        const from = selected == null ? (event.code === 'ArrowLeft' ? stack.length : -1) : selected;
+        selected = art.clamp(from + (event.code === 'ArrowRight' ? 1 : -1), 0, stack.length - 1);
+        renderTable();
       }
     });
 
-    // ================================================================ start
-    showStart();
+    new ResizeObserver(() => {
+      if (signal.aborted) return;
+      layout();
+      if (mode === 'shop') renderShop();
+      else if (run) renderTable();
+    }).observe(root);
 
-    if (/[?&]debug\b/.test(location.search)) {
-      const mk = (spec) =>
-        spec.split(' ').map((t, i) => {
-          const r = { J: 11, Q: 12, K: 13, A: 14 }[t.slice(0, -1)] || Number(t.slice(0, -1));
-          return { id: 100 + i, r, s: '♠♥♣♦'.indexOf(t.slice(-1)) };
-        });
-      window.__aceHigh = {
-        CHARMS,
-        HANDS,
-        get state() {
-          return S;
+    applyOptions();
+    showTitle();
+    loop.start();
+
+    const debug = new URLSearchParams(location.search).has('debug');
+    if (debug) {
+      window.__boomtown = {
+        rules: R,
+        world,
+        options,
+        get run() {
+          return run;
         },
-        set state(v) {
-          S = v;
-          render();
+        get mode() {
+          return mode;
         },
-        evaluate: (spec) => {
-          const ev = evaluate(mk(spec));
-          return { type: ev.type, scoring: ev.scoring.map((c) => rankLabel(c.r) + SUITS[c.s]) };
+        get stack() {
+          return stack;
         },
-        score(spec, charms = [], extra = {}) {
-          const st = newRun();
-          st.charms = charms.map((id) => ({ id }));
-          st.t = { hands: 4, boss: null, eclipse: -1, ...extra };
-          return scoreHand(st, mk(spec), true);
+        /** Drop straight into a run object, for screenshots of late rounds. */
+        load(saved) {
+          run = saved;
+          overlay.hide();
+          resume(saved);
         },
-        newRun,
-        startTable,
-        playHand,
-        discardCards,
-        nextTable,
-        buy,
-        reroll,
-        render,
-        /** Play whole runs with a simple greedy bot (balance check). */
-        autoplay(runs = 50) {
-          const results = [];
-          for (let n = 0; n < runs; n++) results.push(botRun());
-          return results;
+        stackCards(cards) {
+          stack = cards.map(([r, s]) => run.hand.find((c) => c.r === r && c.s === s)).filter(Boolean);
+          renderTable();
         },
+        go,
       };
-    }
-
-    // ---------------------------------------------------------------- bot (debug only)
-    function subsets(ids, max) {
-      const out = [];
-      const rec = (start, acc) => {
-        if (acc.length) out.push(acc.slice());
-        if (acc.length === max) return;
-        for (let i = start; i < ids.length; i++) {
-          acc.push(ids[i]);
-          rec(i + 1, acc);
-          acc.pop();
-        }
-      };
-      rec(0, []);
-      return out;
-    }
-
-    function botRun() {
-      const st = newRun();
-      for (let guard = 0; guard < 200; guard++) {
-        startTable(st);
-        while (st.phase === 'play') {
-          let best = null;
-          for (const ids of subsets(st.hand, 5)) {
-            const r = scoreHand(st, ids.map((id) => card(st, id)), true);
-            if (!best || r.total > best.total) best = { ids, total: r.total, scoring: r.scoring };
-          }
-          const need = st.t.target - st.t.score;
-          if (best.total < need && st.t.hands > 1 && st.t.discards > 0 && best.total * st.t.hands < need) {
-            // Keep the scoring cards, throw away the rest (up to 5).
-            const keep = new Set(best.scoring.map((c) => c.id));
-            const toss = st.hand
-              .filter((id) => !keep.has(id))
-              .map((id) => card(st, id))
-              .sort((a, b) => a.r - b.r)
-              .slice(0, 5)
-              .map((c) => c.id);
-            if (toss.length) {
-              discardCards(st, toss);
-              continue;
-            }
-          }
-          playHand(st, best.ids);
-        }
-        if (st.phase === 'lost') return { round: st.round, table: st.table, charms: st.charms.map((c) => c.id) };
-        if (st.phase === 'won') return { round: 9, table: 0, charms: st.charms.map((c) => c.id) };
-        // Shop: buy the priciest affordable charm while keeping a small reserve, then books.
-        for (let pass = 0; pass < 3; pass++) {
-          const order = st.shop.offers.map((o, i) => [o, i]).filter(([o]) => !o.sold).sort((a, b) => b[0].price - a[0].price);
-          for (const [o, i] of order) if (o.kind === 'charm' && st.money - o.price >= 0) buy(st, i);
-          for (const [o, i] of order) if (o.kind === 'book' && st.money - o.price >= 5) buy(st, i);
-          if (st.money >= 15 && st.charms.length < MAX_CHARMS) reroll(st);
-        }
-        nextTable(st);
-      }
-      return { round: -1 };
     }
 
     return () => {
-      if (window.__aceHigh) delete window.__aceHigh;
+      sound.close();
+      if (paper) URL.revokeObjectURL(paper);
+      town.release();
+      scene.width = scene.height = 1;
+      if (debug) delete window.__boomtown;
     };
   },
 });
