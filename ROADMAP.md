@@ -160,10 +160,11 @@ Done:
 - [x] Golden Hour look: tilted miniature with a turning camera, low sun, haze and lit windows; a traffic view coloured green to red
 - [x] Low graphics keeps the town as a picture while the camera is still, and drops its own resolution if a PC still can't keep up
 - [x] New cover, photographed in the game (`dev/covers/throughput.cjs`)
+- [x] Building rules that keep roads believable: ramps no steeper than about 1 in 7, level bridge decks, gentle hills, room between junctions, no side roads on a motorway, no slivers between streets, and roundabouts only on level ground with straight ways in. The label on the cursor says what is wrong and, for ramps, how much longer the road must be
 
 To do:
 
-- [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 15 minutes, fixing the worst queues about 25; nobody has played a full run by hand.
+- [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 19 minutes, fixing the worst queues about 25 (with money left over that it doesn't know how to spend on a bypass); nobody has played a full run by hand.
 - [ ] Performance check on a real office PC with a town past year 4.
 - [ ] Sandbox mode with no gridlock.
 - [ ] Sound.

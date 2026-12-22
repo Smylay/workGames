@@ -21,14 +21,14 @@
   // The knobs for difficulty live together here.
   const RULES = {
     grant0: 55000,
-    grant: (year) => 60000 + 15000 * year, // paid at the start of each year after the first
-    tax: 25, // per trip that gets there, paid each season
+    grant: (year) => 70000 + 16000 * year, // paid at the start of each year after the first
+    tax: 30, // per trip that gets there, paid each season
     grace: 75, // seconds before an unconnected place starts to count
-    drives: 0.45, // share of days a worker takes the car
-    errands: 0.6, // shoppers and lorries, against the figures in PLACES
+    drives: 0.38, // share of days a worker takes the car
+    errands: 0.5, // shoppers and lorries, against the figures in PLACES
     firstPop: 42,
-    popEvery: (t) => clamp(62 - (t - 1800) / 45, 24, 62), // steady for half an hour, then faster and faster
-    places: (years) => 5 + 3 * years, // about how many there are by then
+    popEvery: (t) => clamp(72 - (t - 1800) / 45, 26, 72), // steady for half an hour, then faster and faster
+    places: (years) => 4.5 + 2.35 * years, // about how many there are by then
     jamBase: 5,
     jamPerCar: 0.045,
     fill: 75, // seconds for the meter to fill when queues are at twice the limit

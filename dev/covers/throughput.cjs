@@ -11,7 +11,8 @@ const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const [out = '.', W = 1920, H = 1080] = process.argv.slice(2);
-const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
+const SITE = { seed: 24, x: 0, y: -100 }; // a spot where the building rules allow all of this
+const EYE = { x: SITE.x + 4, y: SITE.y - 18, span: 430, pitch: 31, yaw: -8 };
 
 (async () => {
   const browser = await chromium.launch();
@@ -19,7 +20,7 @@ const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
   page.on('pageerror', (e) => console.log('page error:', e.message));
   await page.goto(`file://${ROOT}/index.html?debug#/play/throughput`);
   await page.waitForSelector('.kit-overlay:not([hidden]) .tp-map');
-  const made = await page.evaluate((EYE) => {
+  const made = await page.evaluate(([EYE, SITE]) => {
     const G = window.__throughput;
     const TP = window.WorkGames.throughput;
     const rand = TP.mulberry32(3);
@@ -27,25 +28,25 @@ const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
     G.perf.reset(0);
     // A town in a hurry.
     Object.assign(TP.RULES, { popEvery: () => 14, places: () => 26, drives: 0.9, errands: 1.6 });
-    const city = TP.createCity({ map: 'hills', seed: 1 }, G.hooks);
+    const city = TP.createCity({ map: 'hills', seed: SITE.seed }, G.hooks);
     G.open(city);
     G.enter(city);
     G.setSpeed(0);
     city.granted = 1e8;
     city.bounds = { x: 1100, y: 760 };
-    const [X, Y] = [-300, 250];
+    const { x: X, y: Y } = SITE;
     const lay = (from, to, S, lv) => {
       const a = TP.snap(city.plan, X + from[0], Y + from[1], lv);
       const b = TP.snap(city.plan, X + to[0], Y + to[1], lv);
       const [c1, c2] = TP.autoCurve(city.plan, a, b, S);
       const road = TP.addRoad(city.plan, { from: a, to: b, c1, c2, lv, ...S }, city.env);
       const why = road.why || city.edit(road);
-      if (why) throw new Error(why);
+      if (why) throw new Error(`${why}: ${from} to ${to}`);
     };
     const run = (S, lv, ...pts) => pts.slice(1).forEach((p, i) => lay(pts[i], p, S, lv));
-    run({ f: 2, r: 2, mw: 1 }, 0, [-560, 0], [-60, 0], [560, 0]);
-    run({ f: 2, r: 2 }, 1, [0, -235], [0, 235]);
-    run({ f: 1, r: 0, mw: 1 }, 1, [-370, 0], [0, -112], [360, 0], [0, 112], [-370, 0]);
+    run({ f: 2, r: 2, mw: 1 }, 0, [-680, 0], [0, 0], [680, 0]);
+    run({ f: 2, r: 2 }, 1, [0, -390], [0, 390]);
+    run({ f: 1, r: 0, mw: 1 }, 1, [-520, 0], [0, -112], [520, 0], [0, 112], [-520, 0]);
     for (const id in city.plan.n) {
       const n = city.plan.n[id];
       if (TP.segsAt(city.plan, id).length < 4 || Math.abs(n.x - X) > 20 || Math.abs(Math.abs(n.y - Y) - 112) > 12) continue;
@@ -53,10 +54,10 @@ const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
       if (why) throw new Error(why);
     }
     const street = { f: 1, r: 1 };
-    run(street, 0, [0, -235], [-250, -250], [-430, -190]);
-    run(street, 0, [0, -235], [240, -260], [420, -180]);
-    run(street, 0, [0, 235], [-250, 230], [-430, 170]);
-    run(street, 0, [0, 235], [250, 220], [420, 160]);
+    run(street, 0, [0, -390], [-250, -400], [-430, -340]);
+    run(street, 0, [0, -390], [240, -410], [420, -330]);
+    run(street, 0, [0, 390], [-250, 385], [-430, 325]);
+    run(street, 0, [0, 390], [250, 375], [420, 315]);
 
     /** Join a new place to the nearest road that will take it. */
     const connect = (p) => {
@@ -64,7 +65,7 @@ const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
       const spots = [];
       for (const id in city.plan.s) {
         const S = city.plan.s[id];
-        if (S.free === 'drive' || S.lv) continue;
+        if (S.free === 'drive' || S.lv || S.mw) continue;
         const pl = TP.curveOf(city.plan, S);
         for (let u = 0; u <= pl.len; u += 14) {
           const q = TP.along(pl, u, {});
@@ -109,13 +110,18 @@ const EYE = { x: -296, y: 232, span: 385, pitch: 30, yaw: 6 };
       }
       sim.step(0.05);
     }
-    while (city.clock().phase < 0.885) (city.step(0.05), calm());
+    // Wait for a moment when no two cars look as if they touch.
+    const touching = () => {
+      const at = [...sim.vehicles].map((v) => ({ ...sim.posOf(v, {}) })).filter((p) => Math.hypot(p.x - X, p.y - Y) < 330);
+      return at.some((p, i) => at.some((q, j) => j > i && Math.hypot(p.x - q.x, p.y - q.y) < 8.5));
+    };
+    while (city.clock().phase < 0.88 || (touching() && city.clock().phase < 0.93)) (city.step(0.05), calm());
     city.queues = () => []; // no red markers on the picture
     G.select(null);
     Object.assign(G.tools.goal, EYE);
     Object.assign(G.view.eye, EYE);
-    return { places: city.places.length, homes: city.homes.length, cars: sim.vehicles.size };
-  }, EYE);
+    return { phase: +city.clock().phase.toFixed(3), clear: !touching(), places: city.places.length, homes: city.homes.length, cars: sim.vehicles.size };
+  }, [EYE, SITE]);
   console.log(JSON.stringify(made));
   await page.addStyleTag({ content: 'body *:not(canvas):not(:has(canvas)) { visibility: hidden !important; }' });
   await page.waitForTimeout(2500);

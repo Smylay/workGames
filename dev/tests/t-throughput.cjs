@@ -106,32 +106,41 @@ run(
     // ---- A fixed town with money to spend, for the tools.
     await T(() => {
       const G = window.__throughput;
-      G.open(window.WorkGames.throughput.createCity({ map: 'hills', seed: 4 }, G.hooks));
+      G.open(window.WorkGames.throughput.createCity({ map: 'coast', seed: 4 }, G.hooks));
       G.enter(G.city);
       G.city.granted = 900000;
       G.setSpeed(0);
     });
     const skip = page.locator('.tp-coach button');
     if (await skip.isVisible().catch(() => false)) await skip.click();
-    const Y = 205;
-    await look(0, Y, 1250);
+    const Y = 100;
+    await look(0, Y, 1350);
     const rich = await state();
 
     // Motorway with M, a four-lane bridge over it, and four slip roads.
     await page.keyboard.press('m');
-    let quote = await draw([-480, Y], [480, Y]);
+    let quote = await draw([-520, Y], [520, Y]);
     console.log('motorway:', quote);
     check(/^Motorway, 4 lanes/.test(quote), `the label should name the road and its price, got "${quote}"`);
     check((await roadAt(100, Y)).mw === 1, 'M should pick the motorway');
+    await page.locator('.tp-lanebtn').nth(0).click();
+    const side = await draw([-250, Y - 170], [-250, Y]);
+    check(/only takes slip roads/.test(side), `a side street should not open onto a motorway, got "${side}"`);
+    check((await state()).roads === rich.roads + 1, 'the refused street should not be built');
     await page.keyboard.press('b');
     await page.locator('.tp-lanebtn').nth(1).click();
-    await draw([0, Y - 200], [0, Y + 200]);
+    // Too short to climb over the motorway: the game has to say how much longer it must be.
+    const steep = await draw([0, Y - 120], [0, Y + 120]);
+    console.log('short bridge:', steep);
+    check(/Too steep\. Make the bridge \d+ m longer/.test(steep), `a short bridge should be refused with how much longer it must be, got "${steep}"`);
+    check((await roadAt(0, Y - 100)).lv !== 1, 'a refused bridge should not be built');
+    await draw([0, Y - 300], [0, Y + 300]);
     check((await roadAt(0, Y - 100)).lv === 1, 'the bridge tool should build one level up');
     await page.locator('.tp-lanebtn').nth(7).click();
-    await draw([-300, Y - 12], [0, Y - 80, 24]);
-    await draw([0, Y - 80, 24], [300, Y - 12]);
-    await draw([300, Y + 12], [0, Y + 80, 24]);
-    await draw([0, Y + 80, 24], [-300, Y + 12]);
+    await draw([-400, Y - 12], [0, Y - 80, 14]);
+    await draw([0, Y - 80, 14], [400, Y - 12]);
+    await draw([400, Y + 12], [0, Y + 80, 14]);
+    await draw([0, Y + 80, 14], [-400, Y + 12]);
     await page.keyboard.press('Escape');
     await sleep(300);
     await shot('interchange');
@@ -140,6 +149,22 @@ run(
     check(slips === 4, `four slip roads should join the motorway, got ${slips}`);
     const forks = await T(() => [...window.__throughput.city.sim.net.nodes.values()].filter((N) => N.type === 'slip').length);
     check(forks === 2, `traffic should leave and join at both ends without stopping, got ${forks}`);
+
+    // Every ramp has to be one a lorry could climb.
+    const steepest = await T(() => {
+      const TP = window.WorkGames.throughput;
+      const { plan } = window.__throughput.city;
+      let top = 0;
+      for (const id in plan.s) {
+        const S = plan.s[id];
+        const { len } = TP.curveOf(plan, S);
+        const { y } = TP.lift(plan, S);
+        for (let d = 0; d + 4 <= len; d += 4) top = Math.max(top, Math.abs(y(d + 4) - y(d)) / 4);
+      }
+      return top;
+    });
+    console.log('steepest road:', `${(steepest * 100).toFixed(1)}%`);
+    check(steepest > 0.05 && steepest < 0.17, `ramps should climb, but never steeper than about 1 in 6, got ${steepest}`);
 
     // Demolishing refunds all of it.
     await page.keyboard.press('x');
@@ -234,7 +259,7 @@ run(
     await page.keyboard.press('Escape');
     await page.keyboard.press('t');
     await page.locator('.tp-lanebtn').nth(0).click();
-    quote = await draw([120, Y - 150], [120, Y + 150]);
+    quote = await draw([120, Y - 195], [120, Y + 195]);
     console.log('tunnel:', quote);
     check((await roadAt(120, Y - 90)).lv === -1, 'the tunnel tool should build one level down');
     const seen = new Set();

@@ -9,8 +9,8 @@
   const NODE_TOOL = { round: 'round', lights: 'lights', stop: 'stop' };
   TP.TOOLS = [
     { id: 'road', name: 'Road', key: 'R', tip: 'Drag from one place to another, or click each point in turn. Hold Shift for a straight line.' },
-    { id: 'bridge', name: 'Bridge', key: 'B', tip: 'Like a road, but it climbs over whatever is in the way.' },
-    { id: 'tunnel', name: 'Tunnel', key: 'T', tip: 'Like a road, but it dips under whatever is in the way.' },
+    { id: 'bridge', name: 'Bridge', key: 'B', tip: 'Like a road, but it climbs over whatever is in the way. It needs about 150 m to get up and down.' },
+    { id: 'tunnel', name: 'Tunnel', key: 'T', tip: 'Like a road, but it dips under whatever is in the way. It needs about 180 m to get down and up.' },
     null,
     { id: 'lane', name: 'Lanes', key: 'L', tip: 'Click a road to widen it. Drag along several to do them all. Shift takes lanes away.' },
     { id: 'oneway', name: 'One-way', key: 'O', tip: 'Click a road to make it one-way. Click again to turn it round, and again for two-way.' },

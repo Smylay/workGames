@@ -78,7 +78,7 @@
   // ------------------------------------------------------------------ geometry
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const wrapPos = (a) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const ss = (a, b, x) => {
     const t = clamp((x - a) / (b - a), 0, 1);
     return t * t * (3 - 2 * t);
@@ -139,6 +139,24 @@
     for (let k = 0; k <= n; k++) out.push(bez(p0, p1, p2, p3, k / n));
     return out;
   }
+  /** Do two polylines come within `gap` of each other's bounding boxes? A quick no saves a lot of work. */
+  function boxOf(pl) {
+    if (!pl.box) {
+      const b = (pl.box = [Infinity, Infinity, -Infinity, -Infinity]);
+      for (const p of pl.pts) {
+        if (p.x < b[0]) b[0] = p.x;
+        if (p.y < b[1]) b[1] = p.y;
+        if (p.x > b[2]) b[2] = p.x;
+        if (p.y > b[3]) b[3] = p.y;
+      }
+    }
+    return pl.box;
+  }
+  function apart(p, q, gap) {
+    const a = boxOf(p);
+    const b = boxOf(q);
+    return a[0] > b[2] + gap || b[0] > a[2] + gap || a[1] > b[3] + gap || b[1] > a[3] + gap;
+  }
   /** Nearest point of a polyline to (x, y): { d, u } (distance to it, distance along it). */
   function nearest(pl, x, y) {
     let best = { d: Infinity, u: 0 };
@@ -153,15 +171,18 @@
     }
     return best;
   }
-  function polyMinDist(a, b) {
-    let d = Infinity;
+  /** Do two polylines pass within `gap` of each other? */
+  function closer(p, q, gap) {
+    if (apart(p, q, gap)) return false;
+    const a = p.pts;
+    const b = q.pts;
     for (let i = 0; i < a.length - 1; i++) {
       for (let j = 0; j < b.length - 1; j++) {
-        if (cross(a[i], a[i + 1], b[j], b[j + 1])) return 0;
-        d = Math.min(d, segDist(a[i].x, a[i].y, b[j].x, b[j].y, b[j + 1].x, b[j + 1].y), segDist(b[j].x, b[j].y, a[i].x, a[i].y, a[i + 1].x, a[i + 1].y));
+        if (cross(a[i], a[i + 1], b[j], b[j + 1])) return true;
+        if (segDist(a[i].x, a[i].y, b[j].x, b[j].y, b[j + 1].x, b[j + 1].y) < gap || segDist(b[j].x, b[j].y, a[i].x, a[i].y, a[i + 1].x, a[i + 1].y) < gap) return true;
       }
     }
-    return d;
+    return false;
   }
   Object.assign(TP, { wrap, wrapPos, clamp, ss, segDist, polyline, along, bez, bezierPts, nearest });
 
@@ -435,6 +456,7 @@
       const S = plan.s[id];
       if (S.free === 'drive' || (S.lv !== 0 && S.lv !== lv)) continue;
       const pl = curveOf(plan, S);
+      if (apart(pl, { pts: [{ x, y }] }, halfOf(S) + reach * 0.6)) continue;
       const hit = nearest(pl, x, y);
       if (hit.d > halfOf(S) + reach * 0.6 || (best && hit.d >= best.d)) continue;
       if (S.lv) {
@@ -685,7 +707,7 @@
     const swing = (E, c) => {
       if (!E.node || E.slip) return c;
       const at = TP.segsAt(plan, E.node).map((s) => TP.leaving(plan, s, E.node));
-      const room = at.length === 1 ? 1.25 : 0.7;
+      const room = at.length === 1 ? 1.25 : SHARP + 0.05;
       const fits = (a) => at.every((o) => Math.abs(wrap(o - a)) >= room - 1e-6);
       const now = Math.atan2(c.y - E.y, c.x - E.x);
       if (fits(now)) return c;
@@ -848,6 +870,7 @@
 
   function crossings(p, q) {
     const out = [];
+    if (apart(p, q, 0)) return out;
     for (let i = 0; i < p.pts.length - 1; i++) {
       const a = p.pts[i];
       const b = p.pts[i + 1];
@@ -870,6 +893,8 @@
   }
 
   const NO_ROOM = 'Not enough height to cross here';
+  const SHARP = 0.8; // the sharpest corner between two roads at a junction, about 45 degrees
+  const VERGE = 6; // the least grass between two roads side by side
   const BEND = { street: 12, fast: 34 }; // tightest curve allowed, past half the road's width
   const steepText = (S, short) => `Too steep. Make the ${S.lv > 0 ? 'bridge' : 'tunnel'} ${Math.ceil(short / 10) * 5} m longer`;
   /** Has a change left any ramp without the room to climb gently? */
@@ -916,6 +941,14 @@
   }
   TP.shapeProblem = shapeProblem;
 
+  const NO_SIDE = 'A motorway only takes slip roads. Use a bridge or tunnel to cross it';
+  /** Does this junction put an ordinary side road or crossroads part way along a motorway? */
+  function onMotorway(plan, n) {
+    const at = TP.segsAt(plan, n).map((k) => plan.s[k]);
+    if (at.length < 3 || at.some((S) => slipAt(S, n))) return false;
+    const c = plan.n[n].ctl;
+    return !(c && c.type === 'round') && at.filter((S) => S.mw && S.f && S.r).length > 1;
+  }
   /** Problems with a road's surroundings: angles at its ends, other roads alongside, big buildings. */
   function placeProblem(plan, id, skip, env) {
     const S = plan.s[id];
@@ -923,11 +956,12 @@
     for (const n of [S.a, S.b]) {
       const at = TP.segsAt(plan, n);
       if (at.length > 5) return 'Five roads is the most one junction can take';
+      if (onMotorway(plan, n)) return NO_SIDE;
       const mine = TP.leaving(plan, id, n);
       for (const o of at) {
         if (o === id || slipAt(plan.s[o], n) || slipAt(S, n)) continue;
         const gap = Math.abs(wrap(TP.leaving(plan, o, n) - mine));
-        if (gap < (at.length === 2 ? 1.2 : 0.6)) return 'Too sharp an angle between roads';
+        if (gap < (at.length === 2 ? 1.2 : SHARP)) return 'Too sharp an angle between roads';
       }
       if (plan.n[n].fix === 'exit' && at.length > 1) return "The road out of town can't branch at the map edge";
       const slip = slipAt(S, n);
@@ -949,7 +983,10 @@
       const opl = curveOf(plan, O);
       const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
       const slips = shared.filter((n) => slipAt(S, n) || slipAt(O, n));
-      const need = halfOf(S) + halfOf(O) + (slips.length ? 0.4 : 1.5);
+      const need = halfOf(S) + halfOf(O) + (slips.length ? 0.4 : S.free === 'drive' || O.free === 'drive' ? 1.5 : VERGE);
+      if (apart(pl, opl, need)) continue;
+      // A second short road between the same two junctions leaves only a sliver of grass.
+      if (shared.length === 2 && !slips.length && pl.len < 180 && S.lv === O.lv && nearest(opl, along(pl, pl.len / 2, p).x, p.y).d < need + 16) return 'There is already a road between these junctions';
       let OH = null;
       for (let d = 3; d < pl.len; d += 7) {
         along(pl, d, p);
@@ -1115,7 +1152,9 @@
     for (const k in plan.s) {
       const S = plan.s[k];
       if (S.a === id || S.b === id) continue;
-      const hit = nearest(curveOf(plan, S), N.x, N.y);
+      const pl = curveOf(plan, S);
+      if (apart(pl, { pts: [N] }, outer + halfOf(S) + 2)) continue;
+      const hit = nearest(pl, N.x, N.y);
       if (hit.d < outer + halfOf(S) + 2 && Math.abs(lift(plan, S).y(hit.u) - levelAt(N.lv, N.x, N.y)) < CLEAR) return 'Another road is too close for a roundabout';
     }
     return null;
@@ -1142,8 +1181,10 @@
         }
       }
     }
+    const was = N.ctl && old.n[id].ctl && old.n[id].ctl.type;
     if (type === 'none') delete N.ctl;
     else N.ctl = { type };
+    if (was === 'round' && onMotorway(plan, id)) return { why: 'A motorway needs the roundabout here' };
     return { plan, made: [] };
   };
 
@@ -1463,7 +1504,7 @@
         for (const q of N.moves) {
           if (q.id <= p.id || (p.inLink === q.inLink && p.lane === q.lane)) continue;
           const merge = p.outLink === q.outLink && p.outLane === q.outLane;
-          if (merge || polyMinDist(p.pl.pts, q.pl.pts) < 5.2) {
+          if (merge || closer(p.pl, q.pl, 5.2)) {
             p.conflicts.set(q, clearOf(q, p, merge));
             q.conflicts.set(p, clearOf(p, q, merge));
           }

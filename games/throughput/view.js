@@ -172,7 +172,7 @@
       vec3 n=normalize(vec3((a-.5)*.5,1.,(b-.5)*.5)); float fr=pow(1.-max(0.,dot(n,v)),3.); vec3 h=normalize(v+uSun);
       c*=uSky*.75+uSunCol*.24*shadow(vW,.0012,4.); c+=mix(uSky,uSunCol*.3,.3)*fr*.7; 
       // Small glints when looking towards the sun, on finer ripples than the ones that tint the water.
-      vec3 f=normalize(vec3((noise(p*.32+t)-.5)*1.5,1.,(noise(p*.32+31.-t)-.5)*1.5)); c+=uSunCol*(pow(max(0.,dot(f,h)),420.)*.45+pow(max(0.,dot(n,h)),24.)*.1)*(1.-ice);
+      vec3 f=normalize(vec3((noise(p*.32+t)-.5)*1.5,1.,(noise(p*.32+31.-t)-.5)*1.5)); c+=uSunCol*(pow(max(0.,dot(f,h)),420.)*.2+pow(max(0.,dot(n,h)),24.)*.1)*(1.-ice);
       float fo=smoothstep(.0,.6,sin((w+t*1.2)*.9+a*7.))*smoothstep(-9.,-1.,w); c+=vec3(.5,.55,.55)*fo*.12*(1.-ice);
       float cr=smoothstep(.02,0.,abs(noise(p*.09)-.5))+smoothstep(.015,0.,abs(noise(p*.05+9.)-.5)); c+=cr*.16*ice; c=mix(c,vec3(.72,.8,.9)*(uSky+uSunCol*.2),smoothstep(-12.,2.,w)*.5*ice);
       vec3 g=texture(uGlow,uv+vec2((a-.5)*.012,0.)).rgb; c+=g*g*uNight*3.2;
