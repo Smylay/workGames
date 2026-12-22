@@ -29,7 +29,7 @@
 </head>
 <body>
 <header>
-  <h1>Launch Lab: five visual directions</h1>
+  <h1>Launch Lab: visual directions</h1>
   <p>Each panel plays the same scripted run in a different art style: cannon fire, balloon pop, trampoline, coin line, boost ring and a mine blast, with spikes, mud, a storm cloud and birds in the scene. These are look-and-feel mockups, not playable. The gameplay, hitboxes and numbers would not change.</p>
   <div class="bar" id="speed">
     <button data-s="1" class="on">Normal speed</button>
@@ -838,19 +838,8 @@ const paper = {
 // ======================================================================
 // D. PIXEL ARCADE: 320x180 low-res, limited palette, chunky effects.
 // ======================================================================
-const PAL = { ink: '#16121f', plum: '#4a2545', wine: '#a33a4f', coral: '#ee7a55', sand: '#fbd17a', lime: '#9fe35f', leaf: '#3aa564', teal: '#21757a', navy: '#25306a', blue: '#3e63c4', sky: '#4aa8f0', ice: '#86ecf2', snow: '#f2f0ea', mist: '#9bb0c1', slate: '#5a6d85', dusk: '#323a56' };
-const pix = {
-  meta: {
-    name: 'D. Pixel Arcade', sub: '320 × 180, 16 colours',
-    pitch: 'Rendered at a quarter of the resolution in a fixed 16-colour palette, then scaled up sharp. Dithered sky bands, chunky sprites, palette-stepped explosions and big hit-stop freezes. Reads instantly and feels punchy, like a coin-op cabinet.',
-    changes: ['Whole game drawn into a 320 × 180 buffer and scaled ×3 without smoothing; one fixed 16-colour palette', 'Dithered sky, pixel mountains with snowcaps, drifting pixel clouds, grass-and-dirt ground with stones', 'Hand-placed sprites for the dummy, cannon, trampoline, spikes, mine, balloon, coins and birds', 'Explosions step through white, yellow, orange, red and smoke; square debris; a one-frame white flash; 100 ms freeze on big hits', 'Trail of coloured pixels left behind the dummy'],
-    trade: ['Biggest style break from the rest of the WorkGames shelf, and the shop/HUD would want a matching pixel font', 'Lightest to run of the five: a small buffer and flat rectangles'],
-    effort: ['hi', 'high (sprites)'], load: ['lo', 'very low'],
-  },
-  init(c) {
-    c.buf = offscreen(320, 180, () => {}); c.b = c.buf.getContext('2d');
-    const r = mulberry(5);
-    c.sky = offscreen(320, 180, (g) => {
+const PAL_CLASSIC = { ink: '#16121f', plum: '#4a2545', wine: '#a33a4f', coral: '#ee7a55', sand: '#fbd17a', lime: '#9fe35f', leaf: '#3aa564', teal: '#21757a', navy: '#25306a', blue: '#3e63c4', sky: '#4aa8f0', ice: '#86ecf2', snow: '#f2f0ea', mist: '#9bb0c1', slate: '#5a6d85', dusk: '#323a56' };
+function classicSky(g, r, PAL) {
       const bands = [PAL.navy, PAL.blue, PAL.sky, PAL.ice];
       for (let y = 0; y < 154; y++) {
         const f = y / 154 * (bands.length - 1), i = Math.floor(f), fr = f - i;
@@ -865,7 +854,16 @@ const pix = {
       g.fillStyle = PAL.plum; g.fillRect(0, 157, 320, 23);
       for (let i = 0; i < 90; i++) { g.fillStyle = r() < 0.5 ? PAL.wine : PAL.ink; g.fillRect(r() * 320 | 0, 159 + (r() * 20 | 0), r() < 0.3 ? 2 : 1, 1); }
       for (let x = 66; x < 320; x += 66) { g.fillStyle = PAL.sand; g.fillRect(x, 158, 1, 3); }
-    });
+    }
+function makePix(theme) {
+const PAL = theme.pal;
+return {
+  meta: theme.meta,
+  init(c) {
+    c.buf = offscreen(320, 180, () => {}); c.b = c.buf.getContext('2d');
+    const r = mulberry(5);
+    c.sky = offscreen(320, 180, (g) => theme.sky(g, r, PAL));
+    if (theme.bloom) { c.small = offscreen(80, 45, () => {}); }
     c.clouds = [[30, 30, 1], [140, 18, 2], [250, 40, 1]];
     c.flashFrames = 0;
   },
@@ -900,18 +898,19 @@ const pix = {
   draw(g, S) {
     const c = S.c, t = S.t, b = c.b;
     b.drawImage(c.sky, 0, 0);
-    for (const cl of c.clouds) { const x = Math.round(((cl[0] + c.time * 4 * cl[2]) % 360) - 30), y = cl[1]; b.fillStyle = PAL.snow; b.fillRect(x, y, 22, 4); b.fillRect(x + 4, y - 3, 10, 3); b.fillRect(x + 12, y - 5, 7, 5); b.fillStyle = PAL.mist; b.fillRect(x + 2, y + 4, 18, 1); }
+    if (theme.back) theme.back(b, t, c, PAL);
+    if (theme.cloud) for (const cl of c.clouds) { const x = Math.round(((cl[0] + c.time * 4 * cl[2]) % 360) - 30), y = cl[1]; b.fillStyle = theme.cloud[0]; b.fillRect(x, y, 22, 4); b.fillRect(x + 4, y - 3, 10, 3); b.fillRect(x + 12, y - 5, 7, 5); b.fillStyle = theme.cloud[1]; b.fillRect(x + 2, y + 4, 18, 1); }
     // Storm cloud.
     const sx = OBJ.storm.x / 3 | 0, sy = OBJ.storm.y / 3 | 0;
     b.fillStyle = PAL.dusk; b.fillRect(sx - 16, sy - 2, 34, 8); b.fillRect(sx - 10, sy - 7, 14, 6); b.fillRect(sx + 2, sy - 5, 10, 4);
     b.fillStyle = PAL.slate; b.fillRect(sx - 9, sy - 7, 10, 2); b.fillRect(sx + 3, sy - 5, 6, 1);
     if ((t * 1.3) % 1.7 < 0.15) { b.fillStyle = PAL.sand; let bx = sx; for (let i = 0; i < 14; i++) { b.fillRect(bx, sy + 6 + i, 1, 1); if (i % 4 === 3) bx += (i % 8 === 3 ? 2 : -2); } }
     // Birds.
-    for (let i = 0; i < 3; i++) { const bx = (((t * 40 + i * 30) % 1100) - 80) / 3, by = (150 + i * 14) / 3; this.sprite(b, Math.sin(t * 12 + i) > 0 ? this.spr.bird1 : this.spr.bird2, bx, by); }
+    for (let i = 0; i < 3; i++) { const bx = (((t * 40 + i * 30) % 1100) - 80) / 3, by = (150 + i * 14) / 3; this.sprite(b, Math.sin(t * 12 + i) > 0 ? this.spr.bird1 : this.spr.bird2, bx, by, 0, theme.bird || null); }
     // Spikes.
     const spx = OBJ.spikes.x / 3 | 0; for (let k = -10; k <= 10; k += 4) for (let j = 0; j < 9; j++) { const w = Math.max(0, 2 - (j >> 2)); b.fillStyle = j < 2 ? PAL.snow : PAL.mist; b.fillRect(spx + k - w + 1, 153 - j, w * 2 || 1, 1); if (j > 3) { b.fillStyle = PAL.slate; b.fillRect(spx + k + 1, 153 - j + 4, 1, 1); } }
     // Mud.
-    const mx = OBJ.mud.x / 3 | 0; b.fillStyle = PAL.ink; b.fillRect(mx - 18, 152, 36, 2); b.fillStyle = PAL.plum; b.fillRect(mx - 16, 151, 32, 2); b.fillRect(mx - 12, 150, 22, 1); b.fillStyle = PAL.wine; if (Math.floor(t * 3) % 2) b.fillRect(mx - 4, 149, 2, 1); else b.fillRect(mx + 6, 149, 1, 1);
+    const MUD = theme.mud || [PAL.ink, PAL.plum, PAL.wine]; const mx = OBJ.mud.x / 3 | 0; b.fillStyle = MUD[0]; b.fillRect(mx - 18, 152, 36, 2); b.fillStyle = MUD[1]; b.fillRect(mx - 16, 151, 32, 2); b.fillRect(mx - 12, 150, 22, 1); b.fillStyle = MUD[2]; if (Math.floor(t * 3) % 2) b.fillRect(mx - 4, 149, 2, 1); else b.fillRect(mx + 6, 149, 1, 1);
     // Trampoline.
     const tx = OBJ.tramp.x / 3 | 0, ta = S.since('tramp'), tsq = ta < 0.5 ? Math.round(Math.cos(ta * 30) * 3 * (1 - ta * 2)) : 0;
     b.fillStyle = PAL.navy; b.fillRect(tx - 11, 147, 2, 6); b.fillRect(tx + 9, 147, 2, 6);
@@ -963,9 +962,109 @@ const pix = {
     const sh = c.shake > 0 ? Math.round((Math.random() - 0.5) * c.shake / 3) * 3 : 0, sv = c.shake > 0 ? Math.round((Math.random() - 0.5) * c.shake / 3) * 3 : 0;
     g.setTransform(2, 0, 0, 2, 0, 0); g.drawImage(c.buf, sh, sv, W, H);
     g.imageSmoothingEnabled = true;
+    if (theme.bloom) { const sg = c.small.getContext('2d'); sg.clearRect(0, 0, 80, 45); sg.drawImage(c.buf, 0, 0, 80, 45); g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = theme.bloom; g.drawImage(c.small, sh - 4, sv - 4, W + 8, H + 8); g.restore(); }
+    if (theme.post) theme.post(g, c);
   },
   disc(b, cx, cy, R, col) { b.fillStyle = col; for (let y = -R; y <= R; y++) { const w = Math.round(Math.sqrt(R * R - y * y)); b.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2 + 1, 1); } },
 };
+}
+
+// Dithered vertical bands between colours, from y0 to y1.
+function dither(g, cols, y0, y1) {
+  for (let y = y0; y < y1; y++) {
+    const f = (y - y0) / (y1 - y0) * (cols.length - 1), i = Math.floor(f), fr = f - i;
+    for (let x = 0; x < 320; x++) { const th = ((x + y) % 2 === 0 ? 0.25 : 0.75) + ((x % 4 === 0 && y % 2 === 0) ? -0.15 : 0); g.fillStyle = fr > th && cols[i + 1] ? cols[i + 1] : cols[i]; g.fillRect(x, y, 1, 1); }
+  }
+}
+const PIX_CLASSIC = {
+  pal: PAL_CLASSIC, sky: classicSky, cloud: [PAL_CLASSIC.snow, PAL_CLASSIC.mist],
+  meta: {
+    name: 'D. Pixel Arcade', sub: '320 × 180, 16 colours',
+    pitch: 'Rendered at a quarter of the resolution in a fixed 16-colour palette, then scaled up sharp. Dithered sky bands, chunky sprites, palette-stepped explosions and big hit-stop freezes. Reads instantly and feels punchy, like a coin-op cabinet.',
+    changes: ['Whole game drawn into a 320 × 180 buffer and scaled ×3 without smoothing; one fixed 16-colour palette', 'Dithered sky, pixel mountains with snowcaps, drifting pixel clouds, grass-and-dirt ground with stones', 'Hand-placed sprites for the dummy, cannon, trampoline, spikes, mine, balloon, coins and birds', 'Explosions step through white, yellow, orange, red and smoke; square debris; a one-frame white flash; 100 ms freeze on big hits', 'Trail of coloured pixels left behind the dummy'],
+    trade: ['Biggest style break from the rest of the WorkGames shelf, and the shop/HUD would want a matching pixel font', 'Lightest to run of the five: a small buffer and flat rectangles'],
+    effort: ['hi', 'high (sprites)'], load: ['lo', 'very low'],
+  },
+};
+const PIX_NEON = {
+  pal: { ink: '#0a0418', plum: '#2b0b45', wine: '#ff2a6d', coral: '#ff8a3d', sand: '#ffe45c', lime: '#5dff9a', leaf: '#14a37f', teal: '#7b2cbf', navy: '#5a1a8a', blue: '#3c0d5c', sky: '#3df5ff', ice: '#b8fbff', snow: '#fff4fb', mist: '#ff5ab0', slate: '#8a2be2', dusk: '#2b0b45' },
+  cloud: ['#3c0d5c', '#2b0b45'], bird: '#ffe45c', mud: ['#0a0418', '#14a37f', '#5dff9a'], bloom: 0.45,
+  sky(g, r) {
+    dither(g, ['#07030f', '#1a0633', '#3c0d5c', '#6a1470'], 0, 100);
+    for (let i = 0; i < 70; i++) { g.fillStyle = r() < 0.3 ? '#ff5ab0' : '#fff4fb'; g.fillRect(r() * 320 | 0, r() * 80 | 0, 1, 1); }
+    // Striped sun, cut by the horizon.
+    for (let y = 57; y < 100; y++) {
+      const dy = y - 97, w = Math.round(Math.sqrt(Math.max(0, 40 * 40 - dy * dy)));
+      const k = (y - 57) / 43, col = k < 0.35 ? '#ffe45c' : k < 0.7 ? '#ff8a3d' : '#ff2a6d';
+      const band = y - 78; if (band > 0 && band % 5 < 1 + band / 9) continue;
+      g.fillStyle = col; g.fillRect(160 - w, y, w * 2, 1);
+    }
+    // Wireframe mountains: dark fill, bright edge.
+    let h = 10; const edge = [];
+    for (let x = 0; x < 320; x++) { h += (r() - 0.5) * 3 + (x % 50 < 25 ? 0.5 : -0.5); h = clamp(h, 3, 24); edge.push(100 - Math.round(h)); }
+    for (let x = 0; x < 320; x++) { if (x > 118 && x < 202) continue; g.fillStyle = '#1a0633'; g.fillRect(x, edge[x], 1, 100 - edge[x]); g.fillStyle = '#c38bff'; g.fillRect(x, edge[x], 1, 1); if (x % 9 === 0) { g.fillStyle = '#5a1a8a'; g.fillRect(x, edge[x] + 2, 1, 100 - edge[x] - 2); } }
+    // Floor and converging grid lines.
+    g.fillStyle = '#12041f'; g.fillRect(0, 100, 320, 53);
+    for (let i = -14; i <= 14; i++) for (let y = 100; y < 153; y++) { const x = 160 + i * 6 + (i * 40) * (y - 100) / 53; g.fillStyle = y < 118 ? '#3c0d5c' : '#7a1a8a'; g.fillRect(Math.round(x), y, 1, 1); }
+    g.fillStyle = '#ff5ab0'; g.fillRect(0, 100, 320, 1);
+    // Track line and underground.
+    g.fillStyle = '#3df5ff'; g.fillRect(0, 153, 320, 1); g.fillStyle = '#1d8fa0'; g.fillRect(0, 154, 320, 1);
+    g.fillStyle = '#0a0418'; g.fillRect(0, 155, 320, 25);
+    for (let x = 0; x < 320; x += 4) { g.fillStyle = '#2b0b45'; g.fillRect(x, 158 + (x % 8 ? 0 : 6), 2, 1); }
+    for (let x = 66; x < 320; x += 66) { g.fillStyle = '#3df5ff'; g.fillRect(x, 156, 1, 3); }
+  },
+  back(b, t, c) { // horizontal grid lines rolling towards the player
+    for (let i = 0; i < 8; i++) { const k = ((i + c.time * 1.2) % 8) / 8, y = 101 + Math.round(51 * k * k); b.fillStyle = k > 0.45 ? '#ff2a6d' : '#7a1a8a'; b.fillRect(0, y, 320, 1); }
+  },
+  post(g, c) {
+    if (!c.scan) c.scan = offscreen(W, H, (s) => { s.fillStyle = 'rgba(0,0,0,0.28)'; for (let y = 2; y < H; y += 3) s.fillRect(0, y, W, 1); const v = s.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.5)'); s.fillStyle = v; s.fillRect(0, 0, W, H); });
+    g.drawImage(c.scan, 0, 0, W, H);
+  },
+  meta: {
+    name: 'D1. Pixel Neon', sub: 'Pixel Arcade with Neon Overdrive colours',
+    pitch: 'The same 320 × 180 renderer, sprites and effects as Pixel Arcade, repainted in the synthwave palette: a striped pixel sun, wireframe mountains, a grid floor that rolls towards you and a cyan track line. A cheap glow pass makes the bright pixels bleed light, with scanlines on top.',
+    changes: ['Dark purple dithered sky with pink and white stars; the striped sun cut by the horizon', 'Grid floor drawn in pixels: converging lines are fixed, the cross lines scroll every frame', 'Hot pink spikes and balloon, cyan trampoline, green boost ring, yellow dummy and birds', 'Glow: the frame is shrunk to 80 × 45 and added back blurred at 45%, so explosions and the ring bloom', 'Scanlines and a soft vignette over the top'],
+    trade: ['Keeps the pixel look\'s readability and adds most of the neon eye candy', 'The glow is one extra small copy per frame, so it stays far lighter than full Neon Overdrive', 'Dark sprites (the mine body, outlines) need a lighter edge colour in the real thing to stand out on the dark floor'],
+    effort: ['hi', 'high (sprites)'], load: ['lo', 'low'],
+  },
+};
+const PIX_SUNSET = {
+  pal: { ink: '#1e0f1f', plum: '#4a2240', wine: '#c8323c', coral: '#f2785c', sand: '#ffd23f', lime: '#6dff96', leaf: '#2e9e5b', teal: '#7a3f6e', navy: '#26344f', blue: '#4a2f6b', sky: '#38a8d8', ice: '#9ff0ff', snow: '#fff6dc', mist: '#c9ccd6', slate: '#6b6f80', dusk: '#3d1d3d' },
+  cloud: ['#ffb38a', '#c0607a'], bird: '#3d1d3d', mud: ['#1e0f1f', '#7a4a2a', '#b07a4a'], bloom: 0.18,
+  sky(g, r) {
+    dither(g, ['#1c2550', '#4a2f6b', '#9a4a74', '#e2725b', '#ffc977'], 0, 153);
+    for (let i = 0; i < 40; i++) { g.fillStyle = '#fff6dc'; g.fillRect(r() * 320 | 0, r() * 30 | 0, 1, 1); }
+    // Sun with a dithered halo.
+    for (let y = -26; y <= 26; y++) for (let x = -26; x <= 26; x++) { const d = Math.hypot(x, y); if (d < 15) { g.fillStyle = '#fff6dc'; g.fillRect(240 + x, 110 + y, 1, 1); } else if (d < 20 && (x + y) % 2 === 0) { g.fillStyle = '#ffe9b0'; g.fillRect(240 + x, 110 + y, 1, 1); } else if (d < 26 && x % 2 === 0 && y % 2 === 0) { g.fillStyle = '#ffd27a'; g.fillRect(240 + x, 110 + y, 1, 1); } }
+    // Mesas.
+    g.fillStyle = '#b05f72';
+    for (const [x, w, h] of [[13, 73, 23], [100, 53, 17], [187, 87, 28], [287, 53, 20]]) for (let y = 0; y < h; y++) { const grow = Math.round(y * 0.45); g.fillRect(x - grow, 153 - h + y, w + grow * 2, 1); }
+    for (let y = 138; y < 153; y++) for (let x = 0; x < 320; x++) if ((x + y) % 2 === 0 && (y > 145 || x % 4 === 0)) { g.fillStyle = '#e8a07a'; g.fillRect(x, y, 1, 1); }
+    // Facility silhouettes: test tower, hangar, water tower.
+    g.fillStyle = '#5b2b4c';
+    g.fillRect(49, 112, 3, 41); g.fillRect(45, 108, 11, 4);
+    for (let y = 0; y < 41; y++) { const w = Math.round(y * 0.12); g.fillRect(50 - w, 112 + y, 1 + w * 2, 1); }
+    for (let y = 0; y < 14; y++) { const w = Math.round(Math.sqrt(1 - ((14 - y) / 14) ** 2) * 30); g.fillRect(213 - w, 139 + y, w * 2, 1); }
+    g.fillRect(253, 133, 2, 20); g.fillRect(248, 133, 1, 20); g.fillRect(260, 133, 1, 20); g.fillRect(247, 126, 15, 6); g.fillRect(249, 124, 11, 2);
+    // Near dunes.
+    let h = 4; for (let x = 0; x < 320; x++) { h += (r() - 0.5) * 1.2; h = clamp(h, 1, 7); g.fillStyle = '#3d1d3d'; g.fillRect(x, 153 - Math.round(h), 1, Math.round(h)); }
+    // Concrete strip, hazard stripes, dirt.
+    g.fillStyle = '#fff0dc'; g.fillRect(0, 153, 320, 1); g.fillStyle = '#cdb8a2'; g.fillRect(0, 154, 320, 3); g.fillStyle = '#a8927e'; for (let x = 0; x < 320; x += 23) g.fillRect(x, 154, 1, 3);
+    for (let y = 157; y < 160; y++) for (let x = 0; x < 320; x++) { g.fillStyle = (x + y) % 8 < 4 ? '#ffcc33' : '#1e1a1a'; g.fillRect(x, y, 1, 1); }
+    dither(g, ['#6a3b2c', '#4a2232', '#2a1520'], 160, 180);
+    for (let i = 0; i < 80; i++) { g.fillStyle = r() < 0.5 ? '#2a1520' : '#8a5a3a'; g.fillRect(r() * 320 | 0, 162 + (r() * 17 | 0), r() < 0.3 ? 2 : 1, 1); }
+    for (let x = 66; x < 320; x += 66) { g.fillStyle = '#fff0dc'; g.fillRect(x, 161, 1, 3); }
+  },
+  back(b, t) { if (Math.sin(t * 5) > 0) { b.fillStyle = '#ff3b3b'; b.fillRect(50, 106, 1, 2); b.fillStyle = '#ff8a8a'; b.fillRect(49, 105, 3, 1); } },
+  meta: {
+    name: 'D2. Pixel Sunset', sub: 'Pixel Arcade with Proving Ground colours',
+    pitch: 'The same pixel renderer and effects, set on the desert test range at golden hour: dithered sunset sky, a sun with a stepped halo, flat-topped mesas fading into haze, the test tower with its blinking beacon, and a concrete strip with hazard stripes.',
+    changes: ['Five-step dithered sunset sky and a pixel sun with a two-ring dithered halo', 'Mesas with a dithered haze band, then tower, hangar and water-tower silhouettes, then dark dunes', 'Ground is a concrete strip with joints, a yellow and black hazard stripe and dark dirt', 'Warm cloud colours, pink balloon, steel spikes, cyan trampoline; the green boost ring pops against the warm sky', 'A light 18% glow so the sun and explosions feel hot'],
+    trade: ['The warmest and most "test range" of the pixel options; matches the crash-test-dummy theme', 'Busy background near the horizon, so ground hazards rely on their bright edges to read', 'Same tiny cost as Pixel Arcade'],
+    effort: ['hi', 'high (sprites)'], load: ['lo', 'very low'],
+  },
+};
+const pix = makePix(PIX_CLASSIC), pixNeon = makePix(PIX_NEON), pixSunset = makePix(PIX_SUNSET);
 
 // ======================================================================
 // E. BLUEPRINT: the lab's own test sheet; trajectories, dimensions, red-ink stamps.
@@ -1154,7 +1253,7 @@ const current = {
   },
 };
 
-for (const s of [current, proving, neon, paper, pix, blue]) makeCard(s);
+for (const s of [current, proving, neon, paper, pix, pixNeon, pixSunset, blue]) makeCard(s);
 requestAnimationFrame(loop);
 // Test hook: jump every card to a given loop time (used for screenshots).
 window.__seek = (t) => { for (const c of cards) { c.time = 0; c.parts = []; c.floats = []; let n = 0; while (c.time < t && n++ < 2000) step(c, 1 / 60); c.shake = 0; render(c, c.time % LOOP, 0); } };
