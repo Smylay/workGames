@@ -44,14 +44,14 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | --- | --- |
 | `harness.cjs` | Shared `run(name, fn, options)` helper plus `sleep()` |
 | `run-all.cjs` | Runs the `t-*.cjs` tests (all, by name, or `--changed`) and prints a pass/fail table |
-| `atom-works-solutions.cjs` | A reference solution for each of the 25 Atom Works puzzles |
+| `atom-works-solutions.cjs` | A reference solution for each of the 25 puzzles in The Shipyards |
 | `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
 | `t-skins.cjs` | The menu styles: the Style picker, every game reachable and playable in each style, search, each style's own controls, phone width |
-| `t-atom-works-*.cjs` | Atom Works: every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots and GIF export |
+| `t-atom-works-*.cjs` | The Shipyards (once called Atom Works): every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots, GIF export, hull shapes, the ship log, zooming and old saves |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
-| `t-random-lab*.cjs` | Random Lab: validity across 1,566 settings and all three chemistries (raw materials can always be refined into the target), old codes unchanged, the same puzzle in the browser and in Node, a raw-materials puzzle solved, inputs near the target, pan and zoom |
+| `t-random-lab*.cjs` | Random Orders in The Shipyards: validity across 1,566 settings and all three kinds of supplies (raw materials can always be refined into the target), old codes unchanged, the same puzzle in the browser and in Node, a raw-materials puzzle solved, inputs near the target, pan and zoom |
 | other `t-*.cjs` | One or two per game, named after it |
 
-Atom Works and some other games expose test hooks (for example `window.__atomWorks`) only when the URL has `?debug`. Tests pass `{ query: '?debug' }` to use them.
+The Shipyards and some other games expose test hooks (for example `window.__atomWorks`) only when the URL has `?debug`. Tests pass `{ query: '?debug' }` to use them.
 
-After you change Atom Works puzzles or the simulator, run `t-atom-works-puzzles.cjs`. It fails if any puzzle stops being solvable by its reference solution.
+After you change puzzles in The Shipyards, or its simulator, run `t-atom-works-puzzles.cjs`. It fails if any puzzle stops being solvable by its reference solution.

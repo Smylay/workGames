@@ -885,17 +885,18 @@ WorkGames.shipyardArt = (() => {
   }
 
   /** The one mark that says what a tool does. */
-  function mark(g, s, type, pts, ink) {
+  /** The symbols of a tool. small[i] shrinks the one on cell i. */
+  function mark(g, s, type, pts, ink, small = [1, 1, 1]) {
     const [a, b, c] = pts;
     const mid = b && [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    const k = s * 0.2;
+    const k = s * 0.2 * small[0];
     const line = (...points) => {
       g.beginPath();
       for (const p of points) g.lineTo(...p);
       g.stroke();
     };
     const dot = (p, r, hollow) => {
-      disc(g, p[0], p[1], r);
+      disc(g, p[0], p[1], r * small[pts.indexOf(p)]);
       if (hollow) g.stroke();
       else g.fill();
     };
@@ -909,14 +910,15 @@ WorkGames.shipyardArt = (() => {
       for (const p of pts) dot(p, s * 0.15);
     } else if (type === 'charger') {
       // Chevrons where the room sits, a bolt where the power cell goes.
-      for (const d of [-0.16, 0.16]) line([a[0] - k * 1.2, a[1] + s * d + k * 0.55], [a[0], a[1] + s * d - k * 0.55], [a[0] + k * 1.2, a[1] + s * d + k * 0.55]);
+      for (const d of [-0.8, 0.8]) line([a[0] - k * 1.2, a[1] + k * (d + 0.55)], [a[0], a[1] + k * (d - 0.55)], [a[0] + k * 1.2, a[1] + k * (d + 0.55)]);
       g.save();
       g.translate(...b);
-      icon(g, 'Sp', s * 0.3, ink);
+      icon(g, 'Sp', s * 0.3 * small[1], ink);
       g.restore();
     } else if (type === 'unbonder') {
-      line([mid[0] - k, mid[1] - k], [mid[0] + k, mid[1] + k]);
-      line([mid[0] + k, mid[1] - k], [mid[0] - k, mid[1] + k]);
+      const x = s * 0.2;
+      line([mid[0] - x, mid[1] - x], [mid[0] + x, mid[1] + x]);
+      line([mid[0] + x, mid[1] - x], [mid[0] - x, mid[1] + x]);
       for (const p of pts) dot(p, s * 0.1);
     } else if (type === 'disposal') {
       dot(a, s * 0.36, true);
@@ -926,7 +928,8 @@ WorkGames.shipyardArt = (() => {
       // From the finished room (solid) to the empty hull (outline).
       dot(a, s * 0.22);
       dot(b, s * 0.22, true);
-      along(g, a, b, (L) => line([L * 0.44, -k * 0.8], [L * 0.57, 0], [L * 0.44, k * 0.8]));
+      const x = s * 0.2;
+      along(g, a, b, (L) => line([L * 0.44, -x * 0.8], [L * 0.57, 0], [L * 0.44, x * 0.8]));
     } else if (type === 'fuser') {
       for (const p of [a, b]) {
         line(p, c);
@@ -939,11 +942,66 @@ WorkGames.shipyardArt = (() => {
     }
   }
 
-  function drawTool(g, size, type, pts, selected) {
-    const color = TOOLS[type];
-    plate(g, size, pts, [[0.92, selected ? '#ffffff' : SILVER], [selected ? 0.86 : 0.885, BLACK]]);
-    plate(g, size, pts, [[0.82, color], [0.77, tint(color, selected ? -0.62 : -0.78)]], { neck: 0.58 });
-    mark(g, size, type, pts, '#fff');
+  /**
+   * Draw tools: [{ type, pts, selected }]. Tools may share cells, so all the plates go down first.
+   * Then, on a shared cell, each tool's symbol moves towards the rest of that tool and sits on a
+   * badge of its colour, so that none of them is hidden.
+   */
+  function drawTools(g, size, tools) {
+    for (const { type, pts, selected } of tools) {
+      const color = TOOLS[type];
+      plate(g, size, pts, [[0.92, selected ? '#ffffff' : SILVER], [selected ? 0.86 : 0.885, BLACK]]);
+      plate(g, size, pts, [[0.82, color], [0.77, tint(color, selected ? -0.62 : -0.78)]], { neck: 0.58 });
+    }
+    const spot = ([x, y]) => `${Math.round(x)},${Math.round(y)}`;
+    const uses = new Map();
+    for (const tool of tools) for (const p of tool.pts) uses.set(spot(p), [...(uses.get(spot(p)) || []), tool]);
+    /** Which way a tool lies from one of its cells, as an angle, or null if that is its only cell. */
+    const lean = ({ pts }, [x, y]) => {
+      const dx = pts.reduce((sum, p) => sum + p[0], 0) / pts.length - x;
+      const dy = pts.reduce((sum, p) => sum + p[1], 0) / pts.length - y;
+      return Math.hypot(dx, dy) < 1 ? null : Math.atan2(dy, dx);
+    };
+    /** Where each of the tools on one cell puts its symbol: evenly round it, as near its own side as it can. */
+    const places = new Map();
+    for (const [key, here] of uses) {
+      if (here.length < 2) continue;
+      const p = here[0].pts.find((q) => spot(q) === key);
+      const want = here.map((t) => lean(t, p));
+      const order = here.map((_, n) => n).sort((a, b) => (want[a] === null) - (want[b] === null) || want[a] - want[b]);
+      const slot = TAU / here.length;
+      const off = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+      // Try every turn of the slots and keep the one with the least total error.
+      let best = null;
+      for (let turn = 0; turn < 36; turn++) {
+        for (let from = 0; from < here.length; from++) {
+          const angles = order.map((_, n) => (turn / 36) * TAU + slot * (n + from));
+          const miss = order.reduce((sum, t, n) => sum + (want[t] === null ? 0 : off(angles[n] - want[t]) ** 2), 0);
+          if (!best || miss < best.miss - 1e-6) best = { miss, angles };
+        }
+      }
+      places.set(key, new Map(order.map((t, n) => [here[t], best.angles[n]])));
+    }
+    for (const tool of tools) {
+      const small = [1, 1, 1];
+      const shared = [];
+      const pts = tool.pts.map((p, i) => {
+        const place = places.get(spot(p));
+        if (!place) return p;
+        const a = place.get(tool);
+        small[i] = 0.72;
+        shared.push([p[0] + Math.cos(a) * size * 0.4, p[1] + Math.sin(a) * size * 0.4]);
+        return shared[shared.length - 1];
+      });
+      for (const p of shared) {
+        for (const [r, col] of [[0.37, BLACK], [0.33, TOOLS[tool.type]], [0.28, tint(TOOLS[tool.type], -0.7)]]) {
+          disc(g, p[0], p[1], size * r);
+          g.fillStyle = col;
+          g.fill();
+        }
+      }
+      mark(g, size, tool.type, pts, '#fff', small);
+    }
   }
 
   function drawInput(g, size, pts, joins) {
@@ -1178,7 +1236,7 @@ WorkGames.shipyardArt = (() => {
   return {
     ROOMS, TOOLS, ARM_COLORS, SILVER, BLACK, FONT, DIRS,
     at, tint, noise, hex, disc, label, shape, linkKey, modelOf,
-    drawShip, drawBlueprint, drawTool, drawInput, drawTrack, drawArm, drawClamp, drawTable, drawBurst,
+    drawShip, drawBlueprint, drawTools, drawInput, drawTrack, drawArm, drawClamp, drawTable, drawBurst,
     fitShip, still, partIcon, roomChip,
     get cached() {
       return pictures.size;

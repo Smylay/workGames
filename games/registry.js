@@ -365,6 +365,7 @@ WorkGames.games = [
   {
     id: 'atom-works',
     title: 'The Shipyards',
+    cover: 'games/atom-works/cover.webp',
     description:
       'Build spaceships with programmable robot arms. Rooms arrive on pads; join them into one hull, upgrade workshops into command decks, then make your yard faster, cheaper and smaller. 25 puzzles, endless random orders and a log of every ship you build.',
     genre: 'puzzle',

@@ -2714,7 +2714,7 @@ WorkGames.registerGame('atom-works', {
       const ok = !blockedReason(part.type, cells, ignore);
       g.save();
       g.globalAlpha = 0.65;
-      if (def.kind === 'glyph') art.drawTool(g, size, part.type, cells.map(([q, r]) => px(q, r)), true);
+      if (def.kind === 'glyph') art.drawTools(g, size, [{ type: part.type, pts: cells.map(([q, r]) => px(q, r)), selected: true }]);
       else drawArm(part, { base: px(part.q, part.r), angle: part.dir * STEP, len: part.len }, '#ffffff', '', true);
       if (!ok) {
         g.globalAlpha = 0.5;
@@ -2778,15 +2778,13 @@ WorkGames.registerGame('atom-works', {
           art.drawShip(c, art.modelOf(inp), ...px(inp.q, inp.r), size, { open: roofsOff() });
           c.globalAlpha = 1;
         }
-        if (inp.once) tag(inp, 'ONCE', '#62e6a6');
       }
-      puzzle.outputs.forEach((out, oi) => {
-        art.drawBlueprint(c, art.modelOf(out), ...px(out.q, out.r), size);
-        if (puzzle.outputs.length > 1) tag(out, `SHIP ${oi + 1}`, '#f3e3b4');
-      });
+      for (const out of puzzle.outputs) art.drawBlueprint(c, art.modelOf(out), ...px(out.q, out.r), size);
       const chosen = (kind, i) => !sim && !!selected && selected.kind === kind && selected.index === i;
       design.tracks.forEach((t, i) => art.drawTrack(c, size, t.cells.map(([q, r]) => px(q, r)), isLoop(t), chosen('track', i)));
-      design.glyphs.forEach((gl, i) => art.drawTool(c, size, gl.type, glyphCells(gl).map(([q, r]) => px(q, r)), chosen('glyph', i)));
+      art.drawTools(c, size, design.glyphs.map((gl, i) => ({ type: gl.type, pts: glyphCells(gl).map(([q, r]) => px(q, r)), selected: chosen('glyph', i) })));
+      for (const inp of puzzle.inputs) if (inp.once) tag(inp, 'ONCE', '#62e6a6');
+      if (puzzle.outputs.length > 1) puzzle.outputs.forEach((out, i) => tag(out, `SHIP ${i + 1}`, '#f3e3b4'));
     }
 
     function draw() {
