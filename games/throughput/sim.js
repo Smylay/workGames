@@ -9,16 +9,16 @@
   const TP = WG.throughput;
   const { LW, wrap, wrapPos, along, laneLat, linkPos, roadD, RB } = TP;
 
-  const GAP_T = 2.1; // seconds of gap a driver wants before pulling out, plus time to get across
+  const GAP_T = 1.6; // seconds of gap a driver wants before pulling out, plus time to get across
   const STOP_T = 0.7; // seconds a driver must stand still at a stop line
   const LOOK = 110; // how far ahead of a junction drivers start to deal with it
 
   // Length, width, acceleration, comfortable braking, standing gap, headway (s), speed factor.
   TP.VEHICLES = {
-    car: { len: 9, wid: 4.9, a: 34, b: 60, s0: 2.8, T: 0.9, vmul: 1 },
-    van: { len: 11, wid: 5.4, a: 26, b: 52, s0: 3.2, T: 1.0, vmul: 0.98 },
-    hauler: { len: 14, wid: 5.8, a: 17, b: 46, s0: 3.6, T: 1.15, vmul: 0.9 },
-    freighter: { len: 20, wid: 6.1, a: 12, b: 40, s0: 4.2, T: 1.3, vmul: 0.82 },
+    car: { len: 9, wid: 4.9, a: 40, b: 64, s0: 2.6, T: 0.8, vmul: 1 },
+    van: { len: 11, wid: 5.4, a: 32, b: 56, s0: 3, T: 0.9, vmul: 0.98 },
+    hauler: { len: 14, wid: 5.8, a: 20, b: 48, s0: 3.4, T: 1.05, vmul: 0.9 },
+    freighter: { len: 20, wid: 6.1, a: 15, b: 42, s0: 4, T: 1.2, vmul: 0.82 },
   };
 
   /** 'green' | 'yellow' | 'red' for a movement at a lit junction. */
@@ -320,14 +320,14 @@
         const o = out.vehicles[i];
         if (!inLane(o, mv.outLane)) continue;
         // Moving traffic will have made room by the time we get there.
-        tail = Math.min(tail, o.s - o.len + Math.min(o.v * 0.6, 10));
+        tail = Math.min(tail, o.s - o.len + (o.v > 5 ? Math.min(o.v * 1.1, 26) : 0));
         break;
       }
       const N = mv.N;
       const same = (m) => m.outLink === out && m.outLane === mv.outLane;
-      for (const o of N.box) if (o !== v && same(o.mv)) tail -= o.len + o.p.s0;
-      for (const o of N.reserved) if (o !== v && same(o.committed)) tail -= o.len + o.p.s0;
-      return tail > Math.min(v.len + v.p.s0 + 1, out.L - 1);
+      for (const o of N.box) if (o !== v && same(o.mv)) tail -= o.len + o.p.s0 - Math.min(o.v * 0.4, 6);
+      for (const o of N.reserved) if (o !== v && same(o.committed)) tail -= o.len + o.p.s0 - Math.min(o.v * 0.4, 6);
+      return tail > Math.min(v.len + v.p.s0 * 0.5, out.L - 1);
     }
     function couldGo(o, mv, d) {
       if (mv.N.ctl.type === 'lights') {
@@ -358,19 +358,25 @@
       for (const o of N.reserved) if (o !== v && !ok(o, o.committed, 0)) return false;
       return true;
     }
+    /** May v start this move now? If not, v.why says what it is waiting for. */
     function canEnter(v, mv, d) {
+      const why = blockedBy(v, mv, d);
+      v.why = why;
+      return !why;
+    }
+    function blockedBy(v, mv, d) {
       const N = mv.N;
       const lights = N.ctl.type === 'lights';
       if (lights) {
         const st = lightState(N, mv);
-        if (st === 'red') return false;
-        if (st === 'yellow' && d > (v.v * v.v) / (2 * v.p.b) + 2) return false;
-      } else if (N.type !== 'round' && signAt(N, mv.inArm) === 'stop' && v.stopT < STOP_T) return false;
-      if (!exitRoom(mv, v)) return false;
-      if (N.type === 'round') return ringClear(N, mv, v);
-      if (N.type === 'joint' && !mv.conflicts.size) return true;
-      for (const o of N.box) if (o.mv === mv ? o.bs < o.len + v.p.s0 + 1 : mv.conflicts.has(o.mv)) return false;
-      for (const o of N.reserved) if (o !== v && o.committed !== mv && mv.conflicts.has(o.committed)) return false;
+        if (st === 'red') return 'red';
+        if (st === 'yellow' && d > (v.v * v.v) / (2 * v.p.b) + 2) return 'red';
+      } else if (N.type !== 'round' && signAt(N, mv.inArm) === 'stop' && v.stopT < STOP_T) return 'stop';
+      if (!exitRoom(mv, v)) return 'full';
+      if (N.type === 'round') return ringClear(N, mv, v) ? null : 'gap';
+      if (N.type === 'joint' && !mv.conflicts.size) return null;
+      for (const o of N.box) if (o.mv === mv ? o.bs < o.len + v.p.s0 + 1 : mv.conflicts.has(o.mv)) return 'box';
+      for (const o of N.reserved) if (o !== v && o.committed !== mv && mv.conflicts.has(o.committed)) return 'box';
       const mine = rank(N, mv);
       const key = v.since != null ? v.since : sim.time + d / Math.max(v.v, 1);
       // A driver who has waited a long time takes a smaller gap.
@@ -389,13 +395,13 @@
           if (ot > gapT) continue;
           const or = rank(N, om);
           if (or < mine || !couldGo(o, om, od)) continue;
-          if (or > mine) return false;
+          if (or > mine) return 'gap';
           if (!lights && signAt(N, om.inArm) === 'stop' && o.stopT < STOP_T && od > 1) continue;
           const ok = o.since != null ? o.since : sim.time + ot;
-          if (ok < key || (ok === key && o.id < v.id)) return false;
+          if (ok < key || (ok === key && o.id < v.id)) return 'gap';
         }
       }
-      return true;
+      return null;
     }
 
     // ================================================================ driving

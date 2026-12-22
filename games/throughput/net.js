@@ -20,7 +20,7 @@
   const RISE = { 1: 24, '-1': -20, 0: 0 };
   const RAMP = 80; // how long a full ramp is
   const CLEAR = 12; // height needed where roads cross at different levels
-  const MIN_GAP = 24; // shortest road between two junctions
+  const MIN_GAP = 46; // shortest road between two junctions: room for a couple of cars to queue
   Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP });
 
   // ------------------------------------------------------------------ random numbers and noise
@@ -262,6 +262,7 @@
     let best = null;
     for (const id in plan.n) {
       const N = plan.n[id];
+      if (N.fix === 'door' || N.fix === 'exit') continue;
       const d = Math.hypot(N.x - x, N.y - y);
       if (d > reach + 4 || (best && d >= best.d)) continue;
       const at = nodeLevel(plan, id);
@@ -614,6 +615,7 @@
     return why ? { why } : { plan, made: [id] };
   };
   TP.removeRoad = function (old, id) {
+    if (old.s[id].free) return { why: old.s[id].free === 'drive' ? 'That drive comes with the building' : "That's the county's road" };
     const plan = copyPlan(old);
     const S = plan.s[id];
     delete plan.s[id];
@@ -683,7 +685,12 @@
   TP.PRICE = PRICE;
   /** Price of one road. env.ground says 'water' / 'hill' / anything else. */
   TP.roadCost = function (plan, S, env) {
-    if (S.free) return 0;
+    if (S.free) {
+      // The county pays for its own two lanes; extra ones are yours.
+      if (S.free === 'drive' || lanesOf(S) <= 2) return 0;
+      const mine = Object.assign({}, S, { free: null });
+      return TP.roadCost(plan, mine, env) - TP.roadCost(plan, Object.assign(mine, { f: 1, r: 1, pa: 0, pb: 0 }), env);
+    }
     const pl = curveOf(plan, S);
     const p = {};
     let sum = 0;
@@ -1007,7 +1014,7 @@
       pts = bezierPts(p0, go(p0, k), go(p3, -k), p3, 10);
     }
     const pl = polyline(pts);
-    const speed = round ? 17 : turn === 'U' ? 10 : turn === 'S' ? Math.min(inL.speed, outL.speed) : turn === 'L' ? 14 : 17;
+    const speed = round ? 20 : turn === 'U' ? 11 : turn === 'S' ? Math.min(inL.speed, outL.speed) : turn === 'L' ? 17 : 20;
     return { id: 0, N, inArm: a, outArm: b, inLink: inL, outLink: outL, lane, outLane, turn, pl, len: Math.max(1, pl.len), speed, ring, conflicts: new Set() };
   }
 })((window.WorkGames = window.WorkGames || {}));
