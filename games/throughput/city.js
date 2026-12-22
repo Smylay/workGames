@@ -20,14 +20,14 @@
 
   // The knobs for difficulty live together here.
   const RULES = {
-    grant0: 50000,
-    grant: (year) => 40000 + 10000 * year, // paid at the start of each year after the first
-    tax: 20, // per trip that gets there, paid each season
+    grant0: 55000,
+    grant: (year) => 60000 + 15000 * year, // paid at the start of each year after the first
+    tax: 25, // per trip that gets there, paid each season
     grace: 75, // seconds before an unconnected place starts to count
-    drives: 0.6, // share of days a worker takes the car
-    errands: 0.75, // shoppers and lorries, against the figures in PLACES
+    drives: 0.45, // share of days a worker takes the car
+    errands: 0.6, // shoppers and lorries, against the figures in PLACES
     firstPop: 42,
-    popEvery: (t) => Math.max(22, 62 - t / 50),
+    popEvery: (t) => clamp(62 - (t - 1800) / 45, 24, 62), // steady for half an hour, then faster and faster
     places: (years) => 5 + 3 * years, // about how many there are by then
     jamBase: 5,
     jamPerCar: 0.045,
@@ -133,8 +133,8 @@
     };
     const tall = map === 'hills' ? 44 : 24;
     const cut = map === 'hills' ? 0.02 : 0.16;
-    const rawHill = (x, y, w) => {
-      const n = noise.fbm(x / 420 + 11, y / 420 + 5);
+    const rough = (x, y) => noise.fbm(x / 420 + 11, y / 420 + 5);
+    const rawHill = (x, y, w, n) => {
       const mid = ss(120, 340, Math.hypot(x, y * 1.2)); // the start is flat
       return tall * ss(cut, 0.55, n) * ss(18, 110, w) * mid;
     };
@@ -147,13 +147,34 @@
     const oy = (-(gh - 1) / 2) * C;
     const wat = new Float32Array(gw * gh);
     const hil = new Float32Array(gw * gh);
+    // Working these out is slow, so do it on a loose grid first and only take care near a shore.
+    const loose = (f, k) => {
+      const w = Math.ceil(gw / k) + 1;
+      const g = [];
+      for (let j = 0; j * k < gh + k; j++) for (let i = 0; i < w; i++) g.push(f(ox + i * k * C, oy + j * k * C));
+      return (i, j, sure) => {
+        const p = Math.floor(i / k);
+        const q = Math.floor(j / k) * w + p;
+        const a = g[q];
+        const b = g[q + 1];
+        const c = g[q + w];
+        const d = g[q + w + 1];
+        if (sure && !(Math.min(a, b, c, d) > sure || Math.max(a, b, c, d) < -sure)) return null;
+        const s = (i % k) / k;
+        const t = (j % k) / k;
+        return (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t;
+      };
+    };
+    const wideWater = loose((x, y) => Math.min(rawWater(x, y), 400), 4);
+    const wideHill = loose(rough, 2);
     for (let j = 0; j < gh; j++) {
       for (let i = 0; i < gw; i++) {
         const x = ox + i * C;
         const y = oy + j * C;
-        const w = Math.min(rawWater(x, y), 400);
+        const near = wideWater(i, j, 75);
+        const w = near == null ? Math.min(rawWater(x, y), 400) : near;
         wat[j * gw + i] = w;
-        hil[j * gw + i] = rawHill(x, y, w);
+        hil[j * gw + i] = rawHill(x, y, w, wideHill(i, j));
       }
     }
     const read = (g) => (x, y) => {
@@ -273,8 +294,9 @@
       let best = null;
       for (let i = 0; i < 60; i++) {
         const off = (rand() * 2 - 1) * span;
-        const inner = k === 0 ? 0.32 : 0.62;
-        let wet = 0;
+        // The first road's loose end is where the whole town starts, so it has to be well clear of water.
+        const inner = k === 0 ? (flat ? START.x : START.y) * 0.38 / reach : 0.62;
+        let wet = k === 0 && land.water(flat ? sgn * reach * inner : off, flat ? off : sgn * reach * inner) < 45 ? 30 : 0;
         for (let q = inner; q <= 1.0; q += 0.03) {
           const x = flat ? sgn * reach * q : off;
           const y = flat ? off : sgn * reach * q;
@@ -450,7 +472,29 @@
       }
       return null;
     }
-    function addPlace(type, near) {
+    /** One of the first two places. The road the tips ask for, from node `from`, has to be possible. */
+    function firstPlace(type, near, from, base) {
+      for (let i = 0; i < 30; i++) {
+        const { plan, nextId } = city;
+        const p = addPlace(type, near, true);
+        if (!p) return null;
+        const P = TP.copyPlan(city.plan);
+        if (base) Object.assign(P, { n: { ...P.n, ...base.n }, s: { ...P.s, ...base.s } });
+        const A = { node: from, x: P.n[from].x, y: P.n[from].y };
+        const B = { node: p.join, x: P.n[p.join].x, y: P.n[p.join].y };
+        const [c1, c2] = TP.autoCurve(P, A, B);
+        const road = TP.addRoad(P, { from: A, to: B, c1, c2, lv: 0, f: 1, r: 1 }, env);
+        if (!road.why && TP.planCost(road.plan, env) - (base ? TP.planCost(base, env) : 0) < RULES.grant0 * 0.4) {
+          say('place', { place: p });
+          return { p, plan: road.plan };
+        }
+        city.places.pop();
+        city.nextId = nextId;
+        setPlan(plan);
+      }
+      return null;
+    }
+    function addPlace(type, near, quiet) {
       const at = siteFor(type, near);
       if (!at) return null;
       const id = city.nextId++;
@@ -465,7 +509,7 @@
         plan.n[p.join] = { ...join, fix: 'join' };
         plan.s[`v${id}`] = line(plan, p.join, p.door, { f: 1, r: 1, free: 'drive' });
       });
-      say('place', { place: p });
+      if (!quiet) say('place', { place: p });
       return p;
     }
     /** Which places the county road can reach, both ways. */
@@ -886,9 +930,20 @@
       city.plan = TP.newPlan();
       city.sim = TP.createSim(city.plan, { arrive, lost }, rand);
       // The coast map's sea is north or south, so its first road comes in from the side.
-      openExit(0, rand() < 0.5 ? 0 : 1);
-      addPlace('office', 180);
-      addPlace('shop', 200);
+      for (let i = 0; ; i++) {
+        openExit(0, rand() < 0.5 ? 0 : 1);
+        const office = firstPlace('office', 180, 'x0_e');
+        const shop = office && firstPlace('shop', 200, office.p.join, office.plan);
+        if (shop) break;
+        if (i === 9) {
+          while (city.places.length < 2) addPlace(city.places.length ? 'shop' : 'office', 200);
+          break;
+        }
+        city.exits.length = 0;
+        city.places.length = 0;
+        city.nextId = 1;
+        setPlan(TP.newPlan());
+      }
     }
     city.held = 0;
     city.open = 0;

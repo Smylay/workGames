@@ -89,12 +89,12 @@ WorkGames.games = [
     id: 'throughput',
     title: 'Throughput',
     description:
-      'Truck goods from forests, farms and mines to the factories and markets of a seeded town, through roads you share with its rush-hour traffic. Earn from every delivery, then beat the queues with signs, traffic lights you program phase by phase, roundabouts, turn lanes, wider roads and new bridges.',
+      'Build the roads for a town that will not stop growing. Offices, schools and factories open where they like, homes fill in along your streets, and everyone drives. Lay streets, motorways, slip roads, bridges and tunnels, then tune junctions with signs, lights and roundabouts before the queues lock the town solid.',
     genre: 'puzzle',
-    tags: ['Logistics', 'Traffic', 'Incremental'],
+    tags: ['City building', 'Traffic', 'Strategy'],
     players: '1 Player',
-    playtime: '20–90 min',
-    controls: 'Drag or WASD to pan, wheel to zoom. Click a site, then New route, then where the goods go. Click junctions and roads to change them. 1–7 tools, Space pause, O overview, P projects, F fleet, Esc cancel',
+    playtime: '25–45 min',
+    controls: 'Pick a tool and drag to build. Click junctions and roads to change them. WASD, arrows or drag to move, wheel to zoom, right-drag or Q and E to turn. F traffic view, U layers, N worst queue, Z undo, Space pause, 1–3 speed, Esc cancel',
     isNew: true,
   },
   {

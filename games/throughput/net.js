@@ -534,10 +534,28 @@
     };
     let c1 = ta != null ? { x: P.x + Math.cos(ta) * reach(ta, dir), y: P.y + Math.sin(ta) * reach(ta, dir) } : null;
     let c2 = tb != null ? { x: Q.x + Math.cos(tb) * reach(tb, dir + Math.PI), y: Q.y + Math.sin(tb) * reach(tb, dir + Math.PI) } : null;
-    if (!c1 && !c2) return [third(1 / 3), third(2 / 3)];
-    if (!c1) c1 = { x: P.x + (c2.x - P.x) * 0.5, y: P.y + (c2.y - P.y) * 0.5 };
+    if (!c1 && !c2) {
+      c1 = third(1 / 3);
+      c2 = third(2 / 3);
+    } else if (!c1) c1 = { x: P.x + (c2.x - P.x) * 0.5, y: P.y + (c2.y - P.y) * 0.5 };
     else if (!c2) c2 = { x: Q.x + (c1.x - Q.x) * 0.5, y: Q.y + (c1.y - Q.y) * 0.5 };
-    return [c1, c2];
+    // Where that would leave too close to a road already there, swing out to a legal angle.
+    const swing = (E, c) => {
+      if (!E.node || E.slip) return c;
+      const at = TP.segsAt(plan, E.node).map((s) => TP.leaving(plan, s, E.node));
+      const room = at.length === 1 ? 1.25 : 0.7;
+      const fits = (a) => at.every((o) => Math.abs(wrap(o - a)) >= room - 1e-6);
+      const now = Math.atan2(c.y - E.y, c.x - E.x);
+      if (fits(now)) return c;
+      let best = null;
+      for (const o of at) {
+        for (const a of [o + room, o - room]) if (fits(a) && (best == null || Math.abs(wrap(a - now)) < Math.abs(wrap(best - now)))) best = a;
+      }
+      if (best == null) return c;
+      const r = Math.max(Math.hypot(c.x - E.x, c.y - E.y), d * 0.4);
+      return { x: E.x + Math.cos(best) * r, y: E.y + Math.sin(best) * r };
+    };
+    return [swing(A, c1), swing(B, c2)];
   };
 
   /** A copy to edit, without the notes the last edit left on where its roads came from. */

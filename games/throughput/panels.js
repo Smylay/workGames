@@ -188,6 +188,7 @@
       return h(
         'div',
         { class: 'tp-phases' },
+        h('p', { class: 'tp-soft tp-tip' }, 'The time is the longest a phase stays green. It ends early once its queue has gone, and a phase nobody is waiting for is skipped.'),
         rows,
         h(
           'div',

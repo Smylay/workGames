@@ -620,10 +620,10 @@
 
 /* ---------- cards for a junction, road or building */
 .tp-panel {
-  top: 138px;
+  top: 146px;
   right: 16px;
   width: 292px;
-  max-height: calc(100% - 252px);
+  max-height: calc(100% - 260px);
   padding: 13px 15px 15px;
   overflow: auto;
   scrollbar-width: thin;

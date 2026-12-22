@@ -467,7 +467,7 @@ WorkGames.registerGame('throughput', {
       soonIcon.replaceChildren(ico(SEASON_ICON[showNext ? nextSeason : k.season]));
       soonText.textContent = showNext ? (next.on ? `Next: ${e.name.toLowerCase()}. ${e.note}` : `${TP.SEASONS[nextSeason]} is next`) : `${e.name}. ${e.note}`;
       cash.textContent = T$(Math.max(0, c.cash()));
-      cashNote.textContent = `${T$(TP.RULES.grant(k.year))} more next spring`;
+      cashNote.textContent = `+${T$(TP.RULES.grant(k.year))} next spring`;
       const pc = Math.round(c.meter * 100);
       const left = Math.max(0, TP.RULES.countdown - c.alarm);
       jamText.textContent = c.alarm ? `${left} s to clear it` : pc < 2 && c.trend <= 0 ? 'Flowing' : `${pc}%${c.trend > 0.0004 ? ', rising' : c.trend < -0.0004 ? ', easing' : ''}`;

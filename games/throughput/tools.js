@@ -224,6 +224,8 @@
         const now = N.type === 'round' ? 'round' : N.ctl.type;
         const off = now === type;
         const names = { round: 'Roundabout', lights: 'Traffic lights', stop: 'Stop signs' };
+        // A second click on lights is far more likely to be after their timings than their removal.
+        if (off && type === 'lights') return { key: N.id + 'open', node: N.id, open: true, text: 'Set the timings', draw: () => ring('hover', N, 'hover', N.R + 4) };
         return {
           key: N.id + type + now,
           node: N.id,
@@ -286,6 +288,11 @@
         G.quote(null);
         return;
       }
+      if (t.open) {
+        t.draw();
+        G.quote(t.text);
+        return;
+      }
       const e = t.edit();
       const cost = G.city.priceOf(e);
       const short = cost != null && cost > 0 && cost > G.city.cash() ? cost - G.city.cash() : 0;
@@ -295,8 +302,7 @@
     function apply(back) {
       const t = target(at.x, at.y, back);
       if (!t) return false;
-      const why = G.edit(t.edit());
-      if (why) return false;
+      if (!t.open && G.edit(t.edit())) return false;
       if (t.node) G.select({ kind: 'node', id: t.node });
       else if (T.tool === 'demolish') G.select(null);
       return true;

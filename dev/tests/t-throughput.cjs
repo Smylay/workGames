@@ -1,7 +1,7 @@
 // Throughput: start a town and draw the first road, then use every building tool with the real
 // mouse on a fixed town (motorway, bridge, slip roads, tunnel, lanes, one-way, turn lane,
-// roundabout, lights, stop signs, bending, demolishing, undo), edit a junction, look at the traffic
-// view, let the town grow, check nobody drives through anybody, save, come back, and lose.
+// roundabout, lights, stop signs, bending, demolishing, undo) and edit a junction in its panel.
+// t-throughput-town.cjs lets a town grow.
 const { run, sleep } = require('./harness.cjs');
 
 function check(ok, message) {
@@ -13,6 +13,7 @@ run(
   async (page, { shot }) => {
     const T = (fn, arg) => page.evaluate(fn, arg);
     const overlay = '.kit-overlay:not([hidden])';
+    page.setDefaultTimeout(12000);
     const state = () =>
       T(() => {
         const { city: c, tools, speed } = window.__throughput;
@@ -129,6 +130,7 @@ run(
     await page.keyboard.press('Escape');
     await sleep(300);
     await shot('interchange');
+    await T(() => window.__throughput.setSpeed(0)); // the first road starts the clock
     const slips = await T(() => Object.values(window.__throughput.city.plan.s).filter((S) => S.sa || S.sb).length);
     check(slips === 4, `four slip roads should join the motorway, got ${slips}`);
     const forks = await T(() => [...window.__throughput.city.sim.net.nodes.values()].filter((N) => N.type === 'slip').length);
@@ -191,9 +193,10 @@ run(
     N = await nodeAt(0, Y);
     check(N.ctl.type === 'lights' && N.ctl.phases.length > 1, 'the lights tool should fit traffic lights');
 
-    // Click it with no tool: the panel edits the phases.
-    await page.keyboard.press('Escape');
+    // The panel edits the phases. Clicking the lights again must open it, not take them out.
+    await page.locator('.tp-panel [aria-label="Close"]').click();
     await click(N.x, N.y);
+    check((await nodeAt(0, Y)).ctl.type === 'lights', 'a second click with the lights tool should keep the lights');
     await page.waitForSelector('.tp-panel .tp-phase');
     check((await page.locator('.tp-phase').count()) === N.ctl.phases.length, 'the panel should list each phase');
     await page.locator('[aria-label="Lengthen phase 1"]').click();
@@ -206,7 +209,8 @@ run(
     await page.locator('.tp-lane:not([disabled])').first().click();
     await sleep(150);
     check(await T(() => Object.values(window.__throughput.city.plan.s).some((S) => S.ta || S.tb)), 'clicking a lane arrow should repaint the lane');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape'); // closes the panel
+    await page.keyboard.press('Escape'); // puts the tool down
 
     // Bend a road by its handle, and dig a tunnel under it.
     await click(0, Y - 80);
@@ -228,99 +232,15 @@ run(
     quote = await draw([120, Y - 150], [120, Y + 150]);
     console.log('tunnel:', quote);
     check((await roadAt(120, Y - 90)).lv === -1, 'the tunnel tool should build one level down');
-    await page.keyboard.press('u');
-    await page.keyboard.press('u');
-    check((await state()).layer === 'below', 'U should step through to the tunnels view');
+    const seen = new Set();
+    for (let i = 0; i < 6 && !(seen.size === 3 && (await state()).layer === 'below'); i++) {
+      await page.keyboard.press('u');
+      await sleep(60);
+      seen.add((await state()).layer);
+    }
+    check(seen.size === 3 && (await state()).layer === 'below', `U should step through all, ground and tunnels, got ${[...seen]}`);
     await sleep(300);
     await shot('tunnels');
-
-    // ---- Let a connected town run for two and a half minutes of its time.
-    await T(() => {
-      const G = window.__throughput;
-      const TP = window.WorkGames.throughput;
-      const c = TP.createCity({ map: 'hills', seed: 4 }, G.hooks);
-      c.granted = 900000;
-      G.open(c);
-      G.enter(c);
-      G.setSpeed(0);
-      // Connect whatever opens to the nearest road that will take it.
-      G.connect = () => {
-        for (const p of c.places) {
-          if (p.linked) continue;
-          const J = c.plan.n[p.join];
-          const spots = [];
-          for (const id in c.plan.s) {
-            if (c.plan.s[id].free === 'drive') continue;
-            const pl = TP.curveOf(c.plan, c.plan.s[id]);
-            for (let u = 0; u <= pl.len; u += 14) spots.push(TP.along(pl, u, {}));
-          }
-          spots.sort((a, b) => Math.hypot(a.x - J.x, a.y - J.y) - Math.hypot(b.x - J.x, b.y - J.y));
-          for (const q of spots.slice(0, 40)) {
-            const from = TP.snap(c.plan, J.x, J.y, 0);
-            const to = TP.snap(c.plan, q.x, q.y, 0);
-            const [c1, c2] = TP.autoCurve(c.plan, from, to);
-            const r = TP.addRoad(c.plan, { from, to, c1, c2, lv: 0, f: 1, r: 1 }, c.env);
-            if (!r.why && !c.edit(r)) break;
-          }
-        }
-      };
-    });
-    let hits = 0;
-    for (let i = 0; i < 15; i++) {
-      hits += await T(() => {
-        const { city, connect } = window.__throughput;
-        let n = 0;
-        connect();
-        for (let k = 0; k < 200; k++) {
-          city.step(0.05);
-          if (k % 20) continue;
-          const all = [...city.sim.vehicles].map((v) => ({ ...city.sim.posOf(v, {}) }));
-          for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) if (Math.hypot(all[a].x - all[b].x, all[a].y - all[b].y) < 3.5 && Math.abs(all[a].z - all[b].z) < 8) n++;
-        }
-        return n;
-      });
-    }
-    const grown = await T(() => {
-      const { city: c } = window.__throughput;
-      return { time: Math.round(c.time), places: c.places.length, homes: c.homes.length, people: c.workers.length, trips: c.trips, cars: c.sim.vehicles.size, lost: c.sim.stats.lost, season: c.clock().season };
-    });
-    console.log('after 150 s:', JSON.stringify(grown), 'overlaps', hits);
-    check(grown.places >= 4 && grown.homes >= 5 && grown.trips >= 30, 'homes and places should appear, and people should be driving between them');
-    check(hits <= 3 && grown.lost <= 1, 'cars should not drive through each other or vanish');
-    check(grown.season === 1, 'it should be summer by now');
-    await T(() => window.__throughput.tools.look({ x: 0, y: 0, span: 900, yaw: -14, pitch: 42 }));
-    await page.keyboard.press('f');
-    await sleep(500);
-    check((await state()).layer === 'flow' && (await page.locator('.tp-flowkey').isVisible()), 'F should show the traffic view and its key');
-    check(/^\d+% flowing$/.test(await page.locator('.tp-flowkey b').innerText()), 'the traffic view should say how much is flowing');
-    await shot('traffic-view');
-    await page.keyboard.press('f');
-    await sleep(400);
-    await shot('town');
-
-    // ---- Leave, come back, carry on.
-    const kept = await state();
-    await page.evaluate(() => (location.hash = '/'));
-    await page.waitForSelector('.hero');
-    await page.evaluate(() => (location.hash = '/play/throughput'));
-    await page.waitForSelector(`${overlay} >> text=Carry on`);
-    await page.locator(`${overlay} button`, { hasText: 'Carry on' }).click();
-    await sleep(300);
-    await page.keyboard.press('Space');
-    const back = await state();
-    console.log('saved:', JSON.stringify(kept), 'back:', JSON.stringify(back));
-    check(back.roads === kept.roads && back.linked === kept.linked && Math.abs(back.time - kept.time) < 6, 'the town should be as we left it');
-
-    // ---- Gridlock ends the run and clears the save.
-    await T(() => {
-      const { city } = window.__throughput;
-      Object.defineProperty(city, 'jam', { get: () => 999, set() {} });
-      for (let i = 0; i < 4000 && !city.over; i++) city.step(0.05);
-    });
-    await page.waitForSelector(`${overlay} >> text=/trips/i`);
-    await sleep(400);
-    await shot('over');
-    check(await T(() => window.__throughput.city.over), 'a gridlock bar that stays full should end the run');
   },
   { viewport: { width: 1100, height: 700 }, query: '?debug' },
 );
