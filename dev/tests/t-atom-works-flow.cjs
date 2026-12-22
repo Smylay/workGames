@@ -63,7 +63,7 @@ run('aw-flow', async (page, { shot }) => {
     console.log(`${ok ? 'ok ' : 'BAD'} reset ${k.padEnd(8)} -> ${v}${ok ? '' : `  (want ${wantCtx[k]})`}`);
   }
 
-  // 2. Repeat in a real solution: Hydrogen Pair with arm 1 written as GRRRDLLL + Y.
+  // 2. Repeat in a real solution: Docking Practice with arm 1 written as GRRRDLLL + Y.
   const h2 = JSON.parse(JSON.stringify(SOL.h2));
   h2.arms[0].prog = P('GRRRDLLLY');
   const r1 = await page.evaluate((s) => (window.__atomWorks.load('h2', s), window.__atomWorks.run(400)), h2);

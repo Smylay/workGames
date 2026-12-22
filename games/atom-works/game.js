@@ -1,10 +1,19 @@
-// Atom Works: build a little factory of robot arms and glyphs on a hexagonal table, program
-// each arm's looping timeline, and assemble the requested molecules from incoming atoms.
+// The Shipyards: set up robot arms and tools on a hexagonal deck, program each arm's looping
+// timeline, and assemble the ships on the blueprints from the rooms that arrive.
+//
+// The game began as a chemistry set called Atom Works. Its id, the element codes (H, Fe…) and the
+// part ids (bonder, charger…) are in people's saved designs and lab codes, so they stay. In the
+// code an atom is a room, a molecule is a ship and a glyph is a tool. art.js does the drawing.
 WorkGames.registerGame('atom-works', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/atom-works/style.css');
+    await Promise.all([kit.css('games/atom-works/style.css'), kit.script('games/atom-works/art.js')]);
+    const art = WorkGames.shipyardArt;
+    // The board draws with these fonts, so wait for them (they are inside the stylesheet).
+    if (document.fonts) await Promise.race([document.fonts.load(`700 16px ${art.FONT}`), new Promise((done) => setTimeout(done, 800))]).catch(() => {});
+    root.classList.add('aw-root');
+    signal.addEventListener('abort', () => root.classList.remove('aw-root'));
 
     // ================================================================ hex geometry
     // Axial coordinates (q, r), pointy-top hexes. Directions run clockwise on screen.
@@ -35,25 +44,22 @@ WorkGames.registerGame('atom-works', {
     const MAX_LEN = 3;
     const CYCLE_LIMIT = 4000;
     const HISTORY_LIMIT = 600; // cycles kept for stepping back
-    const ARM_COLORS = [
-      '#ffd166', '#4cc9f0', '#f72585', '#80ed99', '#b197fc', '#ff9f1c', '#e9ecef', '#ff6b6b',
-      '#63e6be', '#ffa8a8', '#a9e34b', '#74c0fc', '#e599f7', '#ffe066', '#ff8787', '#96f2d7',
-    ];
+    const { ARM_COLORS } = art;
     let MAX_ARMS = 10;
     const ELEMENTS = {
-      H: { name: 'Hydrogen', fill: '#f1f3f5', text: '#212529' },
-      O: { name: 'Oxygen', fill: '#ff6b6b', text: '#2b0000' },
-      C: { name: 'Carbon', fill: '#495057', text: '#f8f9fa' },
-      N: { name: 'Nitrogen', fill: '#4dabf7', text: '#001b33' },
-      Z: { name: 'Blank', fill: '#adb5bd', text: '#343a40', label: '?' },
-      S: { name: 'Sulfur', fill: '#ffe066', text: '#3d2e00' },
-      Fe: { name: 'Iron', fill: '#868e96', text: '#101113', metal: true },
-      Cu: { name: 'Copper', fill: '#e8590c', text: '#fff4e6', metal: true },
-      Ag: { name: 'Silver', fill: '#e9ecef', text: '#343a40', metal: true },
-      Au: { name: 'Gold', fill: '#fcc419', text: '#5c3d00', metal: true },
-      Sp: { name: 'Spark', fill: '#fff3bf', text: '#f08c00', label: '✦' },
+      H: { name: 'Node' },
+      O: { name: 'Water tank' },
+      C: { name: 'Habitat' },
+      N: { name: 'Garden' },
+      Z: { name: 'Empty hull' },
+      S: { name: 'Cargo hold' },
+      Fe: { name: 'Workshop' },
+      Cu: { name: 'Laboratory' },
+      Ag: { name: 'Observatory' },
+      Au: { name: 'Command' },
+      Sp: { name: 'Power cell' },
     };
-    // Metals climb a ladder: a Charger (with a spark) or a Fuser (two of a kind) moves one rung up.
+    // Specialised rooms climb a ladder: an upgrade bay (with a power cell) or a merger (two of a kind) moves one rung up.
     const METALS = ['Fe', 'Cu', 'Ag', 'Au'];
     const nextMetal = (el) => (METALS.indexOf(el) >= 0 ? METALS[METALS.indexOf(el) + 1] : undefined);
     const PLAIN = ['H', 'O', 'C', 'N', 'S'];
@@ -65,30 +71,30 @@ WorkGames.registerGame('atom-works', {
       tri: { name: 'Tri Arm', cost: 30, kind: 'arm', grippers: [0, 2, 4], info: 'Three grippers, 120° apart.' },
       hexa: { name: 'Hex Arm', cost: 30, kind: 'arm', grippers: [0, 1, 2, 3, 4, 5], info: 'A gripper on every side.' },
       track: { name: 'Track', cost: 5, kind: 'track', info: 'Drag across cells to lay track (5 per cell). Arms on it move with F and B. End next to the start for a loop.' },
-      bonder: { name: 'Bonder', cost: 10, kind: 'glyph', cells: [[0, 0], [1, 0]], bonding: true, info: 'Bonds two atoms that sit on it.' },
-      tribonder: { name: 'Tri-Bonder', cost: 25, kind: 'glyph', cells: [[0, 0], [1, 0], [0, 1]], bonding: true, info: 'Bonds every pair of the three atoms on its triangle.' },
-      unbonder: { name: 'Unbonder', cost: 10, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'Breaks the bond between two atoms on it.' },
-      disposal: { name: 'Disposal', cost: 10, kind: 'glyph', cells: [[0, 0]], info: 'Destroys any molecule dropped on it.' },
-      duplicator: { name: 'Duplicator', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'A blank (?) atom on the arrow end becomes a copy of the atom on the “src” end.' },
-      charger: { name: 'Charger', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'A loose spark (✦) on the small end is used up to raise the metal on the big end one rung: Fe → Cu → Ag → Au.' },
-      fuser: { name: 'Fuser', cost: 25, kind: 'glyph', cells: [[0, 0], [1, 0], [0, 1]], info: 'Two loose, unbonded atoms of the same metal on the two top cells fuse into one atom of the next metal on the bottom cell.' },
-      neutralizer: { name: 'Neutralizer', cost: 15, kind: 'glyph', cells: [[0, 0]], info: 'Turns a loose plain atom (H, O, C, N or S) on it into a blank (?), ready for a duplicator.' },
+      bonder: { name: 'Coupler', cost: 10, kind: 'glyph', cells: [[0, 0], [1, 0]], bonding: true, info: 'Joins two rooms that sit on it into one hull.' },
+      tribonder: { name: 'Tri-Coupler', cost: 25, kind: 'glyph', cells: [[0, 0], [1, 0], [0, 1]], bonding: true, info: 'Joins every pair of the three rooms on its triangle.' },
+      unbonder: { name: 'Splitter', cost: 10, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'Breaks the join between two rooms on it.' },
+      disposal: { name: 'Airlock', cost: 10, kind: 'glyph', cells: [[0, 0]], info: 'Jettisons any ship dropped on it.' },
+      duplicator: { name: 'Fitting Bay', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'Fits out an empty hull on the hollow end as a copy of the room on the solid end.' },
+      charger: { name: 'Upgrade Bay', cost: 20, kind: 'glyph', cells: [[0, 0], [1, 0]], info: 'Uses up a loose power cell on the bolt end to raise the room on the chevron end one rung: workshop → laboratory → observatory → command.' },
+      fuser: { name: 'Merger', cost: 25, kind: 'glyph', cells: [[0, 0], [1, 0], [0, 1]], info: 'Turns two loose, matching specialised rooms on the two small dots into one room of the next rung on the big dot.' },
+      neutralizer: { name: 'Strip Bay', cost: 15, kind: 'glyph', cells: [[0, 0]], info: 'Strips a loose basic room (node, water tank, habitat, garden or cargo hold) back to an empty hull, ready for a fitting bay.' },
     };
     const INSTR = {
       R: { name: 'Rotate clockwise', cls: 'rot', tip: 'Swings the arm one 60° step clockwise around its base. Anything it holds swings with it.' },
       L: { name: 'Rotate counter-clockwise', cls: 'rot', tip: 'Swings the arm one 60° step counter-clockwise around its base. Anything it holds swings with it.' },
       E: { name: 'Extend', cls: 'len', tip: 'Pistons only. Pushes the gripper one cell further out (up to length 3), carrying whatever it holds.' },
       C: { name: 'Retract', cls: 'len', tip: 'Pistons only. Pulls the gripper one cell back in (down to length 1), carrying whatever it holds.' },
-      G: { name: 'Grab', cls: 'grab', tip: 'Every gripper with an atom under it grabs that atom. Everything bonded to it moves along with the arm from now on.' },
-      D: { name: 'Drop', cls: 'drop', tip: 'Lets go of everything. A dropped molecule that exactly matches an output is delivered at the end of the cycle.' },
-      P: { name: 'Pivot clockwise', cls: 'pivot', tip: 'Turns the held molecule 60° clockwise around the gripper. The arm itself doesn’t move.' },
-      O: { name: 'Pivot counter-clockwise', cls: 'pivot', tip: 'Turns the held molecule 60° counter-clockwise around the gripper. The arm itself doesn’t move.' },
+      G: { name: 'Grab', cls: 'grab', tip: 'Every gripper with a room under it grabs that room. The whole ship it belongs to moves along with the arm from now on.' },
+      D: { name: 'Drop', cls: 'drop', tip: 'Lets go of everything. A dropped ship that exactly matches a blueprint is delivered at the end of the cycle.' },
+      P: { name: 'Pivot clockwise', cls: 'pivot', tip: 'Turns the held ship 60° clockwise around the gripper. The arm itself doesn’t move.' },
+      O: { name: 'Pivot counter-clockwise', cls: 'pivot', tip: 'Turns the held ship 60° counter-clockwise around the gripper. The arm itself doesn’t move.' },
       F: { name: 'Track forward', cls: 'track', tip: 'Moves the arm’s base one cell forward along its track (in the direction it was drawn). On a loop it wraps around.' },
       B: { name: 'Track back', cls: 'track', tip: 'Moves the arm’s base one cell back along its track.' },
       X: { name: 'Reset', cls: 'reset', tip: 'Drops everything, then undoes the arm’s moves since the start (or its last X) the shortest way, one move per cycle: rotation, length, then track. The extra cycles show faded after it. Put it at the end of a row so every loop starts from the same place.' },
       Y: { name: 'Repeat', cls: 'repeat', tip: 'Replays this arm’s instructions since the start (or its last X / Y), running on into the next slots, which show faded. Type Y several times in a row (Y Y Y) to repeat that many times.' },
-      W: { name: 'Wait for an atom', cls: 'wait', tip: 'This arm stays on this step until a loose (unheld) atom is under one of its grippers. Other arms keep going. Use it before G to pick up atoms whenever they arrive.' },
-      V: { name: 'Wait until taken', cls: 'wait', tip: 'This arm stays on this step until no loose atom is under its grippers, e.g. until another arm has picked up what it dropped.' },
+      W: { name: 'Wait for a room', cls: 'wait', tip: 'This arm stays on this step until a loose (unheld) room is under one of its grippers. Other arms keep going. Use it before G to pick up rooms whenever they arrive.' },
+      V: { name: 'Wait until taken', cls: 'wait', tip: 'This arm stays on this step until no loose room is under its grippers, e.g. until another arm has picked up what it dropped.' },
     };
     // The palette groups related instructions; a group opens with a click.
     const INSTR_GROUPS = [
@@ -106,23 +112,23 @@ WorkGames.registerGame('atom-works', {
       {
         id: 'delivery',
         name: 'First Delivery',
-        text: 'Carry each hydrogen from the green input to the gold output. Try: place an arm, make it 2 long, point it at the input, then type G R R R D L L L in its timeline.',
+        text: 'Carry each node from the green pad to the gold blueprint. Try: place an arm, make it 2 long, point it at the pad, then type G R R R D L L L in its timeline.',
         inputs: [single(1, 4, 'H')],
         outputs: [{ ...single(5, 4, 'H'), count: 4 }],
         parts: ['arm'],
       },
       {
         id: 'h2',
-        name: 'Hydrogen Pair',
-        text: 'Bond two hydrogens into H₂. Atoms on both cells of a bonder at the end of a cycle get bonded.',
+        name: 'Docking Practice',
+        text: 'Join two nodes into one hull. Rooms on both cells of a coupler at the end of a cycle get joined.',
         inputs: [single(1, 4, 'H')],
         outputs: [{ q: 7, r: 2, atoms: [[0, 0, 'H'], [0, 1, 'H']], bonds: [[0, 1]], count: 4 }],
         parts: ['arm', 'bonder'],
       },
       {
         id: 'water',
-        name: 'Water',
-        text: 'H–O–H. Bonders may share a cell, so the oxygen can take both bonds at once. A piston can push the result into place.',
+        name: 'Water Shuttle',
+        text: 'A water tank with a node at each end. Couplers may share a cell, so the tank can take both joins at once. A piston can push the result into place.',
         inputs: [single(1, 3, 'H'), single(7, 3, 'H'), single(4, 5, 'O')],
         outputs: [{ q: 3, r: 1, atoms: [[0, 0, 'H'], [1, 0, 'O'], [2, 0, 'H']], bonds: [[0, 1], [1, 2]], count: 4 }],
         parts: ['arm', 'piston', 'bonder'],
@@ -130,47 +136,47 @@ WorkGames.registerGame('atom-works', {
       {
         id: 'relay',
         name: 'Long Haul',
-        text: 'The output is far away. Lay a track and let an arm ride it (F and B), or hand atoms along a chain of arms. X walks an arm back home, one cell per cycle.',
+        text: 'The blueprint is far away. Lay a track and let an arm ride it (F and B), or hand rooms along a chain of arms. X walks an arm back home, one cell per cycle.',
         inputs: [single(0, 4, 'N')],
         outputs: [{ ...single(9, 4, 'N'), count: 4 }],
         parts: ['arm', 'piston', 'track'],
       },
       {
         id: 'ammonia',
-        name: 'Ammonia',
-        text: 'NH₃. Hold the nitrogen still and add hydrogens one at a time; pivot (P / O) turns a held molecule around its gripper to free up a side.',
+        name: 'Greenhouse',
+        text: 'A garden with three nodes. Hold the garden still and add nodes one at a time; pivot (P / O) turns a held ship around its gripper to free up a side.',
         inputs: [single(3, 6, 'N'), single(0, 6, 'H')],
         outputs: [{ q: 7, r: 2, atoms: [[0, 0, 'N'], [1, 0, 'H'], [-1, 1, 'H'], [0, -1, 'H']], bonds: [[0, 1], [0, 2], [0, 3]], count: 3 }],
         parts: ['arm', 'piston', 'bonder', 'track'],
       },
       {
         id: 'split',
-        name: 'Splitting Hairs',
-        text: 'Hydrogen arrives already paired. Break each H₂ apart with an unbonder and deliver the single atoms.',
+        name: 'Breaking Up',
+        text: 'Nodes arrive already joined. Break each pair apart with a splitter and deliver the single nodes.',
         inputs: [{ q: 1, r: 4, atoms: [[0, 0, 'H'], [1, 0, 'H']], bonds: [[0, 1]] }],
         outputs: [{ ...single(4, 4, 'H'), count: 6 }],
         parts: ['arm', 'piston', 'twin', 'unbonder', 'bonder'],
       },
       {
         id: 'ozone',
-        name: 'Ozone',
-        text: 'Three oxygens in a closed triangle, every pair bonded. A tri-bonder bonds all three pairs.',
+        name: 'Reservoir',
+        text: 'Three water tanks in a closed triangle, every pair joined. A tri-coupler joins all three pairs, and a closed triangle earns a dome.',
         inputs: [single(4, 6, 'O')],
         outputs: [{ q: 3, r: 3, atoms: [[0, 0, 'O'], [1, 0, 'O'], [0, 1, 'O']], bonds: [[0, 1], [1, 2], [0, 2]], count: 3 }],
         parts: ['arm', 'piston', 'tri', 'bonder', 'tribonder'],
       },
       {
         id: 'cleanup',
-        name: 'Clean-Up Crew',
-        text: 'Each input is a water molecule, but only its oxygen is wanted. Strip the hydrogens off and dispose of them. Glyphs can share cells.',
+        name: 'Salvage Crew',
+        text: 'Each shuttle that arrives has one water tank worth keeping. Split the nodes off and send them out of the airlock. Tools can share cells.',
         inputs: [{ q: 1, r: 4, atoms: [[0, 0, 'H'], [1, 0, 'O'], [2, 0, 'H']], bonds: [[0, 1], [1, 2]] }],
         outputs: [{ ...single(4, 6, 'O'), count: 4 }],
         parts: ['arm', 'piston', 'twin', 'tri', 'unbonder', 'disposal', 'track'],
       },
       {
         id: 'electrolysis',
-        name: 'Electrolysis',
-        text: 'Split water into hydrogen gas and oxygen. Two products, each with its own output.',
+        name: 'Stripped for Parts',
+        text: 'Turn each shuttle into a joined pair of nodes and a separate water tank. Two products, each with its own blueprint.',
         inputs: [{ q: 1, r: 4, atoms: [[0, 0, 'H'], [1, 0, 'O'], [2, 0, 'H']], bonds: [[0, 1], [1, 2]] }],
         outputs: [
           { q: 6, r: 2, atoms: [[0, 0, 'H'], [0, 1, 'H']], bonds: [[0, 1]], count: 3 },
@@ -180,32 +186,32 @@ WorkGames.registerGame('atom-works', {
       },
       {
         id: 'copies',
-        name: 'Carbon Copies',
-        text: 'Only one carbon ever arrives. Park it on a duplicator’s “src” end, then turn the blank (?) atoms into carbon.',
+        name: 'Copy Shop',
+        text: 'Only one habitat ever arrives. Park it on the solid end of a fitting bay, then fit out the empty hulls as habitats.',
         inputs: [single(3, 2, 'C', { once: true }), single(5, 5, 'Z')],
         outputs: [{ q: 7, r: 1, atoms: [[0, 0, 'C'], [0, 1, 'C']], bonds: [[0, 1]], count: 4 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'duplicator', 'track'],
       },
       {
         id: 'methane',
-        name: 'Methane',
-        text: 'CH₄: a carbon with four hydrogens. Mind which way each one faces.',
+        name: 'Crossroads',
+        text: 'A habitat with four nodes. Mind which way each one faces.',
         inputs: [single(3, 6, 'C'), single(0, 6, 'H')],
         outputs: [{ q: 7, r: 2, atoms: [[0, 0, 'C'], [-1, 1, 'H'], [-1, 0, 'H'], [1, -1, 'H'], [1, 0, 'H']], bonds: [[0, 1], [0, 2], [0, 3], [0, 4]], count: 3 }],
         parts: ['arm', 'piston', 'twin', 'tri', 'hexa', 'bonder', 'tribonder', 'track'],
       },
       {
         id: 'ring',
-        name: 'Carbon Ring',
-        text: 'Six carbons bonded in a closed ring. A hex arm can hold a whole ring at once.',
+        name: 'Ring Station',
+        text: 'Six habitats joined in a closed ring. A hex arm can hold a whole ring at once.',
         inputs: [single(2, 4, 'C')],
         outputs: [{ q: 8, r: 2, atoms: [[1, 0, 'C'], [0, 1, 'C'], [-1, 1, 'C'], [-1, 0, 'C'], [0, -1, 'C'], [1, -1, 'C']], bonds: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]], count: 2 }],
         parts: ['arm', 'piston', 'twin', 'tri', 'hexa', 'bonder', 'tribonder', 'unbonder', 'track'],
       },
       {
         id: 'so2',
-        name: 'Sulfur Dioxide',
-        text: 'Sulfur arrives — a new element. Build bent O–S–O: hold the sulfur, add an oxygen, pivot, add another.',
+        name: 'Boomerang',
+        text: 'Cargo holds arrive: a new room. Build a bent freighter with a water tank at each end: hold the cargo, add a tank, pivot, add another.',
         inputs: [{ q: 5, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 2, r: 5, atoms: [[0, 0, 'O']], bonds: [] }],
         outputs: [{ q: 9, r: 1, atoms: [[0, 0, 'S'], [0, 1, 'O'], [1, -1, 'O']], bonds: [[0, 1], [0, 2]], count: 4 }],
         parts: ['arm', 'piston', 'bonder', 'track'],
@@ -213,95 +219,95 @@ WorkGames.registerGame('atom-works', {
       {
         id: 'handoff',
         name: 'Hand to Hand',
-        text: 'No track this time. Pass each atom down a line of arms. W (wait for an atom) and V (wait until it’s taken) keep them in step without counting cycles.',
+        text: 'No track this time. Pass each garden down a line of arms. W (wait for a room) and V (wait until it’s taken) keep them in step without counting cycles.',
         inputs: [{ q: 0, r: 4, atoms: [[0, 0, 'N']], bonds: [] }],
         outputs: [{ q: 10, r: 4, atoms: [[0, 0, 'N']], bonds: [], count: 4 }],
         parts: ['arm'],
       },
       {
         id: 'spark',
-        name: 'Spark',
-        text: 'Metals climb a ladder: iron → copper → silver → gold. Put iron on the big end of a Charger and a loose spark (✦) on the small end, and the spark turns it into copper.',
+        name: 'Power Up',
+        text: 'Specialised rooms climb a ladder: workshop → laboratory → observatory → command. Put a workshop on the chevron end of an upgrade bay and a loose power cell on the bolt end, and the cell turns it into a laboratory.',
         inputs: [{ q: 2, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 2, r: 6, atoms: [[0, 0, 'Sp']], bonds: [] }],
         outputs: [{ q: 4, r: 3, atoms: [[0, 0, 'Cu']], bonds: [], count: 4 }],
         parts: ['arm', 'piston', 'charger'],
       },
       {
         id: 'fusion',
-        name: 'Fusion',
-        text: 'No sparks here. A Fuser melts two loose iron atoms into one copper atom on its third cell. Something has to fetch the copper whenever it appears.',
+        name: 'Two Into One',
+        text: 'No power cells here. A merger turns two loose workshops into one laboratory on its third cell. Something has to fetch the laboratory whenever it appears.',
         inputs: [{ q: 2, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }],
         outputs: [{ q: 7, r: 2, atoms: [[0, 0, 'Cu']], bonds: [], count: 3 }],
         parts: ['arm', 'piston', 'fuser'],
       },
       {
         id: 'silver',
-        name: 'Silver Lining',
-        text: 'Two sparks, two rungs: iron to copper to silver. A metal stays on the charger while it’s held.',
+        name: 'Stargazer',
+        text: 'Two power cells, two rungs: workshop to laboratory to observatory. A room stays on the upgrade bay while it’s held.',
         inputs: [{ q: 6, r: 3, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 6, r: 5, atoms: [[0, 0, 'Sp']], bonds: [] }],
         outputs: [{ q: 8, r: 2, atoms: [[0, 0, 'Ag']], bonds: [], count: 3 }],
         parts: ['arm', 'piston', 'charger', 'fuser'],
       },
       {
         id: 'neutral',
-        name: 'Neutral Ground',
-        text: 'Only one nitrogen ever arrives, but hydrogen keeps coming. A Neutralizer turns a loose hydrogen into a blank; a duplicator can then copy the nitrogen onto it. Glyphs can share a cell.',
+        name: 'Clean Slate',
+        text: 'Only one garden ever arrives, but nodes keep coming. A strip bay turns a loose node into an empty hull; a fitting bay can then copy the garden onto it. Tools can share a cell.',
         inputs: [{ q: 5, r: 3, atoms: [[0, 0, 'N']], bonds: [], once: true }, { q: 7, r: 6, atoms: [[0, 0, 'H']], bonds: [] }],
         outputs: [{ q: 9, r: 2, atoms: [[0, 0, 'N'], [0, 1, 'N']], bonds: [[0, 1]], count: 4 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'duplicator', 'neutralizer', 'track'],
       },
       {
         id: 'patina',
-        name: 'Patina',
-        text: 'Copper oxide: a copper bonded to an oxygen. The charger works on a metal even while it’s bonded or held.',
+        name: 'Research Vessel',
+        text: 'A laboratory joined to a water tank. The upgrade bay works on a room even while it’s joined or held.',
         inputs: [{ q: 3, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 3, r: 7, atoms: [[0, 0, 'Sp']], bonds: [] }, { q: 8, r: 5, atoms: [[0, 0, 'O']], bonds: [] }],
         outputs: [{ q: 5, r: 4, atoms: [[0, 0, 'Cu'], [1, -1, 'O']], bonds: [[0, 1]], count: 4 }],
         parts: ['arm', 'piston', 'bonder', 'charger', 'fuser', 'track'],
       },
       {
         id: 'chain',
-        name: 'Chain Gang',
-        text: 'Four carbons in a straight chain. Build it one atom at a time on a conveyor. Repeat (Y) saves typing the same steps over and over.',
+        name: 'Long Ship',
+        text: 'Four habitats in a straight line. Build it one room at a time on a conveyor. Repeat (Y) saves typing the same steps over and over.',
         inputs: [{ q: 4, r: 5, atoms: [[0, 0, 'C']], bonds: [] }],
         outputs: [{ q: 6, r: 4, atoms: [[0, 0, 'C'], [1, 0, 'C'], [2, 0, 'C'], [3, 0, 'C']], bonds: [[0, 1], [1, 2], [2, 3]], count: 3 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'track'],
       },
       {
         id: 'gold',
-        name: 'Gold Rush',
-        text: 'All the way to the top: iron to gold. That’s three rungs.',
+        name: 'Command Post',
+        text: 'All the way to the top: workshop to command. That’s three rungs.',
         inputs: [{ q: 7, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 7, r: 7, atoms: [[0, 0, 'Sp']], bonds: [] }],
         outputs: [{ q: 9, r: 4, atoms: [[0, 0, 'Au']], bonds: [], count: 2 }],
         parts: ['arm', 'piston', 'charger', 'fuser', 'track'],
       },
       {
         id: 'pyrite',
-        name: 'Fool’s Gold',
-        text: 'Iron with a sulfur on each side: S–Fe–S.',
+        name: 'Repair Barge',
+        text: 'A workshop with a cargo hold at each end.',
         inputs: [{ q: 3, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 9, r: 5, atoms: [[0, 0, 'S']], bonds: [] }, { q: 6, r: 7, atoms: [[0, 0, 'Fe']], bonds: [] }],
         outputs: [{ q: 5, r: 3, atoms: [[0, 0, 'S'], [1, 0, 'Fe'], [2, 0, 'S']], bonds: [[0, 1], [1, 2]], count: 4 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'tribonder', 'track'],
       },
       {
         id: 'wire',
-        name: 'Copper Wire',
-        text: 'A chain of three coppers, made from iron on the way. Charge each one as it joins the chain.',
+        name: 'Triple Lab',
+        text: 'Three laboratories in a line, made from workshops on the way. Upgrade each one as it joins the ship.',
         inputs: [{ q: 4, r: 5, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 3, r: 4, atoms: [[0, 0, 'Sp']], bonds: [] }],
         outputs: [{ q: 6, r: 4, atoms: [[0, 0, 'Cu'], [1, 0, 'Cu'], [2, 0, 'Cu']], bonds: [[0, 1], [1, 2]], count: 3 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'charger', 'fuser', 'track'],
       },
       {
         id: 'brass',
-        name: 'Brass Tacks',
-        text: 'A pair of bonded coppers, from nothing but iron. Fuse, fetch, fuse again, bond.',
+        name: 'Twin Labs',
+        text: 'A joined pair of laboratories, from nothing but workshops. Merge, fetch, merge again, join.',
         inputs: [{ q: 2, r: 6, atoms: [[0, 0, 'Fe']], bonds: [] }],
         outputs: [{ q: 7, r: 5, atoms: [[0, 0, 'Cu'], [-1, 1, 'Cu']], bonds: [[0, 1]], count: 2 }],
         parts: ['arm', 'piston', 'twin', 'bonder', 'charger', 'fuser', 'track'],
       },
       {
         id: 'standard',
-        name: 'Gold Standard',
-        text: 'The finale: gold bonded to sulfur. Turn iron into gold with three sparks, and bond the sulfur on along the way.',
+        name: 'Flagship',
+        text: 'The finale: a command room joined to a cargo hold. Turn a workshop into command with three power cells, and join the cargo on along the way.',
         inputs: [{ q: 5, r: 4, atoms: [[0, 0, 'Fe']], bonds: [] }, { q: 5, r: 6, atoms: [[0, 0, 'Sp']], bonds: [] }, { q: 10, r: 4, atoms: [[0, 0, 'S']], bonds: [] }],
         outputs: [{ q: 7, r: 3, atoms: [[0, 0, 'Au'], [1, -1, 'S']], bonds: [[0, 1]], count: 2 }],
         parts: ['arm', 'piston', 'twin', 'tri', 'hexa', 'track', 'bonder', 'tribonder', 'unbonder', 'disposal', 'duplicator', 'charger', 'fuser', 'neutralizer'],
@@ -703,6 +709,7 @@ WorkGames.registerGame('atom-works', {
       touchArea();
       history = [];
       transition = null;
+      grow.clear();
       anim = 1;
       message = '';
       msgTimer = 0;
@@ -790,7 +797,13 @@ WorkGames.registerGame('atom-works', {
     /** Run one cycle. Returns the motion needed to animate it. */
     function cycle() {
       // Every arm has its own program counter. Without waits they all move in step.
-      const tr = { arms: [], moves: new Map(), removed: [], pcs: sim.arms.map((a) => a.pc), flashes: [] };
+      // joined / split: links made or broken, was: what a changed room used to be. All of them happen
+      // at the end of the cycle, so the board shows them only once the arms have finished moving.
+      const tr = { arms: [], moves: new Map(), removed: [], pcs: sim.arms.map((a) => a.pc), flashes: [], joined: [], split: [], was: new Map() };
+      const change = (a, el) => {
+        if (!tr.was.has(a.id)) tr.was.set(a.id, a.el);
+        a.el = el;
+      };
       for (const a of sim.atoms.values()) a.born = false;
 
       // 0. Waits: W needs a loose (unheld) atom under a gripper, V needs none.
@@ -858,13 +871,13 @@ WorkGames.registerGame('atom-works', {
         const atom = sim.atoms.get(id);
         if (arms.length > 1 && arms.some(moves)) {
           finishTr(tr, plans);
-          crash('A molecule was pulled by two arms at once', atom.q, atom.r);
+          crash('A ship was pulled by two arms at once', atom.q, atom.r);
           return tr;
         }
         const plan = plans[arms[0]].plan;
         if (list.length > 1 && plan && plan.kind === 'pivot') {
           finishTr(tr, plans);
-          crash('A molecule can’t pivot around two grippers', atom.q, atom.r);
+          crash('A ship can’t pivot around two grippers', atom.q, atom.r);
           return tr;
         }
       }
@@ -889,6 +902,7 @@ WorkGames.registerGame('atom-works', {
               if (plan.kind === 'lin') to = add(p, plan.delta);
               else to = add(center, (plan.sign > 0 ? rotCW : rotCCW)(sub(p, center)));
               pending.set(aid, to);
+              if (plan.kind !== 'lin') atom.turn = ((atom.turn || 0) + plan.sign + 6) % 6;
               tr.moves.set(aid, { kind: plan.kind, center, sign: plan.sign, from: p, to });
             }
           });
@@ -911,7 +925,7 @@ WorkGames.registerGame('atom-works', {
         const atom = sim.atoms.get(id);
         if (!inBoard(atom.q, atom.r)) {
           const [q, r] = clampToBoard(atom.q, atom.r);
-          crash('An atom left the table', q, r);
+          crash('A room left the deck', q, r);
           return tr;
         }
       }
@@ -921,7 +935,7 @@ WorkGames.registerGame('atom-works', {
       for (const a of sim.atoms.values()) {
         const k = key(a.q, a.r);
         if (at.has(k)) {
-          crash('Two atoms collided', a.q, a.r);
+          crash('Two rooms collided', a.q, a.r);
           return tr;
         }
         at.set(k, a);
@@ -935,7 +949,7 @@ WorkGames.registerGame('atom-works', {
         if (gl.type !== 'neutralizer') continue;
         const a = atomOn(gl.cells[0]);
         if (a && !held.has(a.id) && PLAIN.includes(a.el)) {
-          a.el = 'Z';
+          change(a, 'Z');
           tr.flashes.push(gl.cells[0]);
         }
       }
@@ -944,7 +958,7 @@ WorkGames.registerGame('atom-works', {
         const src = atomOn(gl.cells[0]);
         const dst = atomOn(gl.cells[1]);
         if (src && dst && dst.el === 'Z' && src.el !== 'Z') {
-          dst.el = src.el;
+          change(dst, src.el);
           tr.flashes.push(gl.cells[1]);
         }
       }
@@ -953,9 +967,9 @@ WorkGames.registerGame('atom-works', {
         const metal = atomOn(gl.cells[0]);
         const spark = atomOn(gl.cells[1]);
         if (!metal || !spark || spark.el !== 'Sp' || held.has(spark.id) || !lone(spark) || !nextMetal(metal.el)) continue;
-        removeMolecule(new Set([spark.id]), tr);
+        removeMolecule(new Set([spark.id]), tr, 'used');
         at.delete(key(...gl.cells[1]));
-        metal.el = nextMetal(metal.el);
+        change(metal, nextMetal(metal.el));
         tr.flashes.push(gl.cells[0], gl.cells[1]);
       }
       for (const gl of sim.glyphs) {
@@ -966,7 +980,7 @@ WorkGames.registerGame('atom-works', {
         if (!a || !b || a.el !== b.el || !nextMetal(a.el) || atomOn(outCell)) continue;
         if (held.has(a.id) || held.has(b.id) || !lone(a) || !lone(b)) continue;
         const el = nextMetal(a.el);
-        removeMolecule(new Set([a.id, b.id]), tr);
+        for (const x of [a, b]) removeMolecule(new Set([x.id]), tr, 'used');
         at.delete(key(...gl.cells[0]));
         at.delete(key(...gl.cells[1]));
         const id = sim.nextId++;
@@ -984,6 +998,7 @@ WorkGames.registerGame('atom-works', {
             const k = bondKey(atoms[i].id, atoms[j].id);
             if (sim.bonds.has(k)) continue;
             sim.bonds.add(k);
+            tr.joined.push(k);
             tr.flashes.push(gl.cells[i], gl.cells[j]);
           }
         }
@@ -992,13 +1007,16 @@ WorkGames.registerGame('atom-works', {
         if (gl.type !== 'unbonder') continue;
         const a = atomOn(gl.cells[0]);
         const b = atomOn(gl.cells[1]);
-        if (a && b && sim.bonds.delete(bondKey(a.id, b.id))) tr.flashes.push(gl.cells[0], gl.cells[1]);
+        if (a && b && sim.bonds.delete(bondKey(a.id, b.id))) {
+          tr.split.push(bondKey(a.id, b.id));
+          tr.flashes.push(gl.cells[0], gl.cells[1]);
+        }
       }
       for (const gl of sim.glyphs) {
         if (gl.type !== 'disposal') continue;
         const a = atomOn(gl.cells[0]);
         if (!a || held.has(a.id) || !sim.atoms.has(a.id)) continue;
-        removeMolecule(moleculeOf(a.id), tr);
+        removeMolecule(moleculeOf(a.id), tr, 'waste');
         tr.flashes.push(gl.cells[0]);
       }
 
@@ -1007,7 +1025,7 @@ WorkGames.registerGame('atom-works', {
         if ([...mol].some((id) => held.has(id))) continue;
         const oi = puzzle.outputs.findIndex((out) => matches(mol, out));
         if (oi < 0) continue;
-        removeMolecule(mol, tr);
+        removeMolecule(mol, tr, 'launched');
         sim.produced[oi] += 1;
       }
 
@@ -1019,7 +1037,7 @@ WorkGames.registerGame('atom-works', {
         sim.stuck += 1;
         if (sim.stuck >= 3) {
           const arm = sim.arms[0];
-          crash('Every arm is waiting, so the machine is stuck', arm.q, arm.r);
+          crash('Every arm is waiting, so the yard is stuck', arm.q, arm.r);
           return tr;
         }
       } else sim.stuck = 0;
@@ -1042,14 +1060,21 @@ WorkGames.registerGame('atom-works', {
       return [col - (rr >> 1), rr];
     }
 
-    function removeMolecule(mol, tr) {
+    /** Take a ship off the board. how: 'launched' (delivered), 'waste' or 'used'; it decides how it leaves. */
+    function removeMolecule(mol, tr, how) {
+      const gone = { how, atoms: [], bonds: [] };
       for (const id of mol) {
         const a = sim.atoms.get(id);
         if (!a) continue;
-        tr.removed.push({ ...a });
+        gone.atoms.push({ ...a });
         sim.atoms.delete(id);
       }
-      for (const k of [...sim.bonds]) if (k.split(':').some((id) => mol.has(Number(id)))) sim.bonds.delete(k);
+      for (const k of [...sim.bonds]) {
+        if (!k.split(':').some((id) => mol.has(Number(id)))) continue;
+        gone.bonds.push(k);
+        sim.bonds.delete(k);
+      }
+      tr.removed.push(gone);
     }
 
     function matches(mol, out) {
@@ -1070,6 +1095,7 @@ WorkGames.registerGame('atom-works', {
     const titleEl = h('h2', { class: 'aw-title' });
     const textEl = h('p', { class: 'aw-text' });
     const goalEl = h('div', { class: 'aw-goal' });
+    const legendEl = h('div', { class: 'aw-legend' });
     const partsEl = h('div', { class: 'aw-parts' });
     const selPanel = h('div', { class: 'aw-sel' });
     const statusEl = h('div', { class: 'aw-status', 'aria-live': 'polite' });
@@ -1094,6 +1120,7 @@ WorkGames.registerGame('atom-works', {
       titleEl,
       textEl,
       goalEl,
+      legendEl,
       h('h3', { class: 'aw-sub' }, 'Parts'),
       partsEl,
       selPanel,
@@ -1118,6 +1145,7 @@ WorkGames.registerGame('atom-works', {
         redoBtn,
         clearBtn,
         h('button', { class: 'aw-ctrl', type: 'button', onclick: () => showPuzzles() }, 'Puzzles'),
+        h('button', { class: 'aw-ctrl', type: 'button', onclick: () => showLog(), title: 'Every ship you’ve built' }, 'Ship log'),
         h('button', { class: 'aw-ctrl', type: 'button', onclick: () => showHelp(), title: 'Controls (H)' }, 'Help'),
       ),
     );
@@ -1193,11 +1221,11 @@ WorkGames.registerGame('atom-works', {
     const timeline = h('div', { class: 'aw-timeline' });
     const zoomBar = h(
       'div',
-      { class: 'aw-zoom', hidden: true },
+      { class: 'aw-zoom' },
       h('button', { class: 'aw-ctrl', type: 'button', title: 'Zoom out (−)', onclick: () => zoomBy(1 / 1.25) }, '−'),
       h('button', { class: 'aw-ctrl', type: 'button', title: 'Zoom in (+)', onclick: () => zoomBy(1.25) }, '+'),
       h('button', { class: 'aw-ctrl', type: 'button', title: 'Fit everything on screen (0)', onclick: () => ((cam.fit = true), applyView()) }, 'Fit'),
-      h('span', { class: 'aw-zoom__hint' }, 'Drag empty space to pan · scroll to zoom'),
+      h('span', { class: 'aw-zoom__hint' }, 'Scroll to zoom · drag empty space to pan'),
     );
     const boardWrap = h('div', { class: 'aw-boardwrap' }, canvas, zoomBar);
     const main = h('section', { class: 'aw-main' }, boardWrap, palette, timeline);
@@ -1228,18 +1256,18 @@ WorkGames.registerGame('atom-works', {
       const def = PARTS[type];
       const skip = (kind, i) => ignore && ignore.kind === kind && ignore.index === i;
       for (const [q, r] of cells) {
-        if (!inBoard(q, r)) return 'That doesn’t fit on the table.';
-        if (reserved.has(key(q, r))) return 'Inputs and outputs must stay clear.';
+        if (!inBoard(q, r)) return 'That doesn’t fit on the deck.';
+        if (reserved.has(key(q, r))) return 'Pads and blueprints must stay clear.';
         const armHere = design.arms.some((a, i) => !skip('arm', i) && a.q === q && a.r === r);
         const glyphHere = design.glyphs.some((gl, i) => !skip('glyph', i) && glyphCells(gl).some(([gq, gr]) => gq === q && gr === r));
         const trackHere = design.tracks.some((t, i) => !skip('track', i) && t.cells.some(([tq, tr]) => tq === q && tr === r));
         if (def.kind === 'arm') {
           if (armHere) return 'There is already an arm there.';
-          if (glyphHere) return 'Arms can’t sit on glyphs.';
+          if (glyphHere) return 'Arms can’t sit on tools.';
         } else if (def.kind === 'glyph') {
-          if (armHere || trackHere) return 'Glyphs need cells clear of arms and track.';
+          if (armHere || trackHere) return 'Tools need cells clear of arms and track.';
         } else if (def.kind === 'track') {
-          if (glyphHere || trackHere) return 'Track can’t cross glyphs or other track.';
+          if (glyphHere || trackHere) return 'Track can’t cross tools or other track.';
         }
       }
       return '';
@@ -1466,6 +1494,7 @@ WorkGames.registerGame('atom-works', {
       running = false;
       sim = history.pop();
       transition = null;
+      grow.clear();
       anim = 1;
       message = '';
       render();
@@ -1482,6 +1511,7 @@ WorkGames.registerGame('atom-works', {
         cycle();
       }
       transition = null;
+      grow.clear();
       anim = 1;
       render();
       if (sim.done) solved();
@@ -1492,6 +1522,7 @@ WorkGames.registerGame('atom-works', {
       history = [];
       running = false;
       transition = null;
+      grow.clear();
       message = '';
       render();
     }
@@ -1509,6 +1540,7 @@ WorkGames.registerGame('atom-works', {
     function advance() {
       pushHistory();
       transition = cycle();
+      noteJoins(transition);
       anim = 0;
       if (sim.done) setTimeout(() => sim && sim.done && !overlay.visible && solved(), 450);
     }
@@ -1526,6 +1558,7 @@ WorkGames.registerGame('atom-works', {
         solvedSet.add(puzzle.id);
         storage.set('solved', [...solvedSet]);
       }
+      const built = logShips(puzzle);
       const next = puzzle.lab ? null : PUZZLES[PUZZLES.indexOf(puzzle) + 1];
       const mark = (k) => (prev && result[k] < prev[k] ? ' ★' : '');
       overlay.show({
@@ -1537,12 +1570,12 @@ WorkGames.registerGame('atom-works', {
           ['Cost', `${result.cost}${mark('cost')}`],
           ['Area', `${result.area}${mark('area')}`],
         ],
-        content: h('p', { class: 'aw-best' }, `Your bests: ${best.cycles} cycles · ${best.cost} cost · ${best.area} area. Saved as the score of “${activeSlot().name}”.`),
+        content: h('div', {}, builtShips(built), h('p', { class: 'aw-best' }, `Your bests: ${best.cycles} cycles · ${best.cost} cost · ${best.area} area. Saved as the score of “${activeSlot().name}”.`)),
         buttons: [
           ...(next ? [{ label: `Next: ${next.name}`, primary: true, onClick: () => loadPuzzle(next) }] : []),
           { label: 'Keep improving', primary: !next, onClick: () => (overlay.hide(), stopSim()) },
           { label: 'Save as GIF', onClick: () => makeGif() },
-          ...(puzzle.lab ? [{ label: 'New lab puzzle', onClick: () => showLab(puzzle.settings) }] : []),
+          ...(puzzle.lab ? [{ label: 'New order', onClick: () => showLab(puzzle.settings) }] : []),
           { label: 'All puzzles', onClick: showPuzzles },
         ],
       });
@@ -1556,7 +1589,6 @@ WorkGames.registerGame('atom-works', {
       STEPS = p.steps || 30;
       MAX_ARMS = p.maxArms || 10;
       timeline.style.setProperty('--steps', String(STEPS));
-      zoomBar.hidden = !p.lab;
       cam.fit = true;
       storage.set('last', p.id);
       if (gifJob) gifJob.cancelled = true;
@@ -1588,6 +1620,7 @@ WorkGames.registerGame('atom-works', {
             h('span', { class: 'aw-list__num' }, i + 1),
             h('span', { class: 'aw-list__name' }, p.name),
             h('span', { class: 'aw-list__best' }, best ? `${best.cycles} cyc · ${best.cost} cost · ${best.area} area` : open ? 'Not solved yet' : 'Locked'),
+            open && art.still(84, 44, 'aw-list__ship', (c) => art.fitShip(c, p.outputs[0], 0, 0, 84, 44, { max: 13, open: false, blueprint: !solvedSet.has(p.id) })),
           );
         }),
       );
@@ -1595,16 +1628,17 @@ WorkGames.registerGame('atom-works', {
         'button',
         { class: `aw-list__item aw-list__item--lab${puzzle && puzzle.lab ? ' is-current' : ''}`, type: 'button', onclick: () => showLab(puzzle && puzzle.lab ? puzzle.settings : null) },
         h('span', { class: 'aw-list__num' }, '∞'),
-        h('span', { class: 'aw-list__name' }, 'Random Lab'),
-        h('span', { class: 'aw-list__best' }, 'Endless puzzles from a seed, on a huge table with every part'),
+        h('span', { class: 'aw-list__name' }, 'Random Orders'),
+        h('span', { class: 'aw-list__best' }, 'Endless ships from a seed, on a huge deck with every part'),
       );
       list.prepend(lab);
       overlay.show({
-        title: 'Atom Works',
-        text: 'Place arms and glyphs, program each arm’s looping timeline, and press Run. Atoms arrive on the green inputs; deliver finished molecules to the gold outputs.',
+        title: 'The Shipyards',
+        text: 'Place arms and tools, program each arm’s looping timeline, and press Run. Rooms arrive on the green pads; join them up and deliver finished ships to the gold blueprints.',
         content: list,
         buttons: [
           ...(puzzle ? [{ label: 'Back to puzzle', primary: true, onClick: () => overlay.hide() }] : []),
+          { label: 'Ship log', onClick: () => showLog(showPuzzles) },
           { label: 'Help', onClick: () => showHelp(showPuzzles) },
           { label: 'Menu', onClick: exit },
         ],
@@ -1613,7 +1647,7 @@ WorkGames.registerGame('atom-works', {
 
     function showHelp(back) {
       const rows = [
-        ['Place a part', 'Click it in the Parts list, then click the table'],
+        ['Place a part', 'Click it in the Parts list, then click the deck'],
         ['Lay track', 'Pick Track, then drag across cells. End next to the start for a loop.'],
         ['Move a part', 'Drag it. The faded copy shows where the whole part will land.'],
         ['Turn / length', 'Scroll the wheel or press Q (Shift+Q turns back) while placing or dragging · [ and ] set arm length'],
@@ -1623,6 +1657,7 @@ WorkGames.registerGame('atom-works', {
         ['Edit steps', 'Insert adds a step · Shift+Delete removes one · Ctrl+C / Ctrl+V copy an arm’s program'],
         ['Run', 'Space run/pause · S step · Shift+S step back · Ctrl+Enter finish · Esc reset'],
         ['Undo', 'Ctrl+Z · Ctrl+Y redo'],
+        ['Zoom', 'Scroll over the deck, or press + and − (0 fits it again). Zoom in far enough and the roofs come off.'],
         ['Designs', 'Each puzzle keeps up to 12 designs: New starts an empty one, Copy duplicates the open one so you can try a variation. Each remembers its last solve.'],
         ['GIF', 'Replays the open design from the start and saves it as an animated GIF to download. Copy puts a still of the last frame on the clipboard.'],
       ];
@@ -1634,14 +1669,125 @@ WorkGames.registerGame('atom-works', {
           { class: 'aw-help' },
           h('table', {}, h('tbody', {}, rows.map(([a, b]) => h('tr', {}, h('th', {}, a), h('td', {}, b))))),
           h('ul', { class: 'aw-help__instr' }, instr),
-          h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed atom moves together with everything bonded to it. Glyphs may share cells and act in this order: neutralize, duplicate, charge, fuse, bond, unbond, dispose. Crashes: two atoms in one cell, an atom pushed off the table, or one molecule moved by two arms.'),
-          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded); Several Ys in a row (Y Y Y) repeat the block that many times. Reset (X) drops, then walks the arm back to where it started one move per cycle (also shown faded), so a long trip along a track costs a long trip back. Waits hold that arm on its step while the others keep going: W until a loose atom is under a gripper (ready to grab), V until none is (someone took it). Use them to hand atoms between arms without counting cycles.'),
-          h('p', {}, 'Metals climb a ladder: iron (Fe) → copper (Cu) → silver (Ag) → gold (Au). A Charger spends a loose spark (✦) to raise the metal on its big end one rung. A Fuser melts two loose, identical metals into one of the next rung on its third cell. A Neutralizer turns any loose H, O, C, N or S on it into a blank (Z).'),
+          h('p', {}, 'Every cycle each arm runs one step of its row; the program loops after the last used step. A grabbed room moves together with the whole ship it belongs to. Tools may share cells and act in this order: strip down, fit out, upgrade, merge, join, split, airlock. The run stops if two rooms land in one cell, a room leaves the deck, or two arms pull on one ship.'),
+          h('p', {}, 'Repeat (Y) replays the arm’s instructions since the start or its last X / Y, running on into the next slots (shown faded). Several Ys in a row (Y Y Y) repeat the block that many times. Reset (X) drops, then walks the arm back to where it started, one move per cycle: rotation, length, then track. Wait (W / V) holds an arm on its step until a room is there, or gone.'),
+          h('ul', { class: 'aw-help__rooms' }, Object.keys(ELEMENTS).map((el) => h('li', {}, art.roomChip(el, 30), ELEMENTS[el].name))),
+          h('p', {}, 'The dots under a specialised room show its rung: workshop, laboratory, observatory, command. An upgrade bay spends a loose power cell to raise a room one rung. A merger turns two loose, matching specialised rooms into one of the next rung on its third cell. A strip bay turns a loose basic room into an empty hull, which a fitting bay turns into a copy of another room.'),
+          h('p', {}, 'Joined rooms share one hull, and some shapes earn extras: a straight run of three gets engines, a closed triangle gets a dome and a closed ring gets a hub. They are only for show. A ship counts as finished when its rooms and joins match the blueprint exactly, so look for gaps in the hull.'),
         ),
         buttons: [{ label: back ? 'Back' : 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
       });
     }
 
+
+    // ================================================================ ship log
+    // Every different ship the player has delivered, with a name and a class. The name comes from the
+    // shape, so the same ship gets the same name on any computer.
+    const SHIP_FIRST = ['Amber', 'Distant', 'Silver', 'Quiet', 'Northern', 'Lucky', 'Velvet', 'Second', 'Paper', 'Winter', 'Golden', 'Restless', 'Crooked', 'Morning', 'Hollow', 'Patient', 'Scarlet', 'Wandering', 'Little', 'Last', 'Copper', 'Midnight', 'Gentle', 'Stubborn'];
+    const SHIP_SECOND = ['Meridian', 'Heron', 'Lantern', 'Compass', 'Orchard', 'Comet', 'Kestrel', 'Harbour', 'Sparrow', 'Tide', 'Almanac', 'Beacon', 'Thistle', 'Voyager', 'Anchor', 'Marigold', 'Signal', 'Otter', 'Horizon', 'Teacup', 'Lighthouse', 'Magpie', 'Promise', 'Juniper'];
+
+    /** The same text for a ship however it is turned or placed. A mirror image counts as another ship. */
+    function shipKey(piece) {
+      let best = null;
+      for (let turn = 0; turn < 6; turn++) {
+        const cells = piece.atoms.map(([q, r, el]) => [...rotN([q, r], turn), el]);
+        const q0 = Math.min(...cells.map((c) => c[0]));
+        const r0 = Math.min(...cells.map((c) => c[1]));
+        const spot = ([q, r]) => (r - r0) * 100 + (q - q0);
+        const order = cells.map((_, i) => i).sort((a, b) => spot(cells[a]) - spot(cells[b]));
+        const place = new Map(order.map((i, n) => [i, n]));
+        const text = `${order.map((i) => `${spot(cells[i])}${cells[i][2]}`).join(' ')}|${piece.bonds.map(([a, b]) => [place.get(a), place.get(b)].sort((x, y) => x - y)).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((b) => b.join('-')).join(' ')}`;
+        if (best === null || text < best) best = text;
+      }
+      return best;
+    }
+
+    function shipClass(piece) {
+      const n = piece.atoms.length;
+      const { domes, hubs, engines, degree } = art.shape(art.modelOf(piece));
+      const most = Math.max(...degree);
+      if (n === 1) return 'Module';
+      if (n === 2) return 'Shuttle';
+      if (hubs.some((x) => x[2] === 'core')) return 'Citadel';
+      if (hubs.length) return 'Ring station';
+      const [a, b] = piece.atoms;
+      const straight = D.some((d) => {
+        const along = piece.atoms.map(([q, r]) => [q - a[0], r - a[1]]);
+        return b && along.every(([q, r]) => q * d[1] === r * d[0]);
+      });
+      if (straight) return n === 3 ? 'Courier' : n === 4 ? 'Cruiser' : 'Liner';
+      if (n === 3) return domes.length ? 'Lander' : 'Skiff';
+      if (piece.bonds.length === n - 1 && most === n - 1) return n === 4 ? 'Trident' : 'Crossship';
+      if (engines.length) return n < 8 ? 'Freighter' : 'Carrier';
+      return n < 8 ? 'Outpost' : 'Colony';
+    }
+
+    const readLog = () => storage.get('log', []);
+    /** Add a solved puzzle's ships to the log. Returns [{ entry, isNew }], one per different ship. */
+    function logShips(p) {
+      const log = readLog();
+      const built = [];
+      for (const out of p.outputs) {
+        const k = shipKey(out);
+        if (built.some((b) => b.entry.k === k)) continue;
+        let entry = log.find((e) => e.k === k);
+        const isNew = !entry;
+        if (isNew) {
+          const [a, b] = cyrb128(k);
+          const taken = new Set(log.map((e) => e.name));
+          let name = '';
+          for (let i = 0; !name || (taken.has(name) && i < 600); i++) name = `${SHIP_FIRST[(a + i) % SHIP_FIRST.length]} ${SHIP_SECOND[(b + Math.floor(i / SHIP_FIRST.length)) % SHIP_SECOND.length]}`;
+          entry = { k, name, atoms: out.atoms, bonds: out.bonds, from: p.lab ? p.name : p.id };
+          log.push(entry);
+        }
+        built.push({ entry, isNew });
+      }
+      if (built.some((b) => b.isNew)) storage.set('log', log);
+      return built;
+    }
+
+    const shipCard = (entry, note, isNew) =>
+      h(
+        'figure',
+        { class: `aw-ship${isNew ? ' is-new' : ''}` },
+        art.still(168, 104, 'aw-ship__pic', (c) => art.fitShip(c, entry, 6, 4, 156, 96, { max: 40, open: false })),
+        h('figcaption', {}, h('b', {}, entry.name), h('span', {}, `${shipClass(entry)} · ${entry.atoms.length} room${entry.atoms.length === 1 ? '' : 's'}`), h('small', {}, note)),
+      );
+    const builtShips = (built) => h('div', { class: 'aw-built' }, built.map(({ entry, isNew }) => shipCard(entry, isNew ? 'New in your ship log' : 'Already in your ship log', isNew)));
+
+    function showLog(back) {
+      running = false;
+      const log = readLog();
+      const byKey = new Map(log.map((e) => [e.k, e]));
+      const cards = [];
+      const seen = new Set();
+      PUZZLES.forEach((p, i) => {
+        for (const out of p.outputs) {
+          const k = shipKey(out);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const entry = byKey.get(k);
+          cards.push(
+            entry
+              ? shipCard(entry, `${i + 1}. ${p.name}`, false)
+              : h(
+                  'figure',
+                  { class: 'aw-ship is-missing' },
+                  art.still(168, 104, 'aw-ship__pic', (c) => art.fitShip(c, out, 14, 10, 140, 84, { max: 30, blueprint: true })),
+                  h('figcaption', {}, h('b', {}, 'Not built yet'), h('span', {}, shipClass(out)), h('small', {}, `${i + 1}. ${p.name}`)),
+                ),
+          );
+        }
+      });
+      const others = log.filter((e) => !seen.has(e.k)).reverse();
+      const done = [...seen].filter((k) => byKey.has(k)).length;
+      overlay.show({
+        kicker: `${done} of ${seen.size} puzzle ships · ${others.length} from Random Orders`,
+        title: 'Ship log',
+        content: h('div', { class: 'aw-log' }, ...cards, ...others.map((e) => shipCard(e, e.from, false))),
+        buttons: [{ label: back ? 'Back' : 'Close', primary: true, onClick: back || (() => overlay.hide()) }],
+      });
+    }
 
     // ================================================================ Random Lab
     // Puzzles generated from a seed. Everything below uses 32-bit integer maths and a fixed
@@ -1649,11 +1795,19 @@ WorkGames.registerGame('atom-works', {
     const LAB_COLS = 80;
     const LAB_ROWS = 60;
     const LAB_VERSION = 1;
-    const INPUT_STYLES = { a: 'Single atoms', f: 'Fragments', m: 'Messy fragments' };
+    const INPUT_STYLES = { a: 'Single rooms', f: 'Sections', m: 'Messy sections' };
     const COMPLEXITY_NAMES = ['Chain', 'Branched', 'Tangled', 'Ringed', 'Wild'];
-    const LAB_LIMITS = { atoms: [2, 16], complexity: [1, 5], elements: [1, 4], count: [1, 12] };
-    const VALENCE = { C: 4, N: 3, O: 2, H: 1 };
+    // Basic is the original generator. Its codes have six fields and must keep giving the same
+    // puzzles, because saved designs are filed under them. The others add a seventh field.
+    const CHEMISTRY = {
+      b: { name: 'Basic', info: 'Habitats, nodes, water tanks and gardens only.' },
+      x: { name: 'All rooms', info: 'Adds cargo holds and the four specialised rooms, all delivered ready to use.' },
+      r: { name: 'Raw materials', info: 'Every room, but you make some yourself: specialised rooms arrive a rung or more too low (upgrade them with power cells, or merge them), and some rooms arrive only once, to be copied onto empty hulls.' },
+    };
+    const LAB_LIMITS = { atoms: [2, 16], complexity: [1, 5], elements: [1, 9], count: [1, 12] };
+    const VALENCE = { C: 4, N: 3, O: 2, H: 1, S: 4, Fe: 4, Cu: 4, Ag: 4, Au: 4 };
     const PALETTE = ['C', 'H', 'O', 'N'];
+    const elementMax = (chem) => (chem === 'b' ? PALETTE.length : LAB_LIMITS.elements[1]);
 
     function cyrb128(str) {
       let h1 = 1779033703;
@@ -1703,22 +1857,33 @@ WorkGames.registerGame('atom-works', {
     const cleanSeed = (seed) => String(seed || '').replace(/[~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'lab';
     const clampSetting = (k, v) => Math.min(LAB_LIMITS[k][1], Math.max(LAB_LIMITS[k][0], Math.round(Number(v) || LAB_LIMITS[k][0])));
     function normalizeSettings(st) {
+      const chem = CHEMISTRY[st.chem] ? st.chem : 'b';
       return {
         seed: cleanSeed(st.seed),
         atoms: clampSetting('atoms', st.atoms),
         complexity: clampSetting('complexity', st.complexity),
-        elements: clampSetting('elements', st.elements),
+        elements: Math.min(elementMax(chem), clampSetting('elements', st.elements)),
         input: INPUT_STYLES[st.input] ? st.input : 'a',
         count: clampSetting('count', st.count),
+        chem,
       };
     }
-    const labCode = (st) => [st.seed, st.atoms, st.complexity, st.elements, st.input, st.count].join('~');
+    const labCode = (st) => [st.seed, st.atoms, st.complexity, st.elements, st.input, st.count, ...(st.chem && st.chem !== 'b' ? [st.chem] : [])].join('~');
     function parseLabCode(code) {
       const parts = String(code || '').trim().split('~');
-      if (parts.length !== 6) return null;
-      const [seed, atoms, complexity, elements, input, count] = parts;
-      if (!INPUT_STYLES[input]) return null;
-      return normalizeSettings({ seed, atoms, complexity, elements, input, count });
+      if (parts.length !== 6 && parts.length !== 7) return null;
+      const [seed, atoms, complexity, elements, input, count, chem = 'b'] = parts;
+      if (!INPUT_STYLES[input] || !CHEMISTRY[chem]) return null;
+      return normalizeSettings({ seed, atoms, complexity, elements, input, count, chem });
+    }
+
+    function shuffled(list, rng) {
+      const out = list.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = rng.int(i + 1);
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
     }
 
     /** Rotate a piece's atom offsets by n × 60° about its first atom. */
@@ -1768,6 +1933,10 @@ WorkGames.registerGame('atom-works', {
         }
         last = idx;
       }
+      if (st.chem !== 'b') {
+        const els = pickElements(st, deg, rng);
+        return { atoms: cells.map(([q, r], i) => [q, r, els[i]]), bonds };
+      }
       // Elements: any element whose valence covers the atom's bonds (C always does).
       const palette = PALETTE.slice(0, st.elements);
       const els = deg.map((d) => {
@@ -1778,12 +1947,103 @@ WorkGames.registerGame('atom-works', {
       return { atoms: cells.map(([q, r], i) => [q, r, els[i]]), bonds };
     }
 
+    /**
+     * Elements for the wider chemistries. The seed picks which ones, always with a metal and (from
+     * two elements up) a plain atom, and each one picked gets at least one atom that can carry it.
+     */
+    function pickElements(st, deg, rng) {
+      const n = Math.min(st.elements, deg.length);
+      // Raw materials needs a metal above iron, or there would be nothing to refine. Gold is rare: it's three rungs up.
+      const metal = st.chem === 'r' ? rng.pick(['Cu', 'Cu', 'Cu', 'Ag', 'Ag', 'Au']) : rng.pick(METALS);
+      const palette = [metal];
+      if (n > 1) palette.push(rng.pick(PLAIN));
+      for (const el of shuffled([...PLAIN, ...METALS], rng)) if (palette.length < n && !palette.includes(el)) palette.push(el);
+      const els = deg.map(() => null);
+      const free = (el) => deg.map((_, i) => i).filter((i) => !els[i] && deg[i] <= VALENCE[el]);
+      // Fussiest first, so hydrogen gets an end atom before anything else takes it.
+      for (const el of palette.slice().sort((a, b) => VALENCE[a] - VALENCE[b] || [...PLAIN, ...METALS].indexOf(a) - [...PLAIN, ...METALS].indexOf(b))) {
+        const spots = free(el);
+        if (spots.length) els[rng.pick(spots)] = el;
+      }
+      return els.map((el, i) => {
+        if (el) return el;
+        const fits = palette.filter((e) => VALENCE[e] >= deg[i]);
+        if (deg[i] === 1 && fits.includes('H') && rng.chance(45)) return 'H';
+        const pick = rng.pick(fits);
+        // Refined metals are the hard part to make, so they come up less often.
+        return st.chem === 'r' && METALS.indexOf(pick) > 0 ? rng.pick(fits) : pick;
+      });
+    }
+
+    const loneAtom = (el, extra = {}) => ({ atoms: [[0, 0, el]], bonds: [], ...extra });
+
+    /**
+     * Raw materials, single atoms: one unrefined metal stands in for every metal in the target, and
+     * one plain element may arrive only once, with blanks (or atoms to neutralize) to copy it onto.
+     */
+    function rawAtoms(st, mol, rng) {
+      const has = (el) => mol.atoms.some((a) => a[2] === el);
+      const rungs = METALS.map((el, i) => (has(el) ? i : -1)).filter((i) => i >= 0);
+      const plain = PLAIN.filter(has);
+      const out = [];
+      if (rungs.length) {
+        const top = Math.max(...rungs);
+        let raw = rng.chance(75) ? 0 : rng.int(Math.min(...rungs) + 1);
+        if (raw === top) raw = 0;
+        out.push(loneAtom(METALS[raw]));
+        // No sparks means fusing. Gold from iron that way takes eight irons, so a climb of three always gets sparks.
+        if (top > raw && (top - raw > 2 || rng.chance(70))) out.push(loneAtom('Sp'));
+      }
+      const scarce = plain.filter((el) => mol.atoms.filter((a) => a[2] === el).length * st.count > 1);
+      const once = scarce.length && rng.chance(60) ? rng.pick(scarce) : null;
+      for (const el of plain) out.push(loneAtom(el, el === once ? { once: true } : {}));
+      if (once && !(plain.length > 1 && rng.chance(50))) out.push(loneAtom('Z'));
+      return out;
+    }
+
+    /**
+     * Raw materials, fragments: change the target's atoms before it is cut up, so the pieces come
+     * with metals a rung or more too low and with blanks where a plain atom belongs.
+     * Returns the changed atoms and the extra inputs that put them right.
+     */
+    function rawFragments(mol, rng) {
+      const atoms = mol.atoms.map((a) => a.slice());
+      const extra = [];
+      const refined = atoms.filter((a) => METALS.indexOf(a[2]) > 0);
+      let lowered = 0;
+      refined.forEach((a, i) => {
+        if (!rng.chance(75) && (lowered || i < refined.length - 1)) return;
+        a[2] = METALS[rng.int(METALS.indexOf(a[2]))];
+        lowered += 1;
+      });
+      if (lowered) extra.push(loneAtom('Sp')); // bonded metal can't be fused, only charged
+      const plain = PLAIN.filter((el) => atoms.some((a) => a[2] === el));
+      if (plain.length && rng.chance(55)) {
+        const el = rng.pick(plain);
+        const spots = atoms.filter((a) => a[2] === el);
+        const sure = rng.int(spots.length);
+        spots.forEach((a, i) => {
+          if (i === sure || rng.chance(50)) a[2] = 'Z';
+        });
+        extra.push(loneAtom(el, { once: true }));
+      }
+      return { atoms, extra };
+    }
+
     /** Split the target into input pieces according to the input style. */
-    function generateInputs(st, mol) {
+    function generateInputs(st, target) {
       const rng = makeRng(`atomworks-lab-inputs-v${LAB_VERSION}|${labCode(st)}`);
+      let mol = target;
+      let extra = [];
       if (st.input === 'a') {
-        const used = PALETTE.filter((e) => mol.atoms.some((a) => a[2] === e));
-        return used.map((el) => ({ atoms: [[0, 0, el]], bonds: [] }));
+        if (st.chem === 'r') return rawAtoms(st, mol, rng);
+        const used = (st.chem === 'b' ? PALETTE : [...PLAIN, ...METALS]).filter((e) => mol.atoms.some((a) => a[2] === e));
+        return used.map((el) => loneAtom(el));
+      }
+      if (st.chem === 'r') {
+        const raw = rawFragments(mol, rng);
+        mol = { atoms: raw.atoms, bonds: target.bonds };
+        extra = raw.extra;
       }
       // Fragments: keep a random subset of bonds, capping fragment size; the rest the player makes.
       const maxSize = [2, 2, 3, 3, 4][st.complexity - 1];
@@ -1837,7 +2097,7 @@ WorkGames.registerGame('atom-works', {
         seen.add(sig);
         pieces.push({ atoms, bonds });
       }
-      return pieces;
+      return [...pieces, ...extra];
     }
 
     const LAB_WORK_GAP = 4; // hex steps from every input atom to the nearest target atom: 3 clear cells to work in
@@ -1891,7 +2151,7 @@ WorkGames.registerGame('atom-works', {
           }
         }
         for (const c of best.cells) for (const [bq, br] of ringCells(c, LAB_PIECE_GAP - 1)) blocked.add(key(bq, br));
-        inputs.push({ q: best.q, r: best.r, atoms: p.atoms, bonds: p.bonds });
+        inputs.push({ q: best.q, r: best.r, atoms: p.atoms, bonds: p.bonds, ...(p.once ? { once: true } : {}) });
       }
       return { oq, or, inputs };
     }
@@ -1910,20 +2170,38 @@ WorkGames.registerGame('atom-works', {
       return out;
     }
 
+    /** What the player has to make for themselves, in words. */
+    function labHints(mol, inputs) {
+      const supplied = new Set(inputs.flatMap((p) => p.atoms.map((a) => a[2])));
+      const loose = new Set(inputs.filter((p) => p.atoms.length === 1).map((p) => p.atoms[0][2]));
+      const hints = [];
+      const word = (el) => ELEMENTS[el].name.toLowerCase();
+      if (supplied.has('Sp')) hints.push('Power cells on an upgrade bay raise a room one rung: workshop → laboratory → observatory → command.');
+      else if (mol.atoms.some((a) => METALS.includes(a[2]) && !supplied.has(a[2]))) hints.push('No power cells here: raise specialised rooms by merging pairs.');
+      const once = inputs.find((p) => p.once);
+      if (once) {
+        const el = once.atoms[0][2];
+        const hulls = supplied.has('Z') ? 'the empty hulls' : `empty hulls, which a strip bay makes from a spare ${PLAIN.filter((e) => e !== el && loose.has(e)).map(word).join(' or ')}`;
+        hints.push(`Only one ${word(el)} arrives, so copy it with a fitting bay onto ${hulls}.`);
+      }
+      return hints.map((t) => `${t} `).join('');
+    }
+
     /** Build a full Random Lab puzzle (deterministic for the settings). */
     function labPuzzle(settings) {
       const st = normalizeSettings(settings);
       const mol = generateMolecule(st);
       const pieces = generateInputs(st, mol);
       const { oq, or, inputs } = layoutLab(mol, pieces);
-      const elements = [...new Set(mol.atoms.map((a) => a[2]))].join(' ');
+      const kinds = [...new Set(mol.atoms.map((a) => ELEMENTS[a[2]].name.toLowerCase()))];
+      const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
       return {
         id: `lab:${labCode(st)}`,
         lab: true,
         settings: st,
         code: labCode(st),
-        name: `Lab · ${st.seed}`,
-        text: `A ${mol.atoms.length}-atom molecule (${elements}) with ${mol.bonds.length} bond${mol.bonds.length === 1 ? '' : 's'}, from ${INPUT_STYLES[st.input].toLowerCase()}. Every part is available. Puzzle code: ${labCode(st)}`,
+        name: `Order · ${st.seed}`,
+        text: `${[8, 11].includes(mol.atoms.length) ? 'An' : 'A'} ${mol.atoms.length}-room ship (${list}) with ${mol.bonds.length} join${mol.bonds.length === 1 ? '' : 's'}, from ${INPUT_STYLES[st.input].toLowerCase()}. ${st.chem === 'b' ? '' : labHints(mol, inputs)}Every part is available. Order code: ${labCode(st)}`,
         inputs,
         outputs: [{ q: oq, r: or, atoms: mol.atoms, bonds: mol.bonds, count: st.count }],
         parts: Object.keys(PARTS),
@@ -1937,61 +2215,39 @@ WorkGames.registerGame('atom-works', {
     const SEED_WORDS = ['amber', 'basil', 'cobalt', 'delta', 'ember', 'fable', 'garnet', 'harbor', 'indigo', 'juniper', 'krypton', 'lumen', 'maple', 'nectar', 'onyx', 'pepper', 'quartz', 'raven', 'saffron', 'tundra', 'umber', 'velvet', 'willow', 'xenon', 'yarrow', 'zephyr'];
     const randomSeed = () => `${SEED_WORDS[Math.floor(Math.random() * SEED_WORDS.length)]}-${SEED_WORDS[Math.floor(Math.random() * SEED_WORDS.length)]}-${Math.floor(Math.random() * 1000)}`;
 
-    /** Draw a piece scaled to fit a box on any 2D context (used for previews). */
-    function drawPreview(ctx, pieces, w, hh) {
+    /** The order form's picture: the finished ship, with the pieces it is made from in a row below. */
+    function drawPreview(ctx, pz, w, hh) {
       ctx.clearRect(0, 0, w, hh);
-      ctx.fillStyle = '#121824';
+      ctx.fillStyle = '#0a1019';
       ctx.fillRect(0, 0, w, hh);
-      const all = pieces.flatMap(({ piece, dx, scale }) => piece.atoms.map(([q, r]) => [SQ3 * (q + r / 2) * scale + dx.x, 1.5 * r * scale + dx.y]));
-      const xs = all.map((p) => p[0]);
-      const ys = all.map((p) => p[1]);
-      const bw = Math.max(...xs) - Math.min(...xs) + 2.4;
-      const bh = Math.max(...ys) - Math.min(...ys) + 2.4;
-      const k = Math.min(w / bw, hh / bh, 34);
-      const offX = w / 2 - ((Math.max(...xs) + Math.min(...xs)) / 2) * k;
-      const offY = hh / 2 - ((Math.max(...ys) + Math.min(...ys)) / 2) * k;
-      for (const { piece, dx, scale, alpha } of pieces) {
-        const pt = ([q, r]) => [offX + (SQ3 * (q + r / 2) * scale + dx.x) * k, offY + (1.5 * r * scale + dx.y) * k];
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = '#e9ecef';
-        ctx.lineWidth = Math.max(2, k * 0.18 * scale);
-        ctx.lineCap = 'round';
-        for (const [i, j] of piece.bonds) {
-          ctx.beginPath();
-          ctx.moveTo(...pt(piece.atoms[i]));
-          ctx.lineTo(...pt(piece.atoms[j]));
-          ctx.stroke();
-        }
-        for (const a of piece.atoms) {
-          const [x, y] = pt(a);
-          const e = ELEMENTS[a[2]];
-          ctx.fillStyle = e.fill;
-          ctx.beginPath();
-          ctx.arc(x, y, k * 0.55 * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = e.text;
-          ctx.font = `800 ${Math.round(k * 0.55 * scale)}px Arial, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(e.label || a[2], x, y + 1);
-        }
-        ctx.globalAlpha = 1;
-      }
+      const row = hh * 0.24;
+      art.fitShip(ctx, pz.outputs[0], 12, 10, w - 24, hh - row - 20, { max: 62 });
+      ctx.fillStyle = '#121b2a';
+      ctx.fillRect(0, hh - row, w, row);
+      const slot = Math.min(w / pz.inputs.length, row * 1.5);
+      const x0 = (w - slot * pz.inputs.length) / 2;
+      const once = pz.inputs.some((p) => p.once);
+      pz.inputs.forEach((p, i) => {
+        art.fitShip(ctx, p, x0 + slot * i + 4, hh - row + 6, slot - 8, row - (once ? 26 : 12), { max: 34, open: false });
+        if (p.once) art.label(ctx, 'ONCE', x0 + slot * (i + 0.5), hh - 11, 15, '#62e6a6');
+      });
     }
 
     function showLab(initial) {
       running = false;
-      let st = normalizeSettings(initial || storage.get('labSettings', null) || { seed: randomSeed(), atoms: 6, complexity: 2, elements: 3, input: 'a', count: 4 });
+      const saved = storage.get('labSettings', null);
+      // Settings saved before there was a choice of supplies open on the new default.
+      let st = normalizeSettings(initial || (saved ? { chem: 'r', ...saved } : { seed: randomSeed(), atoms: 6, complexity: 2, elements: 4, input: 'a', count: 4, chem: 'r' }));
       const preview = h('canvas', { class: 'aw-lab__preview', width: 720, height: 520 });
       const info = h('p', { class: 'aw-lab__info' });
-      const codeEl = h('input', { class: 'aw-lab__code', type: 'text', spellcheck: 'false', 'aria-label': 'Puzzle code' });
+      const codeEl = h('input', { class: 'aw-lab__code', type: 'text', spellcheck: 'false', 'aria-label': 'Order code' });
       const seedEl = h('input', { class: 'aw-lab__seed', type: 'text', spellcheck: 'false', maxlength: '40', 'aria-label': 'Seed' });
       const sliders = {};
       const valueEls = {};
       const describe = {
         atoms: (v) => `up to ${v}`,
         complexity: (v) => COMPLEXITY_NAMES[v - 1],
-        elements: (v) => PALETTE.slice(0, v).join(' '),
+        elements: (v) => `up to ${v}`,
         count: (v) => `${v} to make`,
       };
       const slider = (k, label) => {
@@ -2003,8 +2259,15 @@ WorkGames.registerGame('atom-works', {
       const styleBtns = Object.entries(INPUT_STYLES).map(([k, name]) =>
         h('button', { class: 'kit-seg__btn', type: 'button', role: 'radio', onclick: () => update({ input: k }) }, name),
       );
+      const chemBtns = Object.entries(CHEMISTRY).map(([k, c]) =>
+        h('button', { class: 'kit-seg__btn', type: 'button', role: 'radio', title: c.info, onclick: () => update({ chem: k }) }, c.name),
+      );
+      const chemInfo = h('p', { class: 'aw-lab__note' });
       function update(patch, fromCode = false) {
         st = normalizeSettings({ ...st, ...patch });
+        sliders.elements.max = String(elementMax(st.chem));
+        Object.keys(CHEMISTRY).forEach((k, i) => chemBtns[i].setAttribute('aria-checked', String(k === st.chem)));
+        chemInfo.textContent = CHEMISTRY[st.chem].info;
         if (document.activeElement !== seedEl) seedEl.value = st.seed;
         for (const k of Object.keys(sliders)) {
           sliders[k].value = String(st[k]);
@@ -2012,22 +2275,10 @@ WorkGames.registerGame('atom-works', {
         }
         Object.keys(INPUT_STYLES).forEach((k, i) => styleBtns[i].setAttribute('aria-checked', String(k === st.input)));
         if (!fromCode) codeEl.value = labCode(st);
-        // Preview: the target big, the input pieces small along the bottom.
         const pz = labPuzzle(st);
-        const target = pz.outputs[0];
-        const items = [{ piece: target, dx: { x: 0, y: 0 }, scale: 1, alpha: 1 }];
-        const tys = target.atoms.map((a) => 1.5 * a[1]);
-        const baseY = Math.max(...tys) + 4;
-        const txs = target.atoms.map((a) => SQ3 * (a[0] + a[1] / 2));
-        let x = Math.min(...txs);
-        for (const inp of pz.inputs) {
-          const ixs = inp.atoms.map((a) => SQ3 * (a[0] + a[1] / 2) * 0.6);
-          items.push({ piece: inp, dx: { x: x - Math.min(...ixs), y: baseY }, scale: 0.6, alpha: 0.85 });
-          x += Math.max(...ixs) - Math.min(...ixs) + 2;
-        }
-        drawPreview(preview.getContext('2d'), items, preview.width, preview.height);
+        drawPreview(preview.getContext('2d'), pz, preview.width, preview.height);
         const tgt = pz.outputs[0];
-        info.textContent = `${tgt.atoms.length} atoms · ${tgt.bonds.length} bonds · ${pz.inputs.length} input${pz.inputs.length === 1 ? '' : 's'} (shown small below)`;
+        info.textContent = `${tgt.atoms.length} rooms · ${tgt.bonds.length} joins · ${pz.inputs.length} pad${pz.inputs.length === 1 ? '' : 's'} (shown below the ship)`;
       }
       seedEl.addEventListener('input', () => update({ seed: seedEl.value }));
       codeEl.addEventListener('input', () => {
@@ -2045,7 +2296,7 @@ WorkGames.registerGame('atom-works', {
           {
             class: 'aw-ctrl',
             type: 'button',
-            title: 'Copy the puzzle code to share it',
+            title: 'Copy the order code to share it',
             onclick: () => {
               codeEl.select();
               if (navigator.clipboard) navigator.clipboard.writeText(codeEl.value).catch(() => {});
@@ -2068,17 +2319,19 @@ WorkGames.registerGame('atom-works', {
             seedEl,
             h('button', { class: 'aw-ctrl', type: 'button', title: 'A new random seed', onclick: () => update({ seed: randomSeed() }) }, 'Random'),
           ),
-          slider('atoms', 'Atoms'),
+          h('div', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, 'Supplies'), h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Supplies' }, chemBtns)),
+          chemInfo,
+          slider('atoms', 'Rooms'),
           slider('complexity', 'Complexity'),
-          slider('elements', 'Elements'),
-          h('div', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, 'Inputs'), h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Input style' }, styleBtns)),
+          slider('elements', 'Room types'),
+          h('div', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, 'Arrives as'), h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Input style' }, styleBtns)),
           slider('count', 'Make'),
         ),
         h('div', { class: 'aw-lab__col' }, preview, info, codeRow),
       );
       overlay.show({
-        title: 'Random Lab',
-        text: 'A molecule generated from a seed. The same seed and settings give the same puzzle on any computer: share the code, or paste someone else’s.',
+        title: 'Random Orders',
+        text: 'A ship generated from a seed. The same seed and settings give the same order on any computer: share the code, or paste someone else’s.',
         content: form,
         buttons: [
           {
@@ -2101,15 +2354,16 @@ WorkGames.registerGame('atom-works', {
       titleEl.textContent = puzzle.lab ? puzzle.name : `${PUZZLES.indexOf(puzzle) + 1}. ${puzzle.name}`;
       textEl.textContent = puzzle.text;
       goalEl.replaceChildren(
-        ...puzzle.outputs.map((out, i) => h('span', {}, `Make ${sim ? `${sim.produced[i]}/` : ''}${out.count}${puzzle.outputs.length > 1 ? ` at output ${i + 1}` : ''}`)),
+        ...puzzle.outputs.map((out, i) => h('span', {}, `Build ${sim ? `${sim.produced[i]}/` : ''}${out.count}${puzzle.outputs.length > 1 ? ` of ship ${i + 1}` : ''}`)),
         h('span', { class: 'aw-goal__cost' }, `Cost ${costOf(design)}`),
       );
+      renderLegend();
       partsEl.replaceChildren(
         ...puzzle.parts.map((type) =>
           h(
             'button',
             { class: `aw-part${placing === type ? ' is-active' : ''}`, type: 'button', title: PARTS[type].info, onclick: () => setPlacing(type) },
-            h('span', { class: `aw-part__icon aw-part__icon--${type}` }),
+            h('span', { class: 'aw-part__icon', style: `background-image:${art.partIcon(type, 28, 22)}` }),
             PARTS[type].name,
             h('small', {}, type === 'track' ? `${PARTS[type].cost}/cell` : `${PARTS[type].cost}`),
           ),
@@ -2137,7 +2391,7 @@ WorkGames.registerGame('atom-works', {
         const turnHint = ' Scroll or Q to turn it.';
         selPanel.replaceChildren(h('p', { class: 'aw-hint' }, placing === 'track' ? 'Drag across cells to lay track. Press Esc when done.' : `Click a cell to place it.${turnHint} ${PARTS[placing].info}`));
       } else {
-        selPanel.replaceChildren(h('p', { class: 'aw-hint' }, sim ? 'Running. Press Reset to edit.' : 'Click a part to select it, drag to move it. Right-click deletes.'));
+        selPanel.replaceChildren(h('p', { class: 'aw-hint' }, sim ? 'Running. Press Reset to edit. Zoom in to see inside the rooms.' : 'Click a part to select it, drag to move it. Right-click deletes.'));
       }
 
       runBtn.textContent = sim && (sim.done || sim.crash) ? 'Reset' : running ? 'Pause' : sim ? 'Resume' : 'Run';
@@ -2153,6 +2407,17 @@ WorkGames.registerGame('atom-works', {
       statusEl.replaceChildren(...parts);
       renderPalette();
       renderTimeline();
+    }
+
+    /** Which rooms this puzzle uses, with their symbols: everything on its pads and blueprints, and what can be made of it. */
+    let legendFor = null;
+    function renderLegend() {
+      if (legendFor === puzzle) return;
+      legendFor = puzzle;
+      const used = new Set([...puzzle.inputs, ...puzzle.outputs].flatMap((p) => p.atoms.map((a) => a[2])));
+      const rungs = METALS.map((el, i) => (used.has(el) ? i : -1)).filter((i) => i >= 0);
+      if (rungs.length) METALS.slice(Math.min(...rungs), Math.max(...rungs) + 1).forEach((el) => used.add(el));
+      legendEl.replaceChildren(...Object.keys(ELEMENTS).filter((el) => used.has(el)).map((el) => h('span', { class: 'aw-room' }, art.roomChip(el, 22), ELEMENTS[el].name)));
     }
 
     function renderTimeline() {
@@ -2217,6 +2482,7 @@ WorkGames.registerGame('atom-works', {
 
     // ================================================================ rendering (board)
     const SQ3 = Math.sqrt(3);
+    const STEP = Math.PI / 3;
     let size = 24; // hex radius in px
     let ox = 0;
     let oy = 0;
@@ -2232,24 +2498,39 @@ WorkGames.registerGame('atom-works', {
       applyView();
     }
 
-    // Big boards get a camera: x/y is the world point (at zoom 1) shown at the centre.
+    // The camera: x/y is the world point (at zoom 1) shown at the centre. A puzzle's deck fills the
+    // board until you zoom in; the Random Orders deck is too big for that, so it frames the work.
     const BASE = 26;
     const cam = { x: 0, y: 0, zoom: 1, fit: true };
     const ZOOM_MIN = 0.3;
     const ZOOM_MAX = 2.2;
+    const ZOOM_FIT_MAX = 1.65; // framing the work never opens the roofs by itself
+    const ROOFS_OFF = 45; // hex radius in px from which rooms are drawn with their roofs off
+    let wholeZoom = 1; // the zoom that shows a puzzle's whole deck
     const worldXY = (q, r) => [SQ3 * BASE * (q + r / 2), 1.5 * BASE * r];
+    /** Dragging the deck moves the view: always on the big deck, and on the others once zoomed in. */
+    const canPan = () => !!puzzle && (!!puzzle.lab || !cam.fit);
+    const roofsOff = () => size >= ROOFS_OFF && (viewW ? false : canPan());
 
     function applyView() {
       const w = boardWrap.clientWidth;
       const hh = boardWrap.clientHeight;
-      if (!puzzle || !puzzle.lab) {
-        size = Math.max(9, Math.min((w - 16) / (SQ3 * (COLS + 0.5)), (hh - 16) / (1.5 * (ROWS - 1) + 2)));
-        ox = (w - SQ3 * size * (COLS + 0.5)) / 2 + (SQ3 * size) / 2;
-        oy = (hh - size * (1.5 * (ROWS - 1) + 2)) / 2 + size;
-        return;
+      if (!puzzle) return;
+      if (!puzzle.lab) {
+        wholeZoom = Math.max(9, Math.min((w - 16) / (SQ3 * (COLS + 0.5)), (hh - 16) / (1.5 * (ROWS - 1) + 2))) / BASE;
+        if (cam.fit || cam.zoom <= wholeZoom) {
+          cam.fit = true;
+          cam.zoom = wholeZoom;
+          cam.x = (SQ3 * BASE * (COLS - 0.5)) / 2;
+          cam.y = (1.5 * BASE * (ROWS - 1)) / 2;
+        }
+        // Keep the zoom buttons off the deck: in a column beside it, or in a row under it if it fills the width.
+        zoomBar.dataset.place = w - SQ3 * BASE * wholeZoom * (COLS + 0.5) > 120 ? 'side' : 'below';
+      } else {
+        zoomBar.dataset.place = 'corner';
+        if (cam.fit && w > 0 && hh > 0) fitCamera(w, hh);
       }
-      if (cam.fit && w > 0 && hh > 0) fitCamera(w, hh);
-      // Keep the centre of the view over the table so you can't get lost in empty space.
+      // Keep the centre of the view over the deck so you can't get lost in empty space.
       cam.x = Math.min(SQ3 * BASE * (COLS - 0.5), Math.max(0, cam.x));
       cam.y = Math.min(1.5 * BASE * (ROWS - 1), Math.max(0, cam.y));
       size = BASE * cam.zoom;
@@ -2270,19 +2551,21 @@ WorkGames.registerGame('atom-works', {
       const pad = BASE * 4;
       const bw = Math.max(...xs) - Math.min(...xs) + pad * 2;
       const bh = Math.max(...ys) - Math.min(...ys) + pad * 2;
-      cam.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(w / bw, hh / bh)));
+      cam.zoom = Math.min(ZOOM_FIT_MAX, Math.max(ZOOM_MIN, Math.min(w / bw, hh / bh)));
       cam.x = (Math.max(...xs) + Math.min(...xs)) / 2;
       cam.y = (Math.max(...ys) + Math.min(...ys)) / 2;
     }
 
     function zoomBy(factor, sx, sy) {
-      if (!puzzle || !puzzle.lab) return;
+      if (!puzzle) return;
       const w = boardWrap.clientWidth;
       const hh = boardWrap.clientHeight;
       if (sx == null) [sx, sy] = [w / 2, hh / 2];
       const wx = (sx - w / 2) / cam.zoom + cam.x;
       const wy = (sy - hh / 2) / cam.zoom + cam.y;
-      cam.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, cam.zoom * factor));
+      const [min, max] = puzzle.lab ? [ZOOM_MIN, ZOOM_MAX] : [wholeZoom, Math.max(ZOOM_MAX, wholeZoom * 2.2)];
+      cam.zoom = Math.min(max, Math.max(min, cam.zoom * factor));
+      cam.fit = !puzzle.lab && cam.zoom <= wholeZoom * 1.001;
       cam.x = wx - (sx - w / 2) / cam.zoom;
       cam.y = wy - (sy - hh / 2) / cam.zoom;
       applyView();
@@ -2311,65 +2594,6 @@ WorkGames.registerGame('atom-works', {
       return inBoard(rq, rr) ? [rq, rr] : null;
     }
 
-    function hexPath(x, y, s) {
-      g.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 180) * (60 * i - 30);
-        const vx = x + s * Math.cos(a);
-        const vy = y + s * Math.sin(a);
-        if (i === 0) g.moveTo(vx, vy);
-        else g.lineTo(vx, vy);
-      }
-      g.closePath();
-    }
-
-    function drawAtom(x, y, el, alpha = 1, scale = 1) {
-      const e = ELEMENTS[el];
-      const rad = size * 0.56 * scale;
-      g.globalAlpha = alpha;
-      g.fillStyle = 'rgba(0,0,0,0.35)';
-      g.beginPath();
-      g.arc(x + 2, y + 3, rad, 0, Math.PI * 2);
-      g.fill();
-      const grad = g.createRadialGradient(x - rad * 0.3, y - rad * 0.3, 1, x, y, rad);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.3, e.fill);
-      grad.addColorStop(1, e.fill);
-      g.fillStyle = grad;
-      g.beginPath();
-      g.arc(x, y, rad, 0, Math.PI * 2);
-      g.fill();
-      if (e.metal) {
-        g.strokeStyle = 'rgba(0,0,0,0.45)';
-        g.lineWidth = Math.max(1.5, rad * 0.14);
-        g.beginPath();
-        g.arc(x, y, rad * 0.86, 0, Math.PI * 2);
-        g.stroke();
-      }
-      g.fillStyle = e.text;
-      const label = e.label || el;
-      g.font = `800 ${Math.round(rad * (label.length > 1 ? 0.72 : 0.95))}px Arial, sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(label, x, y + 1);
-      g.globalAlpha = 1;
-    }
-
-    function drawPiece(piece, alpha, color) {
-      const pts = piece.atoms.map(([dq, dr]) => px(piece.q + dq, piece.r + dr));
-      g.strokeStyle = color;
-      g.globalAlpha = alpha;
-      g.lineWidth = size * 0.16;
-      for (const [i, j] of piece.bonds) {
-        g.beginPath();
-        g.moveTo(...pts[i]);
-        g.lineTo(...pts[j]);
-        g.stroke();
-      }
-      g.globalAlpha = 1;
-      piece.atoms.forEach(([, , el], i) => drawAtom(pts[i][0], pts[i][1], el, alpha, 0.85));
-    }
-
     /** Where an atom is drawn part-way through the current cycle. */
     function atomPos(atom, t) {
       const mv = transition && transition.moves.get(atom.id);
@@ -2380,7 +2604,7 @@ WorkGames.registerGame('atom-works', {
         return [fx + (tx - fx) * t, fy + (ty - fy) * t];
       }
       const [cxp, cyp] = px(...mv.center);
-      const a = ((mv.sign * Math.PI) / 3) * t;
+      const a = mv.sign * STEP * t;
       const dx = fx - cxp;
       const dy = fy - cyp;
       return [cxp + dx * Math.cos(a) - dy * Math.sin(a), cyp + dx * Math.sin(a) + dy * Math.cos(a)];
@@ -2389,112 +2613,98 @@ WorkGames.registerGame('atom-works', {
     /** Arm pose part-way through the cycle: base pixel, angle (radians) and length. */
     function armPose(arm, i, t) {
       const tr = sim && transition ? transition.arms[i] : null;
-      if (!tr || t >= 1) return { base: px(arm.q, arm.r), angle: (arm.dir * Math.PI) / 3, len: arm.len };
+      if (!tr || t >= 1) return { base: px(arm.q, arm.r), angle: arm.dir * STEP, len: arm.len };
       const { from, to, plan } = tr;
       const fb = px(from.q, from.r);
       const tb = px(to.q, to.r);
       const base = [fb[0] + (tb[0] - fb[0]) * t, fb[1] + (tb[1] - fb[1]) * t];
       let turn = 0;
       if (plan && plan.kind === 'rot') turn = plan.sign;
-      return { base, angle: ((from.dir + turn * t) * Math.PI) / 3, len: from.len + (to.len - from.len) * t };
+      return { base, angle: (from.dir + turn * t) * STEP, len: from.len + (to.len - from.len) * t };
     }
 
-    const GLYPH_COLORS = { bonder: '#b197fc', tribonder: '#da77f2', unbonder: '#ff8787', disposal: '#868e96', duplicator: '#63e6be', charger: '#ffd43b', fuser: '#ff922b', neutralizer: '#74c0fc' };
+    // Joins close up over half a cycle once the arms have stopped. bond key -> progress, where -1
+    // means the arms are still moving, so the rooms haven't met yet.
+    let grow = new Map();
+    /** A new cycle has begun: start closing the last one's joins, and note the ones this one makes. */
+    function noteJoins(tr) {
+      for (const [k, p] of grow) if (p < 0) grow.set(k, 0);
+      for (const k of tr.joined) if (sim.bonds.has(k)) grow.set(k, -1);
+    }
+    function growJoins(cycles) {
+      for (const [k, p] of grow) {
+        if (p < 0 && anim < 1) continue;
+        const next = Math.max(0, p) + cycles / 0.5;
+        if (next >= 1 || !sim || !sim.bonds.has(k)) grow.delete(k);
+        else grow.set(k, next);
+      }
+    }
 
-    function drawGlyph(gl, sel) {
-      const pts = glyphCells(gl).map(([q, r]) => px(q, r));
-      const color = GLYPH_COLORS[gl.type];
-      for (const [x, y] of pts) {
-        hexPath(x, y, size * 0.86);
-        g.fillStyle = `${color}${sel ? '55' : '2b'}`;
-        g.fill();
-        g.strokeStyle = color;
-        g.lineWidth = sel ? 3 : 2;
-        g.stroke();
+    /** Group rooms into ships. Returns lists of rooms, each sorted by id, with their links as index pairs. */
+    function shipsOf(atoms, links) {
+      const parent = new Map(atoms.map((a) => [a.id, a.id]));
+      const find = (id) => {
+        let x = id;
+        while (parent.get(x) !== x) x = parent.get(x);
+        return x;
+      };
+      const pairs = [];
+      for (const k of links) {
+        const [a, b] = k.split(':').map(Number);
+        if (!parent.has(a) || !parent.has(b)) continue;
+        pairs.push([a, b, k]);
+        parent.set(find(a), find(b));
       }
-      g.strokeStyle = color;
-      g.lineWidth = 3;
-      if (PARTS[gl.type].bonding) {
-        g.setLineDash([5, 5]);
-        g.beginPath();
-        pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-        if (pts.length > 2) g.closePath();
-        g.stroke();
-        g.setLineDash([]);
-      } else if (gl.type === 'unbonder') {
-        const mx = (pts[0][0] + pts[1][0]) / 2;
-        const my = (pts[0][1] + pts[1][1]) / 2;
-        const s = size * 0.25;
-        g.beginPath();
-        g.moveTo(mx - s, my - s);
-        g.lineTo(mx + s, my + s);
-        g.moveTo(mx + s, my - s);
-        g.lineTo(mx - s, my + s);
-        g.stroke();
-      } else if (gl.type === 'disposal') {
-        const [x, y] = pts[0];
-        g.beginPath();
-        g.arc(x, y, size * 0.45, 0, Math.PI * 2);
-        g.stroke();
-        g.beginPath();
-        g.arc(x, y, size * 0.2, 0, Math.PI * 2);
-        g.fillStyle = color;
-        g.fill();
-      } else if (gl.type === 'duplicator') {
-        const [a, b] = pts;
-        g.save();
-        g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-        g.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
-        g.beginPath();
-        g.moveTo(-size * 0.3, -size * 0.22);
-        g.lineTo(size * 0.2, 0);
-        g.lineTo(-size * 0.3, size * 0.22);
-        g.stroke();
-        g.restore();
-        g.fillStyle = color;
-        g.font = `800 ${Math.round(size * 0.38)}px Arial, sans-serif`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('src', a[0], a[1] - size * 0.62);
-      } else if (gl.type === 'charger') {
-        // Big ring on the metal cell, small spark mark on the other.
-        const [a, b] = pts;
-        g.beginPath();
-        g.arc(a[0], a[1], size * 0.6, 0, Math.PI * 2);
-        g.stroke();
-        g.fillStyle = color;
-        g.font = `900 ${Math.round(size * 0.6)}px Arial, sans-serif`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('✦', b[0], b[1]);
-        g.font = `800 ${Math.round(size * 0.34)}px Arial, sans-serif`;
-        g.fillText('metal', a[0], a[1] - size * 0.72);
-      } else if (gl.type === 'fuser') {
-        const [a, b, c] = pts;
-        g.beginPath();
-        g.moveTo(a[0], a[1]);
-        g.lineTo(c[0], c[1]);
-        g.moveTo(b[0], b[1]);
-        g.lineTo(c[0], c[1]);
-        g.stroke();
-        g.beginPath();
-        g.arc(c[0], c[1], size * 0.6, 0, Math.PI * 2);
-        g.stroke();
-        g.fillStyle = color;
-        g.font = `900 ${Math.round(size * 0.5)}px Arial, sans-serif`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('+', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-      } else if (gl.type === 'neutralizer') {
-        const [x, y] = pts[0];
-        g.beginPath();
-        g.arc(x, y, size * 0.5, 0, Math.PI * 2);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(x - size * 0.28, y);
-        g.lineTo(x + size * 0.28, y);
-        g.stroke();
+      const ships = new Map();
+      for (const a of atoms) {
+        const id = find(a.id);
+        if (!ships.has(id)) ships.set(id, { rooms: [], links: [] });
+        ships.get(id).rooms.push(a);
       }
+      for (const [a, b, k] of pairs) ships.get(find(a)).links.push([a, b, k]);
+      for (const ship of ships.values()) {
+        ship.rooms.sort((a, b) => a.id - b.id);
+        const index = new Map(ship.rooms.map((a, i) => [a.id, i]));
+        ship.links = ship.links.map(([a, b, k]) => [index.get(a), index.get(b), k]);
+      }
+      return [...ships.values()];
+    }
+
+    /** Draw one ship where its first room is, turned as far as the current move has got. */
+    function drawFleetShip({ rooms, links }, t, open) {
+      const [first] = rooms;
+      const mv = transition && t < 1 ? transition.moves.get(first.id) : null;
+      const was = transition && t < 1 ? transition.was : null;
+      const model = {
+        cells: rooms.map((a) => [a.q - first.q, a.r - first.r, (was && was.get(a.id)) || a.el, a.turn || 0]),
+        bonds: links.map(([a, b]) => [a, b]),
+      };
+      let closing = null;
+      for (const [a, b, k] of links) {
+        if (!grow.has(k)) continue;
+        closing = closing || new Map();
+        const p = Math.max(0, grow.get(k));
+        closing.set(art.linkKey(a, b), p * p * (3 - 2 * p));
+      }
+      const [x, y] = atomPos(first, t);
+      art.drawShip(g, model, x, y, size, { open, angle: mv && mv.kind !== 'lin' ? mv.sign * STEP * (t - 1) : 0, grow: closing });
+    }
+
+    /** Something leaving the board: a finished ship lifts off, waste and used-up rooms shrink away. */
+    function drawLeaving(gone, t, open) {
+      const [ship] = shipsOf(gone.atoms, gone.bonds);
+      const pts = ship.rooms.map((a) => px(a.q, a.r));
+      const mid = [0, 1].map((k) => (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2);
+      const k = gone.how === 'launched' ? 1 + 0.35 * t * t : 1 - 0.7 * t;
+      g.save();
+      g.globalAlpha = 1 - t * t;
+      g.translate(...mid);
+      g.scale(k, k);
+      g.translate(-mid[0], -mid[1]);
+      const model = { cells: ship.rooms.map((a) => [a.q - ship.rooms[0].q, a.r - ship.rooms[0].r, a.el, a.turn || 0]), bonds: ship.links.map(([a, b]) => [a, b]) };
+      // Drawn at its normal size and stretched, so growing it doesn't mean a new picture every frame.
+      art.drawShip(g, model, ...pts[0], size, { open, stretch: k });
+      g.restore();
     }
 
     /** A see-through copy of a part where it would go; red if it can't go there. */
@@ -2503,246 +2713,140 @@ WorkGames.registerGame('atom-works', {
       const cells = def.kind === 'arm' ? [[part.q, part.r]] : glyphCells(part);
       const ok = !blockedReason(part.type, cells, ignore);
       g.save();
-      g.globalAlpha = 0.6;
-      if (def.kind === 'glyph') drawGlyph(part, true);
-      else {
-        const [bx, by] = px(part.q, part.r);
-        g.strokeStyle = ok ? '#ffffff' : '#ff6b6b';
-        g.lineWidth = size * 0.12;
-        g.lineCap = 'round';
-        for (const off of def.grippers) {
-          const [dq, dr] = D[(part.dir + off) % 6];
-          const [gx, gy] = px(part.q + dq * part.len, part.r + dr * part.len);
-          g.beginPath();
-          g.moveTo(bx, by);
-          g.lineTo(gx, gy);
-          g.stroke();
-          g.beginPath();
-          g.arc(gx, gy, size * 0.62, 0, Math.PI * 2);
-          g.stroke();
-        }
-        hexPath(bx, by, size * 0.52);
-        g.fillStyle = '#1d2333';
-        g.fill();
-        g.stroke();
-      }
+      g.globalAlpha = 0.65;
+      if (def.kind === 'glyph') art.drawTools(g, size, [{ type: part.type, pts: cells.map(([q, r]) => px(q, r)), selected: true }]);
+      else drawArm(part, { base: px(part.q, part.r), angle: part.dir * STEP, len: part.len }, '#ffffff', '', true);
       if (!ok) {
         g.globalAlpha = 0.5;
         g.fillStyle = '#ff4d4d';
         for (const [q, r] of cells) {
-          const [x, y] = px(q, r);
-          hexPath(x, y, size * 0.8);
+          art.hex(g, ...px(q, r), size * 0.85);
           g.fill();
         }
       }
       g.restore();
     }
 
-    function drawTrack(t, sel) {
-      const pts = t.cells.map(([q, r]) => px(q, r));
-      const path = () => {
-        g.beginPath();
-        pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-        if (isLoop(t)) g.closePath();
-      };
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.strokeStyle = sel ? '#e9ecef' : '#6c7a92';
-      g.lineWidth = size * 0.5;
-      g.globalAlpha = 0.35;
-      path();
-      g.stroke();
-      g.globalAlpha = 1;
-      g.lineWidth = 2;
-      g.strokeStyle = sel ? '#ffffff' : '#9aa7bd';
-      g.setLineDash([size * 0.18, size * 0.18]);
-      path();
-      g.stroke();
-      g.setLineDash([]);
-      g.fillStyle = '#9aa7bd';
-      for (const [x, y] of pts) {
-        g.beginPath();
-        g.arc(x, y, size * 0.12, 0, Math.PI * 2);
-        g.fill();
+    const gripAngles = (arm, pose) => PARTS[arm.type].grippers.map((off) => pose.angle + off * STEP);
+    const gripPoint = (pose, a) => [pose.base[0] + Math.cos(a) * pose.len * SQ3 * size, pose.base[1] + Math.sin(a) * pose.len * SQ3 * size];
+    /** A whole arm with empty grippers. */
+    function drawArm(arm, pose, color, number, selectedArm) {
+      art.drawArm(g, size, arm.type, pose.base, pose.angle, pose.len * SQ3 * size, color, number, selectedArm);
+      for (const a of gripAngles(arm, pose)) art.drawClamp(g, size, ...gripPoint(pose, a), a, false, color);
+    }
+
+    // Everything that holds still (deck, pads, blueprints, track, tools) is painted once and reused
+    // until something about it changes.
+    const stills = new Map(); // 'board' or 'gif' -> { key, canvas }
+    function drawStill(vw, vh) {
+      const scale = g.getTransform().a;
+      const sel = !sim && selected && selected.kind !== 'arm' ? `${selected.kind}${selected.index}` : '';
+      const key = JSON.stringify([size, ox, oy, vw, vh, scale, puzzle.id, !!sim, roofsOff(), sel, design.tracks, design.glyphs]);
+      const slot = viewW ? 'gif' : 'board';
+      let still = stills.get(slot);
+      if (!still) stills.set(slot, (still = { key: '', canvas: h('canvas') }));
+      if (still.key !== key) {
+        still.key = key;
+        still.canvas.width = Math.max(1, Math.ceil(vw * scale));
+        still.canvas.height = Math.max(1, Math.ceil(vh * scale));
+        const c = still.canvas.getContext('2d');
+        c.scale(scale, scale);
+        paintStill(c, vw, vh);
       }
+      g.drawImage(still.canvas, 0, 0, still.canvas.width / scale, still.canvas.height / scale);
+    }
+
+    function paintStill(c, vw, vh) {
+      // Deck (only the cells on screen).
+      const cells = [];
+      const r0 = Math.max(0, Math.floor((-size * 2 - oy) / (1.5 * size)));
+      const r1 = Math.min(ROWS - 1, Math.ceil((vh + size * 2 - oy) / (1.5 * size)));
+      const c0 = Math.max(0, Math.floor((-size * 2 - ox) / (SQ3 * size) - 1));
+      const c1 = Math.min(COLS - 1, Math.ceil((vw + size * 2 - ox) / (SQ3 * size)));
+      for (let r = r0; r <= r1; r++) {
+        for (let col = c0; col <= c1; col++) cells.push([...px(col - (r >> 1), r), col * 13 + r * 29, r === 0 || col === 0 || r === ROWS - 1 || col === COLS - 1]);
+      }
+      art.drawTable(c, size, vw, vh, cells);
+      const tag = (piece, text, color) => {
+        const [x, y] = px(piece.q, piece.r);
+        art.label(c, text, x, y - size * 1.12, Math.max(9, size * 0.36), color);
+      };
+      for (const inp of puzzle.inputs) {
+        art.drawInput(c, size, pieceCells(inp).map(([q, r]) => px(q, r)), inp.bonds);
+        if (!sim) {
+          c.globalAlpha = 0.75;
+          art.drawShip(c, art.modelOf(inp), ...px(inp.q, inp.r), size, { open: roofsOff() });
+          c.globalAlpha = 1;
+        }
+      }
+      for (const out of puzzle.outputs) art.drawBlueprint(c, art.modelOf(out), ...px(out.q, out.r), size);
+      const chosen = (kind, i) => !sim && !!selected && selected.kind === kind && selected.index === i;
+      design.tracks.forEach((t, i) => art.drawTrack(c, size, t.cells.map(([q, r]) => px(q, r)), isLoop(t), chosen('track', i)));
+      art.drawTools(c, size, design.glyphs.map((gl, i) => ({ type: gl.type, pts: glyphCells(gl).map(([q, r]) => px(q, r)), selected: chosen('glyph', i) })));
+      for (const inp of puzzle.inputs) if (inp.once) tag(inp, 'ONCE', '#62e6a6');
+      if (puzzle.outputs.length > 1) puzzle.outputs.forEach((out, i) => tag(out, `SHIP ${i + 1}`, '#f3e3b4'));
     }
 
     function draw() {
       if (!puzzle) return;
       const vw = viewW || boardWrap.clientWidth;
       const vh = viewH || boardWrap.clientHeight;
-      g.clearRect(0, 0, vw, vh);
-      // Table (only the cells on screen).
-      const r0 = Math.max(0, Math.floor((-size - oy) / (1.5 * size)));
-      const r1 = Math.min(ROWS - 1, Math.ceil((vh + size - oy) / (1.5 * size)));
-      const c0 = Math.max(0, Math.floor((-size - ox) / (SQ3 * size) - 1));
-      const c1 = Math.min(COLS - 1, Math.ceil((vw + size - ox) / (SQ3 * size)));
-      for (let r = r0; r <= r1; r++) {
-        for (let col = c0; col <= c1; col++) {
-          const q = col - (r >> 1);
-          const [x, y] = px(q, r);
-          hexPath(x, y, size * 0.97);
-          g.fillStyle = (((q - r) % 3) + 3) % 3 === 0 ? '#171e2b' : '#121824';
-          g.fill();
-        }
-      }
-      // Inputs and outputs.
-      for (const inp of puzzle.inputs) {
-        for (const [q, r] of pieceCells(inp)) {
-          const [x, y] = px(q, r);
-          hexPath(x, y, size * 0.9);
-          g.strokeStyle = '#46d369';
-          g.lineWidth = 3;
-          g.stroke();
-        }
-        if (!sim) drawPiece(inp, 0.5, '#e9ecef');
-        if (inp.once) {
-          const [x, y] = px(inp.q, inp.r);
-          g.fillStyle = '#46d369';
-          g.font = `800 ${Math.round(size * 0.36)}px Arial, sans-serif`;
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillText('ONCE', x, y - size * 1.1);
-        }
-      }
-      puzzle.outputs.forEach((out, oi) => {
-        for (const [q, r] of pieceCells(out)) {
-          const [x, y] = px(q, r);
-          hexPath(x, y, size * 0.9);
-          g.fillStyle = 'rgba(255, 209, 102, 0.1)';
-          g.fill();
-          g.strokeStyle = 'rgba(255, 209, 102, 0.85)';
-          g.lineWidth = 2;
-          g.stroke();
-        }
-        drawPiece(out, 0.3, '#ffd166');
-        if (puzzle.outputs.length > 1) {
-          const [x, y] = px(out.q, out.r);
-          g.fillStyle = '#ffd166';
-          g.font = `800 ${Math.round(size * 0.4)}px Arial, sans-serif`;
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillText(`OUT ${oi + 1}`, x, y - size * 1.1);
-        }
-      });
+      if (vw < 1 || vh < 1) return;
+      drawStill(vw, vh);
 
-      design.tracks.forEach((t, i) => drawTrack(t, !sim && selected && selected.kind === 'track' && selected.index === i));
-      design.glyphs.forEach((gl, i) => drawGlyph(gl, !sim && selected && selected.kind === 'glyph' && selected.index === i));
-
-      const t = sim ? Math.min(1, anim) : 1;
+      const linear = sim ? Math.min(1, anim) : 1;
+      const t = linear * linear * (3 - 2 * linear); // arms ease in and out of every step
+      const open = roofsOff();
       const arms = sim ? sim.arms : design.arms;
       const poses = arms.map((arm, i) => armPose(arm, i, t));
-      const gripPoints = (arm, pose) =>
-        PARTS[arm.type].grippers.map((off) => {
-          const a = pose.angle + (off * Math.PI) / 3;
-          return [pose.base[0] + Math.cos(a) * pose.len * SQ3 * size, pose.base[1] + Math.sin(a) * pose.len * SQ3 * size];
-        });
+      const color = (i) => ARM_COLORS[i % ARM_COLORS.length];
 
-      // Arm bodies under the atoms.
+      // Arms under the ships, then their grippers on top.
       arms.forEach((arm, i) => {
-        const pose = poses[i];
-        const color = ARM_COLORS[i % ARM_COLORS.length];
-        const sel = !sim && selected && selected.kind === 'arm' && selected.index === i;
-        const [bx, by] = pose.base;
-        g.lineCap = 'round';
-        for (const [gx, gy] of gripPoints(arm, pose)) {
-          g.strokeStyle = '#2b3245';
-          g.lineWidth = size * 0.26;
-          g.beginPath();
-          g.moveTo(bx, by);
-          g.lineTo(gx, gy);
-          g.stroke();
-          g.strokeStyle = color;
-          g.lineWidth = size * (PARTS[arm.type].piston ? 0.17 : 0.1);
-          g.beginPath();
-          g.moveTo(bx, by);
-          g.lineTo(gx, gy);
-          g.stroke();
-        }
-        g.fillStyle = '#1d2333';
-        g.strokeStyle = sel ? '#ffffff' : color;
-        g.lineWidth = sel ? 4 : 3;
-        hexPath(bx, by, size * 0.52);
-        g.fill();
-        g.stroke();
-        g.fillStyle = color;
-        g.font = `800 ${Math.round(size * 0.46)}px Arial, sans-serif`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText(i + 1, bx, by + 1);
+        const sel = !sim && !!selected && selected.kind === 'arm' && selected.index === i;
+        art.drawArm(g, size, arm.type, poses[i].base, poses[i].angle, poses[i].len * SQ3 * size, color(i), i + 1, sel);
       });
 
-      // Bonds and atoms.
       if (sim) {
-        const pos = new Map();
-        for (const a of sim.atoms.values()) pos.set(a.id, atomPos(a, t));
-        g.strokeStyle = '#e9ecef';
-        g.lineWidth = size * 0.18;
-        g.lineCap = 'round';
-        for (const k of sim.bonds) {
-          const [a, b] = k.split(':').map(Number);
-          const pa = pos.get(a);
-          const pb = pos.get(b);
-          if (!pa || !pb) continue;
-          g.beginPath();
-          g.moveTo(...pa);
-          g.lineTo(...pb);
-          g.stroke();
+        const moving = !!transition && t < 1;
+        const links = new Set(sim.bonds);
+        if (moving) {
+          for (const k of transition.joined) links.delete(k);
+          for (const k of transition.split) if (!transition.joined.includes(k)) links.add(k);
         }
-        for (const a of sim.atoms.values()) {
-          const p = pos.get(a.id);
-          drawAtom(p[0], p[1], a.el, a.born && transition ? Math.min(1, t * 1.5) : 1);
+        const ships = shipsOf([...sim.atoms.values()], links);
+        const fresh = moving ? ships.filter((s) => s.rooms.every((a) => a.born)) : [];
+        // New arrivals fade in last thing, once whatever stood on the pad has gone.
+        for (const s of fresh) {
+          g.globalAlpha = Math.max(0, Math.min(1, (linear - 0.4) / 0.5));
+          if (g.globalAlpha > 0) drawFleetShip(s, t, open);
         }
-        if (transition) {
-          for (const r of transition.removed) {
-            const [x, y] = px(r.q, r.r);
-            drawAtom(x, y, r.el, 1 - t, 1 + t * 0.4);
-          }
-          if (t < 1) {
-            g.lineWidth = 3;
-            g.strokeStyle = `rgba(255,255,255,${1 - t})`;
-            for (const [q, r] of transition.flashes) {
-              const [x, y] = px(q, r);
-              hexPath(x, y, size * (0.7 + t * 0.4));
-              g.stroke();
-            }
-          }
-        }
+        g.globalAlpha = 1;
+        for (const s of ships) if (!fresh.includes(s)) drawFleetShip(s, t, open);
+        if (moving) for (const gone of transition.removed) drawLeaving(gone, linear, open);
+        if (moving) for (const [q, r] of transition.flashes) art.drawBurst(g, size, ...px(q, r), linear);
       }
 
-      // Grippers over the atoms.
       arms.forEach((arm, i) => {
-        const color = ARM_COLORS[i % ARM_COLORS.length];
-        gripPoints(arm, poses[i]).forEach(([gx, gy], gi) => {
-          g.strokeStyle = color;
-          g.lineWidth = 3;
-          g.beginPath();
-          g.arc(gx, gy, size * 0.66, 0, Math.PI * 2);
-          g.stroke();
-          if (sim && arm.held[gi] != null) {
-            g.fillStyle = `${color}33`;
-            g.fill();
-          }
-        });
+        gripAngles(arm, poses[i]).forEach((a, gi) => art.drawClamp(g, size, ...gripPoint(poses[i], a), a, !!sim && arm.held[gi] != null, color(i)));
       });
 
       // Crash marker.
       if (sim && sim.crash) {
         const [x, y] = px(sim.crash.q, sim.crash.r);
-        g.strokeStyle = '#ff4d4d';
-        g.lineWidth = 4;
-        g.beginPath();
-        g.arc(x, y, size * 0.9 + Math.sin(performance.now() / 120) * 3, 0, Math.PI * 2);
-        g.stroke();
+        const r = size * 0.95 + Math.sin(performance.now() / 120) * 3;
+        for (const [w, col] of [[9, 'rgba(6,9,14,.8)'], [4, '#ff4d4d']]) {
+          g.strokeStyle = col;
+          g.lineWidth = w;
+          art.disc(g, x, y, r);
+          g.stroke();
+        }
       }
       // Placement and drag ghosts: the whole part, turned the way it will go down.
-      if (!sim && hover) {
+      if (!sim && hover && !viewW) {
         if (placing === 'track') {
-          g.globalAlpha = 0.45;
-          g.fillStyle = '#9aa7bd';
-          const [x, y] = px(...hover);
-          hexPath(x, y, size * 0.8);
-          g.fill();
+          g.globalAlpha = 0.6;
+          art.drawTrack(g, size, [px(...hover)], false, true);
           g.globalAlpha = 1;
         } else if (placing) {
           const ghost = PARTS[placing].kind === 'arm' ? { type: placing, q: hover[0], r: hover[1], dir: placeRot, len: placeLen } : { type: placing, q: hover[0], r: hover[1], o: placeRot };
@@ -2762,7 +2866,7 @@ WorkGames.registerGame('atom-works', {
     const GIF_MIN_W = 440;
     const GIF_FOOT = 26;
     const GIF_MAX_CYCLES = 200;
-    const GIF_BG = '#0b0e15';
+    const GIF_BG = '#04070c';
     let viewW = 0; // the view size draw() uses while drawing a GIF frame (0 = the board's)
     let viewH = 0;
     let gifJob = null; // { cancelled } while recording
@@ -2775,8 +2879,8 @@ WorkGames.registerGame('atom-works', {
 
     /** Run fn with a recording's sim, design and view in place of the live ones. */
     function withRec(rec, fn) {
-      const live = { sim, transition, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history };
-      ({ sim, transition, anim, g, size, ox, oy } = rec);
+      const live = { sim, transition, grow, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history };
+      ({ sim, transition, grow, anim, g, size, ox, oy } = rec);
       viewW = rec.w;
       viewH = rec.h;
       design = rec.design;
@@ -2786,14 +2890,15 @@ WorkGames.registerGame('atom-works', {
       } finally {
         rec.sim = sim;
         rec.transition = transition;
+        rec.grow = grow;
         rec.anim = anim;
-        ({ sim, transition, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history } = live);
+        ({ sim, transition, grow, anim, g, size, ox, oy, viewW, viewH, design, running, message, msgTimer, history } = live);
       }
     }
 
     /** A replay of `snapshot` from the start, drawn with the given view. */
     function newReplay(snapshot, view) {
-      const rec = { design: snapshot, sim: null, transition: null, anim: 1, sub: 0, ...view };
+      const rec = { design: snapshot, sim: null, transition: null, grow: new Map(), anim: 1, sub: 0, ...view };
       withRec(rec, () => startSim());
       return rec;
     }
@@ -2804,12 +2909,15 @@ WorkGames.registerGame('atom-works', {
         if (transition && rec.sub < F) {
           rec.sub += 1;
           anim = rec.sub / F;
+          growJoins(1 / F);
           return true;
         }
         if (sim.done || sim.crash || sim.cycle >= GIF_MAX_CYCLES) return false;
         transition = cycle();
+        noteJoins(transition);
         rec.sub = 1;
         anim = 1 / F;
+        growJoins(1 / F);
         return true;
       });
     }
@@ -2948,17 +3056,17 @@ WorkGames.registerGame('atom-works', {
         ctx.globalCompositeOperation = 'source-over';
         const made = rec.sim.produced.reduce((n, v) => n + v, 0);
         const right = last ? ending : { text: `Cycle ${rec.sim.cycle} · made ${made}/${goal}`, color: '#e9ecef' };
-        ctx.fillStyle = '#0f131c';
+        ctx.fillStyle = '#0a1019';
         ctx.fillRect(0, BH, W, GIF_FOOT);
         ctx.fillStyle = 'rgba(255,255,255,0.1)';
         ctx.fillRect(0, BH, W, 1);
-        ctx.font = '700 12px Arial, sans-serif';
+        ctx.font = `700 13px ${art.FONT}`;
         ctx.textBaseline = 'middle';
         const mid = BH + GIF_FOOT / 2 + 1;
         ctx.textAlign = 'right';
         ctx.fillStyle = right.color;
         ctx.fillText(right.text, W - 10, mid);
-        let left = `ATOM WORKS · ${name}`;
+        let left = `THE SHIPYARDS · ${name}`;
         const room = W - 30 - ctx.measureText(right.text).width;
         while (left.length > 12 && ctx.measureText(left).width > room) left = `${left.slice(0, -2)}…`;
         ctx.textAlign = 'left';
@@ -2981,9 +3089,13 @@ WorkGames.registerGame('atom-works', {
         await breathe();
         if (stop()) return null;
       }
-      const seeds = [GIF_BG, '#0f131c', '#171e2b', '#121824', '#46d369', '#ffd166', '#e9ecef', '#ff4d4d', '#ff6b6b', '#2b3245', '#1d2333', '#9aa7bd', '#ffffff'];
-      seeds.push(...ARM_COLORS, ...Object.values(GLYPH_COLORS));
-      for (const e of Object.values(ELEMENTS)) seeds.push(e.fill, e.text);
+      const seeds = [GIF_BG, '#0a1019', '#121b2a', '#141d2d', '#46d369', '#62e6a6', '#0c2a20', '#f3e3b4', '#2a2516', '#ffd166', '#e9ecef', '#ff4d4d', '#ff6b6b', '#ee7b4d', '#9aa7bd', '#ffffff', art.SILVER, art.BLACK];
+      const seen = new Set([...at.inputs, ...at.outputs].flatMap((p) => p.atoms.map((a) => a[2])));
+      if (seen.has('Fe') || seen.has('Cu') || seen.has('Ag')) METALS.forEach((el) => seen.add(el));
+      const hex6 = (rgba) => `#${rgba.match(/\d+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
+      for (const el of seen) seeds.push(...[0, -0.34, -0.62].map((k) => hex6(art.tint(art.ROOMS[el].color, k))));
+      seeds.push(...ARM_COLORS.slice(0, snapshot.arms.length));
+      for (const type of new Set(snapshot.glyphs.map((gl) => gl.type))) seeds.push(art.TOOLS[type], hex6(art.tint(art.TOOLS[type], -0.78)));
       const enc = WorkGames.gif.encoder(W, H, pal.build(seeds));
       rec = newReplay(snapshot, view);
       enc.add(paint(rec, false), 60); // hold the start for a moment
@@ -3001,7 +3113,7 @@ WorkGames.registerGame('atom-works', {
       const blob = enc.finish();
       const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      return { blob, png, name, w: W, h: H, frames: enc.frames, cycles, done: end.done, crash: !!end.crash, summary: ending.text, fileName: `atom-works-${slug}-${cycles}-cycles.gif` };
+      return { blob, png, name, w: W, h: H, frames: enc.frames, cycles, done: end.done, crash: !!end.crash, summary: ending.text, fileName: `shipyards-${slug}-${cycles}-cycles.gif` };
     }
 
     function showGif(res) {
@@ -3057,15 +3169,15 @@ WorkGames.registerGame('atom-works', {
     canvas.addEventListener(
       'pointerdown',
       (e) => {
-        const lab = puzzle && puzzle.lab;
-        // Big boards: middle-drag always pans; so does dragging empty space (or anything while running).
-        if (lab && (e.button === 1 || (e.button === 0 && sim))) {
+        const roam = canPan();
+        // Middle-drag pans; so does dragging empty space (or anything while running).
+        if (roam && (e.button === 1 || (e.button === 0 && sim))) {
           e.preventDefault();
           return startPan(e, false);
         }
         if (e.button !== 0 || sim) return;
         const c = toCell(e);
-        if (lab && !placing && (!c || !partAt(c[0], c[1]))) {
+        if (roam && !placing && (!c || !partAt(c[0], c[1]))) {
           selected = null;
           cursor = null;
           render();
@@ -3139,7 +3251,7 @@ WorkGames.registerGame('atom-works', {
           }
           return;
         }
-        if (!puzzle || !puzzle.lab) return;
+        if (!puzzle) return;
         e.preventDefault();
         const rect = canvas.getBoundingClientRect();
         zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top);
@@ -3224,9 +3336,9 @@ WorkGames.registerGame('atom-works', {
       }
       if (k === 'KeyS') return event.shiftKey ? stepBack() : stepOnce();
       if (k === 'KeyH') return showHelp();
-      if (puzzle.lab && (k === 'Equal' || k === 'NumpadAdd')) return zoomBy(1.25);
-      if (puzzle.lab && (k === 'Minus' || k === 'NumpadSubtract')) return zoomBy(1 / 1.25);
-      if (puzzle.lab && (k === 'Digit0' || k === 'Numpad0')) return (cam.fit = true), applyView();
+      if (k === 'Equal' || k === 'NumpadAdd') return zoomBy(1.25);
+      if (k === 'Minus' || k === 'NumpadSubtract') return zoomBy(1 / 1.25);
+      if (k === 'Digit0' || k === 'Numpad0') return (cam.fit = true), applyView();
       if (turningSomething()) {
         if (k === 'KeyQ') return turnPending(event.shiftKey ? -1 : 1);
         if (placing && PARTS[placing].kind === 'arm' && (k === 'BracketLeft' || k === 'BracketRight')) {
@@ -3253,6 +3365,7 @@ WorkGames.registerGame('atom-works', {
         }
       }
       if (sim && transition && anim < 1) anim += (dt * speed) / 0.42;
+      if (grow.size) growJoins((dt * speed) / 0.42);
       if (sim && running && anim >= 1 && !sim.done && !sim.crash) {
         const extra = speed >= 16 ? 3 : 0; // several cycles per frame at top speed
         for (let i = 0; i <= extra && running && !sim.done && !sim.crash; i++) advance();
@@ -3274,6 +3387,8 @@ WorkGames.registerGame('atom-works', {
       storage.remove('last');
       storage.set('version', 2);
     }
+    // Puzzles solved before there was a ship log count too.
+    if (!storage.get('log', null)) for (const id of storage.get('solved', [])) if (PUZZLES.some((p) => p.id === id)) logShips(PUZZLES.find((p) => p.id === id));
     const lastId = storage.get('last', null);
     const lastLab = typeof lastId === 'string' && lastId.startsWith('lab:') ? parseLabCode(lastId.slice(4)) : null;
     loadPuzzle(lastLab ? labPuzzle(lastLab) : PUZZLES.find((p) => p.id === lastId) || PUZZLES[0]);
@@ -3286,6 +3401,13 @@ WorkGames.registerGame('atom-works', {
         labCode,
         parseLabCode,
         showLab,
+        showLog,
+        shipKey,
+        shipClass,
+        art,
+        get size() {
+          return size;
+        },
         get cam() {
           return cam;
         },

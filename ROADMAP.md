@@ -2,9 +2,9 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
-## Atom Works
+## The Shipyards (once called Atom Works)
 
-Done:
+Done before the re-theme, in the old words (atoms are now rooms, molecules ships, glyphs tools, Random Lab is Random Orders):
 
 - [x] Hex table, pistons, tracks, twin, tri and hex arms, tri-bonder, unbonder, duplicator, disposal
 - [x] Seeded Random Lab: an 80×60 table, the same seed gives the same puzzle on any machine
@@ -18,16 +18,24 @@ Done:
 - [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
 - [x] Reset (X) walks the arm back one move per cycle (shown faded), the way Opus Magnum does it, not an instant snap home
 - [x] Solution slots: up to 12 designs per puzzle (new, copy, rename, delete), each with its last solve
+- [x] Random Lab chemistry: a setting for Basic (H / O / C / N, same puzzles as before), All elements (adds sulfur and the four metals), or Raw materials (metals arrive unrefined with sparks or for fusing, and some atoms arrive once, to copy onto blanks). Raw materials is the default
 - [x] GIF export: replay a design and download it as an animated GIF. Copy gives a still PNG, since browsers can't put an animated GIF on the clipboard
+
+Done in the re-theme:
+
+- [x] New theme and name: ships built from rooms (node, habitat, water tank, garden, cargo hold, workshop, laboratory, observatory, command). Every puzzle keeps its layout, and saved designs and lab codes still work
+- [x] Joined rooms share one hull. Straight runs of three earn engines and a nose, closed triangles a dome, closed rings a hub, and a full cluster a lit core
+- [x] Every puzzle can be zoomed and panned; zoomed in far enough, the roofs come off and show the rooms inside
+- [x] Ship log: every different ship you've delivered, with a name and a class, plus the puzzle ships still to build
+- [x] Tools that share a cell each keep a visible symbol
+- [x] New cover, painted with the game's own art (`dev/covers/shipyards.cjs`)
 
 To do:
 
 - [ ] **Score histograms.** After a solve, show where your cycles, cost and area sit. Since everything is offline, this would compare against your own past solves and a few built-in reference scores, not other players.
-- [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if atom, skip next") is not built.
-- [ ] **Lab daily seed.** One seed per date, so everyone in the office gets the same puzzle that day.
-- [ ] **Random Lab chemistry.** The generator still only builds H / O / C / N molecules. Let it use sulfur, metals and sparks, as a setting.
+- [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if room, skip next") is not built.
+- [ ] **Daily order.** One Random Orders seed per date, so everyone in the office gets the same ship that day.
 - [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
-- [ ] The "metal" label on the Charger sits close to the atom on small screens.
 
 ## Contrail
 
@@ -409,7 +417,7 @@ Games:
 
 ## Housekeeping
 
-- [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.
+- [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 reference solutions for The Shipyards. They need Node for development only; see its README.
 - [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
 - [x] Test the 3D games (Apex Circuit, Ruin Runner, Contrail) on a real GPU. They run fine on the owner's laptop.
 - [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.

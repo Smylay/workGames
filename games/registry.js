@@ -365,9 +365,10 @@ WorkGames.games = [
   },
   {
     id: 'atom-works',
-    title: 'Atom Works',
+    title: 'The Shipyards',
+    cover: 'games/atom-works/cover.webp',
     description:
-      'Build a molecule factory on a hex table: robot arms, pistons, tracks, bonders, duplicators, chargers and fusers. Turn iron into gold, program each arm, then make it faster, cheaper and smaller. 25 puzzles plus a seeded Random Lab.',
+      'Build spaceships with programmable robot arms. Rooms arrive on pads; join them into one hull, upgrade workshops into command decks, then make your yard faster, cheaper and smaller. 25 puzzles, endless random orders and a log of every ship you build.',
     genre: 'puzzle',
     tags: ['Programming', 'Engineering'],
     players: '1 Player',

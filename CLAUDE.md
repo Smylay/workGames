@@ -9,14 +9,15 @@
 
 - `games/registry.js` is the game list, and `games/<id>/game.js` holds one game. The README covers the contract: `WorkGames.registerGame(id, { mount(root, { signal, storage, exit }) })`.
 - `games/_shared/kit.js` is the shared kit: viewport fitting, loop, keyboard, swipe, overlay, hud, toast, best scores and helpers. Use it, not per-game copies. The keyboard helper ignores Ctrl / Alt / Meta combinations and typing in form fields.
-- `games/_shared/gif.js` is an animated GIF encoder (no libraries). Load it on demand with `await kit.script('games/_shared/gif.js')`; Atom Works uses it for replay export.
+- `games/_shared/gif.js` is an animated GIF encoder (no libraries). Load it on demand with `await kit.script('games/_shared/gif.js')`; The Shipyards uses it for replay export.
 - `games/_shared/ink.js`, `cockpit.js`, `toon-scenery.js` and `toon-cars.js` are the shared comic-book look of Apex Circuit and Fast Lane. A change there affects both, so run and look at both. Each place has its own drawing style (`SCENES[..].look`); manga is only for custom roads.
 - Attach listeners with `{ signal }` so they clean up when the game closes.
+- The Shipyards was called Atom Works until its re-theme. Its id (`atom-works`), element codes (`H`, `Fe`…), part ids (`bonder`, `charger`…) and lab codes stay as they are, because players' saves use them. `games/atom-works/art.js` does its drawing: joined rooms share one hull, worked out from the bonds.
 - Games that need debugging hooks expose them only when the URL has `?debug`, for example `window.__atomWorks`.
 
 ## Workflow
 
 - One branch and one PR per game or feature, branched from `origin/main`. The owner merges.
 - Tests live in `dev/tests/` (see its README). They use headless Chromium against `file://…/index.html`, the same way the user opens it, and fail on page errors or outside requests. Before a PR, run `node dev/tests/run-all.cjs --changed`. It runs the tests for the games the branch touched, plus the menu smoke tests. It runs the whole suite (about 20 minutes) only when shared code changed: `src/`, `index.html`, `kit.js`, the vendor libraries or the test harness. Add `--list` to see what it picked and why. Add or extend a test for what you change, and look at the screenshots of new UI.
-- Atom Works: every puzzle needs a reference solution in `dev/tests/atom-works-solutions.cjs`. `dev/tests/t-atom-works-puzzles.cjs` checks that the simulator solves all of them; run it after any engine change.
+- The Shipyards: every puzzle needs a reference solution in `dev/tests/atom-works-solutions.cjs`. `dev/tests/t-atom-works-puzzles.cjs` checks that the simulator solves all of them; run it after any engine change.
 - `ROADMAP.md` is the running to-do list. Read it at the start of a session, and update it in the PR that finishes an item.
