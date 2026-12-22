@@ -371,7 +371,7 @@ Done:
 
 To do:
 
-- [ ] **Balance from real play.** It was tuned against a bot (`dev/tests/last-light-pilot.cjs`), which wins roughly one run in three on the planet and fewer in the caves and on the station. Every number is in `games/last-light/data.js`.
+- [ ] **Balance from real play.** It was tuned against a bot (`dev/tests/last-light-pilot.cjs`), which won 3 of 8 runs on the planet and 2 of 8 in the caves and on the station. On the station it once held out in a corridor for seven minutes while hunted, so camping there may still be too safe. Every number is in `games/last-light/data.js`.
 - [ ] **Check the speed on an office PC.** It has only run without a graphics card. Auto graphics draws fewer pixels when it can't keep up.
 - [ ] Station doors: welders that cut through shut ones, and a boss that closes them.
 - [ ] Watchers asleep in place in the caves until an engine wakes them, not only arriving afterwards.

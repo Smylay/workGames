@@ -90,7 +90,20 @@ const desktop = () =>
       await mode(page, 'play');
       check((await L(page, () => window.__lastLight.prefs.graphics)) === 'fast', 'Escape resumes, and keeps a setting changed while paused');
 
-      // Upgrades: keys pick, R deals again, two finished weapons fuse.
+      // Staying in one place: the warning shows before it gets bad.
+    await L(page, () => {
+      const X = window.__lastLight;
+      for (let i = 0; i < 90 && !X.S.hunted; i++) {
+        X.S.goal.charge = 0;
+        X.skip(1);
+        while (X.S.state === 'levelup') X.S.choose(0);
+      }
+    });
+    await page.waitForSelector('.lt-goal.is-hunted');
+    check(/Hunted/.test(await page.locator('.lt-goal').innerText()), 'staying put gets you hunted, and the game says so');
+    await shot('hunted');
+
+    // Upgrades: keys pick, R deals again, two finished weapons fuse.
       await L(page, () => {
         const { S } = window.__lastLight;
         for (const k of Object.keys(S.weapons)) delete S.weapons[k];

@@ -273,6 +273,15 @@
   font-synthesis: none;
 }
 
+.lt-goal.is-hunted span {
+  padding: 0.2em 0.7em;
+  background: var(--lt-acc);
+  color: var(--lt-ink);
+  font-size: 1rem;
+  font-weight: 800;
+  text-shadow: none;
+}
+
 /* ---------- panels: printed on paper, slightly out of register ---------- */
 .lt .kit-overlay {
   background: color-mix(in srgb, var(--lt-ink) 55%, transparent);

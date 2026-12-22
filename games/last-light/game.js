@@ -244,7 +244,7 @@ WorkGames.registerGame('last-light', {
       },
       slam: () => prefs.shake === 'on' && view.bump(0.6),
       wake: () => announce('Old ground', WORLDS[S.kind].wake.line, 2.4),
-      hunted: () => announce('Hunted', 'You have stayed too long. More are coming, and they are worth next to nothing', 3.4),
+      hunted: () => announce('Hunted', 'You stayed too long. More are coming, and they pay little', 3.4),
       elite: () => announce('Something big', 'It carries a crate', 2.2),
       lowpower: () => announce('Lamp low', `Any unlit ${goalLine().thing} fills it once`, 2.8),
       acidsoon: () => announce('Acid coming', 'Get close to rock or ruins', 2.8),
@@ -429,6 +429,7 @@ WorkGames.registerGame('last-light', {
       put('gn', note, (v) => (goalNote.textContent = v));
       put('gb', fill == null, (v) => (goalBar.hidden = v));
       put('gf', pct((fill || 0) * 100), (v) => (goalFill.style.width = v));
+      put('ghunt', S.hunted > 0, (v) => goalEl.classList.toggle('is-hunted', v));
       put('gboss', !!S.boss, (v) => goalEl.classList.toggle('is-boss', v));
     }
 
