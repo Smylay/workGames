@@ -131,12 +131,13 @@
       for (const f of parts) d = Math.min(d, f(x, y));
       return d;
     };
-    const tall = map === 'hills' ? 44 : 24;
-    const cut = map === 'hills' ? 0.02 : 0.16;
-    const rough = (x, y) => noise.fbm(x / 420 + 11, y / 420 + 5);
+    const tall = map === 'hills' ? 46 : 24;
+    const steep = map === 'hills' ? 0.1 : 0.06; // no slope is steeper than this, so any of it can take a road
+    const cut = map === 'hills' ? -0.12 : 0.02;
+    const rough = (x, y) => noise.at(x / 760 + 11, y / 760 + 5) * 0.75 + noise.at(x / 380 + 20, y / 380 + 8) * 0.25;
     const rawHill = (x, y, w, n) => {
       const mid = ss(120, 340, Math.hypot(x, y * 1.2)); // the start is flat
-      return tall * ss(cut, 0.55, n) * ss(18, 110, w) * mid;
+      return tall * ss(cut, 0.42, n) * ss(18, 110, w) * mid;
     };
     // Sample once on a grid; everything else reads the grid.
     const C = 10;
@@ -177,6 +178,10 @@
         hil[j * gw + i] = rawHill(x, y, w, wideHill(i, j));
       }
     }
+    settleHills(hil, wat, gw, gh, steep * C);
+    // The calm version of the land that bridges and tunnels follow.
+    const over = calm(hil, gw, gh, 1);
+    const under = calm(hil, gw, gh, -1);
     const read = (g) => (x, y) => {
       const u = clamp((x - ox) / C, 0, gw - 1.001);
       const v = clamp((y - oy) / C, 0, gh - 1.001);
@@ -187,7 +192,71 @@
       const k = j * gw + i;
       return (g[k] * (1 - s) + g[k + 1] * s) * (1 - t) + (g[k + gw] * (1 - s) + g[k + gw + 1] * s) * t;
     };
-    return { map, seed, C, gw, gh, ox, oy, M, wat, hil, water: read(wat), hill: read(hil), noise };
+    return { map, seed, C, gw, gh, ox, oy, M, wat, hil, water: read(wat), hill: read(hil), over: read(over), under: read(under), noise };
+  }
+  /** Wear hills down until no two neighbouring points differ by more than `most`, then round them off. */
+  function settleHills(h, wat, w, n, most) {
+    const pull = (k, j, m) => {
+      if (h[k] > h[j] + m) h[k] = h[j] + m;
+    };
+    const far = most * Math.SQRT2;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = y * w + x;
+        if (x) pull(k, k - 1, most);
+        if (y) pull(k, k - w, most);
+        if (x && y) pull(k, k - w - 1, far);
+        if (y && x < w - 1) pull(k, k - w + 1, far);
+      }
+    }
+    for (let y = n - 1; y >= 0; y--) {
+      for (let x = w - 1; x >= 0; x--) {
+        const k = y * w + x;
+        if (x < w - 1) pull(k, k + 1, most);
+        if (y < n - 1) pull(k, k + w, most);
+        if (x < w - 1 && y < n - 1) pull(k, k + w + 1, far);
+        if (y < n - 1 && x) pull(k, k + w - 1, far);
+      }
+    }
+    for (let i = 0; i < 2; i++) sweep(h, w, n, 5, 0);
+    for (let k = 0; k < w * n; k++) h[k] *= ss(4, 40, wat[k]);
+  }
+  /** Replace each point with the mean of a square around it, or (up: 1 or -1) with its highest or lowest. */
+  function sweep(g, w, n, r, up) {
+    const line = new Float32Array(Math.max(w, n) + r * 2);
+    const run = (from, step, len) => {
+      const all = len + r * 2;
+      for (let i = 0; i < all; i++) line[i] = g[from + clamp(i - r, 0, len - 1) * step];
+      if (up) {
+        // Doubling the stretch each time covers a wide window in a few passes.
+        const size = r * 2 + 1;
+        let have = 1;
+        while (have < size) {
+          const by = Math.min(have, size - have);
+          for (let i = 0; i < all - have; i++) if ((line[i + by] - line[i]) * up > 0) line[i] = line[i + by];
+          have += by;
+        }
+        for (let i = 0; i < len; i++) g[from + i * step] = line[i];
+        return;
+      }
+      let sum = 0;
+      for (let i = 0; i < r * 2; i++) sum += line[i];
+      for (let i = 0; i < len; i++) {
+        sum += line[i + r * 2];
+        g[from + i * step] = sum / (r * 2 + 1);
+        sum -= line[i];
+      }
+    };
+    for (let y = 0; y < n; y++) run(y * w, 1, w);
+    for (let x = 0; x < w; x++) run(x, w, n);
+  }
+  /** The land with its dips filled in (up: 1) or its bumps taken off (-1), smoothed: never past the real thing. */
+  function calm(h, w, n, up) {
+    const g = Float32Array.from(h);
+    sweep(g, w, n, 8, up);
+    sweep(g, w, n, 4, 0);
+    sweep(g, w, n, 4, 0);
+    return g;
   }
 
   // ------------------------------------------------------------------ the city
@@ -202,6 +271,7 @@
     const pace = saved ? saved.pace : opts.pace || 'standard';
     const push = TP.PACE[pace];
     const land = TP.makeLand(map, seed);
+    TP.useLand(land);
     const rand = mulberry32((saved ? saved.rs : seed) ^ 0x5bd1e995);
     const say = (kind, data) => hooks.say && hooks.say(kind, data);
 
@@ -379,7 +449,7 @@
         if (Math.hypot(bx, by) > d + 20) continue;
         const hit = nearest(curveOf(city.plan, S), x, y);
         const h = S.lv < 0 ? TP.heightOf(city.plan, S, hit.u) : 0;
-        if (h < -14) continue; // deep enough to build over
+        if (h < -13) continue; // deep enough to build over
         d = Math.min(d, hit.d - halfOf(S));
       }
       for (const id in city.plan.n) {
@@ -472,19 +542,20 @@
       }
       return null;
     }
-    /** One of the first two places. The road the tips ask for, from node `from`, has to be possible. */
+    /** One of the first two places. The road the tips ask for, from one of the nodes `from`, has to be possible. */
     function firstPlace(type, near, from, base) {
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 40; i++) {
         const { plan, nextId } = city;
         const p = addPlace(type, near, true);
         if (!p) return null;
         const P = TP.copyPlan(city.plan);
-        if (base) Object.assign(P, { n: { ...P.n, ...base.n }, s: { ...P.s, ...base.s } });
-        const A = { node: from, x: P.n[from].x, y: P.n[from].y };
-        const B = { node: p.join, x: P.n[p.join].x, y: P.n[p.join].y };
-        const [c1, c2] = TP.autoCurve(P, A, B);
-        const road = TP.addRoad(P, { from: A, to: B, c1, c2, lv: 0, f: 1, r: 1 }, env);
-        if (!road.why && TP.planCost(road.plan, env) - (base ? TP.planCost(base, env) : 0) < RULES.grant0 * 0.4) {
+        if (base) Object.assign(P, { n: { ...P.n, ...base.n }, s: { ...P.s, ...base.s }, next: Math.max(P.next, base.next) });
+        for (const id of from) {
+          const A = { node: id, x: P.n[id].x, y: P.n[id].y };
+          const B = { node: p.join, x: P.n[p.join].x, y: P.n[p.join].y };
+          const [c1, c2] = TP.autoCurve(P, A, B);
+          const road = TP.addRoad(P, { from: A, to: B, c1, c2, lv: 0, f: 1, r: 1 }, env);
+          if (road.why || TP.planCost(road.plan, env) - (base ? TP.planCost(base, env) : 0) >= RULES.grant0 * 0.4) continue;
           say('place', { place: p });
           return { p, plan: road.plan };
         }
@@ -932,8 +1003,8 @@
       // The coast map's sea is north or south, so its first road comes in from the side.
       for (let i = 0; ; i++) {
         openExit(0, rand() < 0.5 ? 0 : 1);
-        const office = firstPlace('office', 180, 'x0_e');
-        const shop = office && firstPlace('shop', 200, office.p.join, office.plan);
+        const office = firstPlace('office', 180, ['x0_e']);
+        const shop = office && firstPlace('shop', 200, [office.p.join, 'x0_e'], office.plan);
         if (shop) break;
         if (i === 9) {
           while (city.places.length < 2) addPlace(city.places.length ? 'shop' : 'office', 200);

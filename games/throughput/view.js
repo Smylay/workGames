@@ -547,7 +547,7 @@
                   else if (z <= -13.2) cut[k] = Math.min(cut[k], Math.max(d - 1.5, (z + 13.2) * -2.5));
                 }
                 // Ramps keep a kerb round them while they are near the ground.
-                one[k] = z < 9 && z > -13.2 ? Math.min(FAR, d) : FAR;
+                one[k] = z < BANK && z > -13.2 ? Math.min(FAR, d) : FAR;
               } else one[k] = Math.min(FAR, d);
             }
           }
@@ -649,6 +649,7 @@
     let signals = [];
     let lampsAt = [];
     let avenue = []; // street trees along the wide roads
+    const BANK = 7; // a ramp lower than this is a bank with stone sides; higher up it stands on pillars
     const PAINT = lin('#f6efdd');
     const TAR = lin('#6b6870');
     const KERB = lin('#ddd2be');
@@ -672,7 +673,7 @@
         along(R.pl, d, q);
         const x = q.x - Math.sin(q.ang) * lat;
         const z = q.y + Math.cos(q.ang) * lat;
-        return [x, hill(x, z) + R.z(d) + y, z];
+        return [x, TP.surface(R, d, x, z) + y, z];
       };
       const dash = (R, d0, d1, lat, w, col = PAINT) => P.quad(pt(R, d0, lat + w / 2, 0.14), pt(R, d1, lat + w / 2, 0.14), pt(R, d1, lat - w / 2, 0.14), pt(R, d0, lat - w / 2, 0.14), col, SIDE);
       const hidden = (R, d) => R.lv < 0 && R.z(d) < -14;
@@ -747,7 +748,7 @@
             }
             // Poles stand by the kerb on the driver's side.
             const e = linkPos(L, L.L - 1.5, outer - 2.1, {});
-            const y = hill(e.x, e.y) + R.z(end);
+            const y = TP.surface(R, end, e.x, e.y);
             if (sign === 'lights') {
               const F = S.at(e.x, y, e.y, e.ang + Math.PI);
               F.cyl(0, 0, 0, 0.42, 0.35, 9, 6, colours.IRON, SIDE);
@@ -835,11 +836,10 @@
           tri([2.1, 3 * s], [0.3, 1.5 * s], [2.9, 0.9 * s]);
         }
       }
-      // Junction plates lean with the land below them, as the roads up to them do.
       const onLand = (N, n) => (i, r, y) => {
         const x = N.x + Math.cos((i / n) * Math.PI * 2) * r;
         const z = N.y + Math.sin((i / n) * Math.PI * 2) * r;
-        return [x, hill(x, z) + N.z + y, z];
+        return [x, TP.floorOf(N, x, z) + y, z];
       };
       /** A round plate that lies on the land: top at height y, with sides going down to y0. */
       function dish(N, R, y0, y, col, aux) {
@@ -850,113 +850,207 @@
           if (y0 != null) S.quad(at(i, R, y), at(i + 1, R, y), at(i + 1, R, y0), at(i, R, y0), col, SIDE);
         }
       }
-      function raised(N, R) {
-        const n = 60;
-        const at = onLand(N, n);
-        dish(N, R, null, 0.05, TAR, [KIND.road, 0, 0.12, 0]);
-        for (let i = 0; i < n; i++) {
-          const j = i + 1;
-          S.quad(at(i, 0, -2.2), at(i, R, -2.2), at(j, R, -2.2), at(i, 0, -2.2), CONC, SIDE);
-          const mid = ((i + 0.5) / n) * Math.PI * 2;
-          // A wall round the edge, open where roads come in.
-          if (N.arms.some((a) => Math.abs(TP.wrap(mid - a.ang)) < Math.asin(Math.min(1, (a.road.half + 2) / R)))) {
-            S.quad(at(i, R, 0.05), at(j, R, 0.05), at(j, R, -2.2), at(i, R, -2.2), CONC, SIDE);
-            continue;
-          }
-          S.quad(at(j, R - 0.6, 0), at(j, R - 0.6, 2.2), at(i, R - 0.6, 2.2), at(i, R - 0.6, 0), CONC, SIDE);
-          S.quad(at(j, R - 0.6, 2.2), at(j, R + 0.6, 2.2), at(i, R + 0.6, 2.2), at(i, R - 0.6, 2.2), KERB, TOP);
-          S.quad(at(i, R + 0.6, 2.2), at(j, R + 0.6, 2.2), at(j, R + 0.6, -2.2), at(i, R + 0.6, -2.2), CONC, SIDE);
-        }
+      /** Half the width of a road on side s (-1 left, 1 right) at distance d, turn lanes included. */
+      function edge(R, d, s) {
+        const L = s < 0 ? R.fwd : R.back;
+        if (!L || !L.pocket) return R.half;
+        const left = L.L - (s < 0 ? d - R.trimA : R.len - R.trimB - d); // road still to go
+        return R.half + LW * ss(L.pocket + 16, L.pocket, left);
       }
-      /** Raised junctions have a round deck of their own. Its radius, or 0. */
-      function plate(id) {
-        const N = net.nodes.get(id);
-        return N.type === 'round' ? TP.RB[N.ringLanes].outer : N.type === 'cross' ? N.R : 0;
+      /**
+       * Outline of a raised junction: for each gap between two arms, the edge from the right side of one
+       * to the left side of the next. Corners are rounded, and roads flare out into a roundabout.
+       */
+      function outline(N) {
+        const ends = N.arms.map((a) => {
+          const R = a.road;
+          const d = a.atA ? R.trimA : R.len - R.trimB;
+          along(R.pl, d, q);
+          const ang = q.ang + (a.atA ? 0 : Math.PI);
+          const [c, s] = [Math.cos(ang), Math.sin(ang)];
+          const side = (k) => (edge(R, d, a.atA ? k : -k) + 0.6) * k;
+          return { c, s, right: { x: q.x - s * side(1), y: q.y + c * side(1) }, left: { x: q.x - s * side(-1), y: q.y + c * side(-1) } };
+        });
+        const O = N.type === 'round' ? TP.RB[N.ringLanes].outer + 0.6 : 0;
+        const toward = (p, e, t) => ({ x: p.x - e.c * t, y: p.y - e.s * t });
+        const bend = (out, a, c, b, n = 8) => {
+          for (let i = 0; i <= n; i++) {
+            const t = i / n;
+            const u = 1 - t;
+            out.push({ x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y });
+          }
+        };
+        /** How far in from an arm's edge its line meets the roundabout. */
+        const hit = (p, e) => {
+          const [x, y] = [p.x - N.x, p.y - N.y];
+          const b = x * e.c + y * e.s;
+          return b - Math.sqrt(Math.max(0, b * b - (x * x + y * y - O * O)));
+        };
+        return ends.map((e, i) => {
+          const f = ends[(i + 1) % ends.length];
+          const [P, Q] = [e.right, f.left];
+          const out = [P];
+          if (O) {
+            const [tp, tq] = [hit(P, e), hit(Q, f)];
+            const [p, w] = [toward(P, e, tp), toward(Q, f, tq)];
+            const a0 = Math.atan2(p.y - N.y, p.x - N.x);
+            const span = TP.wrapPos(Math.atan2(w.y - N.y, w.x - N.x) - a0);
+            const at = (a) => ({ x: N.x + Math.cos(a) * O, y: N.y + Math.sin(a) * O });
+            const g = Math.min(13, (span * O) / 2, tp, tq);
+            bend(out, toward(P, e, tp - g), p, at(a0 + g / O));
+            const n = Math.ceil((span * O - 2 * g) / 5);
+            for (let k = 1; k < n; k++) out.push(at(a0 + g / O + ((span - (2 * g) / O) * k) / n));
+            bend(out, at(a0 + span - g / O), w, toward(Q, f, tq - g));
+          } else {
+            // Where the two edges would meet.
+            const den = e.c * f.s - e.s * f.c;
+            const tp = ((P.x - Q.x) * f.s - (P.y - Q.y) * f.c) / den;
+            const tq = ((P.x - Q.x) * e.s - (P.y - Q.y) * e.c) / den;
+            if (Math.abs(den) > 0.12 && tp > 0.5 && tq > 0.5 && tp < 90 && tq < 90) {
+              const g = Math.min(tp, tq, 20);
+              bend(out, toward(P, e, tp - g), toward(P, e, tp), toward(Q, f, tq - g));
+            }
+          }
+          out.push(Q);
+          return out.filter((p, k) => !k || Math.hypot(p.x - out[k - 1].x, p.y - out[k - 1].y) > 0.05);
+        });
+      }
+      /** The deck of a raised junction, with a parapet along every edge that isn't a way in, and pillars. */
+      function plate(N) {
+        const v = (p, y, o = 0) => [p.x + (p.nx || 0) * o, TP.floorOf(N, p.x, p.y) + y, p.y + (p.ny || 0) * o];
+        const sides = outline(N);
+        const mid = { x: N.x, y: N.y };
+        const fan = (a, b) => {
+          S.tri(v(mid, 0.05), v(b, 0.05), v(a, 0.05), TAR, [KIND.road, 0, 0.12, 0]);
+          S.tri(v(mid, -2.2), v(a, -2.2), v(b, -2.2), CONC, SIDE);
+        };
+        sides.forEach((line, i) => {
+          line.forEach((p, k) => {
+            const a = line[Math.max(0, k - 1)];
+            const b = line[Math.min(line.length - 1, k + 1)];
+            const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            p.nx = (b.y - a.y) / l;
+            p.ny = -(b.x - a.x) / l;
+          });
+          for (let k = 0; k < line.length - 1; k++) {
+            const [a, b] = [line[k], line[k + 1]];
+            fan(a, b);
+            S.quad(v(b, 0), v(b, 2.2), v(a, 2.2), v(a, 0), CONC, SIDE);
+            S.quad(v(b, 2.2), v(b, 2.2, 1.2), v(a, 2.2, 1.2), v(a, 2.2), KERB, TOP);
+            S.quad(v(a, 2.2, 1.2), v(b, 2.2, 1.2), v(b, -2.2, 1.2), v(a, -2.2, 1.2), CONC, SIDE);
+            S.quad(v(a, -2.2, 1.2), v(b, -2.2, 1.2), v(b, -2.2), v(a, -2.2), CONC, SIDE);
+          }
+          const next = sides[(i + 1) % sides.length][0];
+          fan(line[line.length - 1], next); // across the end of the next road
+          const m = line[line.length >> 1];
+          const k = 1 - 7 / Math.max(14, Math.hypot(m.x - N.x, m.y - N.y));
+          pillar(N.x + (m.x - N.x) * k, N.y + (m.y - N.y) * k, N.y0);
+        });
+        if (N.type !== 'round') pillar(N.x, N.y, N.y0);
+      }
+      /** A column up to a deck at height y, where there is room for one. Returns whether there was. */
+      function pillar(x, y, top) {
+        const g = hill(x, y);
+        if (top - g < 9 || kerbAt(x, y) < 3.4 || city.land.water(x, y) < -30) return false;
+        S.at(x, g - 6, y).cyl(0, 0, 0, 2.1, 2.1, top - g + 4, 10, CONC, SIDE);
+        return true;
       }
       function deck(R, d0, d1, thick, rails) {
-        const hw = R.half + 0.6;
         const p = (d, lat, y) => pt(R, d, lat, y);
-        // A bridge's edge stops where it meets a junction's own deck.
-        const inside = (d, id) => {
-          const N = net.nodes.get(id);
-          along(R.pl, d, q);
-          const r = N.lv > 0 && Math.hypot(q.x - N.x, q.y - N.y) < 60 ? plate(id) : 0;
-          return r && Math.hypot(q.x - N.x, q.y - N.y, hw) < r;
-        };
-        if (R.S.lv > 0 && (inside((d0 + d1) / 2, R.S.a) || inside((d0 + d1) / 2, R.S.b))) {
-          S.quad(p(d0, hw, 0.02), p(d1, hw, 0.02), p(d1, -hw, 0.02), p(d0, -hw, 0.02), TAR, [KIND.road, 0, 0.12, 0]);
-          return;
-        }
-        S.quad(p(d0, hw, 0.05), p(d1, hw, 0.05), p(d1, -hw, 0.05), p(d0, -hw, 0.05), TAR, [KIND.road, 0, 0.12, 0]);
+        const w = (d, s) => (edge(R, d, s) + 0.6) * s;
+        S.quad(p(d0, w(d0, 1), 0.05), p(d1, w(d1, 1), 0.05), p(d1, w(d1, -1), 0.05), p(d0, w(d0, -1), 0.05), TAR, [KIND.road, 0, 0.12, 0]);
         for (const s of [-1, 1]) {
-          const o = hw * s;
           const open = mouth(R, (d0 + d1) / 2, s);
-          const e = o + s * (open ? 0 : 1.2);
+          const o = (d) => w(d, s);
+          const e = (d) => o(d) + (open ? 0 : 1.2 * s);
           const top = rails && !open ? 2.2 : 0.05;
           const [a, b] = s > 0 ? [d1, d0] : [d0, d1]; // so that every face points outwards
-          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0, y0), p(b, l0, y0), p(b, l1, y1), p(a, l1, y1), col, aux);
+          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0(a), y0), p(b, l0(b), y0), p(b, l1(b), y1), p(a, l1(a), y1), col, aux);
           if (rails && !open) wall(o, 0, o, top, CONC);
           if (!open) wall(o, top, e, top, KERB, TOP);
-          if (!open) wall(e, top, e, -thick(d0), CONC);
-          wall(e, -thick(d0), 0, -thick(d0), CONC);
+          if (!open) wall(e, top, e, -thick, CONC);
+          wall(e, -thick, () => 0, -thick, CONC);
         }
       }
       function flyover(R) {
-        const thick = (d) => (R.z(d) < 8 ? R.z(d) + 0.3 : 2.2);
-        // A roundabout's own deck carries the rest of the way in.
-        const ring = (id) => (net.nodes.get(id).type === 'round' ? Math.sqrt(plate(id) ** 2 - R.half ** 2) - 5 : 0);
-        const d0 = R.la ? ring(R.S.a) : Math.max(3, (R.S.ha || 0) - 2);
-        const d1 = R.len - (R.lb ? ring(R.S.b) : Math.max(3, (R.S.hb || 0) - 2));
-        const slip = (id) => ['slip', 'split'].includes(net.nodes.get(id).type);
-        const ra = R.la && !slip(R.S.a) ? R.trimA : 0;
-        const rb = R.lb && !slip(R.S.b) ? R.trimB : 0;
-        for (let d = d0; d < d1 - 0.01; d += 6) {
-          const e = Math.min(d1, d + 6);
-          const m = (d + e) / 2;
-          deck(R, d, e, thick, R.z(m) > 1.4 && m > ra && m < R.len - rb);
+        const N = [R.S.a, R.S.b].map((id) => net.nodes.get(id));
+        const own = N.map((n) => n.lv > 0 && n.arms.length > 1 && n.type !== 'slip' && n.type !== 'split'); // has a deck of its own
+        let d0 = own[0] ? R.trimA : 0;
+        let d1 = R.len - (own[1] ? R.trimB : 0);
+        while (d0 < d1 && R.z(d0) < 0.12) d0 += 1;
+        while (d1 > d0 && R.z(d1) < 0.12) d1 -= 1;
+        let up = d0;
+        let down = d1;
+        while (up < d1 && R.z(up) < BANK) up += 0.5;
+        while (down > up && R.z(down) < BANK) down -= 0.5;
+        const stretch = (from, to, thick) => {
+          const n = Math.max(1, Math.ceil((to - from) / 6));
+          for (let i = 0; i < n; i++) {
+            const [a, b] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
+            const t = thick || Math.max(R.z(a), R.z(b)) + 1.2;
+            deck(R, a, b, t, R.z((a + b) / 2) > 0.9);
+          }
+        };
+        if (up > d0) stretch(d0, Math.min(up, d1));
+        if (down > up) stretch(up, down, 2.2);
+        if (d1 > down && down >= up) stretch(down, d1);
+        for (const [d, s, at] of [[up, 1, d0], [down, -1, d1]]) {
+          if (Math.abs(d - at) < 1 || up >= down) continue;
+          const f = (R.half + 1.8) * s;
+          S.quad(pt(R, d, f, -2.1), pt(R, d, -f, -2.1), pt(R, d, -f, -BANK - 2), pt(R, d, f, -BANK - 2), CONC, SIDE); // the abutment
         }
-        for (let d = 30; d < R.len - 20; d += 44) {
-          const z = R.z(d);
+        const n = Math.round((down - up) / 46);
+        for (let i = own[0] || up > d0 ? 0 : 1; i < n; i++) {
+          const d = up + ((down - up) * (i + 0.5)) / n;
           along(R.pl, d, q);
-          if (z < 10 || kerbAt(q.x, q.y) < 3.4 || city.land.water(q.x, q.y) < -30) continue;
-          // The beam on top is level but the deck leans with the land, so fit it under the lowest side.
-          const mid = hill(q.x, q.y);
-          const w = R.half * 0.9;
-          let low = mid;
-          for (const [u, v] of [[2, w], [2, -w], [-2, w], [-2, -w]]) low = Math.min(low, hill(q.x + Math.cos(q.ang) * u - Math.sin(q.ang) * v, q.y + Math.sin(q.ang) * u + Math.cos(q.ang) * v));
-          const top = z + low - mid;
-          const F = S.at(q.x, mid - 6, q.y, q.ang);
-          F.cyl(0, 0, 0, 2.1, 2.1, top + 4, 10, CONC, SIDE);
-          F.box(0, top + 1.4, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
+          const [x, y, ang] = [q.x, q.y, q.ang];
+          const top = R.y(d);
+          if (pillar(x, y, top)) S.at(x, top - 4.6, y, ang).box(0, 0.01, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
         }
+        // Where a bridge has been left unfinished, close it off.
+        N.forEach((n, i) => {
+          if (n.lv > 0 && n.type === 'end') {
+            const d = i ? R.len : 0;
+            const f = R.half + 1.8;
+            along(R.pl, d, q);
+            const F = S.at(q.x, R.y(d), q.y, q.ang);
+            F.box(i ? -0.6 : 0.6, -2.2, 0, 1.2, 5, f * 2, RED, SIDE, 0.2);
+          }
+        });
       }
       function tunnel(R) {
         const p = (d, lat, y) => pt(R, d, lat, y);
+        /** Ground level beside the road. */
+        const rim = (d, lat, y) => {
+          along(R.pl, d, q);
+          const x = q.x - Math.sin(q.ang) * lat;
+          const z = q.y + Math.cos(q.ang) * lat;
+          return [x, hill(x, z) + y, z];
+        };
         const w = R.half + 1.5;
         const dark = lin('#231d22');
         const st = lin('#cdbfa8');
         for (const [end, dir, open] of [[0, 1, !R.la], [R.len, -1, !R.lb]]) {
           if (!open) continue;
-          const from = (dir > 0 ? R.S.ha : R.S.hb) || 0;
-          let d = from;
           const at = (u) => end + dir * u;
-          for (; d < Math.min(TP.RAMP + from, R.len / 2 + from / 2); d += 4) {
-            const z = R.z(at(d));
-            const shade = z < -14.5;
+          let from = 0;
+          while (from < R.len && R.z(at(from)) > -0.1) from += 1;
+          for (let d = from; d < R.len - 4 && R.z(at(d)) > -16; d += 4) {
+            const shade = R.z(at(d)) < -14.5;
             const a = at(d);
             const b = at(d + 4);
             const f = w * dir;
             S.quad(p(a, f, 0.03), p(b, f, 0.03), p(b, -f, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
+            const y = shade ? -3 : 0.5;
             for (const s of [-1, 1]) {
-              const y0 = (u) => -R.z(u) + (shade ? -3 : 0.5);
               const [e, g] = dir * s > 0 ? [b, a] : [a, b]; // so that every face points outwards
-              S.quad(p(e, w * s, 0), p(g, w * s, 0), p(g, w * s, y0(g)), p(e, w * s, y0(e)), shade ? dark : st, SIDE);
-              if (!shade) S.quad(p(e, w * s, y0(e)), p(g, w * s, y0(g)), p(g, (w + 1.4) * s, y0(g)), p(e, (w + 1.4) * s, y0(e)), KERB, TOP);
+              S.quad(p(e, w * s, 0), p(g, w * s, 0), rim(g, w * s, y), rim(e, w * s, y), shade ? dark : st, SIDE);
+              if (!shade) S.quad(rim(e, w * s, y), rim(g, w * s, y), rim(g, (w + 1.4) * s, y), rim(e, (w + 1.4) * s, y), KERB, TOP);
             }
           }
           // The mouth: a stone arch where the cutting ends.
           let m = from;
-          while (m < R.len / 2 + from / 2 && R.z(at(m)) > -13.2) m += 0.5;
+          while (m < R.len && R.z(at(m)) > -13.2) m += 0.5;
           along(R.pl, at(m), q);
           const F = S.at(q.x, hill(q.x, q.y), q.y, q.ang + (dir > 0 ? Math.PI : 0));
           const z = R.z(at(m));
@@ -983,7 +1077,7 @@
           const d1 = Math.min(R.len, d);
           for (let s = on; s < d1 - 0.01; s += 6) {
             const e = Math.min(d1, s + 6);
-            deck(R, s, e, () => 1.8, s > R.trimA - 1 && e < R.len - R.trimB + 1);
+            deck(R, s, e, 1.8, s > R.trimA - 1 && e < R.len - R.trimB + 1);
           }
           for (let s = on + 12; s < d1 - 8; s += 24) {
             along(R.pl, s, q);
@@ -1002,19 +1096,34 @@
         }
         if (N.type === 'round' && N.lv >= 0) {
           const g = TP.RB[N.ringLanes];
-          const F = S.at(N.x, hill(N.x, N.y) + N.z, N.y);
-          if (N.lv) raised(N, g.outer);
-          dish(N, g.island, -0.4, 0.8, KERB, TOP);
-          dish(N, g.island - 1.1, 0.5, 0.88, lin('#8fb14e'), TOP);
-          for (let i = 0; i < 22; i++) {
-            const p = onLand(N, 22)(i, g.island - 4, 1.3);
-            S.at(p[0], p[1], p[2]).blob(0, 0, 0, 1.6, 0.8, i % 3 ? KIND.blossom : KIND.leaf, 0, i / 22);
+          if (N.lv) plate(N);
+          const grass = lin('#8fb14e');
+          if (N.ringLanes > 1) {
+            const line = (i, d) => onLand(N, 60)(i, g.ring + LW / 2 + d, 0.14);
+            for (let i = 0; i < 60; i += 2.5) P.quad(line(i, 0.25), line(i + 1.1, 0.25), line(i + 1.1, -0.25), line(i, -0.25), PAINT, SIDE);
           }
-          F.cyl(0, 0.6, 0, 6, 5.5, 1.4, 16, colours.STONE);
-          F.cyl(0, 2, 0, 4.7, 4.7, 0.2, 16, lin('#7fb8c4'), SIDE);
-          F.cyl(0, 2, 0, 0.9, 0.6, 5, 8, colours.STONE, SIDE);
-          F.cyl(0, 6, 0, 2.3, 2.7, 0.7, 12, colours.STONE);
-        } else if (N.lv > 0 && N.type === 'cross') raised(N, N.R);
+          dish(N, g.island, -0.4, 0.7, KERB, TOP);
+          dish(N, g.island - 1.1, 0.5, 0.78, grass, TOP);
+          // Planted in uneven drifts, thickest in the middle.
+          const ri = TP.mulberry32(Math.round(N.x * 7 + N.y * 13));
+          const turn = ri() * 6;
+          for (let i = 0; i < 26; i++) {
+            const a = turn + i * 2.4;
+            const d = Math.sqrt(i / 26) * (g.island - 4);
+            if (Math.sin(a * 2 + turn) < -0.55 && d > 6) continue;
+            const x = N.x + Math.cos(a) * d;
+            const y = N.y + Math.sin(a) * d;
+            S.at(x, TP.floorOf(N, x, y) + 1.1, y).blob(0, 0, 0, 1.3 + ri() * 0.9, 0.6 + ri() * 0.3, i % 4 === 1 ? KIND.blossom : KIND.leaf, 0, ri());
+          }
+          // Trees need soil under them, so only on the ground.
+          for (let i = 0; !N.lv && i < 3; i++) {
+            const a = turn + i * 2.1;
+            const d = 3 + ri() * (g.island - 11);
+            const x = N.x + Math.cos(a) * d;
+            const y = N.y + Math.sin(a) * d;
+            avenue.push({ x, y, z: hill(x, y) + 0.6, kind: 0, s: 0.6 + ri() * 0.25, q: ri() * 0.75, yaw: ri() * 6 });
+          }
+        } else if (N.lv > 0 && N.arms.length > 1 && N.type !== 'slip' && N.type !== 'split') plate(N);
       }
       swap(marks, ground.P.done());
       swap(built, ground.S.done());
@@ -1067,11 +1176,10 @@
         for (let i = 0; i <= n; i++) {
           const s = (L.L * i) / n;
           linkPos(L, s, lat, q);
-          const y = L.road.z(roadD(L, s)) + 0.24;
           for (const k of [-1, 1]) {
             const x = q.x - Math.sin(q.ang) * hw * k;
             const z = q.y + Math.cos(q.ang) * hw * k;
-            pos.push(x, hill(x, z) + y, z);
+            pos.push(x, TP.surface(L.road, roadD(L, s), x, z) + 0.24, z);
             att.push(0, s, k, L.L);
           }
           const b = base + i * 2;
@@ -1098,7 +1206,7 @@
             for (const k of [-1, 1]) {
               const x = q.x - Math.sin(q.ang) * hw * k;
               const z = q.y + Math.cos(q.ang) * hw * k;
-              pos.push(x, hill(x, z) + N.z + 0.24, z);
+              pos.push(x, TP.floorOf(N, x, z) + 0.24, z);
               att.push(0, s + 8, k, line.len + 16);
             }
             const b = base + i * 2;
@@ -1359,13 +1467,9 @@
         const age = Math.min(1, (city.sim.time - v.born) * 3 + 0.05); // grows as it leaves the drive
         const c = Math.cos(out.ang);
         const s = Math.sin(out.ang);
-        const { x, y: z } = out;
-        const hl = v.len / 2;
-        const nose = hill(x + c * hl, z + s * hl);
-        const tail = hill(x - c * hl, z - s * hl);
-        const sl = out.slope + (nose - tail) / v.len;
+        const { x, y: z, slope: sl } = out;
         if (out.z < -16.5 || (layer === 'ground' && out.z > 3)) continue; // deep in a tunnel, or on a hidden bridge
-        const y = Math.max(hill(x, z), (nose + tail) / 2) + out.z;
+        const y = out.h;
         const ln = Math.hypot(1, sl) / age;
         m4.set(c / ln, (-c * sl) / ln, -s * age, x, sl / ln, 1 / ln, 0, y + 0.12, s / ln, (-s * sl) / ln, c * age, z, 0, 0, 0, 1);
         m.setMatrixAt(i, m4);
@@ -1457,7 +1561,7 @@
     // ================================================================ see-through ribbons for tools
     const TINT = { good: [0.04, 0.3, 0.62], bad: [0.75, 0.1, 0.06], hover: [0.95, 0.62, 0.2], tunnel: [0.32, 0.2, 0.62], bridge: [0.1, 0.45, 0.5], move: [0.1, 0.55, 0.2] };
     const strips = new Map();
-    /** Show a ribbon along a polyline. o: { pl, half, z(d), tint, through } or null to hide it. */
+    /** Show a ribbon along a polyline. o: { pl, half, z(d) above the ground or a fixed height y, tint, through } or null to hide it. */
     function strip(name, o) {
       let m = strips.get(name);
       if (!o) {
@@ -1485,7 +1589,7 @@
         [-1, 1].forEach((k, j) => {
           const x = p.x - Math.sin(p.ang) * o.half * k;
           const y = p.y + Math.cos(p.ang) * o.half * k;
-          pos.set([x, hill(x, y) + z + 0.5, y], (i * 2 + j) * 3);
+          pos.set([x, (o.y != null ? o.y : hill(x, y) + z) + 0.5, y], (i * 2 + j) * 3);
           att.set([1.1 / o.half, d, k, 1], (i * 2 + j) * 4);
         });
         if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
@@ -1574,19 +1678,21 @@
       return { x: (pv.x * 0.5 + 0.5) * canvas.clientWidth, y: (-pv.y * 0.5 + 0.5) * canvas.clientHeight, ahead: pv.z < 1 };
     }
     const ray = new THREE.Raycaster();
-    /** CSS pixels to a point on the land, `lift` above it. */
+    /** CSS pixels to a point on the land, or `lift` above it (a number, or a function of the point). */
     function pick(px, py, lift = 0) {
+      const up = typeof lift === 'number' ? () => lift : lift;
       ray.setFromCamera(new THREE.Vector2((px / canvas.clientWidth) * 2 - 1, 1 - (py / canvas.clientHeight) * 2), cam);
       const o = ray.ray.origin;
       const d = ray.ray.direction;
-      let h = lift;
+      let h = up(eye.x, eye.y);
       let x = 0;
       let y = 0;
       for (let i = 0; i < 5; i++) {
         const k = (h - o.y) / Math.min(d.y, -1e-3);
         x = o.x + d.x * k;
         y = o.z + d.z * k;
-        h = lift + hill(clamp(x, -FULL.x, FULL.x), clamp(y, -FULL.y, FULL.y));
+        const [u, v] = [clamp(x, -FULL.x, FULL.x), clamp(y, -FULL.y, FULL.y)];
+        h = up(u, v) + hill(u, v);
       }
       return { x, y };
     }

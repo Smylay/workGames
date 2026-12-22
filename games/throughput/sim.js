@@ -287,20 +287,17 @@
       if (hooks.lost) hooks.lost(v);
     }
 
-    /** Centre, heading and height of a vehicle (and the slope it is on). */
+    /** Centre and heading of a vehicle, its height (h, and z above the ground) and the slope it is on. */
     sim.posOf = function (v, out) {
       out = out || {};
       out.z = 0;
-      out.slope = 0;
       if (v.link) {
         linkPos(v.link, v.s - v.len / 2, laneLat(v.link, v.lane) + v.lo, out);
         const road = v.link.road;
-        if (road.lv || road.la || road.lb) {
-          const z1 = road.z(roadD(v.link, v.s));
-          const z0 = road.z(roadD(v.link, v.s - v.len));
-          out.z = (z0 + z1) / 2;
-          out.slope = (z1 - z0) / v.len;
-        }
+        const cx = (Math.cos(out.ang) * v.len) / 2;
+        const cy = (Math.sin(out.ang) * v.len) / 2;
+        lean(out, v, TP.surface(road, roadD(v.link, v.s), out.x + cx, out.y + cy), TP.surface(road, roadD(v.link, v.s - v.len), out.x - cx, out.y - cy));
+        if (road.lv) out.z = road.z(roadD(v.link, v.s - v.len / 2));
       } else if (v.mv) {
         along(v.mv.pl, v.bs - v.len / 2, out);
         if (v.bs < v.len / 2) {
@@ -313,9 +310,17 @@
         out.x += -Math.sin(out.ang) * lat;
         out.y += Math.cos(out.ang) * lat;
         out.z = v.mv.N.z;
+        const cx = (Math.cos(out.ang) * v.len) / 2;
+        const cy = (Math.sin(out.ang) * v.len) / 2;
+        lean(out, v, TP.floorOf(v.mv.N, out.x + cx, out.y + cy), TP.floorOf(v.mv.N, out.x - cx, out.y - cy));
       }
       return out;
     };
+    /** Sit a vehicle on the heights under its nose and its tail. */
+    function lean(out, v, nose, tail) {
+      out.h = (nose + tail) / 2;
+      out.slope = (nose - tail) / v.len;
+    }
 
     // ================================================================ who goes first at a junction
     function exitRoom(mv, v) {

@@ -3,7 +3,7 @@
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
-  const { LW, RISE, along, nearest, polyline, clamp, curveOf, halfOf, heightOf, medianOf, nodeLevel } = TP;
+  const { LW, liftAt, along, nearest, polyline, clamp, curveOf, halfOf, heightOf, medianOf, nodeLevel } = TP;
 
   const ROAD_LV = { road: 0, bridge: 1, tunnel: -1 };
   const NODE_TOOL = { round: 'round', lights: 'lights', stop: 'stop' };
@@ -52,6 +52,7 @@
     // ================================================================ what is under the pointer
     const reach = () => clamp((view().eye.span / stage.clientWidth) * 13, 5, 20);
     /** Road under a point: { id, S, u, side } (side: 1 right of its direction, -1 left). */
+    const deckAt = (lv) => (x, y) => liftAt(lv, x, y);
     function roadAt(px, py) {
       const P = G.city.plan;
       const slack = Math.min(9, reach() * 0.6);
@@ -65,20 +66,20 @@
           const hit = nearest(pl, p.x, p.y);
           const d = hit.d - halfOf(S);
           if (d > slack || (best && d >= best.d)) continue;
-          if (Math.abs(heightOf(P, S, hit.u) - lift) > far) continue;
           const q = along(pl, hit.u, {});
+          if (Math.abs(heightOf(P, S, hit.u) - (typeof lift === 'number' ? lift : lift(q.x, q.y))) > far) continue;
           best = { d, id, S, u: hit.u, len: pl.len, side: (p.y - q.y) * Math.cos(q.ang) - (p.x - q.x) * Math.sin(q.ang) > 0 ? 1 : -1 };
         }
         return best;
       };
       if (T.layer !== 'ground') {
-        for (const lift of [24, 17, 10]) {
-          const hit = test(lift, (S) => S.lv > 0, 4);
+        for (const lift of [deckAt(1), 10, 5]) {
+          const hit = test(lift, (S) => S.lv > 0, 3.5);
           if (hit) return hit;
         }
       }
       if (T.layer === 'below') {
-        for (const lift of [-20, -12]) {
+        for (const lift of [deckAt(-1), -10]) {
           const hit = test(lift, (S) => S.lv < 0, 5);
           if (hit) return hit;
         }
@@ -108,7 +109,7 @@
     function snapAt(px, py, lv) {
       const P = G.city.plan;
       if (lv) {
-        const p = view().pick(px, py, RISE[lv]);
+        const p = view().pick(px, py, deckAt(lv));
         const s = TP.snap(P, p.x, p.y, lv, reach());
         if ((s.node && nodeLevel(P, s.node) === lv) || (s.seg && P.s[s.seg].lv === lv)) return s;
       }
@@ -151,7 +152,7 @@
       }
       ribbon(name, { pl, half: halfOf(S) + grow, z, tint, through: S.lv < 0 });
     }
-    const ring = (name, N, tint, r) => ribbon(name, { pl: view().circle(N.x, N.y, r), half: 1.6, z: () => RISE[N.lv || 0], tint, through: N.lv < 0 });
+    const ring = (name, N, tint, r) => ribbon(name, { pl: view().circle(N.x, N.y, r), half: 1.6, y: N.lv ? TP.levelAt(N.lv, N.x, N.y) : null, tint, through: N.lv < 0 });
 
     // ================================================================ drawing roads
     const isRoadTool = () => T.tool in ROAD_LV;
@@ -162,7 +163,7 @@
       const [c1, c2] = TP.autoCurve(G.city.plan, a, b, S, shift);
       const out = TP.addRoad(G.city.plan, { from: a, to: b, c1, c2, lv, ...S }, env());
       // Even a road that can't be built needs something to show.
-      if (!out.shape) out.shape = { pl: polyline(TP.bezierPts(a.slip || a, c1, c2, b.slip || b, 24)), half: halfOf(S), z: lv ? () => RISE[lv] : null };
+      if (!out.shape) out.shape = { pl: polyline(TP.bezierPts(a.slip || a, c1, c2, b.slip || b, 24)), half: halfOf(S), z: lv ? () => liftAt(lv, a.x, a.y) : null };
       return Object.assign(out, { lv, name: TP.LANES[T.lanes].name });
     }
     function previewRoad() {
@@ -315,7 +316,7 @@
       if (!S || S.free || T.from) return null;
       const src = bend && bend.id === T.sel.id ? bend : S;
       const P = G.city.plan;
-      const z = (n) => RISE[nodeLevel(P, n)] || 0;
+      const z = (n) => liftAt(nodeLevel(P, n), P.n[n].x, P.n[n].y);
       const [a, b] = TP.endsOf(P, S);
       return { a: { ...a, z: z(S.a) }, b: { ...b, z: z(S.b) }, c1: { ...src.c1, z: z(S.a) }, c2: { ...src.c2, z: z(S.b) } };
     }
@@ -327,7 +328,8 @@
     T.pull = (px, py) => {
       if (!bend) return;
       const S = G.city.plan.s[bend.id];
-      const p = view().pick(px, py, RISE[nodeLevel(G.city.plan, bend.k === 'c1' ? S.a : S.b)] || 0);
+      const n = bend.k === 'c1' ? S.a : S.b;
+      const p = view().pick(px, py, liftAt(nodeLevel(G.city.plan, n), G.city.plan.n[n].x, G.city.plan.n[n].y));
       bend[bend.k] = p;
       fresh = true;
     };

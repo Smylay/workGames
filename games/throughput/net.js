@@ -23,13 +23,15 @@
 
   const LW = 7; // lane width (a car is 9 long; one unit is about half a metre)
   const POCKET = 50; // turn lane length
-  const RISE = { 1: 24, '-1': -20, 0: 0 };
-  const RAMP = 100; // how long a full ramp is
+  const RISE = { 1: 14, '-1': -17, 0: 0 };
+  const GRADE = 0.135; // the steepest a ramp gets, about 1 in 7
+  const EASE = 30; // how long a ramp takes to reach its slope, and to level out again
+  const LANDING = 8; // level road between a ramp and the junction it leads to
   const MEDIAN = 9; // central reservation of a two-way motorway
   const FAST = 58; // motorway speed; an ordinary street is 28 to 36
-  const CLEAR = 12; // height needed where roads cross at different levels
+  const CLEAR = 10.5; // height needed where roads cross at different levels: a lorry and the deck over it
   const MIN_GAP = 46; // shortest road between two junctions: room for a couple of cars to queue
-  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP, RISE, MEDIAN });
+  Object.assign(TP, { LW, POCKET, MIN_GAP, GRADE, MEDIAN });
 
   // ------------------------------------------------------------------ random numbers and noise
   function mulberry32(seed) {
@@ -195,35 +197,174 @@
     return pl;
   }
   TP.curveOf = curveOf;
-  /** A node is in the air (or underground) only when every road there is. A loose end comes down. */
-  function nodeLevel(plan, id, extra) {
+  // ------------------------------------------------------------------ heights
+  // The land slopes; what people build on it doesn't. Decks and tunnels follow a calm version of the
+  // land (land.over never dips below it, land.under never rises above it), so they run nearly level.
+  let land = null;
+  TP.useLand = (l) => {
+    land = l;
+    lifts.clear();
+  };
+  const hillAt = (x, y) => (land ? land.hill(x, y) : 0);
+  /** Height of a full bridge deck (lv 1), a tunnel (-1) or the ground (0) at a point. */
+  const levelAt = (lv, x, y) => (lv > 0 ? (land ? land.over(x, y) : 0) + RISE[1] : lv < 0 ? (land ? land.under(x, y) : 0) + RISE[-1] : hillAt(x, y));
+  TP.levelAt = levelAt;
+  /** The same, measured from the ground there. */
+  TP.liftAt = (lv, x, y) => (lv ? levelAt(lv, x, y) - hillAt(x, y) : 0);
+
+  /**
+   * A node is in the air (or underground) only when every road there is. A loose end comes down, or
+   * is left hanging when what's left of its road is too short to come down (`hung` says so).
+   */
+  function nodeLevel(plan, id) {
     let lv = null;
+    let last = null;
     let n = 0;
-    const seen = (S) => {
+    for (const k in plan.s) {
+      const S = plan.s[k];
+      if (S.a !== id && S.b !== id) continue;
       n++;
+      last = S;
       if (lv === null) lv = S.lv;
       else if (lv !== S.lv) lv = 0;
-    };
-    for (const k in plan.s) if (plan.s[k].a === id || plan.s[k].b === id) seen(plan.s[k]);
-    if (extra) seen(extra);
-    return n >= 2 && !plan.n[id].fix ? lv || 0 : 0;
+    }
+    if (!lv || plan.n[id].fix) return 0;
+    return n > 1 || hung(plan, last, id) ? lv : 0;
   }
   TP.nodeLevel = nodeLevel;
-  /** Height of the road surface at distance d along a road, given which ends touch the ground. */
-  function profile(lv, len, la, lb, d, ha = 0, hb = 0) {
-    if (!lv) return 0;
-    // A slip road stays level until it is clear of the road it runs beside.
-    const room = len - (la ? 0 : ha) - (lb ? 0 : hb);
-    // Coming off a raised junction it stays level as far as the edge of the junction, if there's room.
-    const flat = la !== lb ? clamp(room - 70, 0, 44) : 0;
-    const r = Math.max(20, !la && !lb ? Math.min(RAMP, room / 2) : Math.min(RAMP, room - flat));
-    let k = 1;
-    if (!la) k = Math.min(k, ss(0, r, d - ha));
-    if (!lb) k = Math.min(k, ss(0, r, len - d - hb));
-    return RISE[lv] * k;
+  function hung(plan, S, id) {
+    const far = S.a === id ? S.b : S.a;
+    let up = far !== id;
+    let n = 0;
+    for (const k in plan.s) {
+      const O = plan.s[k];
+      if (O.a !== far && O.b !== far) continue;
+      n++;
+      if (O.lv !== S.lv) up = false;
+    }
+    return curveOf(plan, S).len < (up && n > 1 ? 150 : 300);
   }
-  TP.profile = profile;
-  const heightOf = (plan, S, d) => (S.lv ? profile(S.lv, curveOf(plan, S).len, nodeLevel(plan, S.a), nodeLevel(plan, S.b), d, S.ha, S.hb) : 0);
+
+  /** How far up a ramp of length L you are after s: a steady slope, eased in and out. 0 to 1. */
+  function climb(s, L) {
+    if (s <= 0) return 0;
+    if (s >= L) return 1;
+    const e = Math.min(EASE, L / 2);
+    if (s < e) return (s * s) / (2 * e * (L - e));
+    if (s > L - e) return 1 - ((L - s) * (L - s)) / (2 * e * (L - e));
+    return (s - e / 2) / (L - e);
+  }
+  /**
+   * Height profile of a road. A and B describe its ends: { lv, flat, y }: the junction's level, how
+   * far from it the road has to stay level, and the height of a raised junction (null: just carry on).
+   * Returns { y(d), z(d), k(d), short }: height, height above the ground, how far up the ramp (0 to
+   * 1), and how much longer the road would have to be for its ramps to stay within GRADE.
+   */
+  function liftOf(pl, lv, A, B) {
+    const p = {};
+    const ground = (d) => {
+      along(pl, d, p);
+      return hillAt(p.x, p.y);
+    };
+    if (!lv) return { y: ground, z: () => 0, k: () => 0, short: 0 };
+    const free = Math.max(20, pl.len - A.flat - B.flat);
+    /** Length of the ramp at one end that never gets too steep, counting the slope of the land. */
+    const ramp = (E, from, dir) => {
+      if (E.lv) return 0;
+      let L = Math.abs(RISE[lv]) / GRADE + EASE;
+      if (!land) return L;
+      for (; L < 460; L += 12) {
+        let last = null;
+        let ok = true;
+        for (let s = 0; ok && s <= L; s += 8) {
+          along(pl, from + dir * (E.flat + s), p);
+          const k = climb(s, L);
+          const y = hillAt(p.x, p.y) * (1 - k) + levelAt(lv, p.x, p.y) * k;
+          if (last !== null && Math.abs(y - last) > 8 * (GRADE + 0.012)) ok = false;
+          last = y;
+        }
+        if (ok) break;
+      }
+      return L;
+    };
+    let la = ramp(A, 0, 1);
+    let lb = ramp(B, pl.len, -1);
+    const short = Math.max(0, la + lb - free);
+    if (short) {
+      const q = free / (la + lb);
+      la *= q;
+      lb *= q;
+    }
+    const k = (d) => Math.min(A.lv ? 1 : climb(d - A.flat, la), B.lv ? 1 : climb(pl.len - d - B.flat, lb));
+    // Drawing a road asks about the same few points over and over.
+    const memo = [];
+    let slot = 0;
+    const at = (d) => {
+      for (const m of memo) if (m.d === d) return m;
+      along(pl, d, p);
+      const up = k(d);
+      const g = hillAt(p.x, p.y);
+      let h = g * (1 - up) + levelAt(lv, p.x, p.y) * up;
+      if (A.lv && A.y != null) h = A.y + (h - A.y) * ss(A.flat, A.flat + 60, d);
+      if (B.lv && B.y != null) h = B.y + (h - B.y) * ss(B.flat, B.flat + 60, pl.len - d);
+      const m = { d, y: h, z: h - g };
+      memo[slot] = m;
+      slot = (slot + 1) % 4;
+      return m;
+    };
+    return { y: (d) => at(d).y, z: (d) => at(d).z, k, short };
+  }
+  /** What a road's height profile needs to know about the junction at one end of it. */
+  function endFor(N, arm) {
+    const stop = N.type === 'cross' || N.type === 'round';
+    const flat = stop ? arm.trim + LANDING : N.type === 'slip' ? arm.trim : N.lv ? 0 : arm.trim;
+    return { lv: N.lv, flat, y: N.lv && stop ? levelAt(N.lv, N.x, N.y) : null };
+  }
+  /** A junction of a plan, with just enough worked out to know its shape and size. */
+  function bareNode(plan, id) {
+    const P = plan.n[id];
+    const N = { id, x: P.x, y: P.y, fix: P.fix || null, lv: nodeLevel(plan, id), arms: [] };
+    for (const k in plan.s) {
+      const S = plan.s[k];
+      for (const e of ['a', 'b']) if (S[e] === id) N.arms.push({ key: k, atA: e === 'a', half: halfOf(S), ang: 0, slip: S['s' + e] || null, hold: S['h' + e] || 0, road: { S } });
+    }
+    shapeNode(plan, N);
+    return N;
+  }
+  TP.bareNode = bareNode;
+  const lifts = new Map(); // by shape, because every edit works on a fresh copy of the plan
+  function liftFor(plan, S, A, B) {
+    const pl = curveOf(plan, S);
+    if (!S.lv) return liftOf(pl, 0);
+    const key = [curves.get(S).key, S.lv, A.lv, A.flat, A.y, B.lv, B.flat, B.y].join();
+    let H = lifts.get(key);
+    if (!H) {
+      if (lifts.size > 1500) lifts.clear();
+      lifts.set(key, (H = liftOf(pl, S.lv, A, B)));
+    }
+    return H;
+  }
+  /** Height profile of a road in a plan. */
+  function lift(plan, S) {
+    if (!S.lv) return liftFor(plan, S);
+    const [A, B] = ['a', 'b'].map((e) => {
+      const N = bareNode(plan, S[e]);
+      return endFor(N, N.arms.find((q) => plan.s[q.key] === S && q.atA === (e === 'a')));
+    });
+    return liftFor(plan, S, A, B);
+  }
+  TP.lift = lift;
+  /** Height of a road's surface at (x, y), beside distance d along it. Decks are level across; the ground isn't. */
+  TP.surface = function (R, d, x, y) {
+    if (!R.lv) return hillAt(x, y);
+    const h = R.y(d);
+    const z = R.z(d);
+    const m = ss(0, 5, Math.abs(z));
+    return m < 1 ? h + (hillAt(x, y) - h + z) * (1 - m) : h;
+  };
+  /** Height of the surface at (x, y) inside junction N. */
+  TP.floorOf = (N, x, y) => (!N.lv ? hillAt(x, y) : N.flow ? levelAt(N.lv, x, y) : N.y0);
+  const heightOf = (plan, S, d) => (S.lv ? lift(plan, S).z(d) : 0);
   TP.heightOf = heightOf;
 
   /** Cut a road at distance u: returns the two halves' control points. */
@@ -296,8 +437,10 @@
       const pl = curveOf(plan, S);
       const hit = nearest(pl, x, y);
       if (hit.d > halfOf(S) + reach * 0.6 || (best && hit.d >= best.d)) continue;
-      const h = heightOf(plan, S, hit.u);
-      if (S.lv && Math.abs(h - RISE[S.lv]) > 1 && Math.abs(h) > 1) continue; // halfway up a ramp
+      if (S.lv) {
+        const k = lift(plan, S).k(hit.u);
+        if (k > 0.04 && k < 0.96) continue; // halfway up a ramp
+      }
       if (hit.u < MIN_GAP || pl.len - hit.u < MIN_GAP) {
         const id2 = hit.u < pl.len / 2 ? S.a : S.b;
         const at = nodeLevel(plan, id2);
@@ -461,22 +604,19 @@
     return null;
   }
 
-  const QUEUE = 25; // road left between two junctions: room for a couple of cars to wait
+  const QUEUE = 40; // clear road between two junctions: room for a few cars to wait
   /** How much road is missing between the junctions at the ends of k (0 or less when it's fine). */
   function squeeze(plan, k) {
     const S = plan.s[k];
     if (S.free === 'drive' || slipAt(S, S.a) || slipAt(S, S.b)) return 0;
     let need = 0;
     let busy = 0;
-    for (const n of [S.a, S.b]) {
-      const at = TP.segsAt(plan, n);
-      if (at.length < 3 || at.some((o) => slipAt(plan.s[o], n))) {
-        need += 6;
-        continue;
-      }
-      const c = plan.n[n].ctl;
-      busy++;
-      need += c && c.type === 'round' ? TP.ringOf(plan, n).trim : 7 + Math.max(...at.map((o) => (o === k ? 0 : halfOf(plan.s[o]))));
+    for (const e of ['a', 'b']) {
+      const N = bareNode(plan, S[e]);
+      if (N.type === 'cross' || N.type === 'round') {
+        busy++;
+        need += N.arms.find((q) => q.key === k && q.atA === (e === 'a')).trim;
+      } else need += 6;
     }
     return busy ? need + (busy > 1 ? QUEUE : 8) - curveOf(plan, S).len : 0;
   }
@@ -635,8 +775,8 @@
     plan.s[id0] = road;
     const lost = settle(plan);
     const mine = curveOf(plan, road);
-    const ends = [nodeLevel(plan, a), nodeLevel(plan, b)];
-    shape = { pl: mine, half: halfOf(road), z: lv ? (d) => profile(lv, mine.len, ends[0], ends[1], d, road.ha, road.hb) : null };
+    const H = lost ? null : lift(plan, road);
+    shape = { pl: mine, half: halfOf(road), z: lv && H ? H.z : null };
     if (lost) return fail(lost);
     const why = shapeProblem(plan, id0, env);
     if (why) return fail(why);
@@ -646,13 +786,13 @@
       const S = plan.s[k];
       const pl = curveOf(plan, S);
       const shared = [S.a, S.b].filter((n) => n === a || n === b);
-      for (const c of crossings(mine, pl)) {
+      const met = crossings(mine, pl);
+      const O = met.length && lift(plan, S);
+      for (const c of met) {
         const near = shared.some((n) => Math.hypot(plan.n[n].x - c.x, plan.n[n].y - c.y) < 14);
         if (near) continue;
-        const h1 = heightOf(plan, road, c.u);
-        const h2 = heightOf(plan, S, c.v);
-        if (Math.abs(h1 - h2) >= CLEAR) continue;
-        if (S.lv !== lv || Math.abs(h1 - RISE[lv]) > 1 || Math.abs(h2 - RISE[lv]) > 1) return fail(lv || S.lv ? 'Not enough height to cross here' : 'Those roads clash');
+        if (Math.abs(H.y(c.u) - O.y(c.v)) >= CLEAR) continue;
+        if (S.lv !== lv || (lv && (H.k(c.u) < 0.96 || O.k(c.v) < 0.96))) return fail(S.lv || lv ? NO_ROOM : 'Those roads clash');
         if (S.free === 'drive') return fail("That crosses a building's drive");
         if (Math.abs(Math.sin(c.ang)) < 0.4) return fail('Crosses at too sharp an angle');
         if (c.v < MIN_GAP || pl.len - c.v < MIN_GAP) return fail('Too close to another junction');
@@ -697,7 +837,7 @@
     }
     made.push(rest);
     for (const id of made) delete plan.s[id].was;
-    const tight = settle(plan) || crowded(plan, old);
+    const tight = settle(plan) || crowded(plan, old) || tooSteep(plan, old, made);
     if (tight) return fail(tight);
     for (const id of made) {
       const bad = placeProblem(plan, id, made, env);
@@ -729,18 +869,32 @@
     return out;
   }
 
+  const NO_ROOM = 'Not enough height to cross here';
+  const BEND = { street: 12, fast: 34 }; // tightest curve allowed, past half the road's width
+  const steepText = (S, short) => `Too steep. Make the ${S.lv > 0 ? 'bridge' : 'tunnel'} ${Math.ceil(short / 10) * 5} m longer`;
+  /** Has a change left any ramp without the room to climb gently? */
+  function tooSteep(plan, old, made) {
+    for (const k in plan.s) {
+      const S = plan.s[k];
+      if (!S.lv) continue;
+      const { short } = lift(plan, S);
+      if (short <= 1) continue;
+      const was = old && old.s[k];
+      if (was && lift(old, was).short >= short - 1) continue;
+      return made.includes(k) && made.length === 1 ? steepText(S, short) : `Too close to a ${S.lv > 0 ? 'bridge' : 'tunnel'} ramp`;
+    }
+    return null;
+  }
+
   /** Problems with a road's own shape: too tight, too short for its ramps, off the map, in water. */
   function shapeProblem(plan, id, env) {
     const S = plan.s[id];
     const pl = curveOf(plan, S);
     if (pl.len < MIN_GAP) return 'Too short';
-    if (S.lv) {
-      const la = nodeLevel(plan, S.a);
-      const lb = nodeLevel(plan, S.b);
-      const need = !la && !lb ? 110 : !la || !lb ? 60 : MIN_GAP;
-      if (pl.len - (la ? 0 : S.ha || 0) - (lb ? 0 : S.hb || 0) < need) return S.lv > 0 ? 'Too short to climb: make the bridge longer' : 'Too short to dip: make the tunnel longer';
-    }
-    if (tightest(pl) < halfOf(S) + 9) return 'That bend is too tight';
+    const H = lift(plan, S);
+    if (S.lv && [S.a, S.b].some((n) => nodeLevel(plan, n) && TP.segsAt(plan, n).length === 1)) return steepText(S, Math.max(H.short, 60)); // would be left hanging
+    if (H.short > 1) return steepText(S, H.short);
+    if (tightest(pl) < halfOf(S) + (S.mw ? BEND.fast : BEND.street)) return 'That bend is too tight';
     if (env && env.ground) {
       const p = {};
       let wet = 0;
@@ -749,8 +903,7 @@
         along(pl, d, p);
         const g = env.ground(p.x, p.y, halfOf(S));
         if (g === 'out' && !S.free) return 'Outside the city limits';
-        const h = heightOf(plan, S, d);
-        if (g === 'water' && S.lv < 0 && h > -14) return 'A tunnel has to start on dry land';
+        if (g === 'water' && S.lv < 0 && H.z(d) > -13) return 'A tunnel has to start on dry land';
         if (g === 'water' && !S.lv) {
           run += 6;
           wet = Math.max(wet, run);
@@ -774,7 +927,7 @@
       for (const o of at) {
         if (o === id || slipAt(plan.s[o], n) || slipAt(S, n)) continue;
         const gap = Math.abs(wrap(TP.leaving(plan, o, n) - mine));
-        if (gap < (at.length === 2 ? 0.9 : 0.5)) return 'Too sharp an angle between roads';
+        if (gap < (at.length === 2 ? 1.2 : 0.6)) return 'Too sharp an angle between roads';
       }
       if (plan.n[n].fix === 'exit' && at.length > 1) return "The road out of town can't branch at the map edge";
       const slip = slipAt(S, n);
@@ -783,7 +936,13 @@
         if (Math.abs(wrap(mine - slip.h - (out ? 0 : Math.PI))) > 0.7) return slip.e ? 'Start straight on from the end of the road' : 'A slip road has to join at a gentle angle';
       }
     }
+    for (const n of [S.a, S.b]) {
+      const c = plan.n[n].ctl;
+      const bad = c && c.type === 'round' && ringProblem(plan, n);
+      if (bad) return bad;
+    }
     const p = {};
+    const H = lift(plan, S);
     for (const k in plan.s) {
       if (k === id || skip.includes(k)) continue;
       const O = plan.s[k];
@@ -791,6 +950,7 @@
       const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
       const slips = shared.filter((n) => slipAt(S, n) || slipAt(O, n));
       const need = halfOf(S) + halfOf(O) + (slips.length ? 0.4 : 1.5);
+      let OH = null;
       for (let d = 3; d < pl.len; d += 7) {
         along(pl, d, p);
         const free = shared.some((n) => Math.hypot(plan.n[n].x - p.x, plan.n[n].y - p.y) < need * 1.7 + 12);
@@ -799,14 +959,14 @@
         if (hit.d >= need) continue;
         // A slip road and the road it joins share the start of it.
         if (slips.some((n) => (slipAt(S, n) && (S.a === n ? d : pl.len - d) < holdAt(S, n) + 9) || (slipAt(O, n) && (O.a === n ? hit.u : opl.len - hit.u) < holdAt(O, n) + 9))) continue;
-        const gap = Math.abs(heightOf(plan, S, d) - heightOf(plan, O, hit.u));
-        if (gap < CLEAR) return O.lv !== S.lv ? 'Not enough height to cross here' : 'Too close to another road';
+        if (!OH) OH = lift(plan, O);
+        if (Math.abs(H.y(d) - OH.y(hit.u)) < CLEAR) return O.lv !== S.lv ? NO_ROOM : 'Too close to another road';
       }
     }
     if (env && env.blocked) {
       for (let d = 0; d <= pl.len; d += 6) {
         along(pl, d, p);
-        if (Math.abs(heightOf(plan, S, d)) < 13 || S.lv > 0) {
+        if (H.z(d) > -13) {
           const b = env.blocked(p.x, p.y, halfOf(S) + (S.free ? -2 : 2), S);
           if (b) return b;
         }
@@ -823,21 +983,22 @@
     S.c2 = { x: c2.x, y: c2.y };
     const lost = settle(plan);
     const pl = curveOf(plan, S);
-    const shape = { pl, half: halfOf(S), z: S.lv ? (d) => heightOf(plan, S, d) : null };
-    const why = lost || crowded(plan, old) || shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
+    const shape = { pl, half: halfOf(S), z: S.lv && !lost ? lift(plan, S).z : null };
+    const why = lost || crowded(plan, old) || tooSteep(plan, old, [id]) || shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
     return why ? { why, shape } : { plan, made: [id], len: pl.len, shape };
   };
   /** A changed road may pass over or under others, but not make new junctions. */
   function crossProblem(plan, id) {
     const S = plan.s[id];
     const pl = curveOf(plan, S);
+    const H = lift(plan, S);
     for (const k in plan.s) {
       if (k === id) continue;
       const O = plan.s[k];
       const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
       for (const c of crossings(pl, curveOf(plan, O))) {
         if (shared.some((n) => Math.hypot(plan.n[n].x - c.x, plan.n[n].y - c.y) < 14)) continue;
-        if (Math.abs(heightOf(plan, S, c.u) - heightOf(plan, O, c.v)) < CLEAR) return 'That would run into another road';
+        if (Math.abs(H.y(c.u) - lift(plan, O).y(c.v)) < CLEAR) return 'That would run into another road';
       }
     }
     return null;
@@ -849,7 +1010,7 @@
     for (const k in S) if (S[k] == null) delete S[k];
     if (S.ta && S.ta.length !== S.r + (S.pa ? 1 : 0)) delete S.ta;
     if (S.tb && S.tb.length !== S.f + (S.pb ? 1 : 0)) delete S.tb;
-    const why = settle(plan, id) || crowded(plan, old) || shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
+    const why = settle(plan, id) || crowded(plan, old) || tooSteep(plan, old, [id]) || shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
     return why ? { why } : { plan, made: [id] };
   };
   TP.removeRoad = function (old, id) {
@@ -926,6 +1087,39 @@
 
   /** Size of the roundabout a junction has, or would have. */
   TP.ringOf = (plan, id) => RB[TP.segsAt(plan, id).some((k) => Math.max(plan.s[k].f, plan.s[k].r) > 1) ? 2 : 1];
+  /** Why a junction can't be a roundabout: it needs flat land, straight ways in, and space between them. */
+  function ringProblem(plan, id) {
+    const N = bareNode(plan, id);
+    const { outer, trim } = TP.ringOf(plan, id);
+    const wide = (a) => Math.asin(Math.min(1, (a.half + 1) / outer));
+    for (let i = 0; i < N.arms.length; i++) {
+      const a = N.arms[i];
+      const b = N.arms[(i + 1) % N.arms.length];
+      if (wrapPos(b.ang - a.ang) < wide(a) + wide(b) + 0.12) return 'These roads are too close together for a roundabout';
+      const S = plan.s[a.key];
+      const pl = curveOf(plan, S);
+      if (pl.len < trim + 8) return 'Not enough room for a roundabout here';
+      const p = along(pl, a.atA ? trim : pl.len - trim);
+      if (Math.abs(wrap(Math.atan2(p.y - N.y, p.x - N.x) - a.ang)) > 0.22 || Math.abs(wrap(p.ang + (a.atA ? 0 : Math.PI) - a.ang)) > 0.5) return 'Roads have to run straight into a roundabout';
+    }
+    if (!N.lv) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 0; i < 12; i++) {
+        const h = hillAt(N.x + Math.cos(i * 0.5236) * outer, N.y + Math.sin(i * 0.5236) * outer);
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      if (hi - lo > outer * 2 * 0.065) return 'The ground is too steep here for a roundabout';
+    }
+    for (const k in plan.s) {
+      const S = plan.s[k];
+      if (S.a === id || S.b === id) continue;
+      const hit = nearest(curveOf(plan, S), N.x, N.y);
+      if (hit.d < outer + halfOf(S) + 2 && Math.abs(lift(plan, S).y(hit.u) - levelAt(N.lv, N.x, N.y)) < CLEAR) return 'Another road is too close for a roundabout';
+    }
+    return null;
+  }
   /** Set how a junction is run: 'none' (give way), 'stop', 'lights' or 'round'. Same return as addRoad. */
   TP.setControl = function (old, id, type, env) {
     const plan = copyPlan(old);
@@ -933,10 +1127,11 @@
     if (TP.segsAt(plan, id).length < 3) return { why: 'That needs a junction of three roads or more' };
     if (TP.segsAt(plan, id).some((k) => slipAt(plan.s[k], id))) return { why: 'Traffic runs straight through here' };
     if (type === 'round') {
-      const { outer, trim } = TP.ringOf(plan, id);
+      const { outer } = TP.ringOf(plan, id);
       plan.n[id].ctl = { type };
       if (squeezed(plan, old)) return { why: 'Too close to the next junction for a roundabout' };
-      if (TP.segsAt(plan, id).some((k) => curveOf(plan, plan.s[k]).len < trim + 8)) return { why: 'Not enough room for a roundabout here' };
+      const bad = ringProblem(plan, id) || tooSteep(plan, old, []);
+      if (bad) return { why: bad };
       if (env) {
         for (let i = 0; i < 16; i++) {
           const x = N.x + Math.cos(i * 0.3927) * outer;
@@ -1013,21 +1208,16 @@
       const wide = Math.max(S.f, S.r);
       const speed = Math.min(S.free === 'drive' ? 16 : S.mw ? FAST : wide >= 3 ? 36 : wide === 2 ? 33 : 28, Math.sqrt(24 * minR));
       const road = { id, S, pl, len: pl.len, half: halfOf(S), la: A.lv, lb: B.lv, lv: S.lv, speed, trimA: 0, trimB: 0, fwd: null, back: null, drive: S.free === 'drive' };
-      road.z = (d) => (S.lv ? profile(S.lv, pl.len, A.lv, B.lv, d, S.ha, S.hb) : 0);
       roads.set(id, road);
       A.arms.push({ key: id, road, node: A, atA: true, half: road.half, ang: 0, inLink: null, outLink: null, slip: S.sa || null, hold: S.ha || 0 });
       B.arms.push({ key: id, road, node: B, atA: false, half: road.half, ang: 0, inLink: null, outLink: null, slip: S.sb || null, hold: S.hb || 0 });
     }
     for (const N of nodes.values()) {
-      N.z = RISE[N.lv];
-      for (const a of N.arms) a.ang = TP.leaving(plan, a.key, N.id);
-      N.arms.sort((p, q) => p.ang - q.ang);
+      shapeNode(plan, N);
       N.arms.forEach((a, i) => (a.idx = i));
-      const ctl = plan.n[N.id] && plan.n[N.id].ctl;
-      N.ringLanes = N.arms.some((a) => Math.max(a.road.S.f, a.road.S.r) > 1) ? 2 : 1;
-      N.type = N.arms.length === 1 ? (N.fix === 'exit' ? 'exit' : N.fix === 'door' ? 'door' : 'end') : N.arms.some((a) => a.slip && a.slip.e) ? 'split' : N.arms.length === 2 ? 'joint' : N.arms.some((a) => a.slip) ? 'slip' : ctl && ctl.type === 'round' ? 'round' : 'cross';
       N.flow = N.type === 'slip' || N.type === 'split' || N.type === 'joint'; // traffic runs through without stopping
-      sizeNode(N);
+      N.y0 = levelAt(N.lv, N.x, N.y);
+      N.z = N.y0 - hillAt(N.x, N.y);
     }
     for (const road of roads.values()) {
       const S = road.S;
@@ -1037,6 +1227,7 @@
       const b = B.arms.find((q) => q.key === road.id);
       road.trimA = a.trim;
       road.trimB = b.trim;
+      Object.assign(road, liftFor(plan, S, endFor(A, a), endFor(B, b)));
       if (road.len - road.trimA - road.trimB < 8) {
         const k = Math.max(0, (road.len - 8) / (road.trimA + road.trimB || 1));
         road.trimA *= k;
@@ -1076,9 +1267,18 @@
       const d = Math.abs(wrap(b.ang - a.ang));
       if (!b.slip && (!best || d < best.d)) best = { d, b };
     }
-    return best.b;
+    return best && best.b;
   }
   /** How far back from the node each road stops. */
+  /** What kind of junction N is, its arms in order round it, and how far back each one stops. */
+  function shapeNode(plan, N) {
+    for (const a of N.arms) a.ang = TP.leaving(plan, a.key, N.id);
+    N.arms.sort((p, q) => p.ang - q.ang);
+    const ctl = plan.n[N.id] && plan.n[N.id].ctl;
+    N.ringLanes = N.arms.some((a) => Math.max(a.road.S.f, a.road.S.r) > 1) ? 2 : 1;
+    N.type = N.arms.length <= 1 ? (N.fix === 'exit' ? 'exit' : N.fix === 'door' ? 'door' : 'end') : N.arms.some((a) => a.slip && a.slip.e) ? 'split' : N.arms.length === 2 ? 'joint' : N.arms.some((a) => a.slip) ? 'slip' : ctl && ctl.type === 'round' ? 'round' : 'cross';
+    if (N.arms.length) sizeNode(N);
+  }
   function sizeNode(N) {
     const arms = N.arms;
     if (N.type === 'end') arms[0].trim = 11;
@@ -1091,7 +1291,7 @@
         if (!a.slip) continue;
         a.trim = Math.max(8, a.hold);
         const side = alongside(N, a);
-        side.trim = Math.max(side.trim, a.trim);
+        if (side) side.trim = Math.max(side.trim, a.trim);
       }
     } else if (N.type === 'joint') {
       const bend = Math.PI - Math.abs(wrap(arms[0].ang - arms[1].ang));
