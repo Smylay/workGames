@@ -1,0 +1,1013 @@
+// Throughput: the road plan the player draws, and the lane network built from it.
+// Plain script: adds geometry helpers, plan editing and buildNetwork() to WorkGames.throughput.
+//
+// The plan is plain data, so undo and saving are just JSON:
+//   plan.n[id] = { x, y, ctl?, fix? }      a node: where roads meet or end
+//   plan.s[id] = { a, b, c1, c2, lv, f, r, pa?, pb?, ta?, tb?, free? }
+//                a cubic Bezier from node a to node b. f lanes run a to b, r lanes run back.
+//                lv is 0 on the ground, 1 above (flyover), -1 below (tunnel).
+//                pa / pb: an extra turn lane where traffic reaches a / b.
+//                ta / tb: lane arrows there, innermost lane first, e.g. ['R', 'LS'].
+//
+// Traffic keeps left. Screen coordinates (y down): a positive change of heading is a right turn,
+// and the right-hand side of heading (cos a, sin a) is (-sin a, cos a).
+(function (WG) {
+  'use strict';
+  const TP = (WG.throughput = WG.throughput || {});
+
+  const LW = 7; // lane width (a car is 9 long; one unit is about half a metre)
+  const POCKET = 50; // turn lane length
+  const RISE = { 1: 24, '-1': -20, 0: 0 };
+  const RAMP = 80; // how long a full ramp is
+  const CLEAR = 12; // height needed where roads cross at different levels
+  const MIN_GAP = 24; // shortest road between two junctions
+  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP });
+
+  // ------------------------------------------------------------------ random numbers and noise
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  TP.mulberry32 = mulberry32;
+  TP.makeNoise = function (rand) {
+    const p = new Uint8Array(512);
+    const perm = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [perm[i], perm[j]] = [perm[j], perm[i]];
+    }
+    for (let i = 0; i < 512; i++) p[i] = perm[i & 255];
+    const g = (h, x, y) => ((h & 1 ? -x : x) + (h & 2 ? -y : y)) * (h & 4 ? 1 : 0.7);
+    const f = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+    function at(x, y) {
+      const X = Math.floor(x);
+      const Y = Math.floor(y);
+      const xf = x - X;
+      const yf = y - Y;
+      const a = p[(X & 255) + p[Y & 255]];
+      const b = p[((X + 1) & 255) + p[Y & 255]];
+      const c = p[(X & 255) + p[(Y + 1) & 255]];
+      const d = p[((X + 1) & 255) + p[(Y + 1) & 255]];
+      const u = f(xf);
+      const v = f(yf);
+      const top = g(a, xf, yf) * (1 - u) + g(b, xf - 1, yf) * u;
+      const bot = g(c, xf, yf - 1) * (1 - u) + g(d, xf - 1, yf - 1) * u;
+      return top * (1 - v) + bot * v;
+    }
+    /** Layered noise, roughly -1..1. */
+    const fbm = (x, y) => at(x, y) * 0.6 + at(x * 2.1 + 9, y * 2.1 + 3) * 0.3 + at(x * 4.3 + 5, y * 4.3 + 7) * 0.15;
+    return { at, fbm };
+  };
+
+  // ------------------------------------------------------------------ geometry
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const wrapPos = (a) => ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const ss = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+  }
+  /** Where two straight pieces cross: [t on ab, u on cd] or null. */
+  function cross(a, b, c, d) {
+    const rx = b.x - a.x;
+    const ry = b.y - a.y;
+    const sx = d.x - c.x;
+    const sy = d.y - c.y;
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den;
+    const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
+  }
+  function polyline(pts) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    return { pts, cum, len: cum[cum.length - 1] };
+  }
+  /** Point and heading at distance u along a polyline (clamped). */
+  function along(pl, u, out) {
+    const { pts, cum } = pl;
+    u = clamp(u, 0, pl.len);
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= u) lo = mid;
+      else hi = mid;
+    }
+    const a = pts[lo];
+    const b = pts[hi];
+    const t = (u - cum[lo]) / (cum[hi] - cum[lo] || 1);
+    out = out || {};
+    out.x = a.x + (b.x - a.x) * t;
+    out.y = a.y + (b.y - a.y) * t;
+    out.ang = Math.atan2(b.y - a.y, b.x - a.x);
+    return out;
+  }
+  const bez = (p0, p1, p2, p3, t) => {
+    const u = 1 - t;
+    const a = u * u * u;
+    const b = 3 * u * u * t;
+    const c = 3 * u * t * t;
+    const d = t * t * t;
+    return { x: a * p0.x + b * p1.x + c * p2.x + d * p3.x, y: a * p0.y + b * p1.y + c * p2.y + d * p3.y };
+  };
+  function bezierPts(p0, p1, p2, p3, n) {
+    const out = [];
+    for (let k = 0; k <= n; k++) out.push(bez(p0, p1, p2, p3, k / n));
+    return out;
+  }
+  /** Nearest point of a polyline to (x, y): { d, u } (distance to it, distance along it). */
+  function nearest(pl, x, y) {
+    let best = { d: Infinity, u: 0 };
+    for (let i = 0; i < pl.pts.length - 1; i++) {
+      const a = pl.pts[i];
+      const b = pl.pts[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const d = Math.hypot(x - a.x - dx * t, y - a.y - dy * t);
+      if (d < best.d) best = { d, u: pl.cum[i] + (pl.cum[i + 1] - pl.cum[i]) * t };
+    }
+    return best;
+  }
+  function polyMinDist(a, b) {
+    let d = Infinity;
+    for (let i = 0; i < a.length - 1; i++) {
+      for (let j = 0; j < b.length - 1; j++) {
+        if (cross(a[i], a[i + 1], b[j], b[j + 1])) return 0;
+        d = Math.min(d, segDist(a[i].x, a[i].y, b[j].x, b[j].y, b[j + 1].x, b[j + 1].y), segDist(b[j].x, b[j].y, a[i].x, a[i].y, a[i + 1].x, a[i + 1].y));
+      }
+    }
+    return d;
+  }
+  Object.assign(TP, { wrap, wrapPos, clamp, ss, segDist, polyline, along, bez, bezierPts, nearest });
+
+  // ------------------------------------------------------------------ the plan
+  TP.newPlan = () => ({ n: {}, s: {}, next: 1 });
+  const lanesOf = (S) => S.f + S.r;
+  const halfOf = (S) => (lanesOf(S) * LW) / 2;
+  TP.halfOf = halfOf;
+  TP.segsAt = (plan, id) => {
+    const out = [];
+    for (const k in plan.s) if (plan.s[k].a === id || plan.s[k].b === id) out.push(k);
+    return out;
+  };
+  /** Curve of a road as a polyline; cached on the road until its shape changes. */
+  const curves = new WeakMap();
+  function curveOf(plan, S) {
+    const a = plan.n[S.a];
+    const b = plan.n[S.b];
+    const key = `${a.x},${a.y},${S.c1.x},${S.c1.y},${S.c2.x},${S.c2.y},${b.x},${b.y}`;
+    const hit = curves.get(S);
+    if (hit && hit.key === key) return hit.pl;
+    const rough = Math.hypot(S.c1.x - a.x, S.c1.y - a.y) + Math.hypot(S.c2.x - S.c1.x, S.c2.y - S.c1.y) + Math.hypot(b.x - S.c2.x, b.y - S.c2.y);
+    const pl = polyline(bezierPts(a, S.c1, S.c2, b, clamp(Math.ceil(rough / 8), 6, 60)));
+    curves.set(S, { key, pl });
+    return pl;
+  }
+  TP.curveOf = curveOf;
+  /** A node is in the air (or underground) only when every road there is. A loose end comes down. */
+  function nodeLevel(plan, id, extra) {
+    let lv = null;
+    let n = 0;
+    const seen = (S) => {
+      n++;
+      if (lv === null) lv = S.lv;
+      else if (lv !== S.lv) lv = 0;
+    };
+    for (const k in plan.s) if (plan.s[k].a === id || plan.s[k].b === id) seen(plan.s[k]);
+    if (extra) seen(extra);
+    return n >= 2 && !plan.n[id].fix ? lv || 0 : 0;
+  }
+  TP.nodeLevel = nodeLevel;
+  /** Height of the road surface at distance d along a road, given which ends touch the ground. */
+  function profile(lv, len, la, lb, d) {
+    if (!lv) return 0;
+    const both = !la && !lb;
+    const r = both ? Math.min(RAMP, len / 2) : Math.min(RAMP, len);
+    let k = 1;
+    if (!la) k = Math.min(k, ss(0, r, d));
+    if (!lb) k = Math.min(k, ss(0, r, len - d));
+    return RISE[lv] * k;
+  }
+  TP.profile = profile;
+  const heightOf = (plan, S, d) => (S.lv ? profile(S.lv, curveOf(plan, S).len, nodeLevel(plan, S.a), nodeLevel(plan, S.b), d) : 0);
+  TP.heightOf = heightOf;
+
+  /** Cut a road at distance u: returns the two halves' control points. */
+  function splitCurve(plan, S, u) {
+    const pl = curveOf(plan, S);
+    const n = pl.pts.length - 1;
+    let i = 0;
+    while (i < n - 1 && pl.cum[i + 1] < u) i++;
+    const t = (i + (u - pl.cum[i]) / (pl.cum[i + 1] - pl.cum[i] || 1)) / n;
+    const mix = (p, q) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+    const p0 = plan.n[S.a];
+    const p3 = plan.n[S.b];
+    const a = mix(p0, S.c1);
+    const b = mix(S.c1, S.c2);
+    const c = mix(S.c2, p3);
+    const d = mix(a, b);
+    const e = mix(b, c);
+    return { at: mix(d, e), first: [a, d], second: [e, c] };
+  }
+  /** Put a node in the middle of a road. Returns the node id; plan.s gets two roads for one. */
+  function splitSeg(plan, id, u) {
+    const S = plan.s[id];
+    const len = curveOf(plan, S).len;
+    const cut = splitCurve(plan, S, u);
+    const node = 'n' + plan.next++;
+    const one = 's' + plan.next++;
+    const two = 's' + plan.next++;
+    plan.n[node] = { x: cut.at.x, y: cut.at.y };
+    const base = { lv: S.lv, f: S.f, r: S.r };
+    if (S.free) base.free = S.free;
+    const o = S.was || { id, d0: 0 };
+    plan.s[one] = { a: S.a, b: node, c1: cut.first[0], c2: cut.first[1], ...base, was: { id: o.id, d0: o.d0, d1: o.d0 + u } };
+    plan.s[two] = { a: node, b: S.b, c1: cut.second[0], c2: cut.second[1], ...base, was: { id: o.id, d0: o.d0 + u, d1: o.d0 + len } };
+    if (S.pa) plan.s[one].pa = 1;
+    if (S.ta) plan.s[one].ta = S.ta;
+    if (S.pb) plan.s[two].pb = 1;
+    if (S.tb) plan.s[two].tb = S.tb;
+    delete plan.s[id];
+    // Lights and signs name the arm they belong to.
+    for (const [end, now] of [[S.a, one], [S.b, two]]) renameArm(plan.n[end], id, now);
+    return node;
+  }
+  function renameArm(N, from, to) {
+    const c = N.ctl;
+    if (!c) return;
+    if (c.signs && c.signs[from]) {
+      c.signs[to] = c.signs[from];
+      delete c.signs[from];
+    }
+    if (c.phases) for (const p of c.phases) p.moves = p.moves.map((m) => (m.startsWith(from + ':') ? to + m.slice(from.length) : m));
+  }
+
+  /** What the pointer would connect to: { node } | { seg, u, x, y } | { x, y }. */
+  TP.snap = function (plan, x, y, lv, reach = 16) {
+    let best = null;
+    for (const id in plan.n) {
+      const N = plan.n[id];
+      const d = Math.hypot(N.x - x, N.y - y);
+      if (d > reach + 4 || (best && d >= best.d)) continue;
+      const at = nodeLevel(plan, id);
+      if (at !== 0 && at !== lv) continue;
+      best = { d, node: id, x: N.x, y: N.y };
+    }
+    if (best) return best;
+    for (const id in plan.s) {
+      const S = plan.s[id];
+      if (S.free === 'drive' || (S.lv !== 0 && S.lv !== lv)) continue;
+      const pl = curveOf(plan, S);
+      const hit = nearest(pl, x, y);
+      if (hit.d > halfOf(S) + reach * 0.6 || (best && hit.d >= best.d)) continue;
+      const h = heightOf(plan, S, hit.u);
+      if (S.lv && Math.abs(h - RISE[S.lv]) > 1 && Math.abs(h) > 1) continue; // halfway up a ramp
+      if (hit.u < MIN_GAP || pl.len - hit.u < MIN_GAP) {
+        const id2 = hit.u < pl.len / 2 ? S.a : S.b;
+        const at = nodeLevel(plan, id2);
+        if (at === 0 || at === lv) best = { d: hit.d, node: id2, x: plan.n[id2].x, y: plan.n[id2].y };
+        continue;
+      }
+      const p = along(pl, hit.u);
+      best = { d: hit.d, seg: id, u: hit.u, x: p.x, y: p.y, ang: p.ang };
+    }
+    return best || { x, y };
+  };
+  /** Heading of a road as it leaves node id. */
+  TP.leaving = function (plan, segId, id) {
+    const S = plan.s[segId];
+    const N = plan.n[id];
+    const c = S.a === id ? S.c1 : S.c2;
+    const far = S.a === id ? S.c2 : S.c1;
+    const q = Math.hypot(c.x - N.x, c.y - N.y) > 1 ? c : far;
+    return Math.atan2(q.y - N.y, q.x - N.x);
+  };
+
+  /** Natural control points for a road between two snaps: carry on smoothly from a loose end. */
+  TP.autoCurve = function (plan, A, B) {
+    const d = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const dir = Math.atan2(B.y - A.y, B.x - A.x);
+    const tangent = (P, toward) => {
+      if (P.node) {
+        const at = TP.segsAt(plan, P.node);
+        if (at.length === 1) {
+          const out = TP.leaving(plan, at[0], P.node) + Math.PI;
+          return Math.abs(wrap(out - toward)) < 1.9 ? out : null;
+        }
+        // At a junction: line up with the road opposite if it is nearly straight on.
+        for (const s of at) {
+          const out = TP.leaving(plan, s, P.node) + Math.PI;
+          if (Math.abs(wrap(out - toward)) < 0.35) return out;
+        }
+      } else if (P.seg) {
+        // Meet a road squarely.
+        const side = wrap(toward - P.ang) > 0 ? 1 : -1;
+        return P.ang + (side * Math.PI) / 2;
+      }
+      return null;
+    };
+    const ta = tangent(A, dir);
+    const tb = tangent(B, dir + Math.PI);
+    const k = d * (ta != null && tb != null ? 0.38 : 0.36);
+    let c1 = ta != null ? { x: A.x + Math.cos(ta) * k, y: A.y + Math.sin(ta) * k } : null;
+    let c2 = tb != null ? { x: B.x + Math.cos(tb) * k, y: B.y + Math.sin(tb) * k } : null;
+    if (!c1 && !c2) {
+      c1 = { x: A.x + (B.x - A.x) / 3, y: A.y + (B.y - A.y) / 3 };
+      c2 = { x: A.x + ((B.x - A.x) * 2) / 3, y: A.y + ((B.y - A.y) * 2) / 3 };
+    } else if (!c1) c1 = { x: A.x + (c2.x - A.x) * 0.5, y: A.y + (c2.y - A.y) * 0.5 };
+    else if (!c2) c2 = { x: B.x + (c1.x - B.x) * 0.5, y: B.y + (c1.y - B.y) * 0.5 };
+    return [c1, c2];
+  };
+
+  /** A copy to edit, without the notes the last edit left on where its roads came from. */
+  function copyPlan(old) {
+    const plan = JSON.parse(JSON.stringify(old));
+    for (const k in plan.s) {
+      delete plan.s[k].was;
+      delete plan.s[k].from;
+    }
+    return plan;
+  }
+  TP.copyPlan = copyPlan;
+  /** The piece of a road that now holds distance u of the road it was cut from. */
+  function pieceAt(plan, id, u) {
+    if (plan.s[id]) return { id, u };
+    for (const k in plan.s) {
+      const w = plan.s[k].was;
+      if (w && w.id === id && u >= w.d0 && u <= w.d1) return { id: k, u: u - w.d0 };
+    }
+    return null;
+  }
+  /** Follow a place on a road (distance d along it) through an edit: { seg, d } or null if it's gone. */
+  TP.follow = function (from, to, seg, d) {
+    if (to.s[seg]) {
+      const a = from.s[seg] ? curveOf(from, from.s[seg]).len : 0;
+      const b = curveOf(to, to.s[seg]).len;
+      return { seg, d: a ? (d * b) / a : d };
+    }
+    const p = pieceAt(to, seg, d);
+    if (p) return { seg: p.id, d: p.u };
+    for (const k in to.s) for (const f of to.s[k].from || []) if (f.id === seg) return { seg: k, d: f.flip ? f.d1 - d : f.d0 + d };
+    return null;
+  };
+
+  /**
+   * Try to add a road. opts: { from, to (snaps), c1, c2, lv, f, r, free }. env: { ground(x, y) }.
+   * Returns { plan, made: [ids], why } with why set (and no plan) when it can't be built.
+   * The old plan is never touched.
+   */
+  TP.addRoad = function (old, opts, env) {
+    const plan = copyPlan(old);
+    const fail = (why) => ({ why });
+    const { from, to, lv } = opts;
+    if (Math.hypot(from.x - to.x, from.y - to.y) < MIN_GAP) return fail('Too short');
+    const point = (P) => {
+      if (P.node) return P.node;
+      if (P.seg) {
+        // The other end may already have cut this road.
+        const at = pieceAt(plan, P.seg, P.u);
+        if (!at) return null;
+        const { id, u } = at;
+        const len = curveOf(plan, plan.s[id]).len;
+        if (u < MIN_GAP || len - u < MIN_GAP) return null;
+        return splitSeg(plan, id, u);
+      }
+      const id = 'n' + plan.next++;
+      plan.n[id] = { x: P.x, y: P.y };
+      return id;
+    };
+    const a = point(from);
+    const b = point(to);
+    if (!a || !b) return fail('Too close to another junction');
+    if (a === b) return fail('Too short');
+    const road = { a, b, c1: opts.c1, c2: opts.c2, lv, f: opts.f, r: opts.r };
+    if (opts.free) road.free = opts.free;
+
+    // Find every crossing with roads on the same level: each becomes a junction.
+    const id0 = 's' + plan.next++;
+    plan.s[id0] = road;
+    const mine = curveOf(plan, road);
+    const why = shapeProblem(plan, id0, env);
+    if (why) return fail(why);
+    const cuts = [];
+    for (const k in plan.s) {
+      if (k === id0) continue;
+      const S = plan.s[k];
+      const pl = curveOf(plan, S);
+      const shared = [S.a, S.b].filter((n) => n === a || n === b);
+      for (const c of crossings(mine, pl)) {
+        const near = shared.some((n) => Math.hypot(plan.n[n].x - c.x, plan.n[n].y - c.y) < 14);
+        if (near) continue;
+        const h1 = heightOf(plan, road, c.u);
+        const h2 = heightOf(plan, S, c.v);
+        if (Math.abs(h1 - h2) >= CLEAR) continue;
+        if (S.lv !== lv || Math.abs(h1 - RISE[lv]) > 1 || Math.abs(h2 - RISE[lv]) > 1) return fail(lv || S.lv ? 'Not enough height to cross here' : 'Those roads clash');
+        if (S.free === 'drive') return fail("That crosses a building's drive");
+        if (Math.abs(Math.sin(c.ang)) < 0.4) return fail('Crosses at too sharp an angle');
+        if (c.v < MIN_GAP || pl.len - c.v < MIN_GAP) return fail('Too close to another junction');
+        cuts.push({ u: c.u, seg: k, v: c.v });
+      }
+    }
+    cuts.sort((p, q) => p.u - q.u);
+    let last = 0;
+    for (const c of cuts) {
+      if (c.u - last < MIN_GAP) return fail('Too close to another junction');
+      last = c.u;
+    }
+    if (cuts.length && mine.len - last < MIN_GAP) return fail('Too close to another junction');
+
+    // Cut the roads that are crossed, then the new one, joining both at shared nodes.
+    const made = [];
+    let rest = id0;
+    let done = 0;
+    for (const c of cuts) {
+      // A road crossed twice has already been cut once: find the piece that holds this crossing.
+      const piece = pieceAt(plan, c.seg, c.v);
+      if (!piece) return fail('Those roads clash');
+      if (piece.u < MIN_GAP || curveOf(plan, plan.s[piece.id]).len - piece.u < MIN_GAP) return fail('Too close to another junction');
+      const { id, u: v } = piece;
+      const at = splitSeg(plan, id, v);
+      const mid = splitSeg(plan, rest, c.u - done);
+      done = c.u;
+      // Merge the two new nodes.
+      let next = null;
+      for (const k in plan.s) {
+        const S = plan.s[k];
+        if (S.b === mid) {
+          S.b = at;
+          made.push(k);
+        } else if (S.a === mid) {
+          S.a = at;
+          next = k;
+        }
+      }
+      delete plan.n[mid];
+      rest = next;
+    }
+    made.push(rest);
+    for (const id of made) delete plan.s[id].was;
+    for (const id of made) {
+      const bad = placeProblem(plan, id, made, env);
+      if (bad) return fail(bad);
+    }
+    return { plan, made };
+  };
+
+  function crossings(p, q) {
+    const out = [];
+    for (let i = 0; i < p.pts.length - 1; i++) {
+      const a = p.pts[i];
+      const b = p.pts[i + 1];
+      const x0 = Math.min(a.x, b.x);
+      const x1 = Math.max(a.x, b.x);
+      const y0 = Math.min(a.y, b.y);
+      const y1 = Math.max(a.y, b.y);
+      for (let j = 0; j < q.pts.length - 1; j++) {
+        const c = q.pts[j];
+        const d = q.pts[j + 1];
+        if (Math.max(c.x, d.x) < x0 || Math.min(c.x, d.x) > x1 || Math.max(c.y, d.y) < y0 || Math.min(c.y, d.y) > y1) continue;
+        const h = cross(a, b, c, d);
+        if (!h) continue;
+        const u = p.cum[i] + (p.cum[i + 1] - p.cum[i]) * h[0];
+        if (out.some((o) => Math.abs(o.u - u) < 0.5)) continue; // right on a corner of the polyline
+        out.push({ u, v: q.cum[j] + (q.cum[j + 1] - q.cum[j]) * h[1], x: a.x + (b.x - a.x) * h[0], y: a.y + (b.y - a.y) * h[0], ang: Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(d.y - c.y, d.x - c.x) });
+      }
+    }
+    return out;
+  }
+
+  /** Problems with a road's own shape: too tight, too short for its ramps, off the map, in water. */
+  function shapeProblem(plan, id, env) {
+    const S = plan.s[id];
+    const pl = curveOf(plan, S);
+    if (pl.len < MIN_GAP) return 'Too short';
+    if (S.lv) {
+      const la = nodeLevel(plan, S.a);
+      const lb = nodeLevel(plan, S.b);
+      const need = !la && !lb ? 110 : !la || !lb ? 60 : MIN_GAP;
+      if (pl.len < need) return S.lv > 0 ? 'Too short to climb: make the bridge longer' : 'Too short to dip: make the tunnel longer';
+    }
+    let minR = Infinity;
+    for (let i = 1; i < pl.pts.length - 1; i++) {
+      const a = pl.pts[i - 1];
+      const b = pl.pts[i];
+      const c = pl.pts[i + 1];
+      const turn = Math.abs(wrap(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)));
+      const step = (pl.cum[i + 1] - pl.cum[i - 1]) / 2;
+      if (turn > 1e-4) minR = Math.min(minR, step / turn);
+    }
+    if (minR < halfOf(S) + 9) return 'That bend is too tight';
+    if (env && env.ground) {
+      const p = {};
+      let wet = 0;
+      let run = 0;
+      for (let d = 0; d <= pl.len; d += 6) {
+        along(pl, d, p);
+        const g = env.ground(p.x, p.y, halfOf(S));
+        if (g === 'out' && !S.free) return 'Outside the city limits';
+        const h = heightOf(plan, S, d);
+        if (g === 'water' && S.lv < 0 && h > -14) return 'A tunnel has to start on dry land';
+        if (g === 'water' && !S.lv) {
+          run += 6;
+          wet = Math.max(wet, run);
+        } else run = 0;
+      }
+      if (wet > 190) return 'Too much water to cross in one go';
+      for (const n of [S.a, S.b]) if (env.ground(plan.n[n].x, plan.n[n].y, 4) === 'water' && nodeLevel(plan, n) === 0) return "A road can't end in the water";
+    }
+    return null;
+  }
+  TP.shapeProblem = shapeProblem;
+
+  /** Problems with a road's surroundings: angles at its ends, other roads alongside, big buildings. */
+  function placeProblem(plan, id, skip, env) {
+    const S = plan.s[id];
+    const pl = curveOf(plan, S);
+    for (const n of [S.a, S.b]) {
+      const at = TP.segsAt(plan, n);
+      if (at.length > 5) return 'Five roads is the most one junction can take';
+      const mine = TP.leaving(plan, id, n);
+      for (const o of at) {
+        if (o === id) continue;
+        const gap = Math.abs(wrap(TP.leaving(plan, o, n) - mine));
+        if (gap < (at.length === 2 ? 0.9 : 0.5)) return 'Too sharp an angle between roads';
+      }
+      if (plan.n[n].fix === 'exit' && at.length > 1) return "The road out of town can't branch at the map edge";
+    }
+    const p = {};
+    for (const k in plan.s) {
+      if (k === id || skip.includes(k)) continue;
+      const O = plan.s[k];
+      const opl = curveOf(plan, O);
+      const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
+      const need = halfOf(S) + halfOf(O) + 1.5;
+      for (let d = 3; d < pl.len; d += 7) {
+        along(pl, d, p);
+        const free = shared.some((n) => Math.hypot(plan.n[n].x - p.x, plan.n[n].y - p.y) < need * 1.7 + 12);
+        if (free) continue;
+        const hit = nearest(opl, p.x, p.y);
+        if (hit.d >= need) continue;
+        const gap = Math.abs(heightOf(plan, S, d) - heightOf(plan, O, hit.u));
+        if (gap < CLEAR) return O.lv !== S.lv ? 'Not enough height to cross here' : 'Too close to another road';
+      }
+    }
+    if (env && env.blocked) {
+      for (let d = 0; d <= pl.len; d += 6) {
+        along(pl, d, p);
+        if (Math.abs(heightOf(plan, S, d)) < 13 || S.lv > 0) {
+          const b = env.blocked(p.x, p.y, halfOf(S) + (S.free ? -2 : 2), S);
+          if (b) return b;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Bend a road by moving its control points. Same return as addRoad. */
+  TP.bendRoad = function (old, id, c1, c2, env) {
+    const plan = copyPlan(old);
+    const S = plan.s[id];
+    S.c1 = { x: c1.x, y: c1.y };
+    S.c2 = { x: c2.x, y: c2.y };
+    const pl = curveOf(plan, S);
+    const why = shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
+    return why ? { why } : { plan, made: [id], len: pl.len };
+  };
+  /** A changed road may pass over or under others, but not make new junctions. */
+  function crossProblem(plan, id) {
+    const S = plan.s[id];
+    const pl = curveOf(plan, S);
+    for (const k in plan.s) {
+      if (k === id) continue;
+      const O = plan.s[k];
+      const shared = [O.a, O.b].filter((n) => n === S.a || n === S.b);
+      for (const c of crossings(pl, curveOf(plan, O))) {
+        if (shared.some((n) => Math.hypot(plan.n[n].x - c.x, plan.n[n].y - c.y) < 14)) continue;
+        if (Math.abs(heightOf(plan, S, c.u) - heightOf(plan, O, c.v)) < CLEAR) return 'That would run into another road';
+      }
+    }
+    return null;
+  }
+  /** Change lanes, one-way or turn lanes. patch is merged into the road. */
+  TP.changeRoad = function (old, id, patch, env) {
+    const plan = copyPlan(old);
+    const S = Object.assign(plan.s[id], patch);
+    for (const k in S) if (S[k] == null) delete S[k];
+    if (S.ta && S.ta.length !== S.r + (S.pa ? 1 : 0)) delete S.ta;
+    if (S.tb && S.tb.length !== S.f + (S.pb ? 1 : 0)) delete S.tb;
+    const why = shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
+    return why ? { why } : { plan, made: [id] };
+  };
+  TP.removeRoad = function (old, id) {
+    const plan = copyPlan(old);
+    const S = plan.s[id];
+    delete plan.s[id];
+    for (const n of [S.a, S.b]) {
+      const N = plan.n[n];
+      const at = TP.segsAt(plan, n);
+      if (!at.length && !N.fix) delete plan.n[n];
+      else if (at.length < 3 && N.ctl) delete N.ctl;
+      else if (N.ctl && N.ctl.phases) for (const p of N.ctl.phases) p.moves = p.moves.filter((m) => !m.startsWith(id + ':'));
+      // The arrows painted for the old layout may no longer lead anywhere.
+      for (const k of at) {
+        const O = plan.s[k];
+        if (O.a === n) delete O.ta;
+        if (O.b === n) delete O.tb;
+      }
+      // A node left in the middle of one plain road: join the halves up again.
+      if (at.length === 2 && !N.fix) mergeAt(plan, n, at);
+    }
+    return { plan, made: [] };
+  };
+  /** Undo a split when the two halves still make one smooth curve. */
+  function mergeAt(plan, n, [p, q]) {
+    const A = plan.s[p];
+    const B = plan.s[q];
+    if (A.lv !== B.lv || A.free !== B.free) return;
+    const flipA = A.a === n;
+    const flipB = B.b === n;
+    if (A.a === n) [A.a, A.b, A.c1, A.c2, A.f, A.r, A.pa, A.pb, A.ta, A.tb] = [A.b, A.a, A.c2, A.c1, A.r, A.f, A.pb, A.pa, A.tb, A.ta];
+    if (B.b === n) [B.a, B.b, B.c1, B.c2, B.f, B.r, B.pa, B.pb, B.ta, B.tb] = [B.b, B.a, B.c2, B.c1, B.r, B.f, B.pb, B.pa, B.tb, B.ta];
+    const undef = (S) => ['pa', 'pb', 'ta', 'tb'].forEach((k) => S[k] === undefined && delete S[k]);
+    undef(A);
+    undef(B);
+    if (A.f !== B.f || A.r !== B.r || A.a === B.b) return;
+    const N = plan.n[n];
+    const u = Math.hypot(N.x - A.c2.x, N.y - A.c2.y);
+    const v = Math.hypot(B.c1.x - N.x, B.c1.y - N.y);
+    if (u < 0.5 || v < 0.5) return;
+    const t = u / (u + v);
+    if (Math.abs(wrap(Math.atan2(N.y - A.c2.y, N.x - A.c2.x) - Math.atan2(B.c1.y - N.y, B.c1.x - N.x))) > 0.03) return;
+    const pa = plan.n[A.a];
+    const pb = plan.n[B.b];
+    const c1 = { x: pa.x + (A.c1.x - pa.x) / t, y: pa.y + (A.c1.y - pa.y) / t };
+    const c2 = { x: pb.x + (B.c2.x - pb.x) / (1 - t), y: pb.y + (B.c2.y - pb.y) / (1 - t) };
+    // Only when the joined curve really is the old one.
+    const mid = bez(pa, c1, c2, pb, t);
+    if (Math.hypot(mid.x - N.x, mid.y - N.y) > 1.5) return;
+    const la = curveOf(plan, A).len;
+    const lb = curveOf(plan, B).len;
+    const id = 's' + plan.next++;
+    const S = { a: A.a, b: B.b, c1, c2, lv: A.lv, f: A.f, r: A.r };
+    if (A.free) S.free = A.free;
+    if (A.pa) S.pa = 1;
+    if (B.pb) S.pb = 1;
+    if (A.ta) S.ta = A.ta;
+    if (B.tb) S.tb = B.tb;
+    S.from = [{ id: p, d0: 0, d1: la, flip: flipA }, { id: q, d0: la, d1: la + lb, flip: flipB }];
+    renameArm(plan.n[A.a], p, id);
+    renameArm(plan.n[B.b], q, id);
+    delete plan.s[p];
+    delete plan.s[q];
+    delete plan.n[n];
+    plan.s[id] = S;
+  }
+
+  // ------------------------------------------------------------------ money: what a plan is worth
+  const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2.6, below: 3.2, lights: 1200, round: 1800, pocket: 600 };
+  TP.PRICE = PRICE;
+  /** Price of one road. env.ground says 'water' / 'hill' / anything else. */
+  TP.roadCost = function (plan, S, env) {
+    if (S.free) return 0;
+    const pl = curveOf(plan, S);
+    const p = {};
+    let sum = 0;
+    const n = Math.max(1, Math.round(pl.len / 10));
+    for (let i = 0; i < n; i++) {
+      let k = S.lv > 0 ? PRICE.above : S.lv < 0 ? PRICE.below : 1;
+      if (!S.lv && env && env.ground) {
+        along(pl, (pl.len * (i + 0.5)) / n, p);
+        const g = env.ground(p.x, p.y, 2);
+        k = g === 'water' ? PRICE.water : g === 'hill' ? PRICE.hill : 1;
+      }
+      sum += k;
+    }
+    const lanes = 0.6 + 0.7 * lanesOf(S); // a second lane costs less than a second road
+    return Math.round((sum / n) * pl.len * lanes * PRICE.lane * 0.1) * 10 + (S.pa ? PRICE.pocket : 0) + (S.pb ? PRICE.pocket : 0);
+  };
+  TP.planCost = function (plan, env) {
+    let c = 0;
+    for (const k in plan.s) c += TP.roadCost(plan, plan.s[k], env);
+    for (const k in plan.n) {
+      const t = plan.n[k].ctl;
+      if (t) c += t.type === 'lights' ? PRICE.lights : t.type === 'round' ? PRICE.round : 0;
+    }
+    return c;
+  };
+
+  // ------------------------------------------------------------------ lane network
+  const RB = { 1: { ring: 25, trim: 41, outer: 33, island: 18 }, 2: { ring: 27, trim: 49, outer: 41, island: 20 } };
+  const RB_IN = 0.45; // angle from an arm to where its traffic joins or leaves the ring
+  TP.RB = RB;
+  const signOfDir = (dir) => (dir > 0 ? '+' : '-');
+
+  function buildNetwork(plan) {
+    const links = [];
+    const byKey = new Map();
+    const roads = new Map();
+    const nodes = new Map();
+    for (const id in plan.n) {
+      const N = plan.n[id];
+      nodes.set(id, { id, x: N.x, y: N.y, fix: N.fix || null, site: N.site, arms: [], box: [], reserved: new Set(), moves: [], ctl: null, R: 0, ph: 0, lt: 0, yellow: false, lv: nodeLevel(plan, id), z: 0 });
+    }
+    for (const id in plan.s) {
+      const S = plan.s[id];
+      const pl = curveOf(plan, S);
+      const A = nodes.get(S.a);
+      const B = nodes.get(S.b);
+      let minR = 400;
+      for (let i = 1; i < pl.pts.length - 1; i++) {
+        const t = Math.abs(wrap(Math.atan2(pl.pts[i + 1].y - pl.pts[i].y, pl.pts[i + 1].x - pl.pts[i].x) - Math.atan2(pl.pts[i].y - pl.pts[i - 1].y, pl.pts[i].x - pl.pts[i - 1].x)));
+        if (t > 1e-4) minR = Math.min(minR, (pl.cum[i + 1] - pl.cum[i - 1]) / 2 / t);
+      }
+      const wide = Math.max(S.f, S.r);
+      const speed = Math.min(S.free === 'drive' ? 16 : wide >= 3 ? 36 : wide === 2 ? 33 : 28, Math.sqrt(24 * minR));
+      const road = { id, S, pl, len: pl.len, half: halfOf(S), la: A.lv, lb: B.lv, lv: S.lv, speed, trimA: 0, trimB: 0, fwd: null, back: null, drive: S.free === 'drive' };
+      road.z = (d) => (S.lv ? profile(S.lv, pl.len, A.lv, B.lv, d) : 0);
+      roads.set(id, road);
+      A.arms.push({ key: id, road, node: A, atA: true, half: road.half, ang: 0, inLink: null, outLink: null });
+      B.arms.push({ key: id, road, node: B, atA: false, half: road.half, ang: 0, inLink: null, outLink: null });
+    }
+    for (const N of nodes.values()) {
+      N.z = RISE[N.lv];
+      for (const a of N.arms) a.ang = TP.leaving(plan, a.key, N.id);
+      N.arms.sort((p, q) => p.ang - q.ang);
+      N.arms.forEach((a, i) => (a.idx = i));
+      const ctl = plan.n[N.id] && plan.n[N.id].ctl;
+      N.ringLanes = N.arms.some((a) => Math.max(a.road.S.f, a.road.S.r) > 1) ? 2 : 1;
+      N.type = N.arms.length === 1 ? (N.fix === 'exit' ? 'exit' : N.fix === 'door' ? 'door' : 'end') : N.arms.length === 2 ? 'joint' : ctl && ctl.type === 'round' ? 'round' : 'cross';
+      sizeNode(N);
+    }
+    for (const road of roads.values()) {
+      const S = road.S;
+      const A = nodes.get(S.a);
+      const B = nodes.get(S.b);
+      const a = A.arms.find((q) => q.key === road.id);
+      const b = B.arms.find((q) => q.key === road.id);
+      road.trimA = a.trim;
+      road.trimB = b.trim;
+      if (road.len - road.trimA - road.trimB < 8) {
+        const k = Math.max(0, (road.len - 8) / (road.trimA + road.trimB || 1));
+        road.trimA *= k;
+        road.trimB *= k;
+      }
+      for (const dir of [1, -1]) {
+        const n = dir > 0 ? S.f : S.r;
+        if (!n) continue;
+        const from = dir > 0 ? A : B;
+        const to = dir > 0 ? B : A;
+        const L = Math.max(4, road.len - road.trimA - road.trimB);
+        const pocket = (dir > 0 ? S.pb : S.pa) && to.arms.length > 2 && to.type !== 'round' ? Math.min(POCKET, L * 0.6) : 0;
+        const link = { id: links.length, key: road.id + signOfDir(dir), road, dir, from, to, n, pocket, L, speed: road.speed, base: -road.half + n * LW - LW / 2, vehicles: [], next: [], arrows: null };
+        links.push(link);
+        byKey.set(link.key, link);
+        if (dir > 0) road.fwd = link;
+        else road.back = link;
+        const ia = dir > 0 ? b : a;
+        const oa = dir > 0 ? a : b;
+        ia.inLink = link;
+        oa.outLink = link;
+      }
+    }
+    const net = { nodes, roads, links, byKey };
+    for (const N of nodes.values()) {
+      N.ctl = TP.control(plan, N);
+      buildMoves(N);
+    }
+    return net;
+  }
+  TP.buildNetwork = buildNetwork;
+
+  /** How far back from the node each road stops. */
+  function sizeNode(N) {
+    const arms = N.arms;
+    if (N.type === 'end') arms[0].trim = 11;
+    else if (N.type === 'exit' || N.type === 'door') arms[0].trim = 0;
+    else if (N.type === 'round') for (const a of arms) a.trim = RB[N.ringLanes].trim;
+    else if (N.type === 'joint') {
+      const bend = Math.PI - Math.abs(wrap(arms[0].ang - arms[1].ang));
+      const h = Math.max(arms[0].half, arms[1].half);
+      const t = clamp(2.5 + Math.tan(Math.min(bend, 2.2) / 2) * (h + 6), 2.5, 34) + (arms[0].half !== arms[1].half ? 8 : 0);
+      for (const a of arms) a.trim = t;
+    } else {
+      for (const a of arms) a.trim = 11;
+      for (let i = 0; i < arms.length; i++) {
+        const a = arms[i];
+        const b = arms[(i + 1) % arms.length];
+        const th = wrapPos(b.ang - a.ang);
+        if (th < 2.9) {
+          const s = Math.sin(th);
+          const c = Math.cos(th);
+          a.trim = Math.max(a.trim, (b.half + a.half * c) / s + 5);
+          b.trim = Math.max(b.trim, (a.half + b.half * c) / s + 5);
+        }
+      }
+      for (const a of arms) a.trim = Math.min(a.trim, 46);
+    }
+    N.R = Math.max(...arms.map((a) => a.trim), 0);
+  }
+
+  /** Sideways position of lane k (0 is next to the centre line), right of the road's own centre line. */
+  const laneLat = (link, k) => link.base - k * LW;
+  /** Position on a link: s from its start, lat to the right of the road's centre line. */
+  function linkPos(link, s, lat, out) {
+    const r = link.road;
+    out = out || {};
+    if (link.dir > 0) along(r.pl, r.trimA + s, out);
+    else {
+      along(r.pl, r.len - r.trimB - s, out);
+      out.ang += Math.PI;
+    }
+    out.x += -Math.sin(out.ang) * lat;
+    out.y += Math.cos(out.ang) * lat;
+    return out;
+  }
+  /** Distance along the road (from its a end) of a point on a link. */
+  const roadD = (link, s) => (link.dir > 0 ? link.road.trimA + s : link.road.len - link.road.trimB - s);
+  Object.assign(TP, { laneLat, linkPos, roadD });
+
+  // ------------------------------------------------------------------ who may do what at a junction
+  /** The two arms that make the straightest, most important through route. */
+  function mainPair(N) {
+    let best = null;
+    const rank = (a) => (a.road.drive ? -3 : Math.max(a.road.S.f, a.road.S.r));
+    for (let i = 0; i < N.arms.length; i++) {
+      for (let j = i + 1; j < N.arms.length; j++) {
+        const a = N.arms[i];
+        const b = N.arms[j];
+        const score = Math.abs(wrap(a.ang - b.ang)) + 0.6 * (rank(a) + rank(b));
+        if (!best || score > best.score) best = { score, a, b };
+      }
+    }
+    return best;
+  }
+  TP.defaultSigns = function (N, minor = 'yield') {
+    const pair = mainPair(N);
+    const signs = {};
+    for (const a of N.arms) signs[a.key] = N.arms.length <= 2 || a === pair.a || a === pair.b ? 'major' : minor;
+    return signs;
+  };
+  TP.defaultPhases = function (N) {
+    const phases = [];
+    const left = new Set(N.arms.filter((a) => a.inLink));
+    for (;;) {
+      let best = null;
+      const list = [...left];
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const bend = Math.PI - Math.abs(wrap(list[i].ang - list[j].ang));
+          if (bend < 0.75 && (!best || bend < best.bend)) best = { bend, a: list[i], b: list[j] };
+        }
+      }
+      if (!best) break;
+      left.delete(best.a);
+      left.delete(best.b);
+      phases.push({ dur: 14, moves: ['L', 'S', 'R'].flatMap((t) => [`${best.a.key}:${t}`, `${best.b.key}:${t}`]) });
+    }
+    for (const a of left) phases.push({ dur: 10, moves: ['L', 'S', 'R'].map((t) => `${a.key}:${t}`) });
+    return phases;
+  };
+  /** The control in force at a junction, tidied to fit the arms it has now. */
+  TP.control = function (plan, N) {
+    const c = plan.n[N.id] && plan.n[N.id].ctl;
+    if (N.type === 'round') return { type: 'round' };
+    if (N.type !== 'cross') return { type: 'none', signs: TP.defaultSigns(N) };
+    const has = new Set(N.arms.map((a) => a.key));
+    if (c && c.type === 'lights') {
+      const phases = (c.phases || []).map((p) => ({ dur: clamp(Number(p.dur) || 12, 3, 60), moves: (p.moves || []).filter((m) => has.has(m.split(':')[0])) })).filter((p) => p.moves.length);
+      if (!phases.length) phases.push(...TP.defaultPhases(N));
+      for (const a of N.arms) if (a.inLink && !phases.some((p) => p.moves.some((m) => m.startsWith(a.key + ':')))) phases.push({ dur: 10, moves: ['L', 'S', 'R'].map((t) => `${a.key}:${t}`) });
+      return { type: 'lights', phases, yellow: 2 };
+    }
+    const minor = c && c.type === 'stop' ? 'stop' : 'yield';
+    const signs = TP.defaultSigns(N, minor);
+    if (c && c.signs) for (const a of N.arms) if (['major', 'yield', 'stop'].includes(c.signs[a.key])) signs[a.key] = c.signs[a.key];
+    return { type: c && c.type === 'stop' ? 'stop' : 'none', signs };
+  };
+
+  /** Which turns each lane is painted for, innermost lane first. */
+  function autoArrows(have, m, pocket) {
+    const L = have.includes('L');
+    const S = have.includes('S');
+    const R = have.includes('R');
+    const all = have;
+    if (m === 1 || have.length === 1) return Array(m).fill(all);
+    if (L && S && R) return m === 2 ? (pocket ? ['R', 'LS'] : ['SR', 'LS']) : ['R', ...Array(m - 2).fill('S'), 'LS'];
+    if (S && R) return m === 2 && !pocket ? ['SR', 'S'] : ['R', ...Array(m - 1).fill('S')];
+    if (L && S) return m === 2 && !pocket ? ['S', 'LS'] : [...Array(m - 1).fill('S'), 'L'];
+    return m === 2 ? ['R', 'L'] : ['R', ...Array(m - 2).fill('LR'), 'L'];
+  }
+
+  function buildMoves(N) {
+    N.moves = [];
+    if (N.type === 'exit' || N.type === 'door') return;
+    const round = N.type === 'round';
+    for (const a of N.arms) {
+      const inL = a.inLink;
+      if (!inL) continue;
+      const m = inL.n + (inL.pocket ? 1 : 0);
+      const outs = [];
+      for (const b of N.arms) {
+        if (!b.outLink || (a === b && !(round || N.type === 'end'))) continue;
+        if (b.road.drive && a.road.drive) continue;
+        const d = wrap(b.ang - (a.ang + Math.PI));
+        outs.push({ b, turn: a === b ? 'U' : N.type === 'joint' ? 'S' : Math.abs(d) < 0.55 ? 'S' : d > 0 ? 'R' : 'L' });
+      }
+      const have = ['L', 'S', 'R'].filter((t) => outs.some((o) => o.turn === t)).join('');
+      let arrows = autoArrows(have || 'S', m, inL.pocket > 0);
+      const own = a.atA ? a.road.S.ta : a.road.S.tb;
+      if (own && own.length === m && !round) {
+        const mine = own.map((t, i) => [...t].filter((q) => have.includes(q)).join('') || arrows[i]);
+        // Every way out must stay open from some lane.
+        if ([...have].every((t) => mine.some((q) => q.includes(t)))) arrows = mine;
+      }
+      if (round) arrows = m === 1 ? [have] : [have.replace('L', '') || have, ...Array(m - 1).fill(have.replace('R', '') || have)];
+      inL.arrows = arrows;
+      inL.have = have;
+      for (const o of outs) {
+        const outL = o.b.outLink;
+        const lanes = [];
+        const want = o.turn === 'U' ? null : o.turn;
+        for (let k = 0; k < m; k++) if (want ? arrows[k].includes(want) : k === 0) lanes.push(k);
+        const way = { out: outL, turn: o.turn, lanes, moves: [] };
+        // Two roads out on the same side share an arrow, so any lane with that arrow serves both.
+        lanes.forEach((k, j) => {
+          let to;
+          if (o.turn === 'L') to = Math.max(0, outL.n - (lanes.length - j));
+          else if (o.turn === 'S') to = Math.min(outL.n - 1, Math.max(0, m > outL.n && lanes.length <= outL.n ? j : k));
+          else to = Math.min(outL.n - 1, j);
+          const mv = makeMove(N, a, o.b, inL, outL, k, to, o.turn, round);
+          way.moves.push(mv);
+          N.moves.push(mv);
+        });
+        inL.next.push(way);
+      }
+    }
+    N.moves.forEach((mv, i) => (mv.id = i));
+    if (!round) {
+      for (const p of N.moves) {
+        for (const q of N.moves) {
+          if (q.id <= p.id || (p.inLink === q.inLink && p.lane === q.lane)) continue;
+          const merge = p.outLink === q.outLink && p.outLane === q.outLane;
+          if (merge || polyMinDist(p.pl.pts, q.pl.pts) < 5.2) {
+            p.conflicts.add(q);
+            q.conflicts.add(p);
+          }
+        }
+      }
+    }
+  }
+
+  function makeMove(N, a, b, inL, outL, lane, outLane, turn, round) {
+    const p0 = linkPos(inL, inL.L, laneLat(inL, lane), {});
+    const p3 = linkPos(outL, 0, laneLat(outL, outLane), {});
+    const go = (p, k) => ({ x: p.x + Math.cos(p.ang) * k, y: p.y + Math.sin(p.ang) * k });
+    let pts;
+    let ring = null;
+    if (round) {
+      const g = RB[N.ringLanes];
+      // The kerb lane keeps to the outside of a two-lane ring.
+      const rr = N.ringLanes > 1 ? g.ring + (inL.n > 1 && lane > 0 ? LW : 0) : g.ring;
+      const thIn = a.ang + RB_IN;
+      let sweep = wrapPos(b.ang - RB_IN - thIn);
+      if (a === b) sweep = Math.PI * 2 - 2 * RB_IN;
+      const at = (th) => ({ x: N.x + Math.cos(th) * rr, y: N.y + Math.sin(th) * rr, ang: th + Math.PI / 2 });
+      const e1 = at(thIn);
+      const e2 = at(thIn + sweep);
+      const entry = bezierPts(p0, go(p0, 10), go(e1, -10), e1, 6);
+      const arc = [];
+      const n = Math.max(2, Math.ceil(sweep / 0.16));
+      for (let k = 1; k <= n; k++) arc.push(at(thIn + (sweep * k) / n));
+      const exit = bezierPts(e2, go(e2, 10), go(p3, -10), p3, 6);
+      pts = [...entry, ...arc, ...exit.slice(1)];
+      const start = polyline(entry).len;
+      ring = { r: rr, thIn, thOut: thIn + sweep, start, end: start + sweep * rr };
+    } else if (turn === 'U') {
+      // Round the turning circle at the end of the road.
+      const w = Math.hypot(p3.x - p0.x, p3.y - p0.y);
+      pts = bezierPts(p0, go(p0, 19), go(p3, -19), p3, 12);
+      if (w < 1) pts = [p0, go(p0, 8), p3];
+    } else {
+      const k = Math.max(2, Math.hypot(p3.x - p0.x, p3.y - p0.y) * 0.4);
+      pts = bezierPts(p0, go(p0, k), go(p3, -k), p3, 10);
+    }
+    const pl = polyline(pts);
+    const speed = round ? 17 : turn === 'U' ? 10 : turn === 'S' ? Math.min(inL.speed, outL.speed) : turn === 'L' ? 14 : 17;
+    return { id: 0, N, inArm: a, outArm: b, inLink: inL, outLink: outL, lane, outLane, turn, pl, len: Math.max(1, pl.len), speed, ring, conflicts: new Set() };
+  }
+})((window.WorkGames = window.WorkGames || {}));
