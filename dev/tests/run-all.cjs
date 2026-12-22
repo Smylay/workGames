@@ -39,7 +39,7 @@ function changedFiles() {
 
 /** Which tests a changed file needs. null means anything could break: run everything. */
 function pick(file) {
-  if (/\.md$|LICENSE|^dev\/tests\/shots\//.test(file) || file === 'dev/tests/run-all.cjs') return [];
+  if (/\.md$|LICENSE|^dev\/tests\/shots\/|^dev\/covers\//.test(file) || file === 'dev/tests/run-all.cjs') return [];
   let m = file.match(/^dev\/tests\/(t-.*\.cjs)$/);
   if (m) return all.includes(m[1]) ? [m[1]] : [];
   if (file === 'dev/tests/atom-works-solutions.cjs') return forGame('atom-works');

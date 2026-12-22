@@ -382,6 +382,17 @@ To do:
 - [ ] The Dyno Cells allocation shares the games out by genre. If the owner wants specific games in specific cells, that needs a fixed table.
 - [ ] Cover Sheet's menu bar and most of its toolbar are decoration. Wiring Filter and Sort to the real controls is possible but not needed.
 
+## Graphics overhaul
+
+Covers: replace the art on the menu for every game. Keep the subject in the middle 40% (the Top 5 row and The Stacks crop to portrait) and put no text in the art.
+
+- [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
+- [ ] The other 29 covers. Games that are getting a visual overhaul get theirs in the same PR.
+
+Games:
+
+- [ ] Apex Circuit and Fast Lane: one shared, much more stylised look (inked outlines, anime / comic-book colour). The direction is being picked from prototype images.
+
 ## Housekeeping
 
 - [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.

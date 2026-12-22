@@ -59,7 +59,7 @@ games/
    },
    ```
    This registry entry is plain data: the menu reads it to show your game. Optional flags are `isNew`, `featured` (the big billboard), `trending` (the Trending Now row) and `rank: 1–5` (the Top 5 row).
-4. Add `games/my-game/cover.svg` (or `.png`/`.jpg`, set via `cover: 'games/my-game/cover.png'`). Use 16:9 art with the subject in the centre, because the Top 5 row crops it to portrait.
+4. Add `games/my-game/cover.svg` (or `.png`/`.jpg`/`.webp`, set via `cover: 'games/my-game/cover.png'`). Use 16:9 art with the subject in the centre, because the Top 5 row crops it to portrait. Scripts that generate rendered covers live in `dev/covers/`.
 5. Refresh the page. If something is wrong with the entry, the browser console (F12) says what.
 
 The sample games already in the menu are placeholders. To build one, replace its `game.js` (e.g. `games/snake/game.js`) with a real implementation based on the template.
