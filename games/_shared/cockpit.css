@@ -1,0 +1,148 @@
+/* Drawn car interiors (cockpit.js). Colours come from --ck-*, set per look by WorkGames.ink.theme(). */
+.ck {
+  position: absolute;
+  inset: -4px;
+  overflow: hidden;
+  pointer-events: none;
+  --ck-w: 1;
+}
+
+.ck[hidden] {
+  display: none;
+}
+
+.ck-layer {
+  position: absolute;
+}
+
+.ck-cabin,
+.ck-dim {
+  inset: 0;
+}
+
+.ck-wheel,
+.ck-lever,
+.ck-charm {
+  will-change: transform;
+}
+
+.ck svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ---------------------------------------------------------------- surfaces */
+.ck path,
+.ck rect,
+.ck circle,
+.ck ellipse {
+  stroke: var(--ink-ink);
+  stroke-width: calc(4px * var(--ck-w));
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ck .n { stroke: none; }
+.ck .lin { fill: var(--ck-lin); }
+.ck .lin2 { fill: var(--ck-lin2); }
+.ck .top { fill: var(--ck-top); }
+.ck .mid { fill: var(--ck-mid); }
+.ck .lite { fill: var(--ck-lite); }
+.ck .sh { fill: var(--ck-sh); }
+.ck .hide { fill: var(--ck-hide); }
+.ck .hide2 { fill: var(--ck-hide2); }
+.ck .met { fill: var(--ck-met); }
+.ck .lit { fill: var(--ck-lit); }
+.ck .ink { fill: var(--ink-ink); }
+.ck .hi { fill: var(--ink-hi); }
+.ck .a { fill: var(--ink-a); }
+.ck .paint { fill: var(--ck-paint, #ff6a14); }
+.ck .paint-hi { fill: #fff; opacity: 0.45; }
+.ck .glass { fill: var(--ck-glass); }
+.ck .screen { fill: var(--ck-screen); }
+.ck .carbon { fill: url(#ckCarbon); }
+.ck .cf1 { fill: var(--ck-top); stroke: none; }
+.ck .cf2 { fill: var(--ck-sh); stroke: none; }
+
+/* Line work: outline, seam, detail. */
+.ck .l1 { fill: none; stroke-width: calc(6.5px * var(--ck-w)); }
+.ck .l2 { fill: none; stroke-width: calc(4px * var(--ck-w)); }
+.ck .l3 { fill: none; stroke-width: calc(2.6px * var(--ck-w)); }
+.ck .lit-line { stroke: var(--ck-lite); }
+.ck .n-fill { fill: none; stroke: #fff; }
+.ck .stitch { fill: none; stroke: var(--ck-met); stroke-width: 2.4; stroke-dasharray: 8 6; stroke-linecap: butt; }
+.ck .slat { fill: none; stroke: var(--ck-mid); stroke-width: 4; }
+.ck .hi-line { fill: none; stroke: var(--ink-hi); stroke-width: 4; }
+.ck .grid { fill: none; stroke: var(--ck-lit); stroke-width: 1.5; opacity: 0.4; }
+.ck .net { fill: none; stroke: var(--ink-ink); stroke-width: 7; opacity: 0.85; }
+.ck .pen { fill: var(--ink-ink); stroke: none; opacity: 0.5; }
+.ck .shine { fill: #fff; stroke: none; opacity: 0.5; }
+.ck .glare { fill: #fff; opacity: 0.09; }
+
+.ck .ring-ink,
+.ck .ring-top,
+.ck .ring-hide,
+.ck .ring-lite { fill: none; stroke-linecap: butt; }
+.ck .ring-ink { stroke: var(--ink-ink); stroke-width: 50px; }
+.ck .ring-top { stroke: var(--ck-top); stroke-width: 39px; }
+.ck .ring-hide { stroke: var(--ck-hide); stroke-width: 39px; }
+.ck .ring-lite { stroke: var(--ck-lite); stroke-width: 6px; stroke-linecap: round; }
+
+/* The mirror glass is a hole in the drawing; this fills it when there is no live reflection. */
+.ck-still { display: none; }
+.is-still .ck-still { display: inline; }
+
+.ck-dim { opacity: 0; transition: opacity 0.2s; }
+.ck-dim path { fill: var(--ink-ink); stroke: none; }
+
+/* ---------------------------------------------------------------- instruments */
+.ck text {
+  font: italic 900 16px var(--ink-font);
+  text-anchor: middle;
+}
+
+.ck .dial { fill: var(--ink-paper); stroke-width: 6; }
+.ck .ticks { fill: none; stroke: var(--ink-text); stroke-width: 3; stroke-linecap: butt; }
+.ck .red { fill: none; stroke: var(--ink-a); stroke-width: 7; stroke-linecap: butt; }
+.ck .labels text { fill: var(--ink-text); font-size: 12px; }
+.ck .digits { fill: var(--ink-text); font-size: 44px; }
+.ck .unit { fill: var(--ink-soft); font: 800 11px Arial, sans-serif; letter-spacing: 0.05em; }
+.ck .digits--race { fill: #fff; font-size: 40px; }
+.ck .gear { fill: var(--ck-lit); font-size: 104px; }
+.ck--race .unit { fill: var(--ck-lit); opacity: 0.8; }
+.ck .led { fill: #2b2a38; stroke: none; }
+.ck .led.g { fill: #3df07a; }
+.ck .led.y { fill: #ffd23a; }
+.ck .led.r { fill: #ff3040; }
+.ck .radio { fill: var(--ck-lit); font-size: 23px; }
+.ck .strip { fill: #fff; font-size: 30px; letter-spacing: 0.08em; paint-order: stroke; stroke: var(--ink-ink); stroke-width: 6; }
+
+.ck-needle {
+  position: absolute;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.ck-needle path,
+.ck-needle circle { fill: var(--ink-a); stroke-width: 2.5; }
+
+.ck-lever.is-shift { animation: ck-shift 0.22s ease-out; }
+
+@keyframes ck-shift {
+  40% { transform: rotate(-7deg) translateY(5%); }
+}
+
+/* ---------------------------------------------------------------- per look */
+[data-look="summer"] .ck { --ck-w: 0.8; }
+[data-look="summer"] .ck .pen { display: none; }
+[data-look="storybook"] .ck { --ck-w: 0.9; }
+[data-look="storybook"] .ck .pen { opacity: 0.35; }
+[data-look="badlands"] .ck { --ck-w: 1.3; }
+[data-look="badlands"] .ck .pen { opacity: 0.75; }
+[data-look="neon"] .ck { --ck-w: 1.1; }
+[data-look="manga"] .ck { --ck-w: 1.25; }
+[data-look="manga"] .ck .pen { opacity: 0.9; }
+[data-look="manga"] .ck .lin2,
+[data-look="manga"] .ck .mid { fill: url(#ckDots); }

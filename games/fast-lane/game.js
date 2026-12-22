@@ -2,15 +2,29 @@
 // an infinite motorway that gets faster the further you go. Rubbing panels or clipping a corner
 // costs speed; ploughing square into the back of anything ends the run. Five roads, from a quiet
 // forest valley to a packed elevated city motorway at midnight.
+// Drawn as an inked cartoon: every road's scenery has its own drawing style (games/_shared/ink.js).
 // Uses three.js (games/_shared/vendor, MIT).
 WorkGames.registerGame('fast-lane', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/fast-lane/style.css'), kit.script('games/_shared/vendor/three.min.js')]);
+    await Promise.all([
+      kit.css('games/_shared/cockpit.css'),
+      kit.css('games/_shared/ink.css').then(() => kit.css('games/fast-lane/style.css')),
+      kit.script('games/_shared/vendor/three.min.js'),
+      kit.script('games/_shared/ink.js'),
+      kit.script('games/_shared/toon-cars-data.js'),
+      kit.script('games/_shared/cockpit.js'),
+      kit.script('games/_shared/toon-scenery.js'),
+      kit.script('games/_shared/toon-cars.js'),
+    ]);
+    await WorkGames.ink.fontReady();
     if (signal.aborted) return null;
+    const { LOOKS, SCENES, FONT, theme: applyTheme } = WorkGames.ink;
     const THREE = window.THREE;
     const DEBUG = /[?&]debug\b/.test(location.search);
+    // Tests and screenshots want a fixed picture size, unless they ask for the adaptive one.
+    const ADAPT = !DEBUG || /[?&]adapt\b/.test(location.search);
 
     // ================================================================ tuning
     const CHUNK = 40; // metres of road per built chunk
@@ -43,7 +57,7 @@ WorkGames.registerGame('fast-lane', {
         level: 1,
         blurb: 'Four wide lanes through sunny pine forest. Light traffic and plenty of room.',
         radio: 'PINE FM 97.1',
-        ui: ['#3f7fd0', '#4c7a33'],
+        ui: ['#e8662a', '#4f9150'],
         lanes: 4,
         laneW: 3.8,
         median: 'grass',
@@ -68,11 +82,7 @@ WorkGames.registerGame('fast-lane', {
         forks: { every: [3500, 6000], hold: [300, 700], width: [14, 26] },
         theme: 'forest',
         signs: [['Larchmoor 4', 'Cobble Fell 17', 'Pinehurst 32'], ['Thornby 6', 'Elderwick 21'], ['Pinehurst 12', 'The North 46']],
-        look: {
-          skyTop: 0x3f7fd0, skyMid: 0x8dbfe8, horizon: 0xd6e6ea, below: 0x7d9a74, fog: 0xcadcdf, fogNear: 140, fogFar: 620,
-          hemiSky: 0xe8f3ff, hemiGround: 0x51703c, hemi: 0.85, sun: 0xfff2d8, sunI: 0.85, sunDir: [-0.45, 0.75, -0.35],
-          asphalt: '#4a4d52', sprite: { color: '255,247,224', size: 260 },
-        },
+        look: { fogNear: 140, fogFar: 620 },
       },
       {
         id: 'saltmarsh',
@@ -81,7 +91,7 @@ WorkGames.registerGame('fast-lane', {
         level: 2,
         blurb: 'Three lanes on a clifftop above the sea. Busier, twistier, and caravans everywhere.',
         radio: 'SURF 101.4',
-        ui: ['#2f7fd6', '#e7e4da'],
+        ui: ['#2486ee', '#ffd23a'],
         lanes: 3,
         laneW: 3.7,
         median: 'concrete',
@@ -106,11 +116,7 @@ WorkGames.registerGame('fast-lane', {
         forks: { every: [3000, 5000], hold: [250, 600], width: [10, 20] },
         theme: 'coast',
         signs: [['Gullhaven 3', 'Saltmarsh Bay 14', 'Cape Ardent 38'], ['Shingle Point 8', 'Westcliff 25'], ['Port Merrow 11', 'Lighthouse 5']],
-        look: {
-          skyTop: 0x2f7fd6, skyMid: 0x83c3f0, horizon: 0xe4f0f4, below: 0x5f93ad, fog: 0xd5e7ee, fogNear: 150, fogFar: 600,
-          hemiSky: 0xf0f8ff, hemiGround: 0x6f8a5a, hemi: 0.9, sun: 0xfff5e0, sunI: 0.8, sunDir: [0.55, 0.45, -0.6],
-          asphalt: '#53565c', sprite: { color: '255,251,232', size: 240 },
-        },
+        look: { fogNear: 150, fogFar: 600 },
       },
       {
         id: 'redmesa',
@@ -119,7 +125,7 @@ WorkGames.registerGame('fast-lane', {
         level: 3,
         blurb: 'Desert straights into a low sun, packed with lorries, tankers and pickups. Roadworks too.',
         radio: 'MESA 88.9',
-        ui: ['#d9805a', '#3b3f8f'],
+        ui: ['#d42a24', '#f2b32a'],
         lanes: 3,
         laneW: 3.7,
         median: 'sand',
@@ -144,11 +150,7 @@ WorkGames.registerGame('fast-lane', {
         forks: { every: [2500, 4500], hold: [400, 800], width: [24, 45] },
         theme: 'desert',
         signs: [['Dry Creek 12', 'Copper Butte 48', 'Sundown 95'], ['Rattler Springs 27', 'Mesa Ridge 61'], ['Last Fuel 4', 'Red Rock 33']],
-        look: {
-          skyTop: 0x3a3d8c, skyMid: 0xd9805a, horizon: 0xffc58a, below: 0xc98a58, fog: 0xf0b487, fogNear: 170, fogFar: 720,
-          hemiSky: 0xffd9b0, hemiGround: 0x8a4a2a, hemi: 0.85, sun: 0xffb070, sunI: 0.95, sunDir: [0.08, 0.1, -1],
-          asphalt: '#55504c', sprite: { color: '255,179,92', size: 620 },
-        },
+        look: { fogNear: 170, fogFar: 720 },
       },
       {
         id: 'frostline',
@@ -157,7 +159,7 @@ WorkGames.registerGame('fast-lane', {
         level: 4,
         blurb: 'Snow, fog and mountain tunnels. Short sight lines, steep hills and lane closures.',
         radio: 'SNOWLINE 92.6',
-        ui: ['#b8c4cf', '#4a5560'],
+        ui: ['#3560a8', '#d9483b'],
         lanes: 3,
         laneW: 3.6,
         median: 'concrete',
@@ -181,11 +183,7 @@ WorkGames.registerGame('fast-lane', {
         forks: { every: [2500, 4000], hold: [250, 500], width: [10, 22] },
         theme: 'alpine',
         signs: [['Frostline Tunnel 2', 'Hollow Peak 19', 'Alder Pass 44'], ['Snowcap 7', 'Glacier View 23'], ['Summit 9', 'Lower Vale 31']],
-        look: {
-          skyTop: 0x8a98a8, skyMid: 0xb8c4cf, horizon: 0xdfe6ec, below: 0xd5dce2, fog: 0xdde4ea, fogNear: 45, fogFar: 330,
-          hemiSky: 0xf4f8ff, hemiGround: 0x9aa4ad, hemi: 1.0, sun: 0xffffff, sunI: 0.35, sunDir: [0.2, 1, 0.1],
-          asphalt: '#3d4045', sprite: null,
-        },
+        look: { fogNear: 45, fogFar: 330 },
       },
       {
         id: 'neon',
@@ -194,7 +192,7 @@ WorkGames.registerGame('fast-lane', {
         level: 5,
         blurb: 'Five lanes of elevated city motorway at midnight. Dense, fast, and everyone changes lanes.',
         radio: 'NEON 104.0',
-        ui: ['#ff3fa4', '#1c1240'],
+        ui: ['#ff2f9e', '#21b8e0'],
         lanes: 5,
         laneW: 3.5,
         median: 'concrete',
@@ -218,11 +216,7 @@ WorkGames.registerGame('fast-lane', {
         forks: { every: [2000, 3500], hold: [300, 600], width: [12, 26] },
         theme: 'city',
         signs: [['Downtown 3', 'Harbour 9', 'Airport 21'], ['Uptown 5', 'Neon Strip 2', 'Ring Road'], ['Stadium 4', 'Docklands 12']],
-        look: {
-          skyTop: 0x05040f, skyMid: 0x1a1238, horizon: 0x4a2a5e, below: 0x120f1c, fog: 0x2a1d40, fogNear: 90, fogFar: 460, night: true,
-          hemiSky: 0x6a70b0, hemiGround: 0x1a1426, hemi: 0.6, sun: 0x9fb4ff, sunI: 0.3, sunDir: [-0.3, 0.8, -0.5],
-          asphalt: '#34363e', sprite: { color: '232,236,255', size: 90, dir: [-0.35, 0.3, -0.88] },
-        },
+        look: { fogNear: 90, fogFar: 460, night: true },
       },
     ];
 
@@ -246,9 +240,9 @@ WorkGames.registerGame('fast-lane', {
       def.hw = def.w / 2;
       def.hl = def.l / 2;
     }
-    const CAR_PAINT = [0xc9ced4, 0xf2f2ee, 0x1d1f24, 0x1f3f7a, 0xb3202a, 0x5c6168, 0x2e7d7a, 0x2f5d3a, 0xd9b23a, 0x7a2340, 0x3a76c4, 0xe86a1c];
-    const CAB_PAINT = [0xf2f2ee, 0x2c4f8f, 0xb5322b, 0x2f6e3f, 0xe0a326, 0x6b6f75, 0x1d1f24];
-    const BOX_PAINT = [0xeeeeea, 0xd8dade, 0xf2f2ee, 0x3d6fb6, 0xc23a30, 0x2f6e3f];
+    const CAR_PAINT = ['#f4f1e8', '#e23b3b', '#2f6fe0', '#ffc22e', '#2aa58a', '#ff7f3a', '#8a4fd0', '#36b0e6', '#5a6272', '#e85a9a', '#6ab03c', '#2b3550'];
+    const CAB_PAINT = ['#e23b3b', '#2f6fe0', '#ffc22e', '#2f8f5a', '#f4f1e8', '#ff7f3a', '#5a4fc0'];
+    const BOX_PAINT = ['#f8f5ec', '#dfe6f2', '#fbf0d6', '#8fc6ee', '#f2a45a', '#a8d88a'];
 
     // ================================================================ custom road
     // The road maker exposes the same knobs the built-in roads use, with friendlier units. A
@@ -281,6 +275,9 @@ WorkGames.registerGame('fast-lane', {
       { group: 'Features', id: 'forkLength', label: 'Fork branch length', min: 100, max: 4000, step: 50, unit: 'm' },
       ...MIX_TYPES.map((id) => ({ group: 'Traffic mix', id: `mix.${id}`, label: MIX_LABEL[id], min: 0, max: 40, step: 1 })),
     ];
+    // How a custom road is drawn: 'match' uses the style that goes with its scenery.
+    const ART = [['match', 'Match the scenery'], ...Object.entries(LOOKS).map(([id, l]) => [id, l.name])];
+    const artOf = (m) => (m.art && LOOKS[m.art] ? m.art : SCENES[m.theme].look);
     /** Settings that reproduce one of the built-in roads (close enough to start from). */
     function customFrom(id) {
       const m = MAPS.find((x) => x.id === id) || MAPS[0];
@@ -324,6 +321,7 @@ WorkGames.registerGame('fast-lane', {
       const base = customFrom(raw && MAPS.some((m) => m.id === raw.scenery) ? raw.scenery : MAPS[0].id);
       const c = { ...base, mix: { ...base.mix } };
       if (raw && typeof raw === 'object') {
+        if (raw.art !== 'match' && ART.some(([id]) => id === raw.art)) c.art = raw.art;
         if (typeof raw.name === 'string') c.name = raw.name.replace(/[\u0000-\u001f]/g, '').slice(0, 28);
         const rawMix = raw.mix && typeof raw.mix === 'object' ? raw.mix : {};
         for (const f of CUSTOM_FIELDS) {
@@ -346,6 +344,8 @@ WorkGames.registerGame('fast-lane', {
         ...base,
         id: 'custom',
         custom: true,
+        art: c.art || 'match',
+        ui: c.art ? [LOOKS[c.art].ui.a, LOOKS[c.art].ui.b] : base.ui,
         name: c.name,
         tier: 'Custom',
         blurb: `${c.lanes} lane${c.lanes === 1 ? '' : 's'} · ${c.startKmh}–${Math.max(c.startKmh, c.maxKmh)} km/h · ${base.name} scenery`,
@@ -387,9 +387,12 @@ WorkGames.registerGame('fast-lane', {
         return null;
       }
     }
-    /** Bests for a custom road are kept per set of settings, so changing it starts a fresh best. */
+    /**
+     * Bests for a custom road are kept per set of settings, so changing it starts a fresh best.
+     * The art style only changes how it looks, so it is left out.
+     */
     function customKey(c) {
-      const json = JSON.stringify({ ...c, name: '' });
+      const json = JSON.stringify({ ...c, name: '', art: undefined });
       let hsh = 5381;
       for (let i = 0; i < json.length; i++) hsh = ((hsh * 33) ^ json.charCodeAt(i)) >>> 0;
       return `custom:${hsh.toString(36)}`;
@@ -407,31 +410,22 @@ WorkGames.registerGame('fast-lane', {
 
     // ================================================================ DOM
     const canvas = h('canvas', { class: 'fl-canvas' });
-    const cockpit = h('div', { class: 'fl-cockpit', 'aria-hidden': 'true' });
-    cockpit.innerHTML = cockpitSvg();
-    const wheelEl = cockpit.querySelector('.fl-wheel');
-    const needleEl = cockpit.querySelector('.fl-needle');
-    const dialLabels = cockpit.querySelector('.fl-dial-labels');
+    // Right-hand drive, because these roads keep left. The interior itself is games/_shared/cockpit.js.
+    const cockpit = WorkGames.cockpit({ kind: 'street', hand: 'right' });
     let dialMax = 400;
     /** The dial reads to 400 km/h, or further on a faster custom road. */
     function setDial(maxKmh) {
       const top = maxKmh <= 380 ? 400 : Math.ceil((maxKmh * 1.05) / 200) * 200;
       if (top === dialMax) return;
       dialMax = top;
-      let labels = '';
-      for (let k = 0; k <= 40; k += 10) {
-        const a = ((-120 + (240 * k) / 40) * Math.PI) / 180;
-        labels += `<text x="${(Math.sin(a) * 44).toFixed(1)}" y="${(-Math.cos(a) * 44 + 5).toFixed(1)}">${Math.round((top * k) / 40)}</text>`;
-      }
-      dialLabels.innerHTML = labels;
+      cockpit.dial(top);
     }
-    const digEl = cockpit.querySelector('.fl-dig');
-    const radioEl = cockpit.querySelector('.fl-radio');
     const mirrorEl = h('div', { class: 'fl-mirror', 'aria-hidden': 'true' });
     const vignette = h('div', { class: 'fl-vignette' });
     const flashEl = h('div', { class: 'fl-flash' });
     const speedoNum = h('span', { class: 'fl-speedo__num' }, '0');
-    const speedo = h('div', { class: 'fl-speedo' }, speedoNum, h('span', { class: 'fl-speedo__unit' }, 'km/h'));
+    const speedoBar = h('i');
+    const speedo = h('div', { class: 'fl-speedo' }, speedoNum, h('span', { class: 'fl-speedo__unit' }, 'km/h'), h('span', { class: 'fl-speedo__bar' }, speedoBar));
     const comboMult = h('span', { class: 'fl-combo__mult' }, '×1');
     const comboBar = h('span', { class: 'fl-combo__bar' });
     const comboEl = h('div', { class: 'fl-combo' }, h('span', { class: 'fl-combo__label' }, 'Near-miss combo'), comboMult, h('span', { class: 'fl-combo__track' }, comboBar));
@@ -440,7 +434,7 @@ WorkGames.registerGame('fast-lane', {
     const brakeEl = h('div', { class: 'fl-brake' }, 'Braking');
     const rearEl = h('div', { class: 'fl-rear', role: 'status' }, 'Traffic closing behind');
     const helpEl = h('div', { class: 'fl-help' }, '← → steer · ↓ or Space brake · C camera · M sound · Esc pause');
-    const app = h('div', { class: 'fl' }, canvas, vignette, cockpit, mirrorEl, speedo, comboEl, popsEl, bannerEl, brakeEl, rearEl, helpEl, flashEl);
+    const app = h('div', { class: 'fl' }, canvas, vignette, cockpit.el, mirrorEl, speedo, comboEl, popsEl, bannerEl, brakeEl, rearEl, helpEl, flashEl);
     root.append(app);
     const hud = kit.hud(root, [
       { id: 'score', label: 'Score', value: '0' },
@@ -449,71 +443,10 @@ WorkGames.registerGame('fast-lane', {
     ]);
     const overlay = kit.overlay(root);
 
-    function cockpitSvg() {
-      // Right-hand drive: the camera sits in the right seat, so the near A-pillar is the thick one.
-      let ticks = '';
-      let labels = '';
-      for (let k = 0; k <= 40; k++) {
-        const a = ((-120 + (240 * k) / 40) * Math.PI) / 180;
-        const r0 = k % 5 === 0 ? 58 : 66;
-        ticks += `M${(Math.sin(a) * r0).toFixed(1)} ${(-Math.cos(a) * r0).toFixed(1)}L${(Math.sin(a) * 72).toFixed(1)} ${(-Math.cos(a) * 72).toFixed(1)}`;
-        if (k % 10 === 0) labels += `<text x="${(Math.sin(a) * 44).toFixed(1)}" y="${(-Math.cos(a) * 44 + 5).toFixed(1)}">${k * 10}</text>`;
-      }
-      return `
-      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
-        <defs>
-          <linearGradient id="flDash" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2f36"/><stop offset=".3" stop-color="#1b1d22"/><stop offset="1" stop-color="#0b0c0f"/></linearGradient>
-          <linearGradient id="flPilL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0c0d10"/><stop offset="1" stop-color="#24272d"/></linearGradient>
-          <linearGradient id="flPilR" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#0c0d10"/><stop offset="1" stop-color="#26292f"/></linearGradient>
-          <radialGradient id="flDial" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#16232d"/><stop offset="1" stop-color="#04070a"/></radialGradient>
-          <linearGradient id="flSleeve" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4a63"/><stop offset="1" stop-color="#1d2533"/></linearGradient>
-        </defs>
-        <path d="M0 0H1600V40Q800 64 0 40Z" fill="#131417"/>
-        <path d="M790 40h20v26h-20z" fill="#0d0e10"/>
-        <path d="M0 40L92 44L352 606L246 636L0 636Z" fill="url(#flPilL)"/>
-        <path d="M1600 40L1452 46L1342 602L1462 648L1600 648Z" fill="url(#flPilR)"/>
-        <path d="M0 626C300 598 520 586 800 588C1080 590 1300 602 1600 640V900H0Z" fill="url(#flDash)"/>
-        <path d="M0 626C300 598 520 586 800 588C1080 590 1300 602 1600 640" fill="none" stroke="#3b3f47" stroke-width="3"/>
-        <path d="M640 640Q800 606 960 640L948 690Q800 664 652 690Z" fill="#0a0b0e"/>
-        <g fill="#0d0e11" stroke="#25282e" stroke-width="2">
-          <rect x="190" y="652" width="130" height="38" rx="9"/>
-          <rect x="1290" y="664" width="110" height="36" rx="9"/>
-        </g>
-        <g stroke="#1d2025" stroke-width="3"><path d="M200 664H310M200 676H310M1300 676H1390M1300 688H1390"/></g>
-        <rect x="222" y="746" width="210" height="58" rx="7" fill="#07090b" stroke="#2c3036" stroke-width="2"/>
-        <text class="fl-radio" x="327" y="783" text-anchor="middle">FM</text>
-        <g transform="translate(800 742)">
-          <circle r="80" fill="url(#flDial)" stroke="#2f343c" stroke-width="5"/>
-          <path d="${ticks}" stroke="#cfe8f2" stroke-width="2.5"/>
-          <g class="fl-dial-labels" text-anchor="middle">${labels}</g>
-          <g class="fl-needle"><path d="M-3.5 10L0 -70L3.5 10Z" fill="#ff5a36"/></g>
-          <circle r="8" fill="#1c2026"/>
-          <text class="fl-dig" y="48" text-anchor="middle">0</text>
-          <text class="fl-dig-u" y="63" text-anchor="middle">km/h</text>
-        </g>
-        <g class="fl-wheel">
-          <path d="M392 920L470 812L560 830L520 920Z" fill="url(#flSleeve)"/>
-          <path d="M1208 920L1130 812L1040 830L1080 920Z" fill="url(#flSleeve)"/>
-          <circle cx="800" cy="950" r="340" fill="none" stroke="#101114" stroke-width="42"/>
-          <circle cx="800" cy="950" r="356" fill="none" stroke="#24272c" stroke-width="3"/>
-          <circle cx="800" cy="950" r="95" fill="#121316" stroke="#24272c" stroke-width="3"/>
-          <path d="M786 612h28v18h-28z" fill="#ff7b1c"/>
-          <g fill="#1b1a19" stroke="#34312e" stroke-width="3">
-            <ellipse cx="512" cy="786" rx="50" ry="36" transform="rotate(-30 512 786)"/>
-            <ellipse cx="1088" cy="786" rx="50" ry="36" transform="rotate(30 1088 786)"/>
-          </g>
-          <g stroke="#3a3632" stroke-width="3" fill="none">
-            <path d="M488 760q16 -10 34 -4M498 776q16 -10 34 -4M508 792q14 -8 30 -4"/>
-            <path d="M1112 760q-16 -10 -34 -4M1102 776q-16 -10 -34 -4M1092 792q-14 -8 -30 -4"/>
-          </g>
-        </g>
-      </svg>`;
-    }
-
     // ================================================================ renderer
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     } catch (error) {
       console.warn('[fast-lane] WebGL unavailable', error);
       overlay.show({
@@ -531,29 +464,22 @@ WorkGames.registerGame('fast-lane', {
     const keepMap = (x) => (mapDisposables.push(x), x);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xffffff, 100, 600);
-    const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 3200);
+    const camera = new THREE.PerspectiveCamera(66, 1, 0.15, 3200);
     scene.add(camera);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
-    scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1);
-    scene.add(sun, sun.target);
-    const headlight = new THREE.SpotLight(0xfff1d0, 0, 150, 0.45, 0.6, 1);
-    scene.add(headlight, headlight.target);
+    const ink = WorkGames.ink.create(THREE, renderer);
+    scene.add(ink.sky);
+    const cars = WorkGames.toonCars(THREE);
+    // Some people get motion sick from the blur and flashing lines; respect the system setting.
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // ---------------------------------------------------------------- colours & textures
-    const colorCache = new Map();
-    function C(hex) {
-      let c = colorCache.get(hex);
-      if (!c) {
-        c = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
-        colorCache.set(hex, c);
-      }
-      return c;
-    }
-    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    const shade = (c, f) => [c[0] * f, c[1] * f, c[2] * f];
-    const cssHex = (hex) => '#' + hex.toString(16).padStart(6, '0');
+    // Colours, shapes and scenery props shared with Apex Circuit.
+    const kitS = WorkGames.toonScenery(THREE);
+    const { C, mix, shade, pick, T, builder, tri, quad, addGeo, box, geoFrom, pine, leafy, bush, boulder, cactus } = kitS;
+    keep(kitS);
+    // The scenery colours of the current road, as [r, g, b] (or lists of them).
+    let PAL = null;
+    const setPalette = (theme) => (PAL = kitS.setPalette(theme));
 
     function canvasTex(w, hgt, draw, { repeat = false, keepFn = keep } = {}) {
       const c = document.createElement('canvas');
@@ -565,68 +491,15 @@ WorkGames.registerGame('fast-lane', {
       tex.anisotropy = Math.min(8, maxAniso);
       return tex;
     }
-    // Fine grit for the ground either side, multiplied with each strip's colour. Without it the
-    // verges are flat colour and give the eye nothing to track, which makes speed feel slow.
-    const groundTex = canvasTex(
-      256,
-      256,
-      (g, w, hgt) => {
-        g.fillStyle = '#f2f2f2';
-        g.fillRect(0, 0, w, hgt);
-        for (let i = 0; i < 16; i++) {
-          const x = Math.random() * w;
-          const y = Math.random() * hgt;
-          const rad = 18 + Math.random() * 40;
-          const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-          grad.addColorStop(0, 'rgba(0,0,0,0.09)');
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
-          g.fillStyle = grad;
-          g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-        }
-        for (let i = 0; i < 1400; i++) {
-          const v = Math.floor(140 + Math.random() * 90);
-          g.fillStyle = `rgb(${v},${v},${v})`;
-          g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 2.5, 2 + Math.random() * 5);
-        }
-        g.fillStyle = 'rgba(255,255,255,0.6)';
-        for (let i = 0; i < 400; i++) g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 1.5, 1 + Math.random() * 2);
-      },
-      { repeat: true },
-    );
-    groundTex.anisotropy = Math.min(16, maxAniso);
-    const softTex = canvasTex(64, 64, (g, s) => {
-      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-      grad.addColorStop(0, 'rgba(255,255,255,1)');
-      grad.addColorStop(0.4, 'rgba(255,255,255,0.55)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, s, s);
-    });
+    // A pool of lamplight: two hard-edged discs, like cut paper.
     const poolTex = canvasTex(128, 128, (g, s) => {
-      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-      grad.addColorStop(0, 'rgba(255,255,255,0.9)');
-      grad.addColorStop(0.5, 'rgba(255,255,255,0.35)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, s, s);
+      for (const [r, a] of [[0.49, 0.4], [0.34, 0.55]]) {
+        g.fillStyle = `rgba(255,255,255,${a})`;
+        g.beginPath();
+        g.arc(s / 2, s / 2, s * r, 0, 7);
+        g.fill();
+      }
     });
-    const winTex = canvasTex(
-      256,
-      256,
-      (g, s) => {
-        g.fillStyle = '#0c0d12';
-        g.fillRect(0, 0, s, s);
-        const cell = s / 8;
-        for (let y = 0; y < 8; y++) {
-          for (let x = 0; x < 8; x++) {
-            const r = Math.random();
-            g.fillStyle = r < 0.34 ? '#ffd596' : r < 0.46 ? '#bcdcff' : r < 0.52 ? '#ff9fd8' : '#1b1e28';
-            g.fillRect(x * cell + 5, y * cell + 6, cell - 10, cell - 11);
-          }
-        }
-      },
-      { repeat: true },
-    );
     const arrowTex = [-1, 1].map((dir) =>
       canvasTex(128, 128, (g, s) => {
         g.fillStyle = '#0a0a0a';
@@ -677,7 +550,7 @@ WorkGames.registerGame('fast-lane', {
     const worksSignTex = canvasTex(256, 256, (g, s) => {
       g.fillStyle = '#f2f2ee';
       g.fillRect(0, 0, s, s);
-      g.fillStyle = '#c8102e';
+      g.fillStyle = '#e0262e';
       g.beginPath();
       g.moveTo(s / 2, 18);
       g.lineTo(s - 30, 150);
@@ -692,163 +565,95 @@ WorkGames.registerGame('fast-lane', {
       g.closePath();
       g.fill();
       g.fillStyle = '#111';
-      g.font = 'bold 64px Arial, sans-serif';
+      g.font = `italic 900 70px ${FONT}`;
       g.textAlign = 'center';
       g.fillText('!', s / 2, 126);
-      g.font = 'bold 30px Arial, sans-serif';
+      g.font = `italic 900 40px ${FONT}`;
       g.fillText('LANE', s / 2, 196);
       g.fillText('CLOSED', s / 2, 232);
     });
     const NEON_SIGNS = [
-      ['VOLTA', '#ff3fa4'],
-      ['NOODLES 24H', '#39e6ff'],
-      ['HOTEL ORBIT', '#ffd23f'],
-      ['ZIPP', '#7cff6b'],
-      ['MEGABYTE', '#b77bff'],
-      ['ARCADE', '#ff6a3d'],
+      ['VOLTA', '#ff2f9e'],
+      ['NOODLES 24H', '#21e0ff'],
+      ['HOTEL ORBIT', '#ffd02e'],
+      ['ZIPP', '#35ff9e'],
+      ['MEGABYTE', '#b78bff'],
+      ['ARCADE', '#ff7a4d'],
     ];
     const neonTex = NEON_SIGNS.map(([text, color]) =>
       canvasTex(512, 256, (g, w, hgt) => {
-        g.fillStyle = '#07060c';
+        g.fillStyle = '#120a30';
         g.fillRect(0, 0, w, hgt);
         g.strokeStyle = color;
-        g.lineWidth = 6;
-        g.shadowColor = color;
-        g.shadowBlur = 18;
-        g.strokeRect(14, 14, w - 28, hgt - 28);
-        g.font = `bold ${text.length > 8 ? 62 : 92}px Arial, sans-serif`;
+        g.lineWidth = 14;
+        g.strokeRect(20, 20, w - 40, hgt - 40);
+        g.font = `italic 900 ${text.length > 8 ? 72 : 112}px ${FONT}`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
+        g.lineJoin = 'round';
+        g.lineWidth = 16;
+        g.strokeText(text, w / 2, hgt / 2 + 6);
         g.fillStyle = '#ffffff';
-        g.shadowBlur = 26;
-        g.fillText(text, w / 2, hgt / 2);
-        g.fillText(text, w / 2, hgt / 2);
+        g.fillText(text, w / 2, hgt / 2 + 6);
       }),
     );
 
     // ---------------------------------------------------------------- materials
+    // All cel-shaded by ink.js, which also reads the outlines off them.
+    const both = THREE.DoubleSide;
+    const sign = (map) => ink.mat({ map, glow: 0.75, hatch: 0.4, grime: 0.6, spot: 0 });
+    const lit = (map) => ink.mat({ map, kind: 'glow', spot: 1 });
     const MAT = {
-      solid: keep(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })),
-      terrain: keep(new THREE.MeshLambertMaterial({ vertexColors: true, map: groundTex, side: THREE.DoubleSide })),
-      glow: keep(new THREE.MeshBasicMaterial({ vertexColors: true })),
-      road: keep(new THREE.MeshLambertMaterial({ color: 0xffffff })),
-      win: keep(new THREE.MeshBasicMaterial({ map: winTex, vertexColors: true })),
-      pool: keep(new THREE.MeshBasicMaterial({ map: poolTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })),
-      backdrop: keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })),
-      backdropWin: keep(new THREE.MeshBasicMaterial({ map: winTex, vertexColors: true, fog: false })),
-      indicator: keep(new THREE.MeshBasicMaterial({ color: 0xffa31a })),
-      shadow: keep(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })),
-      cone: keep(new THREE.MeshLambertMaterial({ vertexColors: true })),
-      worksSign: keep(new THREE.MeshBasicMaterial({ map: worksSignTex })),
-      forkSign: keep(new THREE.MeshBasicMaterial({ map: forkSignTex })),
-      arrows: arrowTex.map((map) => keep(new THREE.MeshBasicMaterial({ map }))),
-      neon: neonTex.map((map) => keep(new THREE.MeshBasicMaterial({ map }))),
-      signs: [],
+      solid: ink.mat({ vertexColors: true, side: both }),
+      rock: ink.mat({ vertexColors: true, side: both, paint: 'strata', uv: 0.07 }),
+      terrain: ink.mat({ vertexColors: true, side: both, kind: 'ground', paint: 'terrain', uv: 4, hatch: 0.5, grime: 0 }),
+      glow: ink.mat({ vertexColors: true, kind: 'glow', spot: 1 }),
+      road: ink.mat({ map: poolTex, kind: 'ground', id: 7, paint: 'road', a: new THREE.Vector3(16, ROAD_TEX, 1), side: both, hatch: 0, grime: 0 }),
+      win: ink.mat({ vertexColors: true, side: both, paint: 'windows', uv: 28, grime: 0.4 }),
+      pool: ink.wash({ map: poolTex, color: '#ffffff', opacity: 1, add: true, vertexColors: true }),
+      backdrop: ink.mat({ vertexColors: true, side: both, fog: 'back', hatch: 0.6, grime: 0 }),
+      backdropRock: ink.mat({ vertexColors: true, side: both, fog: 'back', paint: 'strata', uv: 0.012, hatch: 0.6, grime: 0 }),
+      backdropWin: ink.mat({ vertexColors: true, side: both, fog: 'back', paint: 'windows', uv: 110, hatch: 0, grime: 0 }),
+      backdropGlow: ink.mat({ vertexColors: true, kind: 'glow', fog: 'none', spot: 1 }),
+      floor: ink.mat({ kind: 'ground', paint: 'floor', hatch: 0, grime: 0 }),
+      sea: ink.mat({ kind: 'ground', id: 10, paint: 'sea', hatch: 0, grime: 0 }),
+      car: ink.mat({ vertexColors: true, shine: 1 }),
+      hero: ink.mat({ vertexColors: true, kind: 'hero', shine: 1, spot: 1 }),
+      heroGlow: ink.mat({ vertexColors: true, kind: 'hero', glow: 1, spot: 1 }),
+      indicator: ink.mat({ color: '#ffa31a', kind: 'glow', spot: 1 }),
+      shadow: ink.wash({ color: '#0c0a1c', opacity: 0.42 }),
+      cone: ink.mat({ vertexColors: true, side: both, spot: 1 }),
+      worksSign: sign(worksSignTex),
+      forkSign: sign(forkSignTex),
+      arrows: arrowTex.map(lit),
+      neon: neonTex.map(lit),
+      signs: [0, 1, 2].map(() => sign(worksSignTex)),
     };
     const PLANE = {
       sign: keep(new THREE.PlaneGeometry(7.6, 3.8)),
       neon: keep(new THREE.PlaneGeometry(11, 5.5)),
       works: keep(new THREE.PlaneGeometry(2.4, 2.4)),
       arrow: keep(new THREE.PlaneGeometry(1.7, 1.7)),
-      indicator: keep(new THREE.BoxGeometry(0.22, 0.12, 0.05)),
-      shadow: keep(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)),
+      indicator: keep(new THREE.BoxGeometry(0.24, 0.2, 0.06)),
+      // A unit square with well-rounded corners, laid flat.
+      shadow: keep(
+        new THREE.ShapeGeometry(
+          new THREE.Shape(
+            Array.from({ length: 28 }, (_, i) => {
+              const a = (i / 28) * Math.PI * 2;
+              const q = (v) => Math.sign(v) * Math.sqrt(Math.abs(v)) * 0.5;
+              return new THREE.Vector2(q(Math.cos(a)), q(Math.sin(a)));
+            }),
+          ),
+        ).rotateX(-Math.PI / 2),
+      ),
     };
 
-    // ---------------------------------------------------------------- geometry builder
-    // Everything static is merged into a few vertex-coloured meshes per chunk, so a whole stretch
-    // of road with its trees, barriers and buildings costs a handful of draw calls.
-    function tpl(geo) {
-      const g = geo.index ? geo.toNonIndexed() : geo.clone();
-      g.computeVertexNormals();
-      geo.dispose();
-      return keep(g);
-    }
-    const T = {
-      box: tpl(new THREE.BoxGeometry(1, 1, 1)),
-      wheel: tpl(new THREE.CylinderGeometry(1, 1, 1, 12).rotateZ(Math.PI / 2)),
-      cylZ: tpl(new THREE.CylinderGeometry(1, 1, 1, 10).rotateX(Math.PI / 2)),
-      pole: tpl(new THREE.CylinderGeometry(1, 1, 1, 6)),
-      cone: tpl(new THREE.ConeGeometry(1, 1, 7, 1, true)),
-      peak: tpl(new THREE.ConeGeometry(1, 1, 6)),
-      ico: tpl(new THREE.IcosahedronGeometry(1, 0)),
-    };
-    const bucket = () => ({ p: [], n: [], c: [], t: [] });
-    const builder = (ox = 0, oy = 0, oz = 0) => ({ ox, oy, oz, solid: bucket(), terrain: bucket(), glow: bucket(), road: bucket(), win: bucket(), pool: bucket() });
-
-    function tri(B, key, a, b, c, col, ta, tb, tc) {
-      const k = B[key];
-      const ax = a[0] - B.ox;
-      const ay = a[1] - B.oy;
-      const az = a[2] - B.oz;
-      const bX = b[0] - B.ox;
-      const bY = b[1] - B.oy;
-      const bZ = b[2] - B.oz;
-      const cX = c[0] - B.ox;
-      const cY = c[1] - B.oy;
-      const cZ = c[2] - B.oz;
-      const ux = bX - ax;
-      const uy = bY - ay;
-      const uz = bZ - az;
-      const vx = cX - ax;
-      const vy = cY - ay;
-      const vz = cZ - az;
-      let nx = uy * vz - uz * vy;
-      let ny = uz * vx - ux * vz;
-      let nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len;
-      ny /= len;
-      nz /= len;
-      k.p.push(ax, ay, az, bX, bY, bZ, cX, cY, cZ);
-      k.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-      k.c.push(col[0], col[1], col[2], col[0], col[1], col[2], col[0], col[1], col[2]);
-      if (ta) k.t.push(ta[0], ta[1], tb[0], tb[1], tc[0], tc[1]);
-    }
-    function quad(B, key, a, b, c, d, col, ta, tb, tc, td) {
-      tri(B, key, a, b, c, col, ta, tb, tc);
-      tri(B, key, a, c, d, col, ta, tc, td);
-    }
-    const _v = new THREE.Vector3();
-    const _n = new THREE.Vector3();
-    const _m = new THREE.Matrix4();
-    const _nm = new THREE.Matrix3();
-    const _q = new THREE.Quaternion();
-    const _e = new THREE.Euler();
-    const _p = new THREE.Vector3();
-    const _s = new THREE.Vector3();
-    /** Add a template shape at world position (x, y, z), scaled and turned. */
-    function addGeo(B, key, geo, x, y, z, sx, sy, sz, yaw, col, pitch = 0, roll = 0) {
-      _e.set(pitch, yaw, roll, 'YXZ');
-      _q.setFromEuler(_e);
-      _p.set(x - B.ox, y - B.oy, z - B.oz);
-      _s.set(sx, sy, sz);
-      _m.compose(_p, _q, _s);
-      _nm.getNormalMatrix(_m);
-      const pos = geo.attributes.position;
-      const nor = geo.attributes.normal;
-      const k = B[key];
-      for (let i = 0; i < pos.count; i++) {
-        _v.fromBufferAttribute(pos, i).applyMatrix4(_m);
-        _n.fromBufferAttribute(nor, i).applyMatrix3(_nm).normalize();
-        k.p.push(_v.x, _v.y, _v.z);
-        k.n.push(_n.x, _n.y, _n.z);
-        k.c.push(col[0], col[1], col[2]);
-      }
-    }
-    const box = (B, key, x, y, z, sx, sy, sz, col, yaw = 0, pitch = 0) => addGeo(B, key, T.box, x, y, z, sx, sy, sz, yaw, col, pitch);
-
-    function geoFrom(k) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(k.p, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(k.n, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(k.c, 3));
-      if (k.t.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(k.t, 2));
-      g.computeBoundingSphere();
-      return g;
-    }
+    // ---------------------------------------------------------------- merged scenery
+    // Everything static is merged into a few vertex-coloured meshes per chunk (see toon-scenery.js).
     function meshesFrom(B, group, mats = MAT) {
       const geos = [];
-      for (const key of ['solid', 'terrain', 'glow', 'road', 'win', 'pool']) {
+      for (const key of ['solid', 'rock', 'terrain', 'glow', 'road', 'win', 'pool']) {
         if (!B[key].p.length) continue;
         const geo = geoFrom(B[key]);
         geos.push(geo);
@@ -858,241 +663,16 @@ WorkGames.registerGame('fast-lane', {
     }
 
     // ---------------------------------------------------------------- vehicle models
-    // Built facing -z, origin at the middle of the footprint on the ground.
-    const K = {
-      glass: C(0x26333f),
-      tyre: C(0x16171a),
-      hub: C(0x9aa0a6),
-      trim: C(0x25272c),
-      plateR: C(0xf2c41c),
-      plateF: C(0xeeeeea),
-      tail: C(0xff2a2a),
-      head: C(0xfff3d6),
-      black: C(0x111214),
-      chassis: C(0x202226),
-      amber: C(0xffa31a),
-      cream: C(0xece6d4),
-      chrome: C(0xc8ccd2),
-      white: C(0xf1f1ee),
-      orange: C(0xf28c28),
-    };
-    function wheel(B, x, z, r, w) {
-      addGeo(B, 'solid', T.wheel, x, r, z, w, r, r, 0, K.tyre);
-      addGeo(B, 'solid', T.wheel, x, r, z, w + 0.02, r * 0.5, r * 0.5, 0, K.hub);
-    }
-    function lamps(B, W, L, yTail, yHead, tw = 0.36) {
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.28), yTail, L / 2 + 0.01, tw, 0.14, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.28), yHead, -L / 2 - 0.01, 0.34, 0.13, 0.03, K.head);
-      }
-    }
-    function plates(B, L, yR, yF) {
-      box(B, 'solid', 0, yR, L / 2 + 0.005, 0.52, 0.12, 0.03, K.plateR);
-      box(B, 'solid', 0, yF, -L / 2 - 0.005, 0.52, 0.12, 0.03, K.plateF);
-    }
-    function mCar(B, kind, P) {
-      const d = VEH[kind];
-      const L = d.l;
-      const W = d.w;
-      const suv = kind === 'suv';
-      const clr = suv ? 0.36 : 0.27;
-      const bh = suv ? 0.78 : 0.6;
-      const top = clr + bh;
-      box(B, 'solid', 0, clr + bh / 2, 0, W, bh, L, P);
-      let c0 = -L * 0.22;
-      let c1 = L * 0.25;
-      if (kind === 'hatch') [c0, c1] = [-L * 0.16, L * 0.47];
-      else if (kind === 'estate' || suv) [c0, c1] = [-L * 0.2, L * 0.45];
-      const ch = suv ? 0.62 : 0.5;
-      const cz = (c0 + c1) / 2;
-      const cl = c1 - c0;
-      box(B, 'solid', 0, top + ch / 2, cz, W - 0.18, ch, cl, K.glass);
-      box(B, 'solid', 0, top + ch + 0.035, cz + 0.06, W - 0.26, 0.07, cl - 0.3, P);
-      box(B, 'solid', 0, top + ch / 2, cz + cl * 0.08, W - 0.16, ch, 0.14, P);
-      for (const z of [-1, 1]) box(B, 'solid', 0, clr + 0.1, z * (L / 2 - 0.07), W + 0.04, 0.2, 0.16, K.trim);
-      plates(B, L, clr + 0.32, clr + 0.2);
-      const wr = suv ? 0.38 : 0.32;
-      const wz = L / 2 - (suv ? 0.95 : 0.82);
-      for (const z of [-wz, wz]) for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.13), z, wr, 0.26);
-      lamps(B, W, L, top - 0.13, clr + bh * 0.62);
-      if (kind === 'taxi') box(B, 'glow', 0, top + ch + 0.16, cz, 0.62, 0.18, 0.26, C(0xffe066));
-      if (suv) addGeo(B, 'solid', T.cylZ, 0, clr + bh * 0.55, L / 2 + 0.12, 0.34, 0.34, 0.22, 0, K.tyre);
-      return { ind: [W / 2 - 0.06, top - 0.13, L / 2 + 0.02] };
-    }
-    function mVan(B, P) {
-      const L = VEH.van.l;
-      const W = VEH.van.w;
-      box(B, 'solid', 0, 1.35, 0.45, W, 2.0, L - 0.9, P);
-      box(B, 'solid', 0, 0.78, -L / 2 + 0.46, W - 0.04, 0.8, 0.92, P);
-      addGeo(B, 'solid', T.box, 0, 1.66, -L / 2 + 0.98, W - 0.14, 0.82, 0.08, 0, K.glass, -0.35);
-      for (const x of [-1, 1]) box(B, 'solid', x * (W / 2 + 0.005), 1.68, -L / 2 + 1.4, 0.02, 0.6, 0.8, K.glass);
-      for (const z of [-1, 1]) box(B, 'solid', 0, 0.42, z * (L / 2 - 0.06), W + 0.04, 0.2, 0.16, K.trim);
-      box(B, 'solid', 0, 1.35, L / 2 + 0.006, 0.03, 1.8, 0.02, K.trim);
-      plates(B, L, 0.62, 0.5);
-      for (const z of [-L / 2 + 0.85, L / 2 - 0.95]) for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.13), z, 0.36, 0.26);
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.12), 1.0, L / 2 + 0.01, 0.14, 0.45, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.3), 0.92, -L / 2 - 0.01, 0.34, 0.13, 0.03, K.head);
-      }
-      return { ind: [W / 2 - 0.12, 1.32, L / 2 + 0.02] };
-    }
-    function mPickup(B, P) {
-      const L = VEH.pickup.l;
-      const W = VEH.pickup.w;
-      box(B, 'solid', 0, 0.84, -L / 2 + 0.6, W, 0.92, 1.2, P);
-      box(B, 'solid', 0, 0.84, -0.6, W, 0.92, 1.8, P);
-      box(B, 'solid', 0, 1.6, -0.55, W - 0.12, 0.66, 1.6, K.glass);
-      box(B, 'solid', 0, 1.96, -0.55, W - 0.16, 0.07, 1.5, P);
-      box(B, 'solid', 0, 0.7, 1.55, W, 0.6, 2.5, P);
-      box(B, 'solid', 0, 1.02, 1.55, W - 0.2, 0.06, 2.4, K.chassis);
-      for (const x of [-1, 1]) box(B, 'solid', x * (W / 2 - 0.05), 1.22, 1.55, 0.1, 0.44, 2.5, P);
-      box(B, 'solid', 0, 1.22, L / 2 - 0.05, W, 0.44, 0.1, P);
-      for (const z of [-1, 1]) box(B, 'solid', 0, 0.45, z * (L / 2 - 0.05), W + 0.04, 0.2, 0.14, K.chrome);
-      plates(B, L, 0.66, 0.6);
-      for (const z of [-1.85, 1.75]) for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.13), z, 0.38, 0.28);
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.1), 1.08, L / 2 + 0.01, 0.14, 0.36, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.3), 1.0, -L / 2 - 0.01, 0.36, 0.14, 0.03, K.head);
-      }
-      return { ind: [W / 2 - 0.1, 1.32, L / 2 + 0.02] };
-    }
-    function mBox(B, P, Q, works) {
-      const L = VEH[works ? 'works' : 'box'].l;
-      const W = VEH.box.w;
-      box(B, 'solid', 0, 1.75, -L / 2 + 1.1, W - 0.1, 2.5, 2.2, P);
-      box(B, 'solid', 0, 2.35, -L / 2 - 0.01, W - 0.3, 1.0, 0.04, K.glass);
-      for (const x of [-1, 1]) box(B, 'solid', x * (W / 2 - 0.045), 2.35, -L / 2 + 0.9, 0.02, 0.8, 1.2, K.glass);
-      box(B, 'solid', 0, 0.78, 0.6, 1.2, 0.36, L - 1.4, K.chassis);
-      for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.2), -L / 2 + 1.0, 0.5, 0.3);
-      for (const x of [-1, 1]) for (const xo of [0.2, 0.52]) wheel(B, x * (W / 2 - xo), L / 2 - 1.6, 0.5, 0.28);
-      box(B, 'solid', 0, 0.55, L / 2 - 0.05, W - 0.1, 0.16, 0.1, K.chassis);
-      plates(B, L, 0.72, 0.7);
-      if (works) {
-        box(B, 'solid', 0, 1.05, 1.1, W, 0.3, L - 2.3, K.chassis);
-        box(B, 'solid', 0, 2.5, L / 2 - 0.35, 2.1, 2.0, 0.14, K.black);
-        for (let i = 0; i < 6; i++) box(B, 'solid', -W / 2 + 0.2 + i * 0.4, 0.9, L / 2 + 0.01, 0.2, 0.36, 0.02, i % 2 ? K.amber : C(0xd12b2b));
-        for (const x of [-0.7, 0.7]) box(B, 'glow', x, 3.08, -L / 2 + 1.2, 0.28, 0.18, 0.28, K.amber);
-      } else {
-        box(B, 'solid', 0, 2.45, 1.15, W, 3.0, L - 2.3, Q);
-        box(B, 'solid', 0, 1.4, 1.15, W + 0.02, 0.24, L - 2.3, P);
-        box(B, 'solid', 0, 2.45, L / 2 + 0.006, 0.03, 2.8, 0.02, K.trim);
-        for (const x of [-1, 1]) box(B, 'glow', x * (W / 2 - 0.08), 3.9, L / 2 + 0.01, 0.1, 0.08, 0.03, K.amber);
-      }
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.25), 0.78, L / 2 + 0.01, 0.3, 0.16, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.35), 1.0, -L / 2 - 0.01, 0.36, 0.16, 0.03, K.head);
-      }
-      return { ind: [W / 2 - 0.08, 0.78, L / 2 + 0.02], arrow: works ? [0, 2.5, L / 2 - 0.27] : null };
-    }
-    function mLorry(B, P, Q, tanker) {
-      const L = VEH[tanker ? 'tanker' : 'lorry'].l;
-      const W = VEH.lorry.w;
-      box(B, 'solid', 0, 2.0, -L / 2 + 1.2, W - 0.05, 2.9, 2.4, P);
-      box(B, 'solid', 0, 3.75, -L / 2 + 1.5, W - 0.2, 0.6, 1.8, P);
-      box(B, 'solid', 0, 2.55, -L / 2 - 0.01, W - 0.3, 1.1, 0.04, K.glass);
-      for (const x of [-1, 1]) box(B, 'solid', x * (W / 2 - 0.02), 2.55, -L / 2 + 0.9, 0.02, 0.9, 1.1, K.glass);
-      box(B, 'solid', 0, 0.85, 0.6, W - 0.3, 0.5, L - 1.4, K.chassis);
-      if (tanker) {
-        addGeo(B, 'solid', T.cylZ, 0, 2.35, 1.6, 1.22, 1.22, L - 3.4, 0, Q);
-        box(B, 'solid', 0, 3.62, 1.6, 0.5, 0.12, L - 4, K.chassis);
-      } else {
-        box(B, 'solid', 0, 2.6, 1.4, W, 2.9, L - 2.8, Q);
-        box(B, 'solid', 0, 2.75, 1.4, W + 0.02, 0.5, L - 6, P);
-        box(B, 'solid', 0, 2.6, L / 2 + 0.006, 0.03, 2.7, 0.02, K.trim);
-      }
-      for (const x of [-1, 1]) {
-        wheel(B, x * (W / 2 - 0.2), -L / 2 + 0.9, 0.52, 0.3);
-        wheel(B, x * (W / 2 - 0.2), -L / 2 + 3.2, 0.52, 0.3);
-        for (const z of [L / 2 - 3.6, L / 2 - 2.3, L / 2 - 1.0]) wheel(B, x * (W / 2 - 0.2), z, 0.5, 0.3);
-      }
-      box(B, 'solid', 0, 0.55, L / 2 - 0.08, W - 0.2, 0.14, 0.1, K.chassis);
-      plates(B, L, 0.75, 0.8);
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.25), 0.88, L / 2 + 0.01, 0.34, 0.16, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.35), 1.05, -L / 2 - 0.01, 0.38, 0.16, 0.03, K.head);
-        box(B, 'glow', x * (W / 2 - 0.08), 3.95, L / 2 + 0.01, 0.1, 0.08, 0.03, K.amber);
-      }
-      return { ind: [W / 2 - 0.08, 0.88, L / 2 + 0.02] };
-    }
-    function mCoach(B, P) {
-      const L = VEH.coach.l;
-      const W = VEH.coach.w;
-      box(B, 'solid', 0, 1.95, 0, W, 3.1, L, P);
-      box(B, 'solid', 0, 2.55, -0.3, W + 0.03, 1.05, L - 1.6, K.glass);
-      box(B, 'solid', 0, 2.3, -L / 2 - 0.01, W - 0.2, 1.7, 0.04, K.glass);
-      box(B, 'solid', 0, 2.9, L / 2 + 0.01, W - 0.5, 0.7, 0.03, K.glass);
-      box(B, 'solid', 0, 0.9, 0, W + 0.02, 0.18, L - 0.6, K.white);
-      for (const z of [-L / 2 + 2.4, L / 2 - 3.0, L / 2 - 1.9]) for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.2), z, 0.5, 0.3);
-      plates(B, L, 0.7, 0.6);
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.12), 1.2, L / 2 + 0.01, 0.16, 0.6, 0.03, K.tail);
-        box(B, 'glow', x * (W / 2 - 0.35), 0.8, -L / 2 - 0.01, 0.4, 0.16, 0.03, K.head);
-      }
-      return { ind: [W / 2 - 0.1, 1.7, L / 2 + 0.02] };
-    }
-    function mCaravan(B, P) {
-      const L = VEH.caravan.l;
-      // Car at the front: shift the builder origin so the car model lands at the front.
-      const shift = -L / 2 + 2.25;
-      B.oz -= shift;
-      mCar(B, 'car', P);
-      B.oz += shift;
-      box(B, 'solid', 0, 0.5, 0.15, 0.12, 0.08, 1.2, K.chassis);
-      box(B, 'solid', 0, 1.55, 2.7, 2.2, 2.2, 5.2, K.cream);
-      box(B, 'solid', 0, 1.15, 2.7, 2.22, 0.15, 5.2, P);
-      box(B, 'solid', 0, 1.85, 2.4, 2.23, 0.55, 2.2, K.glass);
-      for (const x of [-1, 1]) wheel(B, x * 1.0, 2.7, 0.32, 0.24);
-      box(B, 'solid', 0, 0.7, L / 2 + 0.005, 0.52, 0.12, 0.03, K.plateR);
-      for (const x of [-1, 1]) box(B, 'glow', x * 0.85, 0.75, L / 2 + 0.01, 0.3, 0.14, 0.03, K.tail);
-      return { ind: [1.02, 0.75, L / 2 + 0.02] };
-    }
-    function mPlayer(B) {
-      const L = 4.3;
-      const W = 1.86;
-      const P = C(0xff7b1c);
-      box(B, 'solid', 0, 0.52, 0.05, W, 0.52, L - 0.1, P);
-      addGeo(B, 'solid', T.box, 0, 0.66, -L / 2 + 0.5, W - 0.04, 0.22, 1.0, 0, P, 0.12);
-      box(B, 'solid', 0, 0.98, 0.25, W - 0.26, 0.42, 1.9, K.glass);
-      box(B, 'solid', 0, 1.21, 0.3, W - 0.34, 0.06, 1.45, P);
-      for (const x of [-0.2, 0.2]) {
-        box(B, 'solid', x, 0.785, -1.2, 0.16, 0.012, 1.6, K.black);
-        box(B, 'solid', x, 1.243, 0.3, 0.16, 0.012, 1.45, K.black);
-        box(B, 'solid', x, 0.785, 1.65, 0.16, 0.012, 0.8, K.black);
-      }
-      box(B, 'solid', 0, 1.03, L / 2 - 0.22, W - 0.1, 0.06, 0.36, K.black);
-      for (const x of [-0.65, 0.65]) box(B, 'solid', x, 0.9, L / 2 - 0.22, 0.06, 0.2, 0.12, K.black);
-      box(B, 'solid', 0, 0.3, 0, W + 0.02, 0.12, L - 1.2, K.black);
-      for (const z of [-1, 1]) for (const x of [-1, 1]) wheel(B, x * (W / 2 - 0.1), z * 1.35, 0.34, 0.3);
-      box(B, 'glow', 0, 0.72, L / 2 + 0.01, W - 0.3, 0.1, 0.03, K.tail);
-      for (const x of [-1, 1]) {
-        box(B, 'glow', x * (W / 2 - 0.3), 0.64, -L / 2 - 0.01, 0.4, 0.1, 0.03, K.head);
-        addGeo(B, 'solid', T.cylZ, x * 0.45, 0.34, L / 2 + 0.03, 0.05, 0.05, 0.14, 0, K.chrome);
-      }
-      plates(B, L, 0.5, 0.42);
-    }
-    const MODELS = {
-      car: (B, P) => mCar(B, 'car', P),
-      hatch: (B, P) => mCar(B, 'hatch', P),
-      estate: (B, P) => mCar(B, 'estate', P),
-      suv: (B, P) => mCar(B, 'suv', P),
-      taxi: (B) => mCar(B, 'taxi', C(0xf2c230)),
-      van: mVan,
-      pickup: mPickup,
-      box: (B, P, Q) => mBox(B, P, Q, false),
-      works: (B) => mBox(B, K.orange, K.orange, true),
-      lorry: (B, P, Q) => mLorry(B, P, Q, false),
-      tanker: (B, P) => mLorry(B, P, K.chrome, true),
-      coach: mCoach,
-      caravan: mCaravan,
-    };
+    // The models come from games/_shared/toon-cars.js, built to the sizes in VEH.
+    const K = { white: C('#fbfaf6'), black: C('#16151b'), hazard: C('#ffc21a'), warm: C('#fff0c8') };
     const vehCache = new Map();
     function vehicleGeo(type, paint, trim) {
       const key = `${type}|${paint}|${trim}`;
       let v = vehCache.get(key);
       if (!v) {
-        const B = builder();
-        const info = MODELS[type](B, C(paint), C(trim));
-        v = { solid: keep(geoFrom(B.solid)), glow: keep(geoFrom(B.glow)), ind: info.ind, arrow: info.arrow };
+        v = cars.traffic(type, VEH[type], paint, trim);
+        keep(v.solid);
+        keep(v.glow);
         vehCache.set(key, v);
       }
       return v;
@@ -1103,9 +683,9 @@ WorkGames.registerGame('fast-lane', {
       const group = new THREE.Group();
       group.rotation.order = 'YXZ';
       const shadow = new THREE.Mesh(PLANE.shadow, MAT.shadow);
-      shadow.scale.set(def.w + 0.3, 1, def.l + 0.5);
-      shadow.position.y = 0.03;
-      group.add(shadow, new THREE.Mesh(v.solid, MAT.solid), new THREE.Mesh(v.glow, MAT.glow));
+      shadow.scale.set(def.w + 0.75, 1, def.l + 0.5);
+      shadow.position.set(0.2, 0.03, 0);
+      group.add(shadow, new THREE.Mesh(v.solid, MAT.car), new THREE.Mesh(v.glow, MAT.glow));
       const ind = [-1, 1].map((side) => {
         const m = new THREE.Mesh(PLANE.indicator, MAT.indicator);
         m.position.set(side * v.ind[0], v.ind[1], v.ind[2]);
@@ -1124,30 +704,46 @@ WorkGames.registerGame('fast-lane', {
     }
 
     // Player car.
+    // Modelled wider than its collision box, so it is narrowed to suit the lanes.
     const player = (() => {
-      const B = builder();
-      mPlayer(B);
+      const m = cars.hero('street', { paint: '#ff6a14', stripe: '#1a1822', accent: '#ffc21a' });
+      for (const g of [m.body, m.glow, m.front, m.rear]) keep(g);
       const group = new THREE.Group();
       group.rotation.order = 'YXZ';
       const body = new THREE.Group();
       body.rotation.order = 'YXZ';
+      body.scale.set(0.9, 0.96, 1);
       group.add(body);
-      for (const g of meshesFrom(B, body)) keep(g);
+      body.add(new THREE.Mesh(m.body, MAT.hero), new THREE.Mesh(m.glow, MAT.heroGlow));
+      const wheels = [];
+      for (const [part, axle] of [['front', m.axles.front], ['rear', m.axles.rear]]) {
+        for (const side of [-1, 1]) {
+          const hub = new THREE.Group(); // steers
+          const spin = new THREE.Group(); // rolls
+          const mesh = new THREE.Mesh(m[part], MAT.hero);
+          if (side < 0) mesh.rotation.y = Math.PI;
+          spin.add(mesh);
+          hub.add(spin);
+          hub.position.set(side * axle.x, axle.r, axle.z);
+          body.add(hub);
+          wheels.push({ hub, spin, r: axle.r, front: part === 'front' });
+        }
+      }
       const shadow = new THREE.Mesh(PLANE.shadow, MAT.shadow);
-      shadow.scale.set(2.2, 1, 4.8);
-      shadow.position.y = 0.03;
+      shadow.scale.set(2.6, 1, 4.7);
+      shadow.position.set(0.2, 0.03, 0);
       group.add(shadow);
       scene.add(group);
-      return { group, body };
+      return { group, body, wheels };
     })();
 
     // Cones live in one instanced mesh so a lane closure is a single draw call.
     const MAX_CONES = 260;
     const coneGeo = (() => {
       const B = builder();
-      addGeo(B, 'solid', T.box, 0, 0.03, 0, 0.42, 0.06, 0.42, 0, C(0x1b1b1b));
-      addGeo(B, 'solid', T.cone, 0, 0.42, 0, 0.17, 0.76, 0.17, 0, C(0xff6a10));
-      addGeo(B, 'solid', T.cone, 0, 0.47, 0, 0.12, 0.2, 0.12, 0, C(0xf5f5f5));
+      addGeo(B, 'solid', T.box, 0, 0.04, 0, 0.5, 0.08, 0.5, 0, C('#2a2733'));
+      addGeo(B, 'solid', T.cone, 0, 0.48, 0, 0.23, 0.86, 0.23, 0, C('#ff6a14'));
+      addGeo(B, 'solid', T.mesa, 0, 0.46, 0, 0.165, 0.18, 0.165, 0, C('#ffffff'));
       return keep(geoFrom(B.solid));
     })();
     const coneMesh = new THREE.InstancedMesh(coneGeo, MAT.cone, MAX_CONES);
@@ -1459,24 +1055,18 @@ WorkGames.registerGame('fast-lane', {
 
     // ---------------------------------------------------------------- themes
     const ground = (side, d, s) => at(s, (side < 0 ? X.uL - 0.35 : X.on1 + 0.35) + side * d, THEME.height(side, d, s));
-    const PINES = [0x2f5a2c, 0x3b6b33, 0x264d27, 0x45733a].map(C);
-    function pine(B, p, H, col, snow) {
-      addGeo(B, 'solid', T.pole, p[0], p[1] + H * 0.12, p[2], 0.25, H * 0.25, 0.25, 0, C(0x5b3d26));
-      addGeo(B, 'solid', T.cone, p[0], p[1] + H * 0.5, p[2], H * 0.3, H * 0.62, H * 0.3, 0, col);
-      addGeo(B, 'solid', T.cone, p[0], p[1] + H * 0.76, p[2], H * 0.21, H * 0.46, H * 0.21, 0, snow ? K.white : shade(col, 1.12));
-    }
     function lampPost(B, s, u, armDir, rnd, double) {
       const p = at(s, u, 0);
       const yaw = yawAt(s);
-      addGeo(B, 'solid', T.pole, p[0], p[1] + 5, p[2], 0.12, 10, 0.12, 0, C(0x3a3d44));
+      addGeo(B, 'solid', T.pole, p[0], p[1] + 5, p[2], 0.17, 10, 0.17, 0, PAL.post);
       for (const dir of double ? [-1, 1] : [armDir]) {
         const a = at(s, u + dir * 1.2, 9.9);
-        box(B, 'solid', a[0], a[1], a[2], 2.4, 0.14, 0.14, C(0x3a3d44), yaw);
-        const hd = at(s, u + dir * 2.3, 9.75);
-        box(B, 'glow', hd[0], hd[1], hd[2], 0.8, 0.16, 0.34, C(0xfff0c8), yaw);
+        box(B, 'solid', a[0], a[1], a[2], 2.4, 0.2, 0.2, PAL.post, yaw);
+        const hd = at(s, u + dir * 2.3, 9.7);
+        box(B, 'glow', hd[0], hd[1], hd[2], 1, 0.24, 0.5, K.warm, yaw);
         // A pool of light on the road under the lamp.
         const c = [at(s - 9, u + dir * 2.3 - 9, 0.04), at(s - 9, u + dir * 2.3 + 9, 0.04), at(s + 9, u + dir * 2.3 + 9, 0.04), at(s + 9, u + dir * 2.3 - 9, 0.04)];
-        quad(B, 'pool', c[0], c[1], c[2], c[3], [0.42, 0.3, 0.16], [0, 0], [1, 0], [1, 1], [0, 1]);
+        quad(B, 'pool', c[0], c[1], c[2], c[3], [0.42, 0.24, 0.3], [0, 0], [1, 0], [1, 1], [0, 1]);
       }
       void rnd;
     }
@@ -1500,10 +1090,32 @@ WorkGames.registerGame('fast-lane', {
         uAcc = u1;
         quad(B, 'win', [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]], tint, [u0, 0], [u1, 0], [u1, hgt / 28], [u0, hgt / 28]);
       }
-      quad(B, 'solid', [pts[0][0], y1, pts[0][1]], [pts[1][0], y1, pts[1][1]], [pts[2][0], y1, pts[2][1]], [pts[3][0], y1, pts[3][1]], C(0x1c1e26));
-      if (hgt > 90) box(B, 'glow', c[0], y1 + 1.5, c[2], 0.8, 0.8, 0.8, C(0xff2a2a));
+      quad(B, 'solid', [pts[0][0], y1, pts[0][1]], [pts[1][0], y1, pts[1][1]], [pts[2][0], y1, pts[2][1]], [pts[3][0], y1, pts[3][1]], shade(tint, 0.6));
+      // Neon tube round the roof line of some blocks, or a crown and mast on the tall ones.
+      const trim = rnd();
+      if (trim < 0.4) {
+        const col = pick(PAL.neon, rnd);
+        for (let i = 0; i < 4; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % 4];
+          quad(B, 'glow', [a[0], y1 - 1.6, a[1]], [b[0], y1 - 1.6, b[1]], [b[0], y1 - 0.7, b[1]], [a[0], y1 - 0.7, a[1]], col);
+        }
+      }
+      if (hgt > 90) {
+        box(B, 'solid', c[0], y1 + 2, c[2], fw * 0.5, 4, fd * 0.5, shade(tint, 0.8));
+        addGeo(B, 'solid', T.pole, c[0], y1 + 10, c[2], 0.35, 14, 0.35, 0, PAL.post);
+        box(B, 'glow', c[0], y1 + 17.5, c[2], 1.4, 1.4, 1.4, C('#ff2a35'));
+      }
     }
 
+    // Ground colour. Broad stripes across the direction of travel flick past underfoot, which is
+    // one of the oldest and best tricks for making speed feel fast.
+    function land(side, d, s, near = 40) {
+      if (d < 2) return PAL.bank;
+      const stripe = Math.floor(s / 20) % 2 === 0;
+      if (d < near) return stripe ? PAL.land[0] : mix(PAL.land[0], PAL.land[1], 0.7);
+      return d < near * 2.4 ? PAL.land[1] : PAL.land[0];
+    }
     const THEMES = {
       forest: {
         D: [0, 2, 5, 9, 15, 24, 36, 52, 75, 105, 145, 200, 270, 360],
@@ -1512,35 +1124,21 @@ WorkGames.registerGame('fast-lane', {
           const nz = noise2(s * 0.012 + side * 50, d * 0.04);
           return (d - 2) * 0.1 + nz * 5 * Math.min(1, d / 30) + Math.max(0, d - 90) * 0.28;
         },
-        color(side, d, hgt, slope, s) {
-          const g = mix(C(0x5f8f3e), C(0x4a7a33), hash2(Math.floor(s / 10) * 3 + side, Math.floor(d / 3)));
-          return d < 2 ? shade(g, 0.85) : g;
-        },
-        median: C(0x5a8a3c),
+        color: (side, d, hgt, slope, s) => land(side, d, s),
         decor(B, s0, s1, rnd, dens) {
           for (const side of [-1, 1]) {
-            for (let i = 0; i < 24 * dens; i++) {
+            for (let i = 0; i < 22 * dens; i++) {
               const s = s0 + rnd() * CHUNK;
               const d = 5 + Math.pow(rnd(), 1.5) * 220;
               const p = ground(side, d, s);
-              if (rnd() < 0.86) pine(B, p, 9 + rnd() * 10, PINES[Math.floor(rnd() * PINES.length)]);
-              else {
-                const H = 7 + rnd() * 5;
-                addGeo(B, 'solid', T.pole, p[0], p[1] + H * 0.3, p[2], 0.18, H * 0.6, 0.18, 0, C(0xe6e2d6));
-                addGeo(B, 'solid', T.ico, p[0], p[1] + H * 0.72, p[2], H * 0.28, H * 0.34, H * 0.28, rnd() * 3, C(0x7aa64a));
-              }
+              if (rnd() < 0.8) pine(B, p, 9 + rnd() * 11, pick(PAL.leaf, rnd));
+              else leafy(B, p, 8 + rnd() * 6, pick(PAL.leafy, rnd));
             }
-            if (rnd() < 0.5) {
-              const p = ground(side, 4 + rnd() * 30, s0 + rnd() * CHUNK);
-              addGeo(B, 'solid', T.ico, p[0], p[1] + 0.3, p[2], 1 + rnd(), 0.8 + rnd() * 0.6, 1 + rnd(), rnd() * 3, C(0x8a8d86));
-            }
+            for (let i = 0; i < 5 * dens; i++) bush(B, ground(side, 3.5 + rnd() * 26, s0 + rnd() * CHUNK), 0.7 + rnd() * 0.9, pick(PAL.leafy, rnd), rnd);
+            if (rnd() < 0.5) boulder(B, ground(side, 4 + rnd() * 30, s0 + rnd() * CHUNK), 1 + rnd() * 1.3, rnd);
           }
           // A few shrubs in the central reservation.
-          for (let i = 0; i < 3 * dens; i++) {
-            const s = s0 + rnd() * CHUNK;
-            const p = at(s, lerp(X.uR + 1.5, X.on0 - 1.5, rnd()), 0);
-            addGeo(B, 'solid', T.ico, p[0], p[1] + 0.5, p[2], 0.9, 0.8, 0.9, rnd() * 3, C(0x3f6b30));
-          }
+          for (let i = 0; i < 4 * dens; i++) bush(B, at(s0 + rnd() * CHUNK, lerp(X.uR + 1.5, X.on0 - 1.5, rnd()), 0), 0.7 + rnd() * 0.4, pick(PAL.leaf, rnd), rnd);
         },
       },
       coast: {
@@ -1559,34 +1157,32 @@ WorkGames.registerGame('fast-lane', {
           return 25 + (d - 18) * 0.06 + noise2(s * 0.01, d * 0.03) * 5;
         },
         color(side, d, hgt, slope, s) {
-          if (slope > 1.2) return mix(C(0xe7e4da), C(0xcfcabd), hash2(Math.floor(s / 5), d));
-          if (side < 0 && d > 12) return C(0x8c7f63);
-          return mix(C(0x7aa356), C(0x6a9448), hash2(Math.floor(s / 10) + side, Math.floor(d / 4)));
+          // Chalk cliffs, in bands.
+          if (slope > 1.2) return Math.floor(d) % 2 ? PAL.bank : shade(PAL.bank, 0.9);
+          if (side < 0 && d > 12) return PAL.rock;
+          return d < 2 ? PAL.land[1] : land(side, d, s, 12);
         },
-        median: C(0x7aa356),
         decor(B, s0, s1, rnd, dens) {
-          // Fence posts along the cliff edge, rocks in the surf, cottages and gorse on top.
+          // Fence posts along the cliff edge, rocks in the surf, cottages and trees on top.
           for (let s = Math.ceil(s0 / 5) * 5; s < s1; s += 5) {
             const p = ground(-1, 5.5, s);
-            addGeo(B, 'solid', T.box, p[0], p[1] + 0.5, p[2], 0.12, 1.0, 0.12, 0, C(0x6b5639));
+            addGeo(B, 'solid', T.box, p[0], p[1] + 0.55, p[2], 0.2, 1.1, 0.2, 0, K.white);
           }
           for (let i = 0; i < 3 * dens; i++) {
-            const s = s0 + rnd() * CHUNK;
-            const p = at(s, X.uL - 14 - rnd() * 40, 0);
-            addGeo(B, 'solid', T.ico, p[0], SEA_Y + rnd(), p[2], 2 + rnd() * 3, 1.5 + rnd() * 2, 2 + rnd() * 3, rnd() * 3, C(0x9a958a));
+            const p = at(s0 + rnd() * CHUNK, X.uL - 14 - rnd() * 40, 0);
+            boulder(B, [p[0], SEA_Y, p[2]], 2 + rnd() * 3, rnd);
           }
-          for (let i = 0; i < 10 * dens; i++) {
-            const p = ground(1, 20 + rnd() * 200, s0 + rnd() * CHUNK);
-            addGeo(B, 'solid', T.ico, p[0], p[1] + 0.4, p[2], 1.2 + rnd(), 0.8, 1.2 + rnd(), rnd() * 3, rnd() < 0.4 ? C(0xc8b23a) : C(0x4f7a37));
-          }
-          if (rnd() < 0.35 * dens) {
+          for (let i = 0; i < 9 * dens; i++) bush(B, ground(1, 20 + rnd() * 200, s0 + rnd() * CHUNK), 1.2 + rnd(), pick(PAL.leafy, rnd), rnd);
+          for (let i = 0; i < 5 * dens; i++) leafy(B, ground(1, 19 + rnd() * 120, s0 + rnd() * CHUNK), 7 + rnd() * 6, pick(PAL.leaf, rnd));
+          for (let i = 0; i < 3 * dens; i++) bush(B, ground(1, 3.5 + rnd() * 5, s0 + rnd() * CHUNK), 0.6 + rnd() * 0.5, pick(PAL.leafy, rnd), rnd);
+          if (rnd() < 0.4 * dens) {
             const s = s0 + rnd() * CHUNK;
-            const p = ground(1, 30 + rnd() * 70, s);
+            const p = ground(1, 26 + rnd() * 60, s);
             const yaw = yawAt(s) + (rnd() - 0.5) * 0.6;
-            box(B, 'solid', p[0], p[1] + 2, p[2], 9, 4, 6, C(0xf1efe8), yaw);
-            for (const dir of [-1, 1]) {
-              addGeo(B, 'solid', T.box, p[0] + Math.sin(yaw) * dir * 1.5, p[1] + 4.9, p[2] + Math.cos(yaw) * dir * 1.5, 9.4, 0.25, 3.6, yaw, C(0x4b5563), dir * 0.55);
-            }
+            box(B, 'solid', p[0], p[1] + 2.4, p[2], 10, 4.8, 7, K.white, yaw);
+            const roof = pick([C('#ff5a4a'), C('#3f7df0'), C('#ff8f3a')], rnd);
+            for (const dir of [-1, 1]) addGeo(B, 'solid', T.box, p[0] + Math.sin(yaw) * dir * 1.8, p[1] + 5.9, p[2] + Math.cos(yaw) * dir * 1.8, 10.8, 0.4, 4.4, yaw, roof, dir * 0.6);
+            box(B, 'solid', p[0] + 2.5, p[1] + 7, p[2], 1.2, 2.6, 1.2, PAL.rock, yaw);
           }
         },
       },
@@ -1596,48 +1192,41 @@ WorkGames.registerGame('fast-lane', {
           if (d < 2) return -0.1;
           return noise2(s * 0.008 + side * 31, d * 0.02) * 2.2 - 0.3;
         },
-        color(side, d, hgt, slope, s) {
-          return mix(C(0xd8955a), C(0xc4794a), hash2(Math.floor(s / 12) + side * 5, Math.floor(d / 6)) * 0.8);
-        },
-        median: C(0xcf8a52),
+        color: (side, d, hgt, slope, s) => land(side, d, s, 32),
         decor(B, s0, s1, rnd, dens) {
           for (const side of [-1, 1]) {
-            for (let i = 0; i < 5 * dens; i++) {
-              const p = ground(side, 6 + rnd() * 160, s0 + rnd() * CHUNK);
-              const H = 3 + rnd() * 4;
-              const green = C(0x4f7a3a);
-              addGeo(B, 'solid', T.pole, p[0], p[1] + H / 2, p[2], 0.35, H, 0.35, 0, green);
-              for (const dir of [-1, 1]) {
-                if (rnd() < 0.3) continue;
-                const ay = p[1] + H * (0.35 + rnd() * 0.25);
-                addGeo(B, 'solid', T.pole, p[0] + dir * 0.6, ay, p[2], 0.22, 0.3, 0.22, 0, green, 0, Math.PI / 2);
-                addGeo(B, 'solid', T.pole, p[0] + dir * 0.85, ay + 0.6, p[2], 0.22, 1.3, 0.22, 0, green);
-              }
-            }
-            for (let i = 0; i < 9 * dens; i++) {
+            for (let i = 0; i < 5 * dens; i++) cactus(B, ground(side, 6 + rnd() * 160, s0 + rnd() * CHUNK), 3 + rnd() * 5, rnd);
+            for (let i = 0; i < 8 * dens; i++) {
               const p = ground(side, 3 + rnd() * 200, s0 + rnd() * CHUNK);
-              const big = rnd() < 0.3;
-              addGeo(B, 'solid', T.ico, p[0], p[1] + (big ? 0.8 : 0.25), p[2], big ? 2 + rnd() * 2 : 0.6, big ? 1.5 + rnd() : 0.45, big ? 2 + rnd() * 2 : 0.6, rnd() * 3, big ? C(0xa8553a) : C(0x8a7a45));
+              if (rnd() < 0.4) boulder(B, p, 1.4 + rnd() * 2.4, rnd);
+              else bush(B, p, 0.5 + rnd() * 0.4, pick(PAL.leafy, rnd), rnd);
             }
           }
+          // Telegraph poles with sagging wires.
           for (let s = Math.ceil(s0 / 45) * 45; s < s1; s += 45) {
             const p = ground(-1, 10, s);
+            const q = ground(-1, 10, s + 45);
             const yaw = yawAt(s);
-            addGeo(B, 'solid', T.pole, p[0], p[1] + 4.5, p[2], 0.14, 9, 0.14, 0, C(0x5a4030));
-            box(B, 'solid', p[0], p[1] + 8.4, p[2], 2.2, 0.14, 0.14, C(0x5a4030), yaw);
+            addGeo(B, 'solid', T.pole, p[0], p[1] + 4.5, p[2], 0.2, 9, 0.2, 0, PAL.trunk);
+            for (const y of [8.4, 7.4]) box(B, 'solid', p[0], p[1] + y, p[2], 2.8, 0.22, 0.22, PAL.trunk, yaw);
+            for (const x of [-1.2, 1.2]) {
+              for (let i = 0; i < 4; i++) {
+                const w = (t) => [lerp(p[0], q[0], t) + x, lerp(p[1], q[1], t) + 8.6 - 4 * t * (1 - t) * 1.2, lerp(p[2], q[2], t)];
+                const a = w(i / 4);
+                const b = w((i + 1) / 4);
+                quad(B, 'solid', a, b, [b[0], b[1] + 0.07, b[2]], [a[0], a[1] + 0.07, a[2]], PAL.trunk);
+              }
+            }
           }
-          for (let i = 0; i < 2 * dens; i++) {
-            const p = at(s0 + rnd() * CHUNK, lerp(X.uR + 1.5, X.on0 - 1.5, rnd()), 0);
-            addGeo(B, 'solid', T.ico, p[0], p[1] + 0.25, p[2], 0.6, 0.45, 0.6, rnd() * 3, C(0x8a7a45));
-          }
-          if (rnd() < 0.07) {
+          for (let i = 0; i < 3 * dens; i++) bush(B, at(s0 + rnd() * CHUNK, lerp(X.uR + 1.5, X.on0 - 1.5, rnd()), 0), 0.5, pick(PAL.leafy, rnd), rnd);
+          if (rnd() < 0.16) {
             const side = rnd() < 0.5 ? -1 : 1;
             const s = s0 + rnd() * CHUNK;
-            const p = ground(side, 170 + rnd() * 80, s);
-            const w = 60 + rnd() * 60;
-            const hh = 40 + rnd() * 40;
-            box(B, 'solid', p[0], p[1] + hh / 2 - 2, p[2], w, hh, w * 0.8, C(0xa8553a), yawAt(s) + rnd());
-            box(B, 'solid', p[0], p[1] + hh - 1, p[2], w * 0.9, 3, w * 0.72, C(0x8e4430), yawAt(s) + rnd());
+            const p = ground(side, 120 + rnd() * 110, s);
+            const w = 26 + rnd() * 34;
+            const hh = 40 + rnd() * 50;
+            addGeo(B, 'rock', T.mesa, p[0], p[1] + hh / 2 - 2, p[2], w, hh, w * 0.8, rnd() * 3, K.white);
+            addGeo(B, 'rock', T.mesa, p[0], p[1] + 5, p[2], w * 1.35, 14, w * 1.15, rnd() * 3, K.white);
           }
         },
       },
@@ -1649,30 +1238,29 @@ WorkGames.registerGame('fast-lane', {
           return 0.32 * Math.pow(x, 1.3) + noise2(s * 0.01 + side * 13, d * 0.025) * 9 * Math.min(1, x / 25);
         },
         color(side, d, hgt, slope, s) {
-          const n = hash2(Math.floor(s / 8) + side * 3, Math.floor(d / 5));
-          if (slope > 1.05 && n > 0.25) return mix(C(0x6f757c), C(0x878d94), n);
-          return mix(C(0xf2f5f8), C(0xdde5ee), n);
+          const n = hash2(Math.floor(s / 10) + side * 3, Math.floor(d / 8));
+          if (slope > 1.05 && n > 0.55) return PAL.rock;
+          return d < 2 ? PAL.land[1] : land(side, d, s, 20);
         },
-        median: C(0xe8edf2),
         decor(B, s0, s1, rnd, dens) {
           for (const side of [-1, 1]) {
-            for (let i = 0; i < 20 * dens; i++) {
+            for (let i = 0; i < 17 * dens; i++) {
               const s = s0 + rnd() * CHUNK;
               const d = 6 + Math.pow(rnd(), 1.4) * 140;
               if (d < 45 && inTunnel(s, 20)) continue;
-              const p = ground(side, d, s);
-              pine(B, p, 7 + rnd() * 8, PINES[Math.floor(rnd() * PINES.length)], true);
+              pine(B, ground(side, d, s), 7 + rnd() * 9, pick(PAL.leaf, rnd), true);
             }
             for (let i = 0; i < 3 * dens; i++) {
               const p = ground(side, 8 + rnd() * 120, s0 + rnd() * CHUNK);
-              addGeo(B, 'solid', T.ico, p[0], p[1] + 1, p[2], 2 + rnd() * 3, 2 + rnd() * 2, 2 + rnd() * 3, rnd() * 3, C(0x777d84));
+              const r = 2 + rnd() * 3;
+              boulder(B, p, r, rnd);
+              addGeo(B, 'solid', T.blob, p[0], p[1] + r * 0.8, p[2], r * 0.95, r * 0.42, r * 0.95, 0, K.white);
             }
           }
           for (let s = Math.ceil(s0 / 25) * 25; s < s1; s += 25) {
             if (inTunnel(s)) continue;
             const p = at(s, X.uL - 0.7, 0);
-            addGeo(B, 'solid', T.box, p[0], p[1] + 0.8, p[2], 0.08, 1.6, 0.08, 0, C(0x1d1f22));
-            addGeo(B, 'solid', T.box, p[0], p[1] + 1.5, p[2], 0.09, 0.3, 0.09, 0, C(0xff6a10));
+            for (let i = 0; i < 4; i++) addGeo(B, 'solid', T.box, p[0], p[1] + 0.25 + i * 0.5, p[2], 0.17, 0.5, 0.17, 0, i % 2 ? PAL.kerb[0] : K.white);
           }
         },
       },
@@ -1682,18 +1270,16 @@ WorkGames.registerGame('fast-lane', {
           return d <= 1.0 ? 0 : -18;
         },
         color(side, d, hgt, slope, s) {
-          if (slope > 3) return C(0x5d6068);
-          return mix(C(0x16171d), C(0x23252e), hash2(Math.floor(s / 20) + side, Math.floor(d / 10)));
+          if (slope > 3) return PAL.concrete;
+          return mix(PAL.land[0], PAL.land[1], hash2(Math.floor(s / 20) + side, Math.floor(d / 10)));
         },
-        median: C(0x5d6068),
         decor(B, s0, s1, rnd, dens) {
           for (const side of [-1, 1]) {
             for (let i = 0; i < 3 * dens; i++) {
               const s = s0 + rnd() * CHUNK;
               const d = 12 + Math.pow(rnd(), 0.8) * 210;
               const hgt = 22 + Math.pow(rnd(), 2) * 150 + d * 0.15;
-              const t = 0.55 + rnd() * 0.45;
-              building(B, s, side, d, 16 + rnd() * 20, 16 + rnd() * 20, hgt, [t, t * (0.9 + rnd() * 0.1), Math.min(1, t * 1.1)], rnd);
+              building(B, s, side, d, 16 + rnd() * 20, 16 + rnd() * 20, hgt, shade(pick(PAL.tower, rnd), 0.85 + rnd() * 0.3), rnd);
             }
           }
           for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) {
@@ -1704,13 +1290,22 @@ WorkGames.registerGame('fast-lane', {
           for (let s = Math.ceil(s0 / 30) * 30; s < s1; s += 30) {
             for (const u of [0, (X.on0 + X.on1) / 2]) {
               const p = at(s, u, -9.3);
-              box(B, 'solid', p[0], p[1], p[2], 3, 17.4, 2, C(0x4c4f57), yawAt(s));
+              box(B, 'solid', p[0], p[1], p[2], 3, 17.4, 2, PAL.bank, yawAt(s));
+            }
+          }
+          // Neon tubes along the deck edges: a dash of light every few metres.
+          for (let s = Math.ceil(s0 / 10) * 10; s < s1; s += 10) {
+            const col = PAL.neon[Math.abs(Math.floor(s / 200)) % 2];
+            for (const u of [X.uL - 0.12, X.on1 + 0.12]) {
+              const a = at(s, u, 0.62);
+              const b = at(s + 5.5, u, 0.62);
+              quad(B, 'glow', a, b, [b[0], b[1] + 0.16, b[2]], [a[0], a[1] + 0.16, a[2]], col);
             }
           }
           for (let s = s0; s < s1 - 1e-6; s += STEP) {
             const f = forks.length ? forkAt(s) || forkAt(s + STEP) : null;
             const spans = f ? [[X.uL - 1.1, f.uB - 1e-4], [f.uB + 1e-4, X.on1 + 1.1]] : [[X.uL - 1.1, X.on1 + 1.1]];
-            for (const [ua, ub] of spans) quad(B, 'solid', at(s, ua, -0.9), at(s, ub, -0.9), at(s + STEP, ub, -0.9), at(s + STEP, ua, -0.9), C(0x3c3f47));
+            for (const [ua, ub] of spans) quad(B, 'solid', at(s, ua, -0.9), at(s, ub, -0.9), at(s + STEP, ub, -0.9), at(s + STEP, ua, -0.9), PAL.bank);
           }
         },
       },
@@ -1766,9 +1361,9 @@ WorkGames.registerGame('fast-lane', {
         quad(B, 'road', at(s, X.on0, 0), at(s, X.on1, 0), at(sb, X.on1, 0), at(sb, X.on0, 0), K.white, [1, va], [0, va], [0, vb], [1, vb]);
         if (X.medianW > 1.5) {
           const mw = (X.on0 - X.uR - 0.6) / 4;
-          quad(B, 'terrain', at(s, X.uR + 0.3, -0.12), at(s, X.on0 - 0.3, -0.12), at(sb, X.on0 - 0.3, -0.12), at(sb, X.uR + 0.3, -0.12), THEME.median, [0, tv(s)], [mw, tv(s)], [mw, tv(sb)], [0, tv(sb)]);
+          quad(B, 'terrain', at(s, X.uR + 0.3, -0.12), at(s, X.on0 - 0.3, -0.12), at(sb, X.on0 - 0.3, -0.12), at(sb, X.uR + 0.3, -0.12), land(1, 5, s), [0, tv(s)], [mw, tv(s)], [mw, tv(sb)], [0, tv(sb)]);
         }
-        else quad(B, 'solid', at(s, X.uR, 0), at(s, X.on0, 0), at(sb, X.on0, 0), at(sb, X.uR, 0), C(0x55585e));
+        else quad(B, 'solid', at(s, X.uR, 0), at(s, X.on0, 0), at(sb, X.on0, 0), at(sb, X.uR, 0), PAL.post);
       }
       // Ground on both sides.
       const D = THEME.D;
@@ -1825,8 +1420,8 @@ WorkGames.registerGame('fast-lane', {
         for (let s = Math.ceil(s0 / 50) * 50; s < s1; s += 50) {
           if (inTunnel(s)) continue;
           const p = at(s, X.uL - 0.75, 0);
-          addGeo(B, 'solid', T.box, p[0], p[1] + 0.55, p[2], 0.14, 1.1, 0.14, 0, K.white);
-          addGeo(B, 'glow', T.box, p[0], p[1] + 0.95, p[2] + 0.075, 0.08, 0.14, 0.02, yawAt(s), C(0xff8a1a));
+          addGeo(B, 'solid', T.box, p[0], p[1] + 0.6, p[2], 0.2, 1.2, 0.2, 0, K.white);
+          addGeo(B, 'glow', T.box, p[0], p[1] + 1.0, p[2] + 0.1, 0.14, 0.2, 0.04, yawAt(s), C('#ff7a1a'));
         }
       }
       buildTunnels(B, s0, s1);
@@ -1838,12 +1433,12 @@ WorkGames.registerGame('fast-lane', {
         const uB = X.uR + 0.4;
         for (const u of [uA, uB]) {
           const p = at(s, u, 0);
-          box(B, 'solid', p[0], p[1] + 3.7, p[2], 0.35, 7.4, 0.35, C(0x8a8f97), yawAt(s));
+          box(B, 'solid', p[0], p[1] + 3.7, p[2], 0.5, 7.4, 0.5, PAL.gantry, yawAt(s));
         }
         const m = at(s, (uA + uB) / 2, 6.5);
-        box(B, 'solid', m[0], m[1], m[2], uB - uA, 0.5, 0.5, C(0x8a8f97), yawAt(s));
+        box(B, 'solid', m[0], m[1], m[2], uB - uA, 0.7, 0.6, PAL.gantry, yawAt(s));
         const back = at(s + 0.12, 0, 8.4);
-        box(B, 'solid', back[0], back[1], back[2], 7.8, 4.0, 0.15, C(0x2b2f36), yawAt(s));
+        box(B, 'solid', back[0], back[1], back[2], 8.1, 4.3, 0.2, PAL.post, yawAt(s));
         extra(new THREE.Mesh(PLANE.sign, MAT.signs[Math.floor(s / 1000) % MAT.signs.length]), s, 0, 8.4);
       }
       // Forks: warning signs, then the gap, island and cushion.
@@ -1853,7 +1448,7 @@ WorkGames.registerGame('fast-lane', {
           if (s < s0 || s >= s1) continue;
           for (const u of [X.uL - 1.4, X.uR + 0.3]) {
             const p = at(s, u, 0);
-            addGeo(B, 'solid', T.box, p[0], p[1] + 1.2, p[2], 0.1, 2.4, 0.1, 0, C(0x8a8f97));
+            addGeo(B, 'solid', T.box, p[0], p[1] + 1.2, p[2], 0.16, 2.4, 0.16, 0, PAL.post);
             extra(new THREE.Mesh(PLANE.works, MAT.forkSign), s, u, 3.4);
           }
         }
@@ -1866,7 +1461,7 @@ WorkGames.registerGame('fast-lane', {
           if (s < s0 || s >= s1) continue;
           const u = z.side < 0 ? X.uL - 1.4 : X.uR + 0.3;
           const p = at(s, u, 0);
-          addGeo(B, 'solid', T.box, p[0], p[1] + 1.2, p[2], 0.1, 2.4, 0.1, 0, C(0x8a8f97));
+          addGeo(B, 'solid', T.box, p[0], p[1] + 1.2, p[2], 0.16, 2.4, 0.16, 0, PAL.post);
           extra(new THREE.Mesh(PLANE.works, MAT.worksSign), s, u, 3.4);
         }
       }
@@ -1875,7 +1470,7 @@ WorkGames.registerGame('fast-lane', {
         const s = s0 + rnd() * CHUNK;
         const u = side < 0 ? X.uL - 7 : X.on1 + 7;
         const p = at(s, u, -18);
-        box(B, 'solid', p[0], p[1] + 13, p[2], 0.5, 26, 0.5, C(0x2a2c33));
+        box(B, 'solid', p[0], p[1] + 13, p[2], 0.8, 26, 0.8, PAL.post);
         extra(new THREE.Mesh(PLANE.neon, MAT.neon[Math.floor(rnd() * MAT.neon.length)]), s, u, 11, -side * 0.45);
       }
       const geos = meshesFrom(B, group);
@@ -1883,7 +1478,7 @@ WorkGames.registerGame('fast-lane', {
       scene.add(group);
       return { group, geos };
     }
-    const STUD = { white: C(0xe6ebef), red: C(0xff3a30), amber: C(0xffa62a) };
+    const STUD = { white: C('#ffffff'), red: C('#ff3a30'), amber: C('#ffb02a') };
     /** Where the k-th overpass sits: roughly every 2.1 km, kept clear of the sign gantries. */
     function bridgeS(k) {
       let s = 1500 + k * 2100 + (mulberry((runSeed * 31 + k * 104729) >>> 0)() - 0.5) * 900;
@@ -1894,8 +1489,8 @@ WorkGames.registerGame('fast-lane', {
     function overpass(B, s) {
       const yaw = yawAt(s);
       const city = map.theme === 'city';
-      const face = city ? C(0x2c2f37) : C(0xb3afa6);
-      const under = city ? C(0x1d1f25) : C(0x8a867e);
+      const face = PAL.concrete;
+      const under = shade(PAL.concrete, 0.72);
       const uA = X.uL - 9;
       const uB = X.on1 + 9;
       const uM = (uA + uB) / 2;
@@ -1914,35 +1509,43 @@ WorkGames.registerGame('fast-lane', {
       if (city) {
         for (const e of [-4.6, 4.6]) {
           const q = at(s + e, uM, 7.5);
-          box(B, 'glow', q[0], q[1], q[2], uB - uA, 0.12, 0.05, C(0x48e0ff), yaw);
+          box(B, 'glow', q[0], q[1], q[2], uB - uA, 0.22, 0.08, PAL.neon[0], yaw);
+        }
+      } else {
+        // Painted height-limit stripes on the leading edge.
+        for (let u = X.uL - 0.5; u < X.on1; u += 1.6) {
+          const q = at(s - 4.68, u, 7.0);
+          box(B, 'solid', q[0], q[1], q[2], 0.8, 0.7, 0.1, PAL.kerb[0], yaw);
         }
       }
     }
     /** `u` is a sideways position, or a function of s for barriers that move (fork islands). */
     function guardrail(B, s0, s1, u, face) {
-      const col = C(0xb4bac2);
+      const col = PAL.rail;
       const uf = typeof u === 'function' ? u : () => u;
       const step = Math.min(STEP, s1 - s0);
       for (let s = s0; s < s1 - 1e-6; s += step) {
         const sb = Math.min(s1, s + step);
         if (inTunnel(s + step / 2)) continue;
-        quad(B, 'solid', at(s, uf(s), 0.48), at(sb, uf(sb), 0.48), at(sb, uf(sb), 0.82), at(s, uf(s), 0.82), col);
+        quad(B, 'solid', at(s, uf(s), 0.48), at(sb, uf(sb), 0.48), at(sb, uf(sb), 0.84), at(s, uf(s), 0.84), col);
+        quad(B, 'solid', at(s, uf(s), 0.63), at(sb, uf(sb), 0.63), at(sb, uf(sb), 0.69), at(s, uf(s), 0.69), shade(col, 0.55));
       }
       for (let s = Math.ceil(s0 / 4) * 4; s < s1; s += 4) {
         if (inTunnel(s)) continue;
         const p = at(s, uf(s) - face * 0.12, 0);
-        addGeo(B, 'solid', T.box, p[0], p[1] + 0.42, p[2], 0.12, 0.84, 0.12, yawAt(s), C(0x6d727a));
+        addGeo(B, 'solid', T.box, p[0], p[1] + 0.42, p[2], 0.18, 0.9, 0.18, yawAt(s), PAL.post);
       }
     }
     function concrete(B, s0, s1, u, hgt) {
-      const col = C(0xc9c6bd);
-      const side = C(0xb2afa6);
       const uf = typeof u === 'function' ? u : () => u;
       const step = Math.min(STEP, s1 - s0);
       for (let s = s0; s < s1 - 1e-6; s += step) {
         const sb = Math.min(s1, s + step);
         const ua = uf(s);
         const ub = uf(sb);
+        // Every sixth section is painted.
+        const side = Math.floor(s / STEP + 0.01) % 6 === 0 ? PAL.wall[1] : PAL.concrete;
+        const col = mix(side, K.white, 0.25);
         quad(B, 'solid', at(s, ua - 0.3, 0), at(sb, ub - 0.3, 0), at(sb, ub - 0.11, hgt), at(s, ua - 0.11, hgt), side);
         quad(B, 'solid', at(s, ua + 0.3, 0), at(sb, ub + 0.3, 0), at(sb, ub + 0.11, hgt), at(s, ua + 0.11, hgt), side);
         quad(B, 'solid', at(s, ua - 0.11, hgt), at(sb, ub - 0.11, hgt), at(sb, ub + 0.11, hgt), at(s, ua + 0.11, hgt), col);
@@ -1950,7 +1553,6 @@ WorkGames.registerGame('fast-lane', {
     }
 
     // ---------------------------------------------------------------- fork scenery
-    const ISLAND = { forest: C(0x5f8f3e), coast: C(0x7aa356), desert: C(0xd8955a), alpine: C(0xe7e4da), city: C(0x1b1c22) };
     /**
      * Everything in a fork's gap between s = a and b: tarmac and hatching before the island,
      * shoulders, kerbs, barriers and scenery on it, and the crash cushion at its nose. Built in
@@ -1961,8 +1563,7 @@ WorkGames.registerGame('fast-lane', {
       warp = false;
       const city = map.theme === 'city';
       const tu = 0.35 / (X.uR - X.uL); // a plain strip of asphalt in the road texture
-      const line = C(0xdcdcd6);
-      const kerb = C(0xb9bcc2);
+      const line = PAL.line;
       const pts = [a];
       for (let s = Math.ceil(a / STEP) * STEP; s < b; s += STEP) if (s > a + 0.01) pts.push(s);
       for (const s of [f.sN, f.sT]) if (s > a + 0.01 && s < b - 0.01) pts.push(s);
@@ -1977,6 +1578,7 @@ WorkGames.registerGame('fast-lane', {
         if (oa < 0.01 && ob < 0.01) continue;
         const va = sa / ROAD_TEX;
         const vb = sb / ROAD_TEX;
+        const kerb = Math.floor(sa / 2.5) % 2 ? PAL.kerb[0] : PAL.kerb[1];
         const island = sa >= f.sN - 1e-6 && sb <= f.sT + 1e-6;
         const tar = (ua, ub, uc, ud) => quad(B, 'road', at(sa, ua, 0), at(sa, ub, 0), at(sb, uc, 0), at(sb, ud, 0), K.white, [tu, va], [tu, va], [tu, vb], [tu, vb]);
         if (!island) tar(f.uB - oa, f.uB + oa, f.uB + ob, f.uB - ob);
@@ -1996,14 +1598,14 @@ WorkGames.registerGame('fast-lane', {
         const iRb = f.uB + ob - EDGE;
         if (city) {
           // The decks part over a drop to the street.
-          quad(B, 'solid', at(sa, iLa, 0), at(sb, iLb, 0), at(sb, iLb, -18), at(sa, iLa, -18), C(0x3c3f47));
-          quad(B, 'solid', at(sb, iRb, 0), at(sa, iRa, 0), at(sa, iRa, -18), at(sb, iRb, -18), C(0x3c3f47));
-          quad(B, 'terrain', at(sa, iLa, -18), at(sa, iRa, -18), at(sb, iRb, -18), at(sb, iLb, -18), ISLAND.city, [0, sa / 4], [(iRa - iLa) / 4, sa / 4], [(iRb - iLb) / 4, sb / 4], [0, sb / 4]);
+          quad(B, 'solid', at(sa, iLa, 0), at(sb, iLb, 0), at(sb, iLb, -18), at(sa, iLa, -18), PAL.bank);
+          quad(B, 'solid', at(sb, iRb, 0), at(sa, iRa, 0), at(sa, iRa, -18), at(sb, iRb, -18), PAL.bank);
+          quad(B, 'terrain', at(sa, iLa, -18), at(sa, iRa, -18), at(sb, iRb, -18), at(sb, iLb, -18), PAL.land[0], [0, sa / 4], [(iRa - iLa) / 4, sa / 4], [(iRb - iLb) / 4, sb / 4], [0, sb / 4]);
         } else {
           quad(B, 'solid', at(sa, iLa, 0), at(sb, iLb, 0), at(sb, iLb, 0.15), at(sa, iLa, 0.15), kerb);
           quad(B, 'solid', at(sb, iRb, 0), at(sa, iRa, 0), at(sa, iRa, 0.15), at(sb, iRb, 0.15), kerb);
           const tb = Math.floor(sa / 1000) * 1000;
-          quad(B, 'terrain', at(sa, iLa, 0.15), at(sa, iRa, 0.15), at(sb, iRb, 0.15), at(sb, iLb, 0.15), ISLAND[map.theme] || ISLAND.forest, [0, (sa - tb) / 4], [(iRa - iLa) / 4, (sa - tb) / 4], [(iRb - iLb) / 4, (sb - tb) / 4], [0, (sb - tb) / 4]);
+          quad(B, 'terrain', at(sa, iLa, 0.15), at(sa, iRa, 0.15), at(sb, iRb, 0.15), at(sb, iLb, 0.15), PAL.land[0], [0, (sa - tb) / 4], [(iRa - iLa) / 4, (sa - tb) / 4], [(iRb - iLb) / 4, (sb - tb) / 4], [0, (sb - tb) / 4]);
         }
       }
       // Hatching in the gap before the island and after it.
@@ -2040,10 +1642,10 @@ WorkGames.registerGame('fast-lane', {
         for (let i = 0; i < 4; i++) {
           const sc = f.sN - 3 + i * 0.75 + 0.375;
           const p = at(sc, f.uB, 0.45);
-          box(B, 'solid', p[0], p[1], p[2], 1.1, 0.9, 0.74, i % 2 ? C(0x1d1f22) : C(0xf2c21a), yawAt(sc));
+          box(B, 'solid', p[0], p[1], p[2], 1.1, 0.9, 0.74, i % 2 ? K.black : K.hazard, yawAt(sc));
         }
         const p = at(f.sN - 3.05, f.uB, 0.6);
-        box(B, 'glow', p[0], p[1], p[2], 1.1, 0.5, 0.04, C(0xffc21a), yawAt(f.sN));
+        box(B, 'glow', p[0], p[1], p[2], 1.1, 0.5, 0.04, K.hazard, yawAt(f.sN));
       }
       warp = was;
     }
@@ -2059,22 +1661,21 @@ WorkGames.registerGame('fast-lane', {
         if (theme === 'desert' && w > 22 && env > 0) {
           const H = env * (18 + 26 * hash2(f.seed % 977, Math.floor(s / 60)));
           const p = at(s + 10, f.uB, 0);
-          box(B, 'solid', p[0], p[1] + H / 2, p[2], w - 12, H, 20.5, mix(C(0xa0503a), C(0x8c4230), hz), yawAt(s + 10));
-          box(B, 'solid', p[0], p[1] + H + 1, p[2], (w - 12) * 0.92, 2, 19, C(0x7e3a2a), yawAt(s + 10));
+          box(B, 'rock', p[0], p[1] + H / 2, p[2], w - 12, H, 20.5, K.white, yawAt(s + 10));
         } else if (theme === 'city' && w > 18 && env > 0 && hz < 0.6) {
           const H = 30 + 120 * hash2(f.seed % 911, Math.floor(s / 40));
           const p = at(s + 10, f.uB, -18);
           const fw = Math.min(w - 8, 26);
-          box(B, 'solid', p[0], p[1] + H / 2, p[2], fw, H, 16, C(0x2a2c33), yawAt(s + 10));
+          box(B, 'solid', p[0], p[1] + H / 2, p[2], fw, H, 16, PAL.tower[Math.floor(hz * 8) % PAL.tower.length], yawAt(s + 10));
           for (let y = 6; y < H - 2; y += 7) {
             const q = at(s + 1.9, f.uB, -18 + y);
-            box(B, 'glow', q[0], q[1], q[2], fw * 0.8, 1.2, 0.05, hash2(y, s) < 0.5 ? C(0xffd9a0) : C(0x9fd6ff), yawAt(s + 10));
+            box(B, 'glow', q[0], q[1], q[2], fw * 0.8, 1.2, 0.05, PAL.win[Math.floor(hash2(y, s) * 3)], yawAt(s + 10));
           }
         } else if (theme === 'alpine' && w > 16 && env > 0 && hz < 0.5) {
           const H = 10 + 25 * env * hash2(f.seed % 733, Math.floor(s / 20));
           const p = at(s + 10, f.uB + (hz - 0.25) * (w - 16), 0);
           const rad = Math.min(w - 8, 22) / 2;
-          addGeo(B, 'solid', T.peak, p[0], p[1] + H / 2, p[2], rad, H, 9, hz * 6, C(0x6d7580));
+          addGeo(B, 'solid', T.peak, p[0], p[1] + H / 2, p[2], rad, H, 9, hz * 6, PAL.rock);
           addGeo(B, 'solid', T.peak, p[0], p[1] + H * 0.8, p[2], rad * 0.4, H * 0.4, 3.6, hz * 6, K.white);
         }
       }
@@ -2093,15 +1694,12 @@ WorkGames.registerGame('fast-lane', {
         }
         if (theme === 'city') continue;
         const p = at(s, u, 0.15);
-        if (theme === 'forest') pine(B, p, 8 + rnd() * 9, PINES[Math.floor(rnd() * PINES.length)]);
+        if (theme === 'forest') pine(B, p, 8 + rnd() * 9, pick(PAL.leaf, rnd));
         else if (theme === 'alpine') {
-          if (rnd() < 0.6) pine(B, p, 6 + rnd() * 7, PINES[Math.floor(rnd() * PINES.length)], true);
-          else addGeo(B, 'solid', T.ico, p[0], p[1] + 0.6, p[2], 1.5 + rnd() * 2, 1.2 + rnd(), 1.5 + rnd() * 2, rnd() * 3, C(0x777d84));
-        } else if (theme === 'desert') {
-          const H = 3 + rnd() * 3;
-          addGeo(B, 'solid', T.pole, p[0], p[1] + H / 2, p[2], 0.35, H, 0.35, 0, C(0x4f7a3a));
-          if (rnd() < 0.6) addGeo(B, 'solid', T.pole, p[0] + 0.7, p[1] + H * 0.6, p[2], 0.22, 1.3, 0.22, 0, C(0x4f7a3a));
-        } else addGeo(B, 'solid', T.ico, p[0], p[1] + 0.4, p[2], 1.2 + rnd(), 0.8, 1.2 + rnd(), rnd() * 3, rnd() < 0.4 ? C(0xc8b23a) : C(0x4f7a37));
+          if (rnd() < 0.6) pine(B, p, 6 + rnd() * 7, pick(PAL.leaf, rnd), true);
+          else boulder(B, p, 1.5 + rnd() * 2, rnd);
+        } else if (theme === 'desert') cactus(B, p, 3 + rnd() * 3, rnd);
+        else bush(B, p, 1.2 + rnd(), pick(PAL.leafy, rnd), rnd);
       }
     }
     function buildTunnels(B, s0, s1) {
@@ -2111,35 +1709,41 @@ WorkGames.registerGame('fast-lane', {
         if (a >= b) continue;
         const uA = X.uL - 0.3;
         const uB = X.on1 + 0.3;
-        const tile = C(0xc9c3b2);
-        const dark = C(0x3b3e44);
+        const tile = PAL.concrete;
+        const dark = mix(PAL.post, K.black, 0.35);
         for (let s = a; s < b - 1e-6; s = Math.min(b, s + STEP)) {
           const sn = Math.min(b, s + STEP);
           for (const [u, dir] of [
             [uA, 1],
             [uB, -1],
           ]) {
-            quad(B, 'solid', at(s, u, 0), at(sn, u, 0), at(sn, u, 2.6), at(s, u, 2.6), tile);
+            quad(B, 'solid', at(s, u, 0), at(sn, u, 0), at(sn, u, 2.6), at(s, u, 2.6), Math.floor(s / STEP + 0.01) % 4 === 0 ? shade(tile, 0.8) : tile);
+            quad(B, 'solid', at(s, u + dir * 0.03, 1.5), at(sn, u + dir * 0.03, 1.5), at(sn, u + dir * 0.03, 1.95), at(s, u + dir * 0.03, 1.95), PAL.kerb[0]);
             quad(B, 'solid', at(s, u, 2.6), at(sn, u, 2.6), at(sn, u, 5.6), at(s, u, 5.6), dark);
             quad(B, 'solid', at(s, u, 5.6), at(sn, u, 5.6), at(sn, u + dir * 1.6, 6.7), at(s, u + dir * 1.6, 6.7), dark);
           }
-          quad(B, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), C(0x2c2e33));
-          quad(B, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), C(0xeef2f6));
+          quad(B, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), shade(dark, 0.8));
+          quad(B, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), PAL.land[0]);
         }
         for (let s = Math.ceil(a / 7) * 7; s < b; s += 7) {
           for (const u of [uA + 0.9, uB - 0.9]) {
             const p = at(s, u, 6.05);
-            box(B, 'glow', p[0], p[1], p[2], 0.5, 0.12, 1.8, C(0xffcf7a), yawAt(s));
+            box(B, 'glow', p[0], p[1], p[2], 0.7, 0.16, 2.4, C('#ffe08a'), yawAt(s));
           }
         }
         for (const s of [t.s0, t.s1]) {
           if (s < s0 || s >= s1) continue;
-          const rock = C(0x6d6a66);
+          const rock = PAL.rock;
           quad(B, 'solid', at(s, uA - 26, -2), at(s, uA, -2), at(s, uA, 15), at(s, uA - 26, 15), rock);
           quad(B, 'solid', at(s, uB, -2), at(s, uB + 26, -2), at(s, uB + 26, 15), at(s, uB, 15), rock);
           quad(B, 'solid', at(s, uA, 6.7), at(s, uB, 6.7), at(s, uB, 15), at(s, uA, 15), rock);
-          const fr = C(0xa9a59b);
-          quad(B, 'solid', at(s, uA - 0.8, 6.7), at(s, uB + 0.8, 6.7), at(s, uB + 0.8, 7.6), at(s, uA - 0.8, 7.6), fr);
+          // A striped portal: hard to miss, even in the fog.
+          const n = Math.round((uB - uA + 1.6) / 1.6);
+          const wd = (uB - uA + 1.6) / n;
+          for (let i = 0; i < n; i++) {
+            const u0 = uA - 0.8 + i * wd;
+            quad(B, 'solid', at(s - 0.06, u0, 6.7), at(s - 0.06, u0 + wd, 6.7), at(s - 0.06, u0 + wd, 7.9), at(s - 0.06, u0, 7.9), i % 2 ? PAL.kerb[0] : PAL.kerb[1]);
+          }
         }
       }
     }
@@ -2162,12 +1766,11 @@ WorkGames.registerGame('fast-lane', {
     // ---------------------------------------------------------------- environment per road
     let backdrop = null;
     let sea = null;
-    let sunSprite = null;
-    let stars = null;
     function setMap(m) {
       if (map === m) return;
       map = m;
       THEME = THEMES[m.theme];
+      setPalette(m.theme);
       for (const [k, c] of [...chunks]) dropChunk(k, c);
       for (const d of mapDisposables) d.dispose();
       mapDisposables = [];
@@ -2178,94 +1781,72 @@ WorkGames.registerGame('fast-lane', {
       const on0 = uR + medianW;
       X = { LW, uL, uR, on0, on1: on0 + LW + 2 * EDGE, medianW, lanes: m.lanes, laneW: m.laneW };
       const L = m.look;
-      // Sky gradient, fog and lights.
-      scene.background = canvasTex(
-        4,
-        512,
-        (g, w, hgt) => {
-          const grad = g.createLinearGradient(0, 0, 0, hgt);
-          grad.addColorStop(0, cssHex(L.skyTop));
-          grad.addColorStop(0.4, cssHex(L.skyMid));
-          grad.addColorStop(0.5, cssHex(L.horizon));
-          grad.addColorStop(0.54, cssHex(L.fog));
-          grad.addColorStop(1, cssHex(L.below));
-          g.fillStyle = grad;
-          g.fillRect(0, 0, w, hgt);
-        },
-        { keepFn: keepMap },
-      );
-      scene.fog.color.setHex(L.fog);
-      scene.fog.near = L.fogNear;
-      scene.fog.far = L.fogFar;
-      hemi.color.setHex(L.hemiSky);
-      hemi.groundColor.setHex(L.hemiGround);
-      sun.color.setHex(L.sun);
-      sun.position.set(L.sunDir[0], L.sunDir[1], L.sunDir[2]);
-      sun.target.position.set(0, 0, 0);
+      // The drawing style: sky, fog, light, ink and the colours of the menus.
+      const art = artOf(m);
+      ink.setLook(art, { fogNear: L.fogNear, fogFar: L.fogFar });
+      applyTheme(root, art);
+      const R = SCENES[m.theme].range;
+      for (const mat of [MAT.rock, MAT.backdropRock]) {
+        mat.uniforms.uA.value.set(R[0]);
+        mat.uniforms.uB.value.set(R[1]);
+        mat.uniforms.uC.value.set(R[2]);
+      }
+      if (SCENES[m.theme].win) for (const mat of [MAT.win, MAT.backdropWin]) SCENES[m.theme].win.forEach((c, i) => mat.uniforms[['uA', 'uB', 'uC'][i]].value.set(c));
+      if (SCENES[m.theme].sea) {
+        MAT.sea.uniforms.uA.value.set(SCENES.coast.sea[0]);
+        MAT.sea.uniforms.uB.value.set(SCENES.coast.sea[1]);
+      }
+      MAT.floor.uniforms.uColor.value.set(SCENES[m.theme].land[0]);
       app.dataset.night = L.night ? 'true' : 'false';
-      radioEl.textContent = m.radio;
+      cockpit.radio(m.radio);
       setDial(m.maxKmh);
-      // Road texture: asphalt, lane lines, and an emissive copy of the lines for night driving.
-      const drawRoad = (lines) => (g, w, hgt) => {
+      // Road texture: flat tarmac, darker tyre tracks and the lane lines. The brush marks are added
+      // by the material, so they never repeat.
+      const S0 = SCENES[m.theme];
+      const drawRoad = (g, w, hgt) => {
         const px = w / (LW + 2 * EDGE);
-        if (!lines) {
-          g.fillStyle = L.asphalt;
-          g.fillRect(0, 0, w, hgt);
-          // Repair patches and seams, then fine grit: detail that streams past at speed.
-          for (let i = 0; i < 5; i++) {
-            g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.035)';
-            g.fillRect(Math.random() * w, Math.random() * hgt, (1 + Math.random() * 2.5) * px, (1.5 + Math.random() * 4) * (hgt / ROAD_TEX));
+        g.fillStyle = S0.road;
+        g.fillRect(0, 0, w, hgt);
+        for (let i = 0; i < m.lanes; i++) {
+          for (const off of [-0.85, 0.85]) {
+            g.fillStyle = 'rgba(0,0,0,0.10)';
+            g.fillRect((EDGE + (i + 0.5) * m.laneW + off - 0.32) * px, 0, 0.64 * px, hgt);
           }
-          for (let i = 0; i < (9000 * w) / 512; i++) {
-            g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.1)';
-            g.fillRect(Math.random() * w, Math.random() * hgt, 1 + Math.random() * 2, 1 + Math.random() * 2);
-          }
-          g.fillStyle = 'rgba(0,0,0,0.18)';
-          for (let k = 0; k < 2; k++) g.fillRect(0, (k * 0.5 + 0.3) * hgt, w, 1.5);
-          for (let i = 0; i < m.lanes; i++) {
-            for (const off of [-0.85, 0.85]) {
-              g.fillStyle = 'rgba(0,0,0,0.12)';
-              g.fillRect((EDGE + (i + 0.5) * m.laneW + off - 0.3) * px, 0, 0.6 * px, hgt);
-            }
-          }
-        } else {
-          g.fillStyle = '#000';
-          g.fillRect(0, 0, w, hgt);
         }
-        g.fillStyle = '#f1f1ec';
-        g.fillRect((EDGE - 0.2) * px, 0, 0.2 * px, hgt);
-        g.fillStyle = '#e8c547';
-        g.fillRect((EDGE + LW) * px, 0, 0.2 * px, hgt);
-        g.fillStyle = '#f1f1ec';
+        // An expansion joint each repeat: a steady beat under the wheels.
+        g.fillStyle = 'rgba(0,0,0,0.22)';
+        g.fillRect(0, 0.6 * hgt, w, hgt * (0.22 / ROAD_TEX));
+        g.fillStyle = S0.line;
+        g.fillRect((EDGE - 0.24) * px, 0, 0.24 * px, hgt);
+        g.fillStyle = S0.edge;
+        g.fillRect((EDGE + LW) * px, 0, 0.24 * px, hgt);
+        g.fillStyle = S0.line;
         for (let i = 1; i < m.lanes; i++) {
-          const x = (EDGE + i * m.laneW - 0.075) * px;
-          for (let k = 0; k < ROAD_TEX / DASH; k++) g.fillRect(x, ((k * DASH) / ROAD_TEX) * hgt, 0.15 * px, hgt * (3 / ROAD_TEX));
+          const x = (EDGE + i * m.laneW - 0.1) * px;
+          for (let k = 0; k < ROAD_TEX / DASH; k++) g.fillRect(x, ((k * DASH) / ROAD_TEX) * hgt, 0.2 * px, hgt * (3 / ROAD_TEX));
         }
       };
       // Wide custom roads get a wider texture, or their lane lines would be thinner than a pixel.
       const texW = Math.min(4096, Math.max(512, 2 ** Math.ceil(Math.log2(m.lanes * 110))));
-      const roadTex = canvasTex(texW, 1024, drawRoad(false), { repeat: true, keepFn: keepMap });
+      const roadTex = canvasTex(texW, 1024, drawRoad, { repeat: true, keepFn: keepMap });
       roadTex.wrapS = THREE.ClampToEdgeWrapping;
       roadTex.anisotropy = Math.min(16, maxAniso);
-      const lineTex = canvasTex(texW, 1024, drawRoad(true), { repeat: true, keepFn: keepMap });
-      lineTex.wrapS = THREE.ClampToEdgeWrapping;
-      MAT.road.map = roadTex;
-      MAT.road.emissiveMap = lineTex;
-      MAT.road.emissive.setHex(L.night ? 0x5a5a55 : 0x000000);
-      MAT.road.needsUpdate = true;
+      MAT.road.uniforms.map.value = roadTex;
+      MAT.road.uniforms.uA.value.set(LW + 2 * EDGE, ROAD_TEX, 1);
+      MAT.road.uniforms.uB.value.set(LOOKS[art].night || L.night ? '#ffffff' : '#000000');
       // Gantry signs with made-up place names.
-      MAT.signs = m.signs.map((lines) => {
+      m.signs.forEach((lines, k) => {
         const tex = canvasTex(
           512,
           256,
           (g, w, hgt) => {
-            g.fillStyle = '#1d4fa5';
+            g.fillStyle = S0.sign;
             g.fillRect(0, 0, w, hgt);
-            g.strokeStyle = '#f4f4f0';
-            g.lineWidth = 8;
-            g.strokeRect(12, 12, w - 24, hgt - 24);
-            g.fillStyle = '#f4f4f0';
-            g.font = 'bold 44px Arial, sans-serif';
+            g.strokeStyle = '#fffaf0';
+            g.lineWidth = 10;
+            g.strokeRect(14, 14, w - 28, hgt - 28);
+            g.fillStyle = '#fffaf0';
+            g.font = `italic 900 50px ${FONT}`;
             g.textBaseline = 'middle';
             lines.forEach((line, i) => {
               const parts = line.match(/^(.*?)(\s+\d+)?$/);
@@ -2280,7 +1861,7 @@ WorkGames.registerGame('fast-lane', {
           },
           { keepFn: keepMap },
         );
-        return keepMap(new THREE.MeshBasicMaterial({ map: tex }));
+        MAT.signs[k].uniforms.map.value = tex;
       });
       buildBackdrop(m);
     }
@@ -2291,13 +1872,10 @@ WorkGames.registerGame('fast-lane', {
         backdrop = null;
       }
       if (sea) scene.remove(sea);
-      if (sunSprite) scene.remove(sunSprite);
-      if (stars) scene.remove(stars);
-      sea = sunSprite = stars = null;
-      const L = m.look;
+      sea = null;
       const rnd = mulberry(m.level * 1013);
       const B = builder();
-      const hz = C(L.horizon);
+      const R = PAL.range;
       backdrop = new THREE.Group();
       const ring = (n, r0, r1, fn) => {
         for (let i = 0; i < n; i++) {
@@ -2306,57 +1884,60 @@ WorkGames.registerGame('fast-lane', {
           fn(Math.cos(a) * r, Math.sin(a) * r, (r - r0) / (r1 - r0 || 1));
         }
       };
+      const plane = (mat, follow) => {
+        sea = new THREE.Mesh(keepMap(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2)), mat);
+        if (follow != null) sea.userData.follow = follow;
+        else sea.position.y = SEA_Y;
+        scene.add(sea);
+      };
       if (m.theme === 'forest') {
-        ring(46, 1500, 2100, (x, z, f) => {
-          const H = 160 + rnd() * 300;
-          const W = 260 + rnd() * 280;
-          addGeo(B, 'solid', T.peak, x, H / 2 - 50, z, W, H, W, rnd() * 3, mix(C(0x4f7a5e), hz, 0.38 + f * 0.3));
+        // Rounded, overlapping hills in three greens.
+        ring(44, 1400, 2200, (x, z, f) => {
+          const H = 130 + rnd() * 260 + f * 160;
+          const W = 260 + rnd() * 300;
+          addGeo(B, 'solid', T.blob, x, -60, z, W, H, W, rnd() * 3, R[Math.min(2, Math.floor(f * 3))]);
         });
       } else if (m.theme === 'coast') {
         ring(18, 1700, 2300, (x, z, f) => {
           if (x > -200) return; // headlands only out over the sea, on the left
-          const H = 60 + rnd() * 90;
-          addGeo(B, 'solid', T.peak, x, H / 2 - 30, z, 400 + rnd() * 300, H, 300, rnd() * 3, mix(C(0x6f8f6a), hz, 0.5 + f * 0.2));
+          addGeo(B, 'solid', T.blob, x, -40, z, 380 + rnd() * 300, 90 + rnd() * 120, 300, rnd() * 3, R[f > 0.5 ? 1 : 0]);
         });
         // A lighthouse on a far headland, and a few boats.
         const lx = -900;
         const lz = -1400;
-        addGeo(B, 'solid', T.peak, lx, 10, lz, 220, 80, 160, 0, mix(C(0x6f8f6a), hz, 0.45));
-        for (let i = 0; i < 6; i++) addGeo(B, 'solid', T.pole, lx, 50 + i * 7, lz, 5 - i * 0.3, 7, 5 - i * 0.3, 0, mix(i % 2 ? C(0xf2f2ee) : C(0xc8302b), hz, 0.3));
-        for (let i = 0; i < 7; i++) {
-          const bx = -300 - rnd() * 900;
+        addGeo(B, 'solid', T.blob, lx, -10, lz, 220, 70, 160, 0, R[0]);
+        for (let i = 0; i < 6; i++) addGeo(B, 'solid', T.pole, lx, 50 + i * 12, lz, 12 - i * 0.9, 12, 12 - i * 0.9, 0, i % 2 ? K.white : C('#ff3b4e'));
+        addGeo(B, 'glow', T.pole, lx, 124, lz, 7, 10, 7, 0, C('#ffe66a'));
+        for (let i = 0; i < 9; i++) {
+          const bx = -260 - rnd() * 800;
           const bz = -200 - rnd() * 1600;
-          addGeo(B, 'solid', T.box, bx, SEA_Y + 1, bz, 3, 1.5, 9, 0.3, C(0xf2f2ee));
-          addGeo(B, 'solid', T.peak, bx, SEA_Y + 6, bz, 2.5, 9, 0.3, 0, C(0xfafafa));
+          addGeo(B, 'solid', T.box, bx, SEA_Y + 1.6, bz, 4, 2.6, 12, 0.3, C('#ff3b4e'));
+          addGeo(B, 'solid', T.peak, bx, SEA_Y + 11, bz, 5, 17, 0.4, 0, K.white);
         }
-        sea = new THREE.Mesh(keepMap(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2)), keepMap(new THREE.MeshPhongMaterial({ color: 0x2a7ea8, shininess: 90, specular: 0x9fd6ff })));
-        sea.position.y = SEA_Y;
-        scene.add(sea);
+        plane(MAT.sea);
       } else if (m.theme === 'desert') {
-        ring(34, 1400, 2200, (x, z, f) => {
-          const w = 120 + rnd() * 280;
-          const H = 60 + rnd() * 120;
-          addGeo(B, 'solid', T.box, x, H / 2 - 60, z, w, H + 80, w * 0.7, rnd() * 3, mix(C(0xa0503a), hz, 0.35 + f * 0.3));
-          addGeo(B, 'solid', T.box, x, H - 18, z, w * 0.92, 6, w * 0.64, rnd() * 3, mix(C(0x7e3a2a), hz, 0.35 + f * 0.3));
-        });
-        const ground2 = new THREE.Mesh(keepMap(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2)), keepMap(new THREE.MeshLambertMaterial({ color: 0xcf8a52 })));
-        ground2.userData.follow = -2.5;
-        sea = ground2;
-        scene.add(sea);
-      } else if (m.theme === 'alpine') {
-        ring(40, 1400, 2300, (x, z, f) => {
-          const H = 450 + rnd() * 500;
-          const W = 340 + rnd() * 300;
+        ring(30, 1300, 2200, (x, z, f) => {
+          const w = 70 + rnd() * 190;
+          const H = 110 + rnd() * 190 + f * 80;
           const yaw = rnd() * 3;
-          addGeo(B, 'solid', T.peak, x, H / 2 - 80, z, W, H, W, yaw, mix(C(0x5d6670), hz, 0.62 + f * 0.2));
-          addGeo(B, 'solid', T.peak, x, H - 80 - H * 0.2, z, W * 0.4, H * 0.4, W * 0.4, yaw, mix(C(0xffffff), hz, 0.4));
+          addGeo(B, 'rock', T.mesa, x, H / 2 - 60, z, w, H + 60, w * 0.8, yaw, K.white);
+          addGeo(B, 'rock', T.mesa, x, -10, z, w * 1.6, 90, w * 1.4, yaw, K.white);
+        });
+        plane(MAT.floor, -2.5);
+      } else if (m.theme === 'alpine') {
+        ring(36, 1400, 2300, (x, z, f) => {
+          const H = 430 + rnd() * 460;
+          const W = 330 + rnd() * 300;
+          const yaw = rnd() * 3;
+          addGeo(B, 'solid', T.peak, x, H / 2 - 80, z, W, H, W, yaw, R[f > 0.5 ? 1 : 0]);
+          addGeo(B, 'solid', T.peak, x, H - 78 - H * 0.21, z, W * 0.44, H * 0.43, W * 0.44, yaw, R[2]);
         });
       } else if (m.theme === 'city') {
         const W2 = builder();
         ring(110, 1200, 1900, (x, z, f) => {
-          const w = 40 + rnd() * 80;
+          const w = 50 + rnd() * 90;
           const H = 60 + Math.pow(rnd(), 1.6) * 360;
-          const t = 0.55 - f * 0.2;
+          const t = shade(pick(PAL.tower, rnd), 1 - f * 0.25);
           const pts = [
             [x - w / 2, z - w / 2],
             [x + w / 2, z - w / 2],
@@ -2366,54 +1947,17 @@ WorkGames.registerGame('fast-lane', {
           for (let i = 0; i < 4; i++) {
             const a = pts[i];
             const b = pts[(i + 1) % 4];
-            quad(W2, 'win', [a[0], -90, a[1]], [b[0], -90, b[1]], [b[0], H, b[1]], [a[0], H, a[1]], [t, t, t * 1.1], [0, 0], [w / 40, 0], [w / 40, (H + 50) / 40], [0, (H + 50) / 40]);
+            quad(W2, 'win', [a[0], -90, a[1]], [b[0], -90, b[1]], [b[0], H, b[1]], [a[0], H, a[1]], t, [0, 0], [w / 400, 0], [w / 400, (H + 90) / 400], [0, (H + 90) / 400]);
           }
-          if (H > 300) box(B, 'glow', x, H + 4, z, 4, 4, 4, C(0xff2a2a));
+          if (H > 220) box(B, 'glow', x, H + 4, z, w * 0.5, 7, w * 0.5, pick(PAL.neon, rnd));
         });
-        const geo = keepMap(geoFrom(W2.win));
-        backdrop.add(new THREE.Mesh(geo, MAT.backdropWin));
-        // Stars.
-        const pos = [];
-        for (let i = 0; i < 500; i++) {
-          const a = rnd() * Math.PI * 2;
-          const e = 0.12 + rnd() * 1.3;
-          pos.push(Math.cos(a) * Math.cos(e) * 2600, Math.sin(e) * 2600, Math.sin(a) * Math.cos(e) * 2600);
-        }
-        const sg = keepMap(new THREE.BufferGeometry());
-        sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        stars = new THREE.Points(sg, keepMap(new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, fog: false })));
-        backdrop.add(stars);
-        stars = null;
-        const ground2 = new THREE.Mesh(keepMap(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2)), keepMap(new THREE.MeshLambertMaterial({ color: 0x15161c })));
-        ground2.userData.follow = -18.6;
-        sea = ground2;
-        scene.add(sea);
+        backdrop.add(new THREE.Mesh(keepMap(geoFrom(W2.win)), MAT.backdropWin));
+        plane(MAT.floor, -18.6);
       }
       if (B.solid.p.length) backdrop.add(new THREE.Mesh(keepMap(geoFrom(B.solid)), MAT.backdrop));
-      if (B.glow.p.length) backdrop.add(new THREE.Mesh(keepMap(geoFrom(B.glow)), keepMap(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }))));
+      if (B.rock.p.length) backdrop.add(new THREE.Mesh(keepMap(geoFrom(B.rock)), MAT.backdropRock));
+      if (B.glow.p.length) backdrop.add(new THREE.Mesh(keepMap(geoFrom(B.glow)), MAT.backdropGlow));
       scene.add(backdrop);
-      if (L.sprite) {
-        const col = L.sprite.color;
-        const tex = canvasTex(
-          256,
-          256,
-          (g, s) => {
-            const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-            grad.addColorStop(0, `rgba(${col},1)`);
-            grad.addColorStop(0.22, `rgba(${col},1)`);
-            grad.addColorStop(0.3, `rgba(${col},0.45)`);
-            grad.addColorStop(1, `rgba(${col},0)`);
-            g.fillStyle = grad;
-            g.fillRect(0, 0, s, s);
-          },
-          { keepFn: keepMap },
-        );
-        sunSprite = new THREE.Sprite(keepMap(new THREE.SpriteMaterial({ map: tex, fog: false, depthWrite: false, transparent: true })));
-        sunSprite.scale.setScalar(L.sprite.size);
-        const d = new THREE.Vector3(...(L.sprite.dir || L.sunDir)).normalize();
-        sunSprite.userData.dir = d;
-        scene.add(sunSprite);
-      }
     }
 
     // ================================================================ traffic
@@ -3138,7 +2682,7 @@ WorkGames.registerGame('fast-lane', {
       flashEl.classList.add('is-on');
       const p = at(r.s + (rear ? -PL : PL), r.u + dx * 0.5, 0.8);
       sparkBurst(p, 60, 0);
-      for (let i = 0; i < 26; i++) particles.emit(particles.smoke, p[0], p[1], p[2], (Math.random() - 0.5) * 4, 1 + Math.random() * 3, (Math.random() - 0.5) * 4 - r.speed * 0.2, 1.6 + Math.random());
+      for (let i = 0; i < 26; i++) particles.smoke.emit(p[0] + (Math.random() - 0.5) * 2, p[1], p[2] + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 9, 1 + Math.random() * 4, (Math.random() - 0.5) * 9 - r.speed * 0.2, 1.2 + Math.random(), 0.8 + Math.random() * 1.1);
       audio.crash();
       pop(rear ? 'Spun out!' : 'Wrecked!', 'bad');
     }
@@ -3165,7 +2709,7 @@ WorkGames.registerGame('fast-lane', {
       r.shake = Math.max(0, r.shake - dt * 1.5);
       if (c.t < 1.2 && Math.random() < 0.5) {
         const p = at(r.s, r.u, 0.6);
-        particles.emit(particles.smoke, p[0], p[1], p[2], (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2, 1.4);
+        particles.smoke.emit(p[0], p[1], p[2], (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3, 1.3, 0.6 + Math.random() * 0.6);
       }
       if (state === 'crashing' && c.t > 1.7) gameOver();
     }
@@ -3303,60 +2847,22 @@ WorkGames.registerGame('fast-lane', {
 
     // ================================================================ effects
     const particles = (() => {
-      function system(n, color, size, additive) {
-        const pos = new Float32Array(n * 3).fill(-1e5);
-        const geo = keep(new THREE.BufferGeometry());
-        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        const mat = keep(
-          new THREE.PointsMaterial({ color, size, map: softTex, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, opacity: additive ? 1 : 0.55 }),
-        );
-        const pts = new THREE.Points(geo, mat);
-        pts.frustumCulled = false;
-        scene.add(pts);
-        return { pts, pos, vel: new Float32Array(n * 3), life: new Float32Array(n), n, i: 0, gravity: additive ? -14 : 1.2, drag: additive ? 1.5 : 0.8 };
-      }
-      const api = {
-        sparks: system(320, 0xffb347, 0.22, true),
-        smoke: system(140, 0x6c6c70, 3.2, false),
-        emit(P, x, y, z, vx, vy, vz, life) {
-          const i = (P.i = (P.i + 1) % P.n);
-          P.pos[i * 3] = x;
-          P.pos[i * 3 + 1] = y;
-          P.pos[i * 3 + 2] = z;
-          P.vel[i * 3] = vx;
-          P.vel[i * 3 + 1] = vy;
-          P.vel[i * 3 + 2] = vz;
-          P.life[i] = life;
-        },
+      const smoke = ink.puffs(70, '#d9d3dc');
+      const sparks = ink.sparks(160, '#ffd23a');
+      scene.add(smoke.mesh, sparks.mesh);
+      return {
+        smoke,
+        sparks,
         update(dt) {
-          for (const P of [api.sparks, api.smoke]) {
-            const damp = Math.exp(-P.drag * dt);
-            for (let i = 0; i < P.n; i++) {
-              if (P.life[i] <= 0) continue;
-              P.life[i] -= dt;
-              if (P.life[i] <= 0) {
-                P.pos[i * 3 + 1] = -1e5;
-                continue;
-              }
-              P.vel[i * 3] *= damp;
-              P.vel[i * 3 + 1] = P.vel[i * 3 + 1] * damp + P.gravity * dt;
-              P.vel[i * 3 + 2] *= damp;
-              P.pos[i * 3] += P.vel[i * 3] * dt;
-              P.pos[i * 3 + 1] += P.vel[i * 3 + 1] * dt;
-              P.pos[i * 3 + 2] += P.vel[i * 3 + 2] * dt;
-            }
-            P.pts.geometry.attributes.position.needsUpdate = true;
-          }
+          const v = run ? run.speed : 0;
+          smoke.update(dt);
+          sparks.update(dt, [0, 0, -v]);
         },
         clear() {
-          for (const P of [api.sparks, api.smoke]) {
-            P.life.fill(0);
-            P.pos.fill(-1e5);
-            P.pts.geometry.attributes.position.needsUpdate = true;
-          }
+          smoke.clear();
+          sparks.clear();
         },
       };
-      return api;
     })();
     function sparkBurst(p, n, side) {
       const r = run;
@@ -3365,44 +2871,8 @@ WorkGames.registerGame('fast-lane', {
       for (let i = 0; i < n; i++) {
         const sp = r.speed * (0.55 + Math.random() * 0.35);
         const lat = (side || (Math.random() - 0.5) * 2) * (1 + Math.random() * 3);
-        particles.emit(particles.sparks, p[0], p[1], p[2], (dx / nn) * sp + lat / nn + (Math.random() - 0.5) * 2, 1 + Math.random() * 4, (-1 / nn) * sp + (lat * dx) / nn + (Math.random() - 0.5) * 2, 0.25 + Math.random() * 0.35);
+        particles.sparks.emit(p[0], p[1], p[2], (dx / nn) * sp + lat / nn + (Math.random() - 0.5) * 2, 1 + Math.random() * 4, (-1 / nn) * sp + (lat * dx) / nn + (Math.random() - 0.5) * 2, 0.25 + Math.random() * 0.35);
       }
-    }
-
-    // Speed streaks around the camera.
-    const LINES = 90;
-    const lineData = new Float32Array(LINES * 6);
-    const lineState = [];
-    const lineGeo = keep(new THREE.BufferGeometry());
-    lineGeo.setAttribute('position', new THREE.BufferAttribute(lineData, 3));
-    const lineMat = keep(new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    const speedLines = new THREE.LineSegments(lineGeo, lineMat);
-    speedLines.frustumCulled = false;
-    camera.add(speedLines);
-    for (let i = 0; i < LINES; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rad = 1.4 + Math.random() * 4.5;
-      lineState.push({ x: Math.cos(a) * rad * 1.6, y: Math.sin(a) * rad, z: -Math.random() * 70 });
-    }
-    function updateSpeedLines(dt, v) {
-      const kmh = v * 3.6;
-      lineMat.opacity = clamp((kmh - 130) / 230, 0, 0.4);
-      speedLines.visible = lineMat.opacity > 0.01;
-      if (!speedLines.visible) return;
-      const len = 1 + v * 0.07;
-      for (let i = 0; i < LINES; i++) {
-        const L = lineState[i];
-        L.z += v * 1.1 * dt;
-        if (L.z > 1) {
-          const a = Math.random() * Math.PI * 2;
-          const rad = 1.4 + Math.random() * 4.5;
-          L.x = Math.cos(a) * rad * 1.6;
-          L.y = Math.sin(a) * rad;
-          L.z = -60 - Math.random() * 20;
-        }
-        lineData.set([L.x, L.y, L.z, L.x, L.y, L.z - len], i * 6);
-      }
-      lineGeo.attributes.position.needsUpdate = true;
     }
 
     // ---------------------------------------------------------------- sound (synthesised, off by default)
@@ -3556,6 +3026,13 @@ WorkGames.registerGame('fast-lane', {
       bannerEl.classList.add('is-on');
     }
 
+    /** A thumbnail of a road's scenery in its own style, for the road cards. */
+    function swatch(m) {
+      const el = h('span', { class: 'fl-map__swatch' });
+      el.innerHTML = WorkGames.toonScenery.swatch(m.theme, artOf(m));
+      return el;
+    }
+
     function mapPicker() {
       const wrap = h('div', { class: 'fl-maps', role: 'radiogroup', 'aria-label': 'Road' });
       const buttons = MAPS.map((m) => {
@@ -3571,7 +3048,7 @@ WorkGames.registerGame('fast-lane', {
             style: `--fl-a:${m.ui[0]};--fl-b:${m.ui[1]}`,
             onclick: () => pick(btn, m),
           },
-          h('span', { class: 'fl-map__swatch' }),
+          swatch(m),
           h('span', { class: 'fl-map__text' }, h('b', {}, m.name), h('small', {}, m.blurb)),
           h('span', { class: 'fl-map__meta' }, h('span', { class: 'fl-map__tier' }, m.tier), pips, h('small', {}, b.score ? `Best ${fmt(b.score)}` : 'No runs yet')),
         );
@@ -3589,7 +3066,7 @@ WorkGames.registerGame('fast-lane', {
           style: `--fl-a:${customRoad.ui[0]};--fl-b:${customRoad.ui[1]}`,
           onclick: () => pick(customBtn, customRoad),
         },
-        h('span', { class: 'fl-map__swatch' }),
+        swatch(customRoad),
         h('span', { class: 'fl-map__text' }, h('b', {}, custom.name), h('small', {}, customRoad.blurb)),
         h('span', { class: 'fl-map__meta' }, h('span', { class: 'fl-map__tier' }, 'Custom'), h('small', {}, cb.score ? `Best ${fmt(cb.score)}` : 'No runs yet')),
       );
@@ -3667,9 +3144,22 @@ WorkGames.registerGame('fast-lane', {
         },
         MAPS.map((m) => h('option', { value: m.id, selected: m.id === draft.scenery }, `${m.name} scenery`)),
       );
+      const art = h(
+        'select',
+        {
+          class: 'fl-ed-select',
+          'aria-label': 'Art style',
+          onchange: () => {
+            draft.art = art.value;
+            commit();
+          },
+        },
+        ART.map(([id, label]) => h('option', { value: id, selected: id === (draft.art || 'match') }, id === 'match' ? 'Art style: match the scenery' : `Art style: ${label}`)),
+      );
       const refresh = () => {
         nameIn.value = draft.name;
         scenery.value = draft.scenery;
+        art.value = draft.art || 'match';
         for (const [id, r] of rows) {
           const v = getField(draft, id);
           r.range.value = v;
@@ -3677,7 +3167,7 @@ WorkGames.registerGame('fast-lane', {
         }
       };
       const load = (c) => {
-        Object.assign(draft, c, { mix: { ...c.mix } });
+        Object.assign(draft, { art: 'match' }, c, { mix: { ...c.mix } });
         refresh();
         commit();
       };
@@ -3735,7 +3225,7 @@ WorkGames.registerGame('fast-lane', {
       return h(
         'div',
         { class: 'fl-editor' },
-        h('div', { class: 'fl-ed-top' }, nameIn, scenery),
+        h('div', { class: 'fl-ed-top' }, nameIn, scenery, art),
         presets,
         h('div', { class: 'fl-ed-groups' }, groups),
         h('div', { class: 'fl-ed-share' }, code, getCode, useCode),
@@ -3892,7 +3382,12 @@ WorkGames.registerGame('fast-lane', {
       const c = r.crash;
       placeVehicle(player.group, r.s, r.u, -r.head + (c ? c.yaw : 0), false);
       player.group.position.y += c ? c.y : 0;
-      player.body.rotation.z = c ? c.roll : -r.steer * GRIP * 0.0012;
+      player.body.rotation.z = c ? c.roll : -r.steer * GRIP * 0.003;
+      player.body.rotation.x = !c && r.brake ? -0.022 : 0;
+      for (const w of player.wheels) {
+        w.spin.rotation.x = (w.spin.rotation.x - (r.speed * dt) / w.r) % (Math.PI * 2);
+        if (w.front) w.hub.rotation.y = -r.steer * 0.35;
+      }
       // Cones.
       let n = 0;
       for (const cn of cones) {
@@ -3912,7 +3407,6 @@ WorkGames.registerGame('fast-lane', {
       }
       coneMesh.count = n;
       coneMesh.instanceMatrix.needsUpdate = true;
-      void dt;
     }
 
     function placeCamera(dt) {
@@ -3934,28 +3428,29 @@ WorkGames.registerGame('fast-lane', {
       camera.up.set(0, 1, 0);
       const F = carDir(r.s, r.head, fwd);
       if (view === 'cockpit') {
-        fov = 72 + sr * 20;
-        const p = at(r.s - 0.1, r.u + 0.32, 1.02, tmp);
+        fov = 76 + sr * 24;
+        const p = at(r.s - 0.1, r.u + 0.12, 1.02, tmp);
         camera.position.set(p[0] + jx, p[1] + jy + buzz, p[2]);
         look.set(p[0] + F[0] * 40, p[1] + F[1] * 40 - 0.3, p[2] + F[2] * 40);
         camera.lookAt(look);
         camera.rotateZ(-r.steer * 0.03);
       } else if (view === 'bumper') {
-        fov = 74 + sr * 22;
+        fov = 80 + sr * 26;
         const p = at(r.s, r.u, 0.55, tmp);
         camera.position.set(p[0] + F[0] * 1.9 + jx, p[1] + F[1] * 1.9 + jy + buzz, p[2] + F[2] * 1.9);
         look.set(camera.position.x + F[0] * 40, camera.position.y + F[1] * 40 - 0.15, camera.position.z + F[2] * 40);
         camera.lookAt(look);
         camera.rotateZ(-r.steer * 0.02);
       } else if (view === 'chase') {
-        fov = 64 + sr * 18;
+        fov = 72 + sr * 28;
         // Low and close behind the car, swinging round with its heading a little late.
-        const back = 6.2 - sr * 0.6;
-        const p = at(r.s - back * Math.cos(camHead), camU - back * Math.sin(camHead), 2.05 - sr * 0.25, tmp);
+        const back = 5.7 - sr * 1.1;
+        const p = at(r.s - back * Math.cos(camHead), camU - back * Math.sin(camHead), 2.0 - sr * 0.2, tmp);
         camera.position.set(p[0] + jx, p[1] + jy + buzz * 0.5, p[2]);
-        const c = at(r.s, r.u, 0.85, tmp2);
+        const c = at(r.s, r.u, 1.0, tmp2);
         look.set(c[0] + F[0] * 14, c[1] + F[1] * 14, c[2] + F[2] * 14);
         camera.lookAt(look);
+        camera.rotateZ(-r.steer * 0.035);
       } else if (view === 'attract') {
         fov = 58;
         const a = clock * 0.12;
@@ -3980,11 +3475,14 @@ WorkGames.registerGame('fast-lane', {
       }
       const inside = view === 'cockpit' || view === 'bumper';
       player.group.visible = !inside;
-      cockpit.hidden = view !== 'cockpit';
-      wheelEl.setAttribute('transform', `rotate(${(r.steer * 65).toFixed(1)} 800 950)`);
-      needleEl.setAttribute('transform', `rotate(${(-120 + clamp(kmh / dialMax, 0, 1) * 240).toFixed(1)})`);
-      digEl.textContent = String(Math.round(kmh));
+      cockpit.el.hidden = view !== 'cockpit';
+      if (view === 'cockpit') {
+        // A pretend five-speed box, so the rev counter has something to do.
+        const g = clamp(kmh / (map.maxKmh * 1.02), 0, 0.999) * 5;
+        cockpit.set({ speed: kmh, frac: kmh / dialMax, rpm: 0.3 + 0.62 * (g % 1), steer: r.steer, lat: r.steer * sr + r.steer * 0.3, buzz: calm ? 0 : sr * 0.6 + r.shake, dark: tunnelFade, dt });
+      }
       speedoNum.textContent = String(Math.round(kmh));
+      speedoBar.style.transform = `scaleX(${clamp(kmh / (map.maxKmh * 1.02), 0, 1).toFixed(3)})`;
       return view;
     }
 
@@ -3998,29 +3496,20 @@ WorkGames.registerGame('fast-lane', {
     const mirrorQuad = new THREE.Mesh(mirrorQuadGeo, keep(new THREE.MeshBasicMaterial({ map: mirrorRT.texture, depthTest: false, depthWrite: false })));
     mirrorScene.add(mirrorQuad);
     const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    function mirrorRect() {
-      const scale = Math.max(W / 1600, H / 900);
-      const ox = (W - 1600 * scale) / 2;
-      const oy = H - 900 * scale;
-      const w = 320 * scale;
-      const hh = 78 * scale;
-      return { x: ox + 640 * scale, y: Math.max(8, oy + 66 * scale), w, h: hh };
-    }
     function renderMirror() {
       const r = run;
       const p = at(r.s - 0.2, r.u + 0.1, 1.2, tmp);
       mirrorCam.position.set(p[0], p[1], p[2]);
       const F = carDir(r.s, r.head, fwd);
       mirrorCam.lookAt(p[0] - F[0] * 60, p[1] - F[1] * 60 - 0.3, p[2] - F[2] * 60);
-      speedLines.visible = false;
+      ink.sky.position.copy(mirrorCam.position);
       const playerVis = player.group.visible;
       player.group.visible = false;
       renderer.setRenderTarget(mirrorRT);
       renderer.render(scene, mirrorCam);
       renderer.setRenderTarget(null);
       player.group.visible = playerVis;
-      const m = mirrorRect();
-      mirrorEl.style.cssText = `left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px`;
+      const m = cockpit.mirror;
       renderer.autoClear = false;
       renderer.setScissorTest(true);
       renderer.setScissor(m.x, H - m.y - m.h, m.w, m.h);
@@ -4029,59 +3518,6 @@ WorkGames.registerGame('fast-lane', {
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, W, H);
       renderer.autoClear = true;
-    }
-
-    // ---------------------------------------------------------------- speed blur
-    // On High graphics the scene renders into a target, then one full-screen pass smears it
-    // outwards from the middle in proportion to speed, with a little colour fringing at the
-    // edges. The centre stays sharp, so you can still read the traffic ahead.
-    const post = { rt: null, size: new THREE.Vector2(), scene: new THREE.Scene() };
-    post.mat = keep(
-      new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, fringe: { value: 0 }, center: { value: new THREE.Vector2(0.5, 0.52) } },
-        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-        fragmentShader: `
-          uniform sampler2D tDiffuse;
-          uniform float amount;
-          uniform float fringe;
-          uniform vec2 center;
-          varying vec2 vUv;
-          void main() {
-            vec2 d = vUv - center;
-            float r = length(d * vec2(1.0, 0.7));
-            float k = amount * smoothstep(0.1, 0.75, r);
-            vec3 acc = vec3(0.0);
-            for (int i = 0; i < 8; i++) {
-              acc += texture2D(tDiffuse, vUv - d * (k * float(i) / 7.0)).rgb;
-            }
-            acc /= 8.0;
-            float f = fringe * smoothstep(0.3, 0.85, r);
-            acc.r = mix(acc.r, texture2D(tDiffuse, vUv - d * (k * 0.5 + f)).r, 0.5);
-            acc.b = mix(acc.b, texture2D(tDiffuse, vUv - d * (k * 0.5 - f)).b, 0.5);
-            gl_FragColor = vec4(acc, 1.0);
-          }`,
-        depthTest: false,
-        depthWrite: false,
-      }),
-    );
-    const postQuad = new THREE.Mesh(keep(new THREE.PlaneGeometry(2, 2)), post.mat);
-    postQuad.frustumCulled = false;
-    post.scene.add(postQuad);
-    function renderScene(blur) {
-      if (blur < 0.002) {
-        renderer.render(scene, camera);
-        return;
-      }
-      renderer.getDrawingBufferSize(post.size);
-      if (!post.rt) post.rt = new THREE.WebGLRenderTarget(post.size.x, post.size.y, { samples: 4 });
-      else if (post.rt.width !== post.size.x || post.rt.height !== post.size.y) post.rt.setSize(post.size.x, post.size.y);
-      renderer.setRenderTarget(post.rt);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      post.mat.uniforms.tDiffuse.value = post.rt.texture;
-      post.mat.uniforms.amount.value = blur;
-      post.mat.uniforms.fringe.value = blur * 0.06;
-      renderer.render(post.scene, orthoCam);
     }
 
     function render(dt) {
@@ -4093,21 +3529,18 @@ WorkGames.registerGame('fast-lane', {
       // Things that follow the camera.
       if (backdrop) backdrop.position.set(camera.position.x, 0, camera.position.z);
       if (sea) sea.position.set(camera.position.x, sea.userData.follow != null ? floorY(r.s) : SEA_Y, camera.position.z);
-      if (sunSprite) sunSprite.position.copy(camera.position).addScaledVector(sunSprite.userData.dir, 2000);
       // Tunnels dim the daylight; night roads and tunnels switch the headlights on.
       const tun = inTunnel(r.s, 10) ? 1 : 0;
       tunnelFade += (tun - tunnelFade) * (1 - Math.exp(-4 * dt));
-      hemi.intensity = map.look.hemi * (1 - tunnelFade * 0.55);
-      sun.intensity = map.look.sunI * (1 - tunnelFade * 0.8);
-      headlight.intensity = map.look.night ? 1.6 : tunnelFade * 1.2;
+      ink.U.uDark.value = tunnelFade * 0.75;
+      ink.U.uHead.value = map.look.night ? 0.9 : tunnelFade;
       const hp = at(r.s + 1.5, r.u, 0.8, tmp);
-      headlight.position.set(hp[0], hp[1], hp[2]);
       const ht = at(r.s + 40, r.u, 0, tmp2);
-      headlight.target.position.set(ht[0], ht[1], ht[2]);
+      ink.U.uHeadPos.value.set(hp[0], hp[1], hp[2]);
+      ink.U.uHeadDir.value.set(ht[0] - hp[0], ht[1] - hp[1], ht[2] - hp[2]).normalize();
       particles.update(dt);
       const moving = state === 'running' || state === 'menu';
-      updateSpeedLines(dt, moving && view !== 'attract' ? r.speed : 0);
-      vignette.style.opacity = String(moving && view !== 'attract' ? clamp((r.speed * 3.6 - 150) / 220, 0, 0.75) : 0);
+      vignette.style.opacity = String(moving && view !== 'attract' ? clamp((r.speed * 3.6 - 150) / 260, 0, 0.55) : 0);
       brakeEl.classList.toggle('is-on', state === 'running' && r.brake);
       const rearWarn = state === 'running' && r.rearTTC < 2.5;
       rearEl.classList.toggle('is-on', rearWarn);
@@ -4118,15 +3551,22 @@ WorkGames.registerGame('fast-lane', {
         comboBar.style.transform = `scaleX(${clamp(r.comboT / COMBO_TIME, 0, 1).toFixed(3)})`;
       }
       audio.update(r.speed, state === 'running');
-      const sr = clamp((r.speed * 3.6 - 120) / 240, 0, 1);
-      renderScene(prefs.quality !== 'low' && moving && view !== 'attract' ? sr * sr * 0.07 : 0);
+      // Blur and speed lines build with speed, and jump for a moment on a near miss.
+      const rush = moving && view !== 'attract' ? clamp((r.speed * 3.6 - 70) / 250, 0, 1) : 0;
+      ink.render(scene, camera, {
+        speed: rush,
+        blur: calm ? 0 : (view === 'cockpit' ? 0.17 : 0.21) * Math.pow(rush, 1.2) + r.fovKick * 0.05,
+        lines: rush > 0 ? clamp(rush * 0.95 - 0.12 + r.fovKick * 0.35, 0, 1) * (calm ? 0.3 : 1) : 0,
+      });
+      if (ADAPT && state === 'running' && ink.pacing()) applyQuality();
       const mirror = view === 'cockpit' && prefs.quality !== 'low';
-      mirrorEl.hidden = !mirror;
+      cockpit.live(mirror);
+      mirrorEl.hidden = view !== 'cockpit';
       if (mirror) renderMirror();
       let pillTop = 72;
       if (view === 'cockpit') {
-        const m = mirrorRect();
-        pillTop = Math.max(pillTop, Math.round(m.y + m.h + 10));
+        const m = cockpit.mirror;
+        pillTop = Math.max(pillTop, Math.round(m.y + m.h + 26));
       }
       if (pillTop !== lastPillTop) {
         lastPillTop = pillTop;
@@ -4149,13 +3589,17 @@ WorkGames.registerGame('fast-lane', {
     }
 
     function applyQuality() {
-      renderer.setPixelRatio(prefs.quality === 'low' ? 0.7 : Math.min(window.devicePixelRatio || 1, 1.5));
+      ink.setLow(prefs.quality === 'low');
+      renderer.setPixelRatio(prefs.quality === 'low' ? 0.6 : Math.min(window.devicePixelRatio || 1, 1.5) * ink.scale);
       resize();
     }
     function resize() {
       W = Math.max(1, app.clientWidth);
       H = Math.max(1, app.clientHeight);
       renderer.setSize(W, H, false);
+      cockpit.layout(W, H);
+      const m = cockpit.mirror;
+      mirrorEl.style.cssText = `left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px`;
       camera.aspect = W / H;
       camera.updateProjectionMatrix();
     }
@@ -4212,6 +3656,15 @@ WorkGames.registerGame('fast-lane', {
         get fogFar() {
           return map && map.look.fogFar;
         },
+        /** The drawing style in use, and the styles a custom road can pick from. */
+        get look() {
+          return ink.lookId;
+        },
+        arts: ART.map(([id]) => id),
+        get scale() {
+          return ink.scale;
+        },
+        customKey: (c) => customKey(c),
         laneU: (i) => laneU(i),
         roadY: (s) => ry(s),
         get forks() {
@@ -4235,7 +3688,7 @@ WorkGames.registerGame('fast-lane', {
           return custom;
         },
         get dialLabels() {
-          return [...dialLabels.children].map((l) => l.textContent);
+          return [...cockpit.el.querySelectorAll('.labels text')].map((l) => l.textContent);
         },
         floorY: (s) => (sea && sea.userData.follow != null ? floorY(s) : null),
         get bends() {
@@ -4313,7 +3766,7 @@ WorkGames.registerGame('fast-lane', {
       clearWorld();
       for (const d of mapDisposables) d.dispose();
       for (const d of disposables) d.dispose && d.dispose();
-      if (post.rt) post.rt.dispose();
+      ink.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     };
