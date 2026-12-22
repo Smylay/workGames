@@ -84,7 +84,7 @@ run(
     await page.getByRole('button', { name: 'Finish' }).click();
     await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Puzzle solved');
     console.log('solved:', (await page.locator('.kit-overlay:not([hidden]) .kit-stats').innerText()).replace(/\s+/g, ' '));
-    await page.getByRole('button', { name: /Next: Hydrogen Pair/ }).click();
+    await page.getByRole('button', { name: /Next: Docking Practice/ }).click();
     await sleep(200);
 
     // Copy / paste a program between arms on puzzle 2.
@@ -100,8 +100,8 @@ run(
     d = await design();
     console.log('pasted:', d.arms[1].prog.slice(0, 5).join('|'));
 
-    // Bonder placement and turning.
-    await page.locator('.aw-part', { hasText: 'Bonder' }).click();
+    // Coupler placement and turning.
+    await page.locator('.aw-part', { hasText: 'Coupler' }).click();
     await click(5, 4);
     await page.keyboard.press('KeyQ');
     d = await design();

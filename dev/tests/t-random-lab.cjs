@@ -38,9 +38,11 @@ function nodeGenerator() {
   // The real part list, so the generated puzzles compare equal field for field.
   const partsSrc = src.slice(src.indexOf('const PARTS = {'), src.indexOf('\n    };', src.indexOf('const PARTS = {')));
   const PARTS = Object.fromEntries([...partsSrc.matchAll(/^      (\w+): \{/gm)].map((m) => [m[1], 1]));
+  const roomsSrc = src.slice(src.indexOf('const ELEMENTS = {'), src.indexOf('\n    };', src.indexOf('const ELEMENTS = {')));
+  const ELEMENTS = Object.fromEntries([...roomsSrc.matchAll(/^      (\w+): \{ name: '([^']+)'/gm)].map((m) => [m[1], { name: m[2] }]));
   const ARM_COLORS = new Array(16).fill('#fff');
-  const fn = new Function('D', 'key', 'add', 'rotN', 'PARTS', 'ARM_COLORS', 'METALS', 'PLAIN', `${body}; return { labPuzzle, parseLabCode };`);
-  return fn(D, key, add, rotN, PARTS, ARM_COLORS, ['Fe', 'Cu', 'Ag', 'Au'], ['H', 'O', 'C', 'N', 'S']);
+  const fn = new Function('D', 'key', 'add', 'rotN', 'PARTS', 'ARM_COLORS', 'METALS', 'PLAIN', 'ELEMENTS', `${body}; return { labPuzzle, parseLabCode };`);
+  return fn(D, key, add, rotN, PARTS, ARM_COLORS, ['Fe', 'Cu', 'Ag', 'Au'], ['H', 'O', 'C', 'N', 'S'], ELEMENTS);
 }
 
 const arm = (type, q, r, dir, len, prog) => ({ type, q, r, dir, len, prog: prog.split('').map((c) => (c === '_' ? '' : c)) });
@@ -245,8 +247,10 @@ if (!isMainThread) {
   await page.reload();
   await page.waitForSelector('.kit-overlay:not([hidden]) .aw-list');
   console.log('after reload:', await page.locator('.aw-title').innerText(), '| arms', await page.evaluate(() => window.__atomWorks.design.arms.length), '| zoom bar shown', await page.locator('.aw-zoom:not([hidden])').count());
-  // Campaign puzzles keep their fixed board and no zoom bar.
+  // Campaign puzzles open with the whole deck in view.
   await page.locator('.aw-list__item', { hasText: 'First Delivery' }).click();
   await sleep(150);
-  console.log('campaign zoom bar hidden:', await page.locator('.aw-zoom[hidden]').count() === 1, '| title', await page.locator('.aw-title').innerText());
+  const fitted = await page.evaluate(() => window.__atomWorks.cam.fit);
+  console.log('campaign deck fitted:', fitted, '| title', await page.locator('.aw-title').innerText());
+  if (!fitted) throw new Error('A puzzle should open with its whole deck in view');
 }, { query: '?debug' });

@@ -11,21 +11,21 @@ run('lab', async (page, { shot }) => {
   await page.locator('.aw-lab__seed').fill('copper-moth');
   await page.locator('.aw-lab input[type=range]').nth(0).fill('10');
   await page.locator('.aw-lab input[type=range]').nth(1).fill('4');
-  await page.locator('.aw-lab .kit-seg__btn', { hasText: 'Fragments' }).first().click();
+  await page.locator('.aw-lab .kit-seg__btn', { hasText: 'Sections' }).first().click();
   await sleep(100);
   console.log('code:', await page.locator('.aw-lab__code').inputValue(), '| info:', await page.locator('.aw-lab__info').innerText());
   await shot('lab-custom');
-  // Chemistry: the element slider goes up to 9, or 4 on Basic, and Basic keeps the old six-field codes.
+  // Supplies: the room types slider goes up to 9, or 4 on Basic, and Basic keeps the old six-field codes.
   const chem = async (name) => {
     await page.locator('.aw-lab .kit-seg__btn', { hasText: name }).click();
     await sleep(100);
     const code = await page.locator('.aw-lab__code').inputValue();
     const max = await page.locator('.aw-lab input[type=range]').nth(2).getAttribute('max');
-    console.log(`${name}: ${code} | element max ${max} | ${await page.locator('.aw-lab__info').innerText()}`);
+    console.log(`${name}: ${code} | room types max ${max} | ${await page.locator('.aw-lab__info').innerText()}`);
     await shot(`lab-${name.split(' ')[0].toLowerCase()}`);
     return { fields: code.split('~').length, max };
   };
-  for (const [name, fields, max] of [['Raw materials', 7, '9'], ['All elements', 7, '9'], ['Basic', 6, '4']]) {
+  for (const [name, fields, max] of [['Raw materials', 7, '9'], ['All rooms', 7, '9'], ['Basic', 6, '4']]) {
     const got = await chem(name);
     if (got.fields !== fields || got.max !== max) throw new Error(`${name}: ${JSON.stringify(got)}`);
   }

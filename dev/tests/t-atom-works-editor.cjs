@@ -23,7 +23,7 @@ run('aw-ux', async (page, { shot }) => {
   const design = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__atomWorks.design)));
 
   // 1. Place a charger turned with the wheel; the ghost shows both cells.
-  await page.locator('.aw-part', { hasText: 'Charger' }).click();
+  await page.locator('.aw-part', { hasText: 'Upgrade Bay' }).click();
   let p = at(6, 5);
   await page.mouse.move(p.x, p.y);
   await page.mouse.wheel(0, 120);

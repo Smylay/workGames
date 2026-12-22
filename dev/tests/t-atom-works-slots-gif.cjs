@@ -1,4 +1,4 @@
-// Atom Works solution slots (several designs per puzzle) and GIF export.
+// The Shipyards: solution slots (several designs per puzzle) and GIF export.
 const { run } = require('./harness.cjs');
 const fs = require('fs');
 const SOL = require('./atom-works-solutions.cjs');
@@ -109,7 +109,7 @@ run(
       check(info.decodedFrames === info.frames && info.frames > info.cycles * 2, 'Chromium decodes every frame', info.decodedFrames);
       check(info.greenCaption > 20, 'last frame has the green "Solved" caption', info.greenCaption);
     }
-    check(/^atom-works-\d+-[a-z0-9-]+-43-cycles\.gif$/.test(info.name), 'file name', info.name);
+    check(/^shipyards-\d+-[a-z0-9-]+-43-cycles\.gif$/.test(info.name), 'file name', info.name);
     await shot('gif-ready');
 
     // Download
