@@ -148,17 +148,26 @@ To do:
 
 ## Throughput
 
+Rebuilt from scratch: the old goods-and-upgrades game is gone, and so are its saves.
+
 Done:
 
-- [x] Traffic logistics incremental on seeded towns (small, medium, large; river or not; shareable town codes)
-- [x] Twelve goods across raw sites, factories, markets and a rail yard; routes with vans, haulers, express vans and freighters; site upgrades
-- [x] Town traffic with a morning and evening rush; signs, traffic lights with a full phase editor, roundabouts, turn lanes, widened roads and bought bypasses and bridges
-- [x] Regional goals that open districts, then endless growth goals
+- [x] City traffic game: places open at random, homes fill in along your roads, commuters and some lorries drive between them, and the run ends when the gridlock bar fills and stays full
+- [x] Four kinds of map (river, lakes, coast, hills) that grow every year to about seven times the starting area; every start is checked so the first two roads can be built
+- [x] Road building with a bezier curve on every road: streets of 2, 4 or 6 lanes, one-ways, motorways, slip roads, bridges and tunnels, all with a full refund when demolished
+- [x] Junctions: give way, stop signs, traffic lights with a phase editor, roundabouts, turn lanes and lane arrows, plus a panel that says what a queue is waiting for
+- [x] Seasons that change the traffic (spring fair, lakeside summer, harvest lorries, snow), a yearly grant, pause to 3× speed, undo, autosave
+- [x] Golden Hour look: tilted miniature with a turning camera, low sun, haze and lit windows; a traffic view coloured green to red
+- [x] Low graphics keeps the town as a picture while the camera is still, and drops its own resolution if a PC still can't keep up
+- [x] New cover, photographed in the game (`dev/covers/throughput.cjs`)
+- [x] Building rules that keep roads believable: ramps no steeper than about 1 in 7, level bridge decks, gentle hills, room between junctions, no side roads on a motorway, no slivers between streets, and roundabouts only on level ground with straight ways in. The label on the cursor says what is wrong and, for ramps, how much longer the road must be
 
 To do:
 
-- [ ] **Human balance pass.** Prices, truck costs and goals were tuned with a scripted run through the first goal only. Goals 2 onwards and the late-game cash curve haven't been played.
-- [ ] Performance check on a large town with a big fleet on a slow office PC.
+- [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 19 minutes, fixing the worst queues about 25 (with money left over that it doesn't know how to spend on a bypass); nobody has played a full run by hand.
+- [ ] Performance check on a real office PC with a town past year 4.
+- [ ] Sandbox mode with no gridlock.
+- [ ] Sound.
 
 ## Brinkhold
 
@@ -362,7 +371,7 @@ To do:
 - [x] Rolling-ball physics platformer: Pip Roll
 - [x] Arcade jet-combat roguelite: Contrail
 - [x] Horde tower defence on fixed paths: Swarmbreak
-- [x] Logistics: Throughput (traffic and supply chains in a growing town)
+- [x] City traffic: Throughput (build the roads for a town that keeps growing)
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
@@ -388,12 +397,14 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 
 - [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
-- [ ] The other 27 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
+- [ ] The other 26 covers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
 - [x] Apex Circuit and Fast Lane: one shared comic-book look (inked outlines, flat anime colour, motion blur and speed lines), with a different drawing style for each place, exaggerated cars, full interiors for the cockpit view, and matching menus and HUDs. Manga is an art style for custom roads in Fast Lane.
 - [x] Apex Circuit: pick from five settings for the circuit (Island, Greenwood, Red Rock, Snowfield, Neon Night)
+- [x] Throughput: rebuilt as a city traffic game in a warm miniature look
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
 ## Housekeeping
