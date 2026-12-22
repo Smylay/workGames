@@ -2,9 +2,9 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
-## Atom Works
+## The Shipyards (once called Atom Works)
 
-Done:
+Done before the re-theme, in the old words (atoms are now rooms, molecules ships, glyphs tools, Random Lab is Random Orders):
 
 - [x] Hex table, pistons, tracks, twin, tri and hex arms, tri-bonder, unbonder, duplicator, disposal
 - [x] Seeded Random Lab: an 80×60 table, the same seed gives the same puzzle on any machine
@@ -18,16 +18,24 @@ Done:
 - [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
 - [x] Reset (X) walks the arm back one move per cycle (shown faded), the way Opus Magnum does it, not an instant snap home
 - [x] Solution slots: up to 12 designs per puzzle (new, copy, rename, delete), each with its last solve
+- [x] Random Lab chemistry: a setting for Basic (H / O / C / N, same puzzles as before), All elements (adds sulfur and the four metals), or Raw materials (metals arrive unrefined with sparks or for fusing, and some atoms arrive once, to copy onto blanks). Raw materials is the default
 - [x] GIF export: replay a design and download it as an animated GIF. Copy gives a still PNG, since browsers can't put an animated GIF on the clipboard
+
+Done in the re-theme:
+
+- [x] New theme and name: ships built from rooms (node, habitat, water tank, garden, cargo hold, workshop, laboratory, observatory, command). Every puzzle keeps its layout, and saved designs and lab codes still work
+- [x] Joined rooms share one hull. Straight runs of three earn engines and a nose, closed triangles a dome, closed rings a hub, and a full cluster a lit core
+- [x] Every puzzle can be zoomed and panned; zoomed in far enough, the roofs come off and show the rooms inside
+- [x] Ship log: every different ship you've delivered, with a name and a class, plus the puzzle ships still to build
+- [x] Tools that share a cell each keep a visible symbol
+- [x] New cover, painted with the game's own art (`dev/covers/shipyards.cjs`)
 
 To do:
 
 - [ ] **Score histograms.** After a solve, show where your cycles, cost and area sit. Since everything is offline, this would compare against your own past solves and a few built-in reference scores, not other players.
-- [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if atom, skip next") is not built.
-- [ ] **Lab daily seed.** One seed per date, so everyone in the office gets the same puzzle that day.
-- [ ] **Random Lab chemistry.** The generator still only builds H / O / C / N molecules. Let it use sulfur, metals and sparks, as a setting.
+- [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if room, skip next") is not built.
+- [ ] **Daily order.** One Random Orders seed per date, so everyone in the office gets the same ship that day.
 - [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
-- [ ] The "metal" label on the Charger sits close to the atom on small screens.
 
 ## Contrail
 
@@ -148,17 +156,26 @@ To do:
 
 ## Throughput
 
+Rebuilt from scratch: the old goods-and-upgrades game is gone, and so are its saves.
+
 Done:
 
-- [x] Traffic logistics incremental on seeded towns (small, medium, large; river or not; shareable town codes)
-- [x] Twelve goods across raw sites, factories, markets and a rail yard; routes with vans, haulers, express vans and freighters; site upgrades
-- [x] Town traffic with a morning and evening rush; signs, traffic lights with a full phase editor, roundabouts, turn lanes, widened roads and bought bypasses and bridges
-- [x] Regional goals that open districts, then endless growth goals
+- [x] City traffic game: places open at random, homes fill in along your roads, commuters and some lorries drive between them, and the run ends when the gridlock bar fills and stays full
+- [x] Four kinds of map (river, lakes, coast, hills) that grow every year to about seven times the starting area; every start is checked so the first two roads can be built
+- [x] Road building with a bezier curve on every road: streets of 2, 4 or 6 lanes, one-ways, motorways, slip roads, bridges and tunnels, all with a full refund when demolished
+- [x] Junctions: give way, stop signs, traffic lights with a phase editor, roundabouts, turn lanes and lane arrows, plus a panel that says what a queue is waiting for
+- [x] Seasons that change the traffic (spring fair, lakeside summer, harvest lorries, snow), a yearly grant, pause to 3× speed, undo, autosave
+- [x] Golden Hour look: tilted miniature with a turning camera, low sun, haze and lit windows; a traffic view coloured green to red
+- [x] Low graphics keeps the town as a picture while the camera is still, and drops its own resolution if a PC still can't keep up
+- [x] New cover, photographed in the game (`dev/covers/throughput.cjs`)
+- [x] Building rules that keep roads believable: ramps no steeper than about 1 in 7, level bridge decks, gentle hills, room between junctions, no side roads on a motorway, no slivers between streets, and roundabouts only on level ground with straight ways in. The label on the cursor says what is wrong and, for ramps, how much longer the road must be
 
 To do:
 
-- [ ] **Human balance pass.** Prices, truck costs and goals were tuned with a scripted run through the first goal only. Goals 2 onwards and the late-game cash curve haven't been played.
-- [ ] Performance check on a large town with a big fleet on a slow office PC.
+- [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 19 minutes, fixing the worst queues about 25 (with money left over that it doesn't know how to spend on a bypass); nobody has played a full run by hand.
+- [ ] Performance check on a real office PC with a town past year 4.
+- [ ] Sandbox mode with no gridlock.
+- [ ] Sound.
 
 ## Brinkhold
 
@@ -384,7 +401,7 @@ To do:
 - [x] Rolling-ball physics platformer: Pip Roll
 - [x] Arcade jet-combat roguelite: Contrail
 - [x] Horde tower defence on fixed paths: Swarmbreak
-- [x] Logistics: Throughput (traffic and supply chains in a growing town)
+- [x] City traffic: Throughput (build the roads for a town that keeps growing)
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
@@ -411,17 +428,19 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
 - [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
-- [ ] The other 26 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
+- [ ] The other 24 covers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
 - [x] Apex Circuit and Fast Lane: one shared comic-book look (inked outlines, flat anime colour, motion blur and speed lines), with a different drawing style for each place, exaggerated cars, full interiors for the cockpit view, and matching menus and HUDs. Manga is an art style for custom roads in Fast Lane.
 - [x] Apex Circuit: pick from five settings for the circuit (Island, Greenwood, Red Rock, Snowfield, Neon Night)
+- [x] Throughput: rebuilt as a city traffic game in a warm miniature look
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
 ## Housekeeping
 
-- [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 Atom Works reference solutions. They need Node for development only; see its README.
+- [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 reference solutions for The Shipyards. They need Node for development only; see its README.
 - [ ] Human playtesting of the newer games for difficulty. So far the checks are only automated: solvable, no crashes, and screenshots.
 - [x] Test the 3D games (Apex Circuit, Ruin Runner, Contrail) on a real GPU. They run fine on the owner's laptop.
 - [ ] Check that Random Lab seeds give the same puzzle in Firefox and Safari, not just Chromium.

@@ -89,12 +89,13 @@ WorkGames.games = [
     id: 'throughput',
     title: 'Throughput',
     description:
-      'Truck goods from forests, farms and mines to the factories and markets of a seeded town, through roads you share with its rush-hour traffic. Earn from every delivery, then beat the queues with signs, traffic lights you program phase by phase, roundabouts, turn lanes, wider roads and new bridges.',
+      'Build the roads for a town that will not stop growing. Offices, schools and factories open where they like, homes fill in along your streets, and everyone drives. Lay streets, motorways, slip roads, bridges and tunnels, then tune junctions with signs, lights and roundabouts before the queues lock the town solid.',
+    cover: 'games/throughput/cover.webp',
     genre: 'puzzle',
-    tags: ['Logistics', 'Traffic', 'Incremental'],
+    tags: ['City building', 'Traffic', 'Strategy'],
     players: '1 Player',
-    playtime: '20–90 min',
-    controls: 'Drag or WASD to pan, wheel to zoom. Click a site, then New route, then where the goods go. Click junctions and roads to change them. 1–7 tools, Space pause, O overview, P projects, F fleet, Esc cancel',
+    playtime: '25–45 min',
+    controls: 'Pick a tool and drag to build. Click junctions and roads to change them. WASD, arrows or drag to move, wheel to zoom, right-drag or Q and E to turn. F traffic view, U layers, N worst queue, Z undo, Space pause, 1–3 speed, Esc cancel',
     isNew: true,
   },
   {
@@ -365,9 +366,10 @@ WorkGames.games = [
   },
   {
     id: 'atom-works',
-    title: 'Atom Works',
+    title: 'The Shipyards',
+    cover: 'games/atom-works/cover.webp',
     description:
-      'Build a molecule factory on a hex table: robot arms, pistons, tracks, bonders, duplicators, chargers and fusers. Turn iron into gold, program each arm, then make it faster, cheaper and smaller. 25 puzzles plus a seeded Random Lab.',
+      'Build spaceships with programmable robot arms. Rooms arrive on pads; join them into one hull, upgrade workshops into command decks, then make your yard faster, cheaper and smaller. 25 puzzles, endless random orders and a log of every ship you build.',
     genre: 'puzzle',
     tags: ['Programming', 'Engineering'],
     players: '1 Player',
