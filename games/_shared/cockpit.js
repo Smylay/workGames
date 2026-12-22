@@ -68,7 +68,6 @@
       }
       return d;
     }
-    const penP = (...a) => p('pen', pen(...a));
 
     // ---------------------------------------------------------------- parts both cars share
     const WX = -300; // the driver's side

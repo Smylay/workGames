@@ -61,6 +61,7 @@ WorkGames.games = [
   {
     id: 'fast-lane',
     title: 'Fast Lane',
+    cover: 'games/fast-lane/cover.webp',
     description:
       'Weave through motorway traffic at ever-climbing speed. Skim past lorries for near-miss chains and shrug off a scrape, but hit anything square and the run is over. Brake too hard and the traffic behind runs into you. Five roads, from a quiet forest valley to a neon city at night, with forks that split around an island, plus a road maker for your own.',
     genre: 'arcade',
@@ -136,8 +137,9 @@ WorkGames.games = [
   {
     id: 'apex-circuit',
     title: 'Apex Circuit',
+    cover: 'games/apex-circuit/cover.webp',
     description:
-      'Strap in for a six-car race around a hilly 2.7 km circuit. Brake late, hit the apex and drift the hairpin, from the cockpit, the hood or behind the car.',
+      'Strap in for a six-car race around a hilly 2.7 km circuit. Brake late, hit the apex and drift the hairpin, on a sunny island, among red rocks, in the snow or in a neon city at night.',
     genre: 'arcade',
     tags: ['Racing', '3D'],
     players: '1 Player',

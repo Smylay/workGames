@@ -36,9 +36,11 @@ src/
 games/
   registry.js              THE GAME LIST: titles, descriptions, genres, rows
   _template/game.js        a small working game to copy
+  _shared/kit.js           the toolkit every game uses (see below)
+  _shared/ink.js …         the comic-book look of the two racers (see below)
   _shared/coming-soon.js   placeholder screen for games not built yet
   <id>/game.js             one folder per game
-  <id>/cover.svg           16:9 cover art
+  <id>/cover.svg           16:9 cover art (or cover.webp, named in the registry)
 ```
 
 ## Adding a game
@@ -107,9 +109,24 @@ The rules exist because the page runs straight from disk:
 - **No `fetch()` of local files.** It is blocked on `file://`. Put data in JS instead, e.g. `const LEVELS = [...]`.
 - Keep game state inside `mount()`. The script loads once, but `mount` runs on every play.
 
+## The comic-book look
+
+Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js game can use them; the comment at the top of each one shows how.
+
+| File | What it does |
+| --- | --- |
+| `ink.js`, `ink.css` | The cartoon materials, ink outlines, sky, motion blur and speed lines, plus matching menu and HUD styles. `LOOKS` holds the drawing styles (Storybook, Summer Cel, Badlands Ink, Woodblock Frost, Ink & Neon, Manga Splash). `SCENES` holds the colours of each place and says which style it uses. |
+| `cockpit.js`, `cockpit.css` | The car interiors, drawn as SVG. `hand: 'left'` or `'right'` says which side the wheel is on. |
+| `toon-scenery.js` | Trees, rocks and other props, and the helpers that merge them into a few big meshes. |
+| `toon-cars.js`, `toon-cars-data.js` | The cars. The two player cars are modelled by `dev/models/toon-cars.py`, which writes the data file. Set `CHUNK` to 0 in `toon-cars.js` for normally proportioned traffic; for the player cars, change the numbers in `SPEC` and run the script again. |
+
+`node dev/covers/racers.cjs` photographs both games' menu covers.
+
 ## Third-party code
 
-`games/_shared/vendor/three.min.js` is [three.js](https://threejs.org) r149 (MIT licence, see `three.LICENSE.txt`), used by Apex Circuit for 3D. It is the last release with a plain-script build, so it loads from `file://`. It's only loaded when a 3D game starts.
+`games/_shared/vendor/three.min.js` is [three.js](https://threejs.org) r149 (MIT licence, see `three.LICENSE.txt`), used by the 3D games. It is the last release with a plain-script build, so it loads from `file://`. It's only loaded when a 3D game starts.
+
+The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/specimen/Kanit) (SIL Open Font License, see `KANIT-LICENSE.txt`), embedded in the file so nothing is downloaded.
 
 ## Saved data
 

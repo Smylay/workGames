@@ -475,7 +475,7 @@ WorkGames.registerGame('fast-lane', {
     // ---------------------------------------------------------------- colours & textures
     // Colours, shapes and scenery props shared with Apex Circuit.
     const kitS = WorkGames.toonScenery(THREE);
-    const { C, mix, shade, pick, T, builder, tri, quad, addGeo, box, geoFrom, pine, leafy, bush, boulder, cactus } = kitS;
+    const { C, mix, shade, pick, T, builder, quad, addGeo, box, geoFrom, pine, leafy, bush, boulder, cactus } = kitS;
     keep(kitS);
     // The scenery colours of the current road, as [r, g, b] (or lists of them).
     let PAL = null;
@@ -3339,7 +3339,6 @@ WorkGames.registerGame('fast-lane', {
     let camU = 0;
     let camHead = 0;
     const fwd = [0, 0, 0];
-    const camPos = new THREE.Vector3();
     const look = new THREE.Vector3();
     const tmp = [0, 0, 0];
     const tmp2 = [0, 0, 0];

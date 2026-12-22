@@ -199,7 +199,7 @@ def body(kind):
         box('vent', (s * .885, -.36, .66), (.08, .30, .20), 'trim', bevel=.02, rot=(math.radians(-14), 0, 0))
         box('door', (s * .872, .22, .60), (.03, .016, .42), 'trim', bevel=0)
     if gt:
-        box('split', (0, 1.93, .11), (2.06, .50, .06), 'trim', bevel=.015)
+        box('split', (0, 1.90, .11), (1.92, .42, .05), 'trim', bevel=.015)
         box('grille', (0, 1.985, .32), (1.02, .12, .20), 'trim', bevel=.03)
         for s in (-1, 1):
             box('intake', (s * .70, 1.88, .30), (.26, .20, .22), 'trim', bevel=.03, rot=(0, 0, -s * .35))

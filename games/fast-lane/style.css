@@ -506,18 +506,29 @@
   }
 
   .fl-map {
-    grid-template-columns: 34px 1fr auto;
+    grid-template-columns: 34px 1fr;
+    align-content: center;
     padding: 0 6px 0 0;
-    gap: 7px;
+    gap: 2px 7px;
   }
 
   .fl-map__swatch {
-    min-height: 30px;
+    grid-row: span 2;
+  }
+
+  .fl-map__meta {
+    grid-column: 2;
+    justify-items: start;
+  }
+
+  .fl-map__swatch {
+    min-height: 34px;
   }
 
   .fl-map__text b {
     overflow: hidden;
-    font-size: 0.82rem;
+    font-size: 0.76rem;
+    line-height: 1.15;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -555,6 +566,11 @@
 
   .fl-pops {
     top: 16%;
+  }
+
+  .fl-banner {
+    top: 40%;
+    scale: 0.7;
   }
 }
 
@@ -607,7 +623,12 @@
 .fl-editor {
   display: grid;
   gap: 10px;
+  color-scheme: light;
   text-align: left;
+}
+
+[data-look="neon"] .fl-editor {
+  color-scheme: dark;
 }
 
 .fl-ed-top,

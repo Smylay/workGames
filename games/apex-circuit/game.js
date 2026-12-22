@@ -46,11 +46,11 @@ WorkGames.registerGame('apex-circuit', {
 
     // The same circuit in five places. `id` is a scene in ink.js, which also picks the drawing style.
     const SETTINGS = [
-      { id: 'coast', name: 'Island', fog: [220, 1150] },
-      { id: 'forest', name: 'Greenwood', fog: [190, 950] },
-      { id: 'desert', name: 'Red Rock', fog: [240, 1250] },
-      { id: 'alpine', name: 'Snowfield', fog: [120, 760] },
-      { id: 'city', name: 'Neon Night', fog: [140, 900] },
+      { id: 'coast', name: 'Island', fog: [220, 1150], dust: '#fff0c8' },
+      { id: 'forest', name: 'Greenwood', fog: [190, 950], dust: '#eadcae' },
+      { id: 'desert', name: 'Red Rock', fog: [240, 1250], dust: '#f3cf98' },
+      { id: 'alpine', name: 'Snowfield', fog: [120, 760], dust: '#ffffff' },
+      { id: 'city', name: 'Neon Night', fog: [140, 900], dust: '#a79be0' },
     ];
     let prefs = { difficulty: 'normal', laps: '3', view: 'cockpit', units: 'kmh', sound: 'off', quality: 'high', setting: 'coast', ...storage.get('prefs', {}) };
     const VIEWS = ['cockpit', 'hood', 'chase'];
@@ -125,7 +125,7 @@ WorkGames.registerGame('apex-circuit', {
       ink.setLook(look, { fogNear: set.fog[0], fogFar });
       applyTheme(root, look);
       buildWorld();
-      dust.color(SCENES[set.id].bank);
+      dust.color(set.dust);
       mapColors = null;
     }
 
@@ -521,7 +521,6 @@ WorkGames.registerGame('apex-circuit', {
       }
       return lerp(shoulder, h0, away);
     }
-    const heightAt = (x, z) => landHeight(prefs.setting, x, z, landAt(x, z));
 
     // ---------------------------------------------------------------- building a setting
     const SEGS = 16;
@@ -1520,7 +1519,8 @@ WorkGames.registerGame('apex-circuit', {
         const x = car.x - fx * 1.5 - fz * side * 0.9;
         const z = car.z - fz * 1.5 + fx * side * 0.9;
         const pool = dusty ? dust : smoke;
-        pool.emit(x, car.y + 0.25, z, car.vx * 0.25 + (Math.random() - 0.5) * 2, 0.8 + Math.random() * 0.8, car.vz * 0.25 + (Math.random() - 0.5) * 2, 0.55 + Math.random() * 0.3, 0.55 + Math.min(0.6, car.slip * 0.06) + Math.random() * 0.25);
+        // Small, and left behind quickly: they must never hide the car from the chase camera.
+        pool.emit(x, car.y + 0.12, z, car.vx * 0.12 + (Math.random() - 0.5) * 2, 0.5 + Math.random() * 0.6, car.vz * 0.12 + (Math.random() - 0.5) * 2, 0.3 + Math.random() * 0.22, 0.24 + Math.min(0.22, car.slip * 0.03) + Math.random() * 0.12);
       }
     }
 
