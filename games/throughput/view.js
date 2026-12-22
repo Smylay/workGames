@@ -16,8 +16,8 @@
   const FILLET = 22; // how round the corners of a junction are
 
   const PAL = [
-    { g: ['#a7c564', '#7fae52', '#c4d27a'], leaf: ['#86bb4c', '#a6cd66', '#f4b3c6'], pine: '#467a55', crop: '#b9cf62', water: ['#3f8f96', '#7cc3bd'], flower: ['#f59ab5', '#fff0d8', '#f7c948'] },
-    { g: ['#97b94c', '#6a9a42', '#b9c764'], leaf: ['#5a963c', '#78ad48', '#498542'], pine: '#386a48', crop: '#e6c455', water: ['#2f8791', '#72c4c0'], flower: ['#f2705a', '#ffd34e', '#f7ead0'] },
+    { g: ['#9bb866', '#76a257', '#bac87e'], leaf: ['#86bb4c', '#a6cd66', '#f4b3c6'], pine: '#467a55', crop: '#b9cf62', water: ['#3f8f96', '#7cc3bd'], flower: ['#f59ab5', '#fff0d8', '#f7c948'] },
+    { g: ['#8fad54', '#6b944b', '#b0ba68'], leaf: ['#5a963c', '#78ad48', '#498542'], pine: '#386a48', crop: '#e6c455', water: ['#2f8791', '#72c4c0'], flower: ['#f2705a', '#ffd34e', '#f7ead0'] },
     { g: ['#b5a765', '#8d8a50', '#cbb67a'], leaf: ['#d9742c', '#e8a534', '#b4452d'], pine: '#48683f', crop: '#b7793a', water: ['#3f7f86', '#86b3a4'], flower: ['#d9622e', '#e6a536', '#a83f4a'] },
     { g: ['#eef2f8', '#d5dfed', '#fbfcff'], leaf: ['#c3c4d2', '#b4b2c6', '#d6d9e6'], pine: '#4a7264', crop: '#e6ebf3', water: ['#8db9cc', '#cfe4ec'], flower: ['#f4f6fb', '#e6ecf5', '#c94c4c'] },
   ];
@@ -117,6 +117,9 @@
       else if(k==7){ em=vec3(1.,.83,.55)*(.2+uNight*5.); }
       else if(k==9){ em=vC*(.4+uNight*5.)*(.75+.25*sin(uTime*3.+vW.x*2.)); }
       else if(k==11){ em=vI; base=vI*.1; }
+      #ifdef CAR
+        snow*=.28;
+      #endif
       if(snow>0.&&k!=1&&k<5||k>=20||k==10){ float up=smoothstep(.3,.72,n.y+(noise(vW.xz*.8)-.5)*.35); base=mix(base,vec3(.88,.92,1.),clamp(up*snow,0.,1.)); }
       float s=shadow(vW+n*.35,.0011,3.2)*cloud(vW);
       float ao=k==0||k==4||k>=20?mix(.72,1.,smoothstep(0.,7.,vH)):1.;
@@ -454,16 +457,29 @@
       const h = y1 - y0 + 1;
       if (w < 1 || h < 1) return;
       const N = w * h;
-      if (tmp.size < N) for (const k of ['hard', 'round', 'one', 'cut', 'air', 'mix', 'near']) tmp[k] = new Float32Array((tmp.size = N));
-      const { hard, round, one, cut, air, mix, near } = tmp;
+      if (tmp.size < N) for (const k of ['hard', 'round', 'one', 'cut', 'air', 'mix', 'near', 'gx', 'gy', 'ox', 'oy']) tmp[k] = new Float32Array((tmp.size = N));
+      const { hard, round, one, cut, air, mix, near, gx, gy, ox, oy } = tmp;
       hard.fill(FAR, 0, N);
       round.fill(FAR, 0, N);
       cut.fill(FAR, 0, N);
       air.fill(FAR, 0, N);
       mix.fill(0, 0, N);
-      const smin = (a, b) => {
-        const k = Math.max(FILLET - Math.abs(a - b), 0) / FILLET;
-        return Math.min(a, b) - k * k * FILLET * 0.25;
+      /** Join another edge at pixel k, d away with its outward direction x, y. Corners get a fillet; an edge that simply carries on does not. */
+      const join = (k, d, x, y) => {
+        const was = round[k];
+        if (was >= FAR) {
+          round[k] = d;
+          gx[k] = x;
+          gy[k] = y;
+          return;
+        }
+        const R = FILLET * Math.min(1, 1.03 - gx[k] * x - gy[k] * y);
+        const o = Math.max(R - Math.abs(was - d), 0) / R;
+        if (d < was) {
+          gx[k] = x;
+          gy[k] = y;
+        }
+        round[k] = Math.min(was, d) - o * o * R * 0.25;
       };
       const net = city.sim.net;
       for (const R of net.roads.values()) {
@@ -511,12 +527,15 @@
               const k = k0 + x;
               if (d2 >= near[k]) continue;
               near[k] = d2;
+              const l = Math.sqrt(d2) || 1;
+              ox[k] = ex / l;
+              oy[k] = ey / l;
               const u = R.pl.cum[i] + (R.pl.cum[i + 1] - R.pl.cum[i]) * t;
               let hw = R.half;
               const right = dx * ey - dy * ex > 0;
               if (!right && u > pf - 16) hw += LW * ss(pf - 16, pf, u) * ss(R.len - R.trimB * 0.3, R.len - R.trimB * 0.9, u);
               if (right && u < pb + 16) hw += LW * ss(pb + 16, pb, u) * ss(R.trimA * 0.3, R.trimA * 0.9, u);
-              const d = Math.sqrt(d2) - hw;
+              const d = l - hw;
               if (R.lv) {
                 const z = R.z(u);
                 if (z > 0.3) air[k] = Math.min(air[k], d);
@@ -537,7 +556,7 @@
             const d = one[k];
             if (d >= FAR) continue;
             if (d < hard[k]) hard[k] = d;
-            round[k] = smin(round[k], d);
+            join(k, d, ox[k], oy[k]);
           }
         }
       }
@@ -545,23 +564,23 @@
         const cx = N0.x + FULL.x;
         const cy = N0.y + FULL.y;
         for (let y = Math.max(y0, Math.floor(cy - R)); y <= Math.min(y1, cy + R); y++)
-          for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+          for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3, x + 0.5 - cx, y + 0.5 - cy);
       };
       for (const J of net.nodes.values()) {
         if (J.lv || !J.arms.length) continue;
         const flat = J.arms[0].half;
         if (J.type === 'end' || J.type === 'door') {
           const r = J.type === 'end' ? flat + 4.6 : 10;
-          disc(J, r + FAR, (k, d) => {
+          disc(J, r + FAR, (k, d, x, y) => {
             hard[k] = Math.min(hard[k], d - r);
-            round[k] = smin(round[k], d - r);
+            join(k, d - r, x / d, y / d);
           });
         }
         if (J.type === 'round') {
           const g = TP.RB[J.ringLanes];
-          disc(J, g.outer + FAR, (k, d) => {
-            round[k] = Math.max(smin(round[k], d - g.outer), g.island - d);
-            hard[k] = round[k];
+          disc(J, g.outer + FAR, (k, d, x, y) => {
+            join(k, d - g.outer, x / d, y / d);
+            hard[k] = round[k] = Math.max(round[k], g.island - d);
           });
         }
         const R = J.R + (J.type === 'round' ? 14 : 30);
@@ -598,6 +617,8 @@
     // ================================================================ paint, bridges, cuttings, signs, lamps
     const marks = add(empty(), paintMat, { cast: false, order: 1 });
     const built = add(empty(), solid);
+    const aloft = add(empty(), solid); // bridges, and their paint, on their own so they can be hidden
+    const aloftMarks = add(empty(), paintMat, { cast: false, order: 1 });
     const flowGeo = { links: [] };
     const flow = add(
       empty(),
@@ -621,8 +642,11 @@
 
     function buildRoads() {
       const net = city.sim.net;
-      const P = new Geo(); // paint
-      const S = new Geo(); // structures
+      const ground = { P: new Geo(), S: new Geo() };
+      const above = { P: new Geo(), S: new Geo() };
+      let P = ground.P; // paint
+      let S = ground.S; // structures
+      const onto = (lv) => ({ P, S } = lv > 0 ? above : ground);
       const q = {};
       signals = [];
       lampsAt = [];
@@ -640,6 +664,7 @@
 
       for (const R of net.roads.values()) {
         const { S: road, half: hw } = R;
+        onto(R.lv);
         const a = R.trimA + 4;
         const b = R.len - R.trimB - 4;
         const mid = -hw + road.f * LW; // the line between the two directions
@@ -737,7 +762,8 @@
           const o = hw * s;
           const e = o + s * 1.2;
           const top = rails ? 2.2 : 0.05;
-          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(d0, l0, y0), p(d1, l0, y0), p(d1, l1, y1), p(d0, l1, y1), col, aux);
+          const [a, b] = s > 0 ? [d1, d0] : [d0, d1]; // so that every face points outwards
+          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0, y0), p(b, l0, y0), p(b, l1, y1), p(a, l1, y1), col, aux);
           if (rails) wall(o, 0, o, top, CONC);
           wall(o, top, e, top, KERB, TOP);
           wall(e, top, e, -thick(d0), CONC);
@@ -776,11 +802,13 @@
             const shade = z < -14.5;
             const a = at(d);
             const b = at(d + 4);
-            S.quad(p(a, w, 0.03), p(b, w, 0.03), p(b, -w, 0.03), p(a, -w, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
+            const f = w * dir;
+            S.quad(p(a, f, 0.03), p(b, f, 0.03), p(b, -f, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
             for (const s of [-1, 1]) {
               const y0 = (u) => -R.z(u) + (shade ? -3 : 0.5);
-              S.quad(p(a, w * s, 0), p(b, w * s, 0), p(b, w * s, y0(b)), p(a, w * s, y0(a)), shade ? dark : st, SIDE);
-              if (!shade) S.quad(p(a, w * s, y0(a)), p(b, w * s, y0(b)), p(b, (w + 1.4) * s, y0(b)), p(a, (w + 1.4) * s, y0(a)), KERB, TOP);
+              const [e, g] = dir * s > 0 ? [b, a] : [a, b]; // so that every face points outwards
+              S.quad(p(e, w * s, 0), p(g, w * s, 0), p(g, w * s, y0(g)), p(e, w * s, y0(e)), shade ? dark : st, SIDE);
+              if (!shade) S.quad(p(e, w * s, y0(e)), p(g, w * s, y0(g)), p(g, (w + 1.4) * s, y0(g)), p(e, (w + 1.4) * s, y0(e)), KERB, TOP);
             }
           }
           // The mouth: a stone arch where the cutting ends.
@@ -810,7 +838,10 @@
           if (wet && on === null) on = Math.max(0, d - 2);
           if (wet || on === null) continue;
           const d1 = Math.min(R.len, d);
-          for (let s = on; s < d1 - 0.01; s += 6) deck(R, s, Math.min(d1, s + 6), () => 1.8, true);
+          for (let s = on; s < d1 - 0.01; s += 6) {
+            const e = Math.min(d1, s + 6);
+            deck(R, s, e, () => 1.8, s > R.trimA - 1 && e < R.len - R.trimB + 1);
+          }
           for (let s = on + 12; s < d1 - 8; s += 24) {
             along(R.pl, s, q);
             if (city.land.water(q.x, q.y) < 0) S.at(q.x, 0, q.y, q.ang).box(0, -10.5, 0, 3.6, 9, R.half * 2, colours.STONE, SIDE, 0.8);
@@ -819,6 +850,13 @@
         }
       }
       for (const N of net.nodes.values()) {
+        onto(N.lv);
+        // A junction out over the water needs something to stand on.
+        if (!N.lv && N.arms.length > 1 && N.type !== 'joint' && city.land.water(N.x, N.y) < N.R * 0.7) {
+          const w = N.type === 'round' ? TP.RB[N.ringLanes].outer + 1 : N.R + 2;
+          S.at(N.x, 0, N.y).cyl(0, -1.8, 0, w, w, 1.82, 32, TAR, [KIND.road, 0, 0.12, 0]);
+          S.at(N.x, 0, N.y).cyl(0, -10, 0, w * 0.4, w * 0.5, 9, 16, colours.STONE, SIDE);
+        }
         if (N.type === 'round' && N.lv >= 0) {
           const g = TP.RB[N.ringLanes];
           const F = S.at(N.x, hill(N.x, N.y) + N.z, N.y);
@@ -832,8 +870,10 @@
           F.cyl(0, 6, 0, 2.3, 2.7, 0.7, 12, colours.STONE);
         } else if (N.lv > 0 && N.type === 'cross') S.at(N.x, hill(N.x, N.y) + N.z, N.y).cyl(0, -2, 0, N.R, N.R, 2.06, 24, TAR, [KIND.road, 0, 0.12, 0]);
       }
-      swap(marks, P.done());
-      swap(built, S.done());
+      swap(marks, ground.P.done());
+      swap(built, ground.S.done());
+      swap(aloftMarks, above.P.done());
+      swap(aloft, above.S.done());
 
       // Lamps and signal bulbs are copies of one shape.
       const copies = (old, geo, m, n, layer, cast) => {
@@ -1143,7 +1183,7 @@
         const c = Math.cos(out.ang);
         const s = Math.sin(out.ang);
         const { x, y: z, slope: sl } = out;
-        if (out.z < -16.5) continue; // deep in a tunnel
+        if (out.z < -16.5 || (layer === 'ground' && out.z > 3)) continue; // deep in a tunnel, or on a hidden bridge
         const y = hill(x, z) + out.z;
         const ln = Math.hypot(1, sl) / age;
         m4.set(c / ln, (-c * sl) / ln, -s * age, x, sl / ln, 1 / ln, 0, y + 0.12, s / ln, (-s * sl) / ln, c * age, z, 0, 0, 0, 1);
@@ -1463,6 +1503,7 @@
 
     // ================================================================ keeping up with the town
     const dirty = { roads: true, homes: true, places: true, shade: true, all: true };
+    let layer = 'all'; // 'all', 'ground' (bridges hidden) or 'below' (tunnels show through)
     let stale = true; // the kept pictures no longer match
     let lastFix = -9;
     let growing = null;
@@ -1670,10 +1711,16 @@
         home.shown = clock;
         dirty.homes = true;
       },
-      /** Fade the town back while something else is the focus (0 to 1). */
-      mute(dim, grey = 0) {
-        last.uniforms.dim.value = dim;
-        last.uniforms.grey.value = grey;
+      get layer() {
+        return layer;
+      },
+      set layer(to) {
+        layer = to;
+        aloft.visible = aloftMarks.visible = to !== 'ground';
+        flow.material.depthTest = to !== 'below';
+        last.uniforms.grey.value = to === 'below' ? 0.55 : 0;
+        last.uniforms.dim.value = to === 'below' ? 0.2 : 0;
+        dirty.shade = stale = true;
       },
       get pictures() {
         return pictures;
@@ -1681,6 +1728,9 @@
       set pictures(on) {
         pictures = on;
         stale = true;
+      },
+      get moving() {
+        return watch.moved < 0.14;
       },
       get scale() {
         return size.k;

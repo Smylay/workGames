@@ -353,6 +353,10 @@
         const at = N.ctl && N.ctl.type === 'round' ? 42 : 0;
         if (at) d = Math.min(d, Math.hypot(N.x - x, N.y - y) - at);
       }
+      for (const id in city.plan.n) {
+        const N = city.plan.n[id];
+        if (N.ctl && N.ctl.type === 'round') d = Math.min(d, Math.hypot(N.x - x, N.y - y) - TP.ringOf(city.plan, id).outer);
+      }
       return d;
     }
     function typeFor() {
@@ -859,6 +863,8 @@
       }
       relink();
     } else {
+      city.time = DAY * 0.2; // mid-morning
+      city.nextPop += city.time;
       city.plan = TP.newPlan();
       city.sim = TP.createSim(city.plan, { arrive, lost }, rand);
       // The coast map's sea is north or south, so its first road comes in from the side.

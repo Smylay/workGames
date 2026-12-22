@@ -21,7 +21,7 @@
   const RAMP = 80; // how long a full ramp is
   const CLEAR = 12; // height needed where roads cross at different levels
   const MIN_GAP = 46; // shortest road between two junctions: room for a couple of cars to queue
-  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP });
+  Object.assign(TP, { LW, POCKET, RAMP, MIN_GAP, RISE });
 
   // ------------------------------------------------------------------ random numbers and noise
   function mulberry32(seed) {
@@ -680,6 +680,37 @@
     plan.s[id] = S;
   }
 
+  /** Size of the roundabout a junction has, or would have. */
+  TP.ringOf = (plan, id) => RB[TP.segsAt(plan, id).some((k) => Math.max(plan.s[k].f, plan.s[k].r) > 1) ? 2 : 1];
+  /** Set how a junction is run: 'none' (give way), 'stop', 'lights' or 'round'. Same return as addRoad. */
+  TP.setControl = function (old, id, type, env) {
+    const plan = copyPlan(old);
+    const N = plan.n[id];
+    if (TP.segsAt(plan, id).length < 3) return { why: 'That needs a junction of three roads or more' };
+    if (type === 'round') {
+      const { outer, trim } = TP.ringOf(plan, id);
+      for (const k of TP.segsAt(plan, id)) {
+        const S = plan.s[k];
+        const o = S.a === id ? S.b : S.a;
+        const M = plan.n[o];
+        const there = M.ctl && M.ctl.type === 'round' ? TP.ringOf(plan, o).trim : 8;
+        if (curveOf(plan, S).len < trim + there) return { why: 'Not enough room for a roundabout here' };
+      }
+      if (env) {
+        for (let i = 0; i < 16; i++) {
+          const x = N.x + Math.cos(i * 0.3927) * outer;
+          const y = N.y + Math.sin(i * 0.3927) * outer;
+          if (env.ground(x, y, 2) === 'out') return { why: 'Not enough room for a roundabout here' };
+          const b = env.blocked(x, y, 0);
+          if (b) return { why: b };
+        }
+      }
+    }
+    if (type === 'none') delete N.ctl;
+    else N.ctl = { type };
+    return { plan, made: [] };
+  };
+
   // ------------------------------------------------------------------ money: what a plan is worth
   const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2.6, below: 3.2, lights: 1200, round: 1800, pocket: 600 };
   TP.PRICE = PRICE;
@@ -719,8 +750,8 @@
 
   // ------------------------------------------------------------------ lane network
   const RB = { 1: { ring: 25, trim: 41, outer: 33, island: 18 }, 2: { ring: 27, trim: 49, outer: 41, island: 20 } };
-  const RB_IN = 0.45; // angle from an arm to where its traffic joins or leaves the ring
   TP.RB = RB;
+  const RB_IN = 0.45; // angle from an arm to where its traffic joins or leaves the ring
   const signOfDir = (dir) => (dir > 0 ? '+' : '-');
 
   function buildNetwork(plan) {
