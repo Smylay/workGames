@@ -18,6 +18,7 @@ Done:
 - [x] Random Lab inputs sit 4–6 steps from the target, not 20+ columns away
 - [x] Reset (X) walks the arm back one move per cycle (shown faded), the way Opus Magnum does it, not an instant snap home
 - [x] Solution slots: up to 12 designs per puzzle (new, copy, rename, delete), each with its last solve
+- [x] Random Lab chemistry: a setting for Basic (H / O / C / N, same puzzles as before), All elements (adds sulfur and the four metals), or Raw materials (metals arrive unrefined with sparks or for fusing, and some atoms arrive once, to copy onto blanks). Raw materials is the default
 - [x] GIF export: replay a design and download it as an animated GIF. Copy gives a still PNG, since browsers can't put an animated GIF on the clipboard
 
 To do:
@@ -25,7 +26,6 @@ To do:
 - [ ] **Score histograms.** After a solve, show where your cycles, cost and area sit. Since everything is offline, this would compare against your own past solves and a few built-in reference scores, not other players.
 - [ ] **True conditional instructions.** W and V cover waiting; branching on what is under the gripper ("if atom, skip next") is not built.
 - [ ] **Lab daily seed.** One seed per date, so everyone in the office gets the same puzzle that day.
-- [ ] **Random Lab chemistry.** The generator still only builds H / O / C / N molecules. Let it use sulfur, metals and sparks, as a setting.
 - [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
 - [ ] The "metal" label on the Charger sits close to the atom on small screens.
 

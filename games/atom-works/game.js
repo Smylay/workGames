@@ -1651,9 +1651,17 @@ WorkGames.registerGame('atom-works', {
     const LAB_VERSION = 1;
     const INPUT_STYLES = { a: 'Single atoms', f: 'Fragments', m: 'Messy fragments' };
     const COMPLEXITY_NAMES = ['Chain', 'Branched', 'Tangled', 'Ringed', 'Wild'];
-    const LAB_LIMITS = { atoms: [2, 16], complexity: [1, 5], elements: [1, 4], count: [1, 12] };
-    const VALENCE = { C: 4, N: 3, O: 2, H: 1 };
+    // Basic is the original generator. Its codes have six fields and must keep giving the same
+    // puzzles, because saved designs are filed under them. The others add a seventh field.
+    const CHEMISTRY = {
+      b: { name: 'Basic', info: 'Carbon, hydrogen, oxygen and nitrogen only.' },
+      x: { name: 'All elements', info: 'Adds sulfur, iron, copper, silver and gold, all delivered ready to use.' },
+      r: { name: 'Raw materials', info: 'Every element, but you make some yourself: metals arrive unrefined (charge them with sparks, or fuse them), and some atoms arrive only once, to be copied onto blanks.' },
+    };
+    const LAB_LIMITS = { atoms: [2, 16], complexity: [1, 5], elements: [1, 9], count: [1, 12] };
+    const VALENCE = { C: 4, N: 3, O: 2, H: 1, S: 4, Fe: 4, Cu: 4, Ag: 4, Au: 4 };
     const PALETTE = ['C', 'H', 'O', 'N'];
+    const elementMax = (chem) => (chem === 'b' ? PALETTE.length : LAB_LIMITS.elements[1]);
 
     function cyrb128(str) {
       let h1 = 1779033703;
@@ -1703,22 +1711,33 @@ WorkGames.registerGame('atom-works', {
     const cleanSeed = (seed) => String(seed || '').replace(/[~\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'lab';
     const clampSetting = (k, v) => Math.min(LAB_LIMITS[k][1], Math.max(LAB_LIMITS[k][0], Math.round(Number(v) || LAB_LIMITS[k][0])));
     function normalizeSettings(st) {
+      const chem = CHEMISTRY[st.chem] ? st.chem : 'b';
       return {
         seed: cleanSeed(st.seed),
         atoms: clampSetting('atoms', st.atoms),
         complexity: clampSetting('complexity', st.complexity),
-        elements: clampSetting('elements', st.elements),
+        elements: Math.min(elementMax(chem), clampSetting('elements', st.elements)),
         input: INPUT_STYLES[st.input] ? st.input : 'a',
         count: clampSetting('count', st.count),
+        chem,
       };
     }
-    const labCode = (st) => [st.seed, st.atoms, st.complexity, st.elements, st.input, st.count].join('~');
+    const labCode = (st) => [st.seed, st.atoms, st.complexity, st.elements, st.input, st.count, ...(st.chem && st.chem !== 'b' ? [st.chem] : [])].join('~');
     function parseLabCode(code) {
       const parts = String(code || '').trim().split('~');
-      if (parts.length !== 6) return null;
-      const [seed, atoms, complexity, elements, input, count] = parts;
-      if (!INPUT_STYLES[input]) return null;
-      return normalizeSettings({ seed, atoms, complexity, elements, input, count });
+      if (parts.length !== 6 && parts.length !== 7) return null;
+      const [seed, atoms, complexity, elements, input, count, chem = 'b'] = parts;
+      if (!INPUT_STYLES[input] || !CHEMISTRY[chem]) return null;
+      return normalizeSettings({ seed, atoms, complexity, elements, input, count, chem });
+    }
+
+    function shuffled(list, rng) {
+      const out = list.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = rng.int(i + 1);
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
     }
 
     /** Rotate a piece's atom offsets by n × 60° about its first atom. */
@@ -1768,6 +1787,10 @@ WorkGames.registerGame('atom-works', {
         }
         last = idx;
       }
+      if (st.chem !== 'b') {
+        const els = pickElements(st, deg, rng);
+        return { atoms: cells.map(([q, r], i) => [q, r, els[i]]), bonds };
+      }
       // Elements: any element whose valence covers the atom's bonds (C always does).
       const palette = PALETTE.slice(0, st.elements);
       const els = deg.map((d) => {
@@ -1778,12 +1801,103 @@ WorkGames.registerGame('atom-works', {
       return { atoms: cells.map(([q, r], i) => [q, r, els[i]]), bonds };
     }
 
+    /**
+     * Elements for the wider chemistries. The seed picks which ones, always with a metal and (from
+     * two elements up) a plain atom, and each one picked gets at least one atom that can carry it.
+     */
+    function pickElements(st, deg, rng) {
+      const n = Math.min(st.elements, deg.length);
+      // Raw materials needs a metal above iron, or there would be nothing to refine. Gold is rare: it's three rungs up.
+      const metal = st.chem === 'r' ? rng.pick(['Cu', 'Cu', 'Cu', 'Ag', 'Ag', 'Au']) : rng.pick(METALS);
+      const palette = [metal];
+      if (n > 1) palette.push(rng.pick(PLAIN));
+      for (const el of shuffled([...PLAIN, ...METALS], rng)) if (palette.length < n && !palette.includes(el)) palette.push(el);
+      const els = deg.map(() => null);
+      const free = (el) => deg.map((_, i) => i).filter((i) => !els[i] && deg[i] <= VALENCE[el]);
+      // Fussiest first, so hydrogen gets an end atom before anything else takes it.
+      for (const el of palette.slice().sort((a, b) => VALENCE[a] - VALENCE[b] || [...PLAIN, ...METALS].indexOf(a) - [...PLAIN, ...METALS].indexOf(b))) {
+        const spots = free(el);
+        if (spots.length) els[rng.pick(spots)] = el;
+      }
+      return els.map((el, i) => {
+        if (el) return el;
+        const fits = palette.filter((e) => VALENCE[e] >= deg[i]);
+        if (deg[i] === 1 && fits.includes('H') && rng.chance(45)) return 'H';
+        const pick = rng.pick(fits);
+        // Refined metals are the hard part to make, so they come up less often.
+        return st.chem === 'r' && METALS.indexOf(pick) > 0 ? rng.pick(fits) : pick;
+      });
+    }
+
+    const loneAtom = (el, extra = {}) => ({ atoms: [[0, 0, el]], bonds: [], ...extra });
+
+    /**
+     * Raw materials, single atoms: one unrefined metal stands in for every metal in the target, and
+     * one plain element may arrive only once, with blanks (or atoms to neutralize) to copy it onto.
+     */
+    function rawAtoms(st, mol, rng) {
+      const has = (el) => mol.atoms.some((a) => a[2] === el);
+      const rungs = METALS.map((el, i) => (has(el) ? i : -1)).filter((i) => i >= 0);
+      const plain = PLAIN.filter(has);
+      const out = [];
+      if (rungs.length) {
+        const top = Math.max(...rungs);
+        let raw = rng.chance(75) ? 0 : rng.int(Math.min(...rungs) + 1);
+        if (raw === top) raw = 0;
+        out.push(loneAtom(METALS[raw]));
+        // No sparks means fusing. Gold from iron that way takes eight irons, so a climb of three always gets sparks.
+        if (top > raw && (top - raw > 2 || rng.chance(70))) out.push(loneAtom('Sp'));
+      }
+      const scarce = plain.filter((el) => mol.atoms.filter((a) => a[2] === el).length * st.count > 1);
+      const once = scarce.length && rng.chance(60) ? rng.pick(scarce) : null;
+      for (const el of plain) out.push(loneAtom(el, el === once ? { once: true } : {}));
+      if (once && !(plain.length > 1 && rng.chance(50))) out.push(loneAtom('Z'));
+      return out;
+    }
+
+    /**
+     * Raw materials, fragments: change the target's atoms before it is cut up, so the pieces come
+     * with metals a rung or more too low and with blanks where a plain atom belongs.
+     * Returns the changed atoms and the extra inputs that put them right.
+     */
+    function rawFragments(mol, rng) {
+      const atoms = mol.atoms.map((a) => a.slice());
+      const extra = [];
+      const refined = atoms.filter((a) => METALS.indexOf(a[2]) > 0);
+      let lowered = 0;
+      refined.forEach((a, i) => {
+        if (!rng.chance(75) && (lowered || i < refined.length - 1)) return;
+        a[2] = METALS[rng.int(METALS.indexOf(a[2]))];
+        lowered += 1;
+      });
+      if (lowered) extra.push(loneAtom('Sp')); // bonded metal can't be fused, only charged
+      const plain = PLAIN.filter((el) => atoms.some((a) => a[2] === el));
+      if (plain.length && rng.chance(55)) {
+        const el = rng.pick(plain);
+        const spots = atoms.filter((a) => a[2] === el);
+        const sure = rng.int(spots.length);
+        spots.forEach((a, i) => {
+          if (i === sure || rng.chance(50)) a[2] = 'Z';
+        });
+        extra.push(loneAtom(el, { once: true }));
+      }
+      return { atoms, extra };
+    }
+
     /** Split the target into input pieces according to the input style. */
-    function generateInputs(st, mol) {
+    function generateInputs(st, target) {
       const rng = makeRng(`atomworks-lab-inputs-v${LAB_VERSION}|${labCode(st)}`);
+      let mol = target;
+      let extra = [];
       if (st.input === 'a') {
-        const used = PALETTE.filter((e) => mol.atoms.some((a) => a[2] === e));
-        return used.map((el) => ({ atoms: [[0, 0, el]], bonds: [] }));
+        if (st.chem === 'r') return rawAtoms(st, mol, rng);
+        const used = (st.chem === 'b' ? PALETTE : [...PLAIN, ...METALS]).filter((e) => mol.atoms.some((a) => a[2] === e));
+        return used.map((el) => loneAtom(el));
+      }
+      if (st.chem === 'r') {
+        const raw = rawFragments(mol, rng);
+        mol = { atoms: raw.atoms, bonds: target.bonds };
+        extra = raw.extra;
       }
       // Fragments: keep a random subset of bonds, capping fragment size; the rest the player makes.
       const maxSize = [2, 2, 3, 3, 4][st.complexity - 1];
@@ -1837,7 +1951,7 @@ WorkGames.registerGame('atom-works', {
         seen.add(sig);
         pieces.push({ atoms, bonds });
       }
-      return pieces;
+      return [...pieces, ...extra];
     }
 
     const LAB_WORK_GAP = 4; // hex steps from every input atom to the nearest target atom: 3 clear cells to work in
@@ -1891,7 +2005,7 @@ WorkGames.registerGame('atom-works', {
           }
         }
         for (const c of best.cells) for (const [bq, br] of ringCells(c, LAB_PIECE_GAP - 1)) blocked.add(key(bq, br));
-        inputs.push({ q: best.q, r: best.r, atoms: p.atoms, bonds: p.bonds });
+        inputs.push({ q: best.q, r: best.r, atoms: p.atoms, bonds: p.bonds, ...(p.once ? { once: true } : {}) });
       }
       return { oq, or, inputs };
     }
@@ -1910,6 +2024,22 @@ WorkGames.registerGame('atom-works', {
       return out;
     }
 
+    /** What the player has to make for themselves, in words. */
+    function labHints(mol, inputs) {
+      const supplied = new Set(inputs.flatMap((p) => p.atoms.map((a) => a[2])));
+      const loose = new Set(inputs.filter((p) => p.atoms.length === 1).map((p) => p.atoms[0][2]));
+      const hints = [];
+      if (supplied.has('Sp')) hints.push('Sparks (✦) on a Charger raise a metal one rung: Fe → Cu → Ag → Au.');
+      else if (mol.atoms.some((a) => METALS.includes(a[2]) && !supplied.has(a[2]))) hints.push('No sparks here: raise metals by fusing pairs.');
+      const once = inputs.find((p) => p.once);
+      if (once) {
+        const el = once.atoms[0][2];
+        const blanks = supplied.has('Z') ? 'the blanks (?)' : `blanks, which a Neutralizer makes from spare ${PLAIN.filter((e) => e !== el && loose.has(e)).join(' or ')}`;
+        hints.push(`Only one ${el} arrives, so copy it with a Duplicator onto ${blanks}.`);
+      }
+      return hints.map((t) => `${t} `).join('');
+    }
+
     /** Build a full Random Lab puzzle (deterministic for the settings). */
     function labPuzzle(settings) {
       const st = normalizeSettings(settings);
@@ -1923,7 +2053,7 @@ WorkGames.registerGame('atom-works', {
         settings: st,
         code: labCode(st),
         name: `Lab · ${st.seed}`,
-        text: `A ${mol.atoms.length}-atom molecule (${elements}) with ${mol.bonds.length} bond${mol.bonds.length === 1 ? '' : 's'}, from ${INPUT_STYLES[st.input].toLowerCase()}. Every part is available. Puzzle code: ${labCode(st)}`,
+        text: `A ${mol.atoms.length}-atom molecule (${elements}) with ${mol.bonds.length} bond${mol.bonds.length === 1 ? '' : 's'}, from ${INPUT_STYLES[st.input].toLowerCase()}. ${st.chem === 'b' ? '' : labHints(mol, inputs)}Every part is available. Puzzle code: ${labCode(st)}`,
         inputs,
         outputs: [{ q: oq, r: or, atoms: mol.atoms, bonds: mol.bonds, count: st.count }],
         parts: Object.keys(PARTS),
@@ -1975,13 +2105,21 @@ WorkGames.registerGame('atom-works', {
           ctx.textBaseline = 'middle';
           ctx.fillText(e.label || a[2], x, y + 1);
         }
+        if (piece.once) {
+          const [x, y] = pt(piece.atoms[0]);
+          ctx.fillStyle = '#46d369';
+          ctx.font = `800 ${Math.round(k * 0.36)}px Arial, sans-serif`;
+          ctx.fillText('ONCE', x, y - k * 0.62);
+        }
         ctx.globalAlpha = 1;
       }
     }
 
     function showLab(initial) {
       running = false;
-      let st = normalizeSettings(initial || storage.get('labSettings', null) || { seed: randomSeed(), atoms: 6, complexity: 2, elements: 3, input: 'a', count: 4 });
+      const saved = storage.get('labSettings', null);
+      // Settings saved before there was a chemistry choice open on the new default.
+      let st = normalizeSettings(initial || (saved ? { chem: 'r', ...saved } : { seed: randomSeed(), atoms: 6, complexity: 2, elements: 4, input: 'a', count: 4, chem: 'r' }));
       const preview = h('canvas', { class: 'aw-lab__preview', width: 720, height: 520 });
       const info = h('p', { class: 'aw-lab__info' });
       const codeEl = h('input', { class: 'aw-lab__code', type: 'text', spellcheck: 'false', 'aria-label': 'Puzzle code' });
@@ -1991,7 +2129,7 @@ WorkGames.registerGame('atom-works', {
       const describe = {
         atoms: (v) => `up to ${v}`,
         complexity: (v) => COMPLEXITY_NAMES[v - 1],
-        elements: (v) => PALETTE.slice(0, v).join(' '),
+        elements: (v) => (st.chem === 'b' ? PALETTE.slice(0, v).join(' ') : `up to ${v}`),
         count: (v) => `${v} to make`,
       };
       const slider = (k, label) => {
@@ -2003,8 +2141,15 @@ WorkGames.registerGame('atom-works', {
       const styleBtns = Object.entries(INPUT_STYLES).map(([k, name]) =>
         h('button', { class: 'kit-seg__btn', type: 'button', role: 'radio', onclick: () => update({ input: k }) }, name),
       );
+      const chemBtns = Object.entries(CHEMISTRY).map(([k, c]) =>
+        h('button', { class: 'kit-seg__btn', type: 'button', role: 'radio', title: c.info, onclick: () => update({ chem: k }) }, c.name),
+      );
+      const chemInfo = h('p', { class: 'aw-lab__note' });
       function update(patch, fromCode = false) {
         st = normalizeSettings({ ...st, ...patch });
+        sliders.elements.max = String(elementMax(st.chem));
+        Object.keys(CHEMISTRY).forEach((k, i) => chemBtns[i].setAttribute('aria-checked', String(k === st.chem)));
+        chemInfo.textContent = CHEMISTRY[st.chem].info;
         if (document.activeElement !== seedEl) seedEl.value = st.seed;
         for (const k of Object.keys(sliders)) {
           sliders[k].value = String(st[k]);
@@ -2019,11 +2164,16 @@ WorkGames.registerGame('atom-works', {
         const tys = target.atoms.map((a) => 1.5 * a[1]);
         const baseY = Math.max(...tys) + 4;
         const txs = target.atoms.map((a) => SQ3 * (a[0] + a[1] / 2));
-        let x = Math.min(...txs);
+        const wide = (inp) => {
+          const ixs = inp.atoms.map((a) => SQ3 * (a[0] + a[1] / 2) * 0.6);
+          return Math.max(...ixs) - Math.min(...ixs) + 2;
+        };
+        // The row of inputs sits centred under the target.
+        let x = (Math.min(...txs) + Math.max(...txs) - pz.inputs.reduce((sum, inp) => sum + wide(inp), 0)) / 2 + 1;
         for (const inp of pz.inputs) {
           const ixs = inp.atoms.map((a) => SQ3 * (a[0] + a[1] / 2) * 0.6);
           items.push({ piece: inp, dx: { x: x - Math.min(...ixs), y: baseY }, scale: 0.6, alpha: 0.85 });
-          x += Math.max(...ixs) - Math.min(...ixs) + 2;
+          x += wide(inp);
         }
         drawPreview(preview.getContext('2d'), items, preview.width, preview.height);
         const tgt = pz.outputs[0];
@@ -2068,6 +2218,8 @@ WorkGames.registerGame('atom-works', {
             seedEl,
             h('button', { class: 'aw-ctrl', type: 'button', title: 'A new random seed', onclick: () => update({ seed: randomSeed() }) }, 'Random'),
           ),
+          h('div', { class: 'aw-lab__row' }, h('span', { class: 'aw-lab__label' }, 'Chemistry'), h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Chemistry' }, chemBtns)),
+          chemInfo,
           slider('atoms', 'Atoms'),
           slider('complexity', 'Complexity'),
           slider('elements', 'Elements'),
