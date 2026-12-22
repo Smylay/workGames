@@ -15,6 +15,10 @@
     passives: 4,
     maxLevel: 5,
     rerolls: 2,
+    // Staying put. free: seconds before you are hunted. per: seconds for each step up after that. heat: difficulty
+    // added per step. worth: what a kill pays meanwhile. step: seconds won back by each new piece of ground.
+    linger: { free: 40, per: 30, heat: 1.1, worth: 0.15, step: 8 },
+    late: 9, // minutes before the difficulty starts to climb faster
   };
   const xpNeeded = (level) => Math.round(5 + (level - 1) * 2.6 + Math.pow(level - 1, 2) * 0.25);
 
@@ -67,6 +71,7 @@
       goal: { need: 3, thing: 'reactor', verb: 'Restart', charge: [60, 95, 130] },
       crowd: 0.62,
       tough: 1.05,
+      patience: 1.5, // longer before you are hunted: halls are slow going
       wake: { after: 14, pack: 4, line: 'Vents burst where you have already been' },
       mix: [
         ['drone', 0, 9],

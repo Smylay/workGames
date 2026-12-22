@@ -16,8 +16,32 @@
 
   // screen: which halftone. amb: ambient light. fog and weather: see the print shader.
   const LOOKS = {
-    station: { ink: '#0b1020', ink2: '#2f7f9e', paper: '#e9f0ea', hot: '#ffd23d', acc: '#ff4b2e', screen: 0, amb: 0.34, sun: 0.45, fog: 0, weather: 0, dist: 40 },
-    caves: { ink: '#120c1d', ink2: '#6a4aa8', paper: '#f0e6da', hot: '#ffb84a', acc: '#19e3b1', screen: 2, amb: 0.33, sun: 0.45, fog: 0.1, weather: 0, dist: 44 },
+    station: {
+      ink: '#0b1020',
+      ink2: '#2f7f9e',
+      paper: '#e9f0ea',
+      hot: '#ffd23d',
+      acc: '#ff4b2e',
+      screen: 0,
+      amb: 0.34,
+      sun: 0.45,
+      fog: 0,
+      weather: 0,
+      dist: 40,
+    },
+    caves: {
+      ink: '#120c1d',
+      ink2: '#6a4aa8',
+      paper: '#f0e6da',
+      hot: '#ffb84a',
+      acc: '#19e3b1',
+      screen: 2,
+      amb: 0.33,
+      sun: 0.45,
+      fog: 0.1,
+      weather: 0,
+      dist: 44,
+    },
     fog: { ink: '#14243a', ink2: '#4f8f8c', paper: '#f3efd9', hot: '#ffc94d', acc: '#ff5a36', amb: 0.62, fog: 1, weather: 0 },
     rain: { ink: '#141a3c', ink2: '#3f62b8', paper: '#dfe9f2', hot: '#ffd84a', acc: '#ff3f6c', amb: 0.5, fog: 0.35, weather: 1 },
     snow: { ink: '#1c2749', ink2: '#7597c9', paper: '#f7fafc', hot: '#ffcf57', acc: '#ff4a3a', amb: 0.62, fog: 0.4, weather: 2 },
@@ -90,13 +114,16 @@
       gl_Position = projectionMatrix * viewMatrix * q; }`;
   // state: walk phase, flash (hit), 0 normal / 1 chilled / 2 frozen, glow (winding up)
   const BEAST_FS = `
-    varying vec3 w, vN; varying vec4 vInk, vState; uniform vec3 key; ${LIGHT}
+    varying vec3 w, vN; varying vec4 vInk, vState; uniform vec3 key, cutP, cutD; uniform float px; ${LIGHT}
     void main() {
       if (w.y < 0.) discard;
+      // Whatever stands between the camera and you turns to dots, so a crowd can't hide you.
+      vec3 q = w - cutP; float t = dot(q, cutD), off = length(q - cutD * t);
+      if (t > .9 && vInk.y < 1.6 && off < 1.7) { vec2 g = fract(gl_FragCoord.xy / px / 4.) - .5; if (length(g) * 2. > smoothstep(.7, 1.9, off)) discard; }
       vec3 n = normalize(vN); float shadeK = clamp(dot(n, key) * .5 + .5, 0., .98);
       vec3 p = vec3(vInk.w + lamp(w, n) * vInk.x, vInk.y, vInk.z);
-      if (vState.y > 0.) p = vec3(2.6, 0., 0.); else if (vState.w > .5 && vInk.z < 1.) p.b = 1.6;
-      gl_FragColor = vec4(p, 4. + vState.z + shadeK); }`;
+      float mark = vState.z; if (vState.y > 0.) { p = vec3(0., 1.42, vInk.z); mark = 2.; } else if (vState.w > .5 && vInk.z < 1.) p.b = 1.6;
+      gl_FragColor = vec4(p, 4. + mark + shadeK); }`;
   // Effects. par: density (below 1 it prints as dots), half angle of a sector, hole in the middle, spare
   const FX_VS = `
     attribute vec4 tone; attribute vec4 par; varying vec4 vT, vP; varying vec3 l;
@@ -180,11 +207,22 @@
     return {
       wall: tex(128, 256, (g, w, h) => {
         fill(g, '#fff', 0, 0, w, h);
-        for (const [x, y, a, b] of [[0, 0, 5, h], [0, 70, w, 5], [0, 196, w, 6]]) fill(g, '#6b6b6b', x, y, a, b);
+        for (const [x, y, a, b] of [
+          [0, 0, 5, h],
+          [0, 70, w, 5],
+          [0, 196, w, 6],
+        ])
+          fill(g, '#6b6b6b', x, y, a, b);
         for (let i = 0; i < 5; i++) fill(g, '#888', 28, 212 + i * 8, 74, 3);
         fill(g, '#bbb', 18, 90, 92, 92);
         fill(g, '#fff', 23, 95, 82, 82);
-        for (const [x, y] of [[29, 101], [95, 101], [29, 167], [95, 167]]) fill(g, '#555', x, y, 5, 5);
+        for (const [x, y] of [
+          [29, 101],
+          [95, 101],
+          [29, 167],
+          [95, 167],
+        ])
+          fill(g, '#555', x, y, 5, 5);
       }),
       deck: tex(512, 512, (g, w) => {
         const R = rnd(4);
@@ -209,7 +247,13 @@
           const y = R() * w;
           const q = 30 + R() * 110;
           g.fillStyle = `rgba(150,150,150,${0.1 + R() * 0.14})`;
-          for (const [a, b] of [[0, 0], [w, 0], [-w, 0], [0, w], [0, -w]]) {
+          for (const [a, b] of [
+            [0, 0],
+            [w, 0],
+            [-w, 0],
+            [0, w],
+            [0, -w],
+          ]) {
             g.beginPath();
             g.ellipse(x + a, y + b, q, q * 0.45, 0.4, 0, 7);
             g.fill();
@@ -286,7 +330,13 @@
   function View(canvas) {
     const T = G.THREE;
     const shapes = G.LastLightShapes.Shapes(T);
-    const r = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: /[?&]debug/.test(location.search) });
+    const r = new T.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: /[?&]debug/.test(location.search),
+    });
     r.autoClear = true;
     r.info.autoReset = false;
     const scene = new T.Scene();
@@ -319,7 +369,12 @@
     const tex = paintTextures(T);
     /** tone: how much of each plate it takes up. */
     const ground = (a, b, c, map, defines = { CUT: 1 }) =>
-      new T.ShaderMaterial({ vertexShader: GROUND_VS, fragmentShader: GROUND_FS, defines: map ? { ...defines, MAP: 1 } : defines, uniforms: { ...share, tone: { value: new T.Vector3(a, b, c) }, map: { value: map || null } } });
+      new T.ShaderMaterial({
+        vertexShader: GROUND_VS,
+        fragmentShader: GROUND_FS,
+        defines: map ? { ...defines, MAP: 1 } : defines,
+        uniforms: { ...share, tone: { value: new T.Vector3(a, b, c) }, map: { value: map || null } },
+      });
     const mats = {
       wall: ground(1, 0.95, 1, tex.wall),
       cap: ground(0.1, 0.24, 0.25),
@@ -335,7 +390,11 @@
       red: ground(0, 0, 1.6, null, { FLAT: 1 }),
       stars: ground(1, 1, 1, tex.stars, { FLAT: 1 }),
     };
-    const beastMat = new T.ShaderMaterial({ vertexShader: BEAST_VS, fragmentShader: BEAST_FS, uniforms: { ...share, inks: { value: Object.values(INKS).map((q) => new T.Vector4(...q)) } } });
+    const beastMat = new T.ShaderMaterial({
+      vertexShader: BEAST_VS,
+      fragmentShader: BEAST_FS,
+      uniforms: { ...share, inks: { value: Object.values(INKS).map((q) => new T.Vector4(...q)) } },
+    });
 
     // ================================================================ the map
     let S = null;
@@ -399,9 +458,26 @@
           if (c === 3) {
             // A hole in the hull, with torn edges.
             put('plane', 'stars', x, 0.03, z, U * 1.04, 1, U * 1.04);
-            [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([u, v], k) => {
+            [
+              [1, 0],
+              [0, 1],
+              [-1, 0],
+              [0, -1],
+            ].forEach(([u, v], k) => {
               if (code(gx + u, gz + v) === 3) return;
-              for (let w = 0; w < 3; w++) put('box', 'metal', x + u * 0.8 + v * (w - 1) * 0.55, 0, z + v * 0.8 + u * (w - 1) * 0.55, 0.16 + h(p + w, q + k, 8) * 0.4, 0.15 + h(p, q + w, k) * 0.6, 0.5, (k * Math.PI) / 2 + (h(p, w, 7) - 0.5), 0.5);
+              for (let w = 0; w < 3; w++)
+                put(
+                  'box',
+                  'metal',
+                  x + u * 0.8 + v * (w - 1) * 0.55,
+                  0,
+                  z + v * 0.8 + u * (w - 1) * 0.55,
+                  0.16 + h(p + w, q + k, 8) * 0.4,
+                  0.15 + h(p, q + w, k) * 0.6,
+                  0.5,
+                  (k * Math.PI) / 2 + (h(p, w, 7) - 0.5),
+                  0.5,
+                );
             });
           } else if (c === 2) {
             if (n === 'racks') {
@@ -475,7 +551,20 @@
         if (a < 0.6 && /hall|bend|tee|cross|door|floor|column|breach|racks|crates|wall/.test(n)) {
           const o = (b - 0.5) * 4;
           const along = a < 0.3;
-          for (let k = 0; k < (a < 0.2 ? 3 : 1); k++) put('cyl', k ? 'metal' : 'dark', along ? X - 0.1 : cx + o + k * 0.5, 3.35 + k * 0.1, along ? cz + o + k * 0.5 : Z - 0.1, 0.34 - k * 0.1, P + 0.2, 0.34 - k * 0.1, 0, along ? 0 : Math.PI / 2, along ? -Math.PI / 2 : 0);
+          for (let k = 0; k < (a < 0.2 ? 3 : 1); k++)
+            put(
+              'cyl',
+              k ? 'metal' : 'dark',
+              along ? X - 0.1 : cx + o + k * 0.5,
+              3.35 + k * 0.1,
+              along ? cz + o + k * 0.5 : Z - 0.1,
+              0.34 - k * 0.1,
+              P + 0.2,
+              0.34 - k * 0.1,
+              0,
+              along ? 0 : Math.PI / 2,
+              along ? -Math.PI / 2 : 0,
+            );
         }
         if (/^door|cornerDoor$/.test(n)) {
           const ox = -si * 3.2 * k0;
@@ -485,7 +574,20 @@
           put('box', 'red', cx + ox + si * 0.6, 2.75, cz + oz + co * 0.6, 1.3, 0.2, 0.14, ry);
           glows.push({ x: cx + ox + si * 1.3, y: 2.4, z: cz + oz + co * 1.3, k: 0.9 });
         }
-        if (b < 0.3 && /hall|floor|wall/.test(n)) for (let k = 0; k < 5; k++) put('box', 'metal', cx + (h(i, j, 20 + k) - 0.5) * 3.8, 0, cz + (h(i, j, 30 + k) - 0.5) * 3.8, 0.2 + h(i, k, 5) * 0.8, 0.07, 0.15 + h(k, j, 6) * 0.35, a * 9 + k, 0.1);
+        if (b < 0.3 && /hall|floor|wall/.test(n))
+          for (let k = 0; k < 5; k++)
+            put(
+              'box',
+              'metal',
+              cx + (h(i, j, 20 + k) - 0.5) * 3.8,
+              0,
+              cz + (h(i, j, 30 + k) - 0.5) * 3.8,
+              0.2 + h(i, k, 5) * 0.8,
+              0.07,
+              0.15 + h(k, j, 6) * 0.35,
+              a * 9 + k,
+              0.1,
+            );
         if (n === 'solid' && !rec.cut) {
           // Machinery on the roof, so solid blocks aren't blank from above.
           for (let k = 0; k < 2 + ((a * 3) | 0); k++) {
@@ -560,13 +662,20 @@
           lamps.push(...q.glows);
         }
       }
-      if (pieces.size > 900) for (const id of pieces.keys()) { pieces.delete(id); if (pieces.size < 600) break; }
+      if (pieces.size > 900)
+        for (const id of pieces.keys()) {
+          pieces.delete(id);
+          if (pieces.size < 600) break;
+        }
       for (const b of batches.values()) b.count = 0;
       for (const [k, lists] of sums) {
         const total = lists.reduce((a, l) => a + l.length, 0) / 16;
         let b = batches.get(k);
         if (!b || b.instanceMatrix.count < total) {
-          if (b) { still.remove(b); b.dispose(); }
+          if (b) {
+            still.remove(b);
+            b.dispose();
+          }
           const [g, m] = k.split('|');
           const mat = g === 'box' && m === 'wall' ? [mats.wall, mats.wall, mats.cap, mats.cap, mats.wall, mats.wall] : mats[m];
           b = new T.InstancedMesh(shapes.geo[g], mat, Math.ceil(total * 1.4) + 8);
@@ -591,7 +700,12 @@
       const per = kind === 'station' ? P : 24;
       const uv = floor.geometry.attributes.uv;
       const off = (q) => ((q % per) + per) % per;
-      [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([a, b], i) => uv.setXY(i, (off(x0) + a * size) / per, -(off(z0) + b * size) / per));
+      [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ].forEach(([a, b], i) => uv.setXY(i, (off(x0) + a * size) / per, -(off(z0) + b * size) / per));
       uv.needsUpdate = true;
       floor.scale.set(size, 1, size);
       floor.position.set(x0 + size / 2, 0, z0 + size / 2);
@@ -615,7 +729,15 @@
         let nz = Math.abs(((dz > 0 ? z + 1 : z) * U - lz) / dz);
         let d = 0;
         while (d < REACH) {
-          if (nx < nz) { d = nx; nx += tx; x += sx; } else { d = nz; nz += tz; z += sz; }
+          if (nx < nz) {
+            d = nx;
+            nx += tx;
+            x += sx;
+          } else {
+            d = nz;
+            nz += tz;
+            z += sz;
+          }
           if (code(x, z) === 1) break;
         }
         shadeData[i] = Math.min(255, (d / REACH) * 255);
@@ -672,7 +794,19 @@
     };
     const fxMesh = {};
     const fxLayer = (name, geo, cap, ground2, blend) => {
-      const m = new T.InstancedMesh(geo.clone(), new T.ShaderMaterial({ vertexShader: FX_VS, fragmentShader: FX_FS, uniforms: { px: share.px }, side: T.DoubleSide, transparent: !!ground2, depthWrite: !ground2, ...blend }), cap);
+      const m = new T.InstancedMesh(
+        geo.clone(),
+        new T.ShaderMaterial({
+          vertexShader: FX_VS,
+          fragmentShader: FX_FS,
+          uniforms: { px: share.px },
+          side: T.DoubleSide,
+          transparent: !!ground2,
+          depthWrite: !ground2,
+          ...blend,
+        }),
+        cap,
+      );
       m.tone = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
       m.par = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
       m.geometry.setAttribute('tone', m.tone);
@@ -691,7 +825,15 @@
     fxLayer('dark', fxGeo.disc, 160, 1, { blendSrc: T.ZeroFactor, blendDst: T.SrcColorFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor });
     fxLayer('disc', fxGeo.disc, 420, 2, over);
     fxLayer('quad', fxGeo.quad, 60, 2, over);
-    for (const [k, cap] of [['box', 420], ['ball', 260], ['gem', 420], ['cone', 120], ['saw', 60], ['ring', 60]]) fxLayer(k, fxGeo[k], cap);
+    for (const [k, cap] of [
+      ['box', 420],
+      ['ball', 260],
+      ['gem', 420],
+      ['cone', 120],
+      ['saw', 60],
+      ['ring', 60],
+    ])
+      fxLayer(k, fxGeo[k], cap);
     const A = new T.Vector3();
     const FWD = new T.Vector3(0, 0, 1);
     function stamp(name, q, sx, sy, sz, x, y, z, tone, dens = 1, arc = 9, hole = 0) {
@@ -704,7 +846,8 @@
       m.count += 1;
     }
     const spin = (ry, rx = 0, rz = 0) => Q.setFromEuler(Eu.set(rx, ry, rz, 'YXZ'));
-    const disc = (x, z, rad, tone, { dens = 1, arc = 9, hole = 0, a = 0, y = 0.06 } = {}) => stamp('disc', spin(a), rad, 1, rad, x, y, z, tone, dens, arc, hole);
+    const disc = (x, z, rad, tone, { dens = 1, arc = 9, hole = 0, a = 0, y = 0.06 } = {}) =>
+      stamp('disc', spin(a), rad, 1, rad, x, y, z, tone, dens, arc, hole);
     const rim = (x, z, rad, tone, width = 0.12, o = {}) => disc(x, z, rad, tone, { hole: Math.max(0.01, 1 - width / rad), ...o });
     /** A bar from one point to another. */
     function bar(x0, y0, z0, x1, y1, z1, w, tone, h = w) {
@@ -713,14 +856,27 @@
       if (l < 0.01) return;
       stamp('box', Q.setFromUnitVectors(FWD, A.divideScalar(l)), w, h, l, x0, y0, z0, tone);
     }
-    const fxRand = (a, b) => { const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return q - Math.floor(q); };
+    const fxRand = (a, b) => {
+      const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+      return q - Math.floor(q);
+    };
     /** Bits thrown out from a point. k runs from 0 to 1 over their flight. */
     function chunks(x, z, k, n, far, size, tone, seed, name = 'ball') {
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU + fxRand(seed, i) * 1.2;
         const d = far * (0.4 + 0.6 * fxRand(i, seed)) * Math.sqrt(k);
         const s = size * (0.6 + 0.7 * fxRand(seed + 1, i)) * (1 - k);
-        stamp(name, spin(a * 3 + k * 6, k * 7), s, s, s, x + Math.sin(a) * d, 0.3 + Math.sin(Math.min(1, k * 1.1) * Math.PI) * far * 0.45, z + Math.cos(a) * d, tone);
+        stamp(
+          name,
+          spin(a * 3 + k * 6, k * 7),
+          s,
+          s,
+          s,
+          x + Math.sin(a) * d,
+          0.3 + Math.sin(Math.min(1, k * 1.1) * Math.PI) * far * 0.45,
+          z + Math.cos(a) * d,
+          tone,
+        );
       }
     }
 
@@ -755,7 +911,8 @@
           }
         }
       }
-      for (const [i, t] of tracks.entries()) disc(t.x + Math.cos(t.a) * (i % 2 ? 0.2 : -0.2), t.z - Math.sin(t.a) * (i % 2 ? 0.2 : -0.2), 0.17, FLAT.ink, { dens: 0.75 });
+      for (const [i, t] of tracks.entries())
+        disc(t.x + Math.cos(t.a) * (i % 2 ? 0.2 : -0.2), t.z - Math.sin(t.a) * (i % 2 ? 0.2 : -0.2), 0.17, FLAT.ink, { dens: 0.75 });
       for (const w of S.warns) {
         const k = Math.min(1, w.t / w.life);
         if (w.k === 'circle') {
@@ -785,7 +942,18 @@
           }
         } else if (q.k === 'web') {
           for (const s of [1, 0.66, 0.33]) rim(q.x, q.z, q.r * s, white, 0.09);
-          for (let i = 0; i < 4; i++) stamp('quad', spin((i * Math.PI) / 4), 0.09, 1, q.r * 2, q.x - Math.sin((i * Math.PI) / 4) * q.r, 0.06, q.z - Math.cos((i * Math.PI) / 4) * q.r, white);
+          for (let i = 0; i < 4; i++)
+            stamp(
+              'quad',
+              spin((i * Math.PI) / 4),
+              0.09,
+              1,
+              q.r * 2,
+              q.x - Math.sin((i * Math.PI) / 4) * q.r,
+              0.06,
+              q.z - Math.cos((i * Math.PI) / 4) * q.r,
+              white,
+            );
         } else if (q.k === 'fence' || q.k === 'ice') {
           const x0 = q.x - q.nz * q.half;
           const z0 = q.z + q.nx * q.half;
@@ -793,18 +961,36 @@
           const z1 = q.z - q.nx * q.half;
           if (q.k === 'ice') {
             const n = Math.ceil(q.half * 1.6);
-            for (let i = 0; i <= n; i++) stamp('gem', spin(i * 2, 0.1), 0.9, 2.2 + fxRand(i, 3) * 1.6, 0.7, x0 + ((x1 - x0) * i) / n, 1, z0 + ((z1 - z0) * i) / n, white);
+            for (let i = 0; i <= n; i++)
+              stamp('gem', spin(i * 2, 0.1), 0.9, 2.2 + fxRand(i, 3) * 1.6, 0.7, x0 + ((x1 - x0) * i) / n, 1, z0 + ((z1 - z0) * i) / n, white);
           } else {
             for (const y of [0.45, 1, 1.55]) bar(x0, y, z0, x1, y, z1, 0.09 + beat * 0.05, y === 1 ? white : hot);
-            for (const [x, z] of [[x0, z0], [x1, z1]]) bar(x, 0, z, x, 2, z, 0.3, ink);
+            for (const [x, z] of [
+              [x0, z0],
+              [x1, z1],
+            ])
+              bar(x, 0, z, x, 2, z, 0.3, ink);
           }
-        } else if (q.k === 'cable') zigzag([[q.x0, q.z0, 1.1], [q.x1, q.z1, 1.1]], hot, time, 0.1);
+        } else if (q.k === 'cable')
+          zigzag(
+            [
+              [q.x0, q.z0, 1.8],
+              [q.x1, q.z1, 1.8],
+            ],
+            hot,
+            time,
+            0.2,
+          );
         else if (q.k === 'mine') {
           const s = 0.5 + 0.35 * Math.sin(q.t * 14);
           rim(q.x, q.z, q.r * (1 - ((q.t * 1.3) % 1)), q.blades ? hot : white, 0.16);
           rim(q.x, q.z, q.r * (1 - ((q.t * 1.3 + 0.5) % 1)), q.blades ? hot : white, 0.16);
           stamp('ball', spin(time * 3), 1 + s, 1 + s, 1 + s, q.x, 1, q.z, ink);
-          if (q.blades) for (let i = 0; i < 6; i++) { const a = time * 7 + (i / 6) * TAU; stamp('saw', spin(time * 20), 1.3, 1.3, 1.3, q.x + Math.sin(a) * 2, 0.9, q.z + Math.cos(a) * 2, white); }
+          if (q.blades)
+            for (let i = 0; i < 6; i++) {
+              const a = time * 7 + (i / 6) * TAU;
+              stamp('saw', spin(time * 20), 1.3, 1.3, 1.3, q.x + Math.sin(a) * 2, 0.9, q.z + Math.cos(a) * 2, white);
+            }
         } else if (q.k === 'stuck') stamp('saw', spin(time * 22), 1.5, 1.5, 1.5, q.x, 1, q.z, white);
         else if (q.k === 'decoy') {
           pose('keeper', q.x, 0, q.z, p.face, 1, 0, 1, 0, 0);
@@ -826,7 +1012,7 @@
           const x = p.x + Math.sin(a) * S.orbit.r;
           const z = p.z + Math.cos(a) * S.orbit.r;
           if (S.orbit.mirror) stamp('gem', spin(a), 1, 1.8, 0.35, x, 1.2, z, white);
-          else stamp('saw', spin(time * 24), 1.35, 1.35, 1.35, x, 1, z, white);
+          else stamp('saw', spin(time * 24), 1.7, 1.7, 1.7, x, 1.2, z, white);
         }
       }
       for (const s of S.shots) {
@@ -834,11 +1020,12 @@
         const v = Math.hypot(s.vx, s.vz) || 1;
         const x = s.vx / v;
         const z = s.vz / v;
-        if (s.k === 'rivet' || s.k === 'turned') bar(s.x - x * 0.9, 1.2, s.z - z * 0.9, s.x + x * 0.2, 1.2, s.z + z * 0.2, s.k === 'turned' ? 0.3 : 0.2, s.k === 'turned' ? white : hot);
+        if (s.k === 'rivet' || s.k === 'turned')
+          bar(s.x - x * 0.9, 1.2, s.z - z * 0.9, s.x + x * 0.2, 1.2, s.z + z * 0.2, s.k === 'turned' ? 0.3 : 0.2, s.k === 'turned' ? white : hot);
         else if (s.k === 'disc') stamp('saw', spin(time * 26), 1.7, 1.7, 1.7, s.x, 1.1, s.z, white);
         else if (s.k === 'seeker') {
-          stamp('cone', spin(a, Math.PI / 2), 0.42, 0.9, 0.42, s.x, 1.5, s.z, s.src === 'mirrors' ? white : hot);
-          bar(s.x - x * 1.2, 1.5, s.z - z * 1.2, s.x, 1.5, s.z, 0.09, white);
+          stamp('cone', spin(a, Math.PI / 2), 0.5, 1.1, 0.5, s.x, 2.1, s.z, s.src === 'mirrors' ? white : hot);
+          bar(s.x - x * 1.3, 2.1, s.z - z * 1.3, s.x, 2.1, s.z, 0.1, white);
         } else if (s.k === 'front') disc(s.x, s.z, s.r, white, { arc: 1, hole: 0.72, a, y: 0.4, dens: 0.8 });
         else stamp('ball', spin(time * 8, time * 5), 0.7, 0.7, 0.7, s.x, s.y || 1, s.z, s.k === 'mine' ? white : hot);
       }
@@ -847,10 +1034,11 @@
         stamp('ball', spin(time * 9), b.k === 'seed' ? 0.72 : 0.42, 0.5, b.k === 'seed' ? 0.72 : 0.42, b.x, 1.1, b.z, acc);
         bar(b.x - (b.vx / v) * 1.1, 1.1, b.z - (b.vz / v) * 1.1, b.x, 1.1, b.z, 0.16, acc);
       }
-      for (const q of S.gems) if (near(q)) {
-        const s = 0.32 + Math.min(0.4, Math.sqrt(q.v) * 0.09);
-        stamp('gem', spin(time * 2 + q.x), s, s * 1.5, s, q.x, 0.55 + Math.sin(time * 4 + q.z) * 0.08, q.z, hot);
-      }
+      for (const q of S.gems)
+        if (near(q)) {
+          const s = 0.32 + Math.min(0.4, Math.sqrt(q.v) * 0.09);
+          stamp('gem', spin(time * 2 + q.x), s, s * 1.5, s, q.x, 0.55 + Math.sin(time * 4 + q.z) * 0.08, q.z, hot);
+        }
       for (const q of S.drops) {
         const y = 0.85 + Math.sin(time * 3 + q.x) * 0.15;
         rim(q.x, q.z, 0.9 + ((time * 0.9) % 1) * 0.9, q.k === 'kit' ? acc : hot, 0.1);
@@ -887,7 +1075,7 @@
           rim(e.x, e.z, e.r * Math.sqrt(k) * 0.8, tone, 0.25 * (1 - k) + 0.04, { y: 0.35, dens: 0.6 });
         } else if (e.k === 'slash') {
           disc(p.x, p.z, e.r, tone, { arc: e.full ? 9 : 1.25 * (1 - k * 0.3), hole: 0.45 + k * 0.5, a: e.a, y: 0.95 });
-        } else if (e.k === 'arc') zigzag(e.pts, tone, time, 0.16 * (1 - k) + 0.05);
+        } else if (e.k === 'arc') zigzag(e.pts, tone, time, 0.24 * (1 - k) + 0.07);
         else if (e.k === 'line') bar(e.x0, e.y || 1.2, e.z0, e.x1, e.y || 1.2, e.z1, e.w * (1 - k) + 0.04, tone);
         else if (e.k === 'spark') chunks(e.x, e.z, k, 4, 1, 0.3, tone, id, 'gem');
         else if (e.k === 'dash') for (let i = 0; i < 4; i++) rim(e.x + Math.sin(e.a) * i, e.z + Math.cos(e.a) * i, 0.7 * (1 - k), white, 0.12, { y: 0.8 });
@@ -904,7 +1092,11 @@
           const u = k / n;
           const j = k === n ? 0 : 0.7;
           const s = Math.floor(time * 24) + i * 7;
-          const q = [x0 + (x1 - x0) * u + (fxRand(s, k) - 0.5) * j, y0 + (y1 - y0) * u + (fxRand(k, s) - 0.5) * j, z0 + (z1 - z0) * u + (fxRand(s + 2, k) - 0.5) * j];
+          const q = [
+            x0 + (x1 - x0) * u + (fxRand(s, k) - 0.5) * j,
+            y0 + (y1 - y0) * u + (fxRand(k, s) - 0.5) * j,
+            z0 + (z1 - z0) * u + (fxRand(s + 2, k) - 0.5) * j,
+          ];
           bar(...last, ...q, w, tone);
           last = q;
         }
@@ -942,9 +1134,33 @@
         const cold = f.frozen > 0 ? 2 : f.chill > 0 ? 1 : 0;
         const windup = f.st === 'wind' || (f.st === 'aim' && f.t.ai !== 'burrow') ? (Math.sin(time * 34) > 0 ? 1 : 0) : 0;
         const daze = f.stun > 0 ? Math.sin(time * 30 + f.id) * 0.12 : 0;
-        pose(f.kind, f.x, up + walk + hover + swoop, f.z, f.ry + daze, big, f.phase, f.flash > 0 ? 1 : 0, cold, windup, f.st === 'rush' || f.st === 'lunge' ? 0.14 : 0);
+        pose(
+          f.kind,
+          f.x,
+          up + walk + hover + swoop,
+          f.z,
+          f.ry + daze,
+          big,
+          f.phase,
+          f.flash > 0 ? 1 : 0,
+          cold,
+          windup,
+          f.st === 'rush' || f.st === 'lunge' ? 0.14 : 0,
+        );
         if (f.elite) rim(f.x, f.z, f.r + 0.5, FLAT.acc, 0.2, { arc: 2.6, a: time * 2 });
-        if (f.stun > 0) for (let i = 0; i < 3; i++) stamp('gem', spin(time * 5), 0.24, 0.24, 0.24, f.x + Math.sin(time * 5 + i * 2.1) * f.r, f.r * 2.4 + 0.7, f.z + Math.cos(time * 5 + i * 2.1) * f.r, FLAT.hot);
+        if (f.stun > 0)
+          for (let i = 0; i < 3; i++)
+            stamp(
+              'gem',
+              spin(time * 5),
+              0.24,
+              0.24,
+              0.24,
+              f.x + Math.sin(time * 5 + i * 2.1) * f.r,
+              f.r * 2.4 + 0.7,
+              f.z + Math.cos(time * 5 + i * 2.1) * f.r,
+              FLAT.hot,
+            );
         if (f.t.fly === 2 && !f.t.boss) disc(f.x, f.z, f.r * 0.8, FLAT.ink, { dens: 0.5 });
         else if (up === 0) cast(f.x, f.z, f.r * 0.85, Math.min(2.2, f.r * 2));
       }
@@ -952,13 +1168,38 @@
 
     // ================================================================ the print pass
     const un = {
-      tP: { value: plates.texture }, tD: { value: plates.depthTexture }, res: { value: new T.Vector2() }, lens: { value: new T.Vector4() }, px: share.px,
-      ink: { value: new T.Color() }, ink2: { value: new T.Color() }, paper: { value: new T.Color() }, hot: { value: new T.Color() }, acc: { value: new T.Color() },
-      inv: { value: new T.Matrix4() }, me: share.lampP, screen: { value: 0 }, fog: { value: 0 }, weather: { value: 0 }, time: { value: 0 }, soft: { value: 0 }, pour: { value: 0 }, hurt: { value: 0 },
+      tP: { value: plates.texture },
+      tD: { value: plates.depthTexture },
+      res: { value: new T.Vector2() },
+      lens: { value: new T.Vector4() },
+      px: share.px,
+      ink: { value: new T.Color() },
+      ink2: { value: new T.Color() },
+      paper: { value: new T.Color() },
+      hot: { value: new T.Color() },
+      acc: { value: new T.Color() },
+      inv: { value: new T.Matrix4() },
+      me: share.lampP,
+      screen: { value: 0 },
+      fog: { value: 0 },
+      weather: { value: 0 },
+      time: { value: 0 },
+      soft: { value: 0 },
+      pour: { value: 0 },
+      hurt: { value: 0 },
     };
     const flat = new T.Scene();
     const ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const sheet = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: un, vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: PRINT_FS }));
+    const sheet = new T.Mesh(
+      new T.PlaneGeometry(2, 2),
+      new T.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        uniforms: un,
+        vertexShader: 'varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: PRINT_FS,
+      }),
+    );
     sheet.frustumCulled = false;
     flat.add(sheet);
 
@@ -969,7 +1210,17 @@
     let litAt = 0;
     const flashes = [new T.Vector4(), new T.Vector4()];
     const view = {
-      dist: 44, tilt: 0.98, yaw: Math.PI / 4, look: null, hideHero: false, colours: null, renderer: r, scale: 1, shapes, herds, cam,
+      dist: 44,
+      tilt: 0.98,
+      yaw: Math.PI / 4,
+      look: null,
+      hideHero: false,
+      colours: null,
+      renderer: r,
+      scale: 1,
+      shapes,
+      herds,
+      cam,
       /** Start drawing a run. */
       setRun(sim) {
         S = sim;
@@ -984,7 +1235,8 @@
         view.colours = {};
         for (const c of ['ink', 'ink2', 'paper', 'hot', 'acc']) {
           un[c].value.set(look[c]);
-          if (turn && c !== 'hot') un[c].value.offsetHSL(turn, 0, 0);
+          // Warnings only turn away from the lamp's yellow, so the two can never be mixed up.
+          if (turn && c !== 'hot') un[c].value.offsetHSL(c === 'acc' && S.weather !== 'dust' ? -Math.abs(turn) * 0.7 : turn, 0, 0);
           view.colours[c] = `#${un[c].value.getHexString()}`;
         }
         un.screen.value = look.screen;
@@ -1013,11 +1265,21 @@
         cam.updateProjectionMatrix();
         gathered = '';
       },
-      setDots(k) { un.soft.value = 1 - k; },
-      bump(k) { shake = Math.max(shake, k); },
-      forget(list) { for (const q of list) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) pieces.delete((q.x + i) * 65536 + q.y + j); gathered = ''; },
+      setDots(k) {
+        un.soft.value = 1 - k;
+      },
+      bump(k) {
+        shake = Math.max(shake, k);
+      },
+      forget(list) {
+        for (const q of list) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) pieces.delete((q.x + i) * 65536 + q.y + j);
+        gathered = '';
+      },
       /** Where a point on the map lands on the screen, 0 to 1. */
-      project(x, y, z) { V.set(x, y, z).project(cam); return [(V.x + 1) / 2, (1 - V.y) / 2]; },
+      project(x, y, z) {
+        V.set(x, y, z).project(cam);
+        return [(V.x + 1) / 2, (1 - V.y) / 2];
+      },
       render(time, dt) {
         if (!S || !wide) return;
         const p = S.player;
@@ -1042,14 +1304,20 @@
         let lx = p.x + reach + hand;
         let lz = p.z + Math.cos(p.face) * 1.45 - Math.sin(p.face) * 0.75;
         // Pressed against a wall, the lamp comes back to your body rather than going through it.
-        if (world.code(Math.floor(lx / U), Math.floor(lz / U)) === 1) { lx = p.x; lz = p.z; }
+        if (world.code(Math.floor(lx / U), Math.floor(lz / U)) === 1) {
+          lx = p.x;
+          lz = p.z;
+        }
         share.lampP.value.set(lx, 2.35, lz);
         share.lampS.value.set((1.7 + Math.sin(time * 9) * 0.03) * flick, range * 1.18, REACH, 0);
         castLamp(lx, lz);
         const b = S.beam;
         share.beam.value.set(b ? b.a : 0, b ? b.r : 0, b ? b.arc : 0, 0);
 
-        if (time - litAt > 0.2 || time < litAt) { litAt = time; lamps.sort((a, c) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(c.x - eye.x, c.z - eye.z)); }
+        if (time - litAt > 0.2 || time < litAt) {
+          litAt = time;
+          lamps.sort((a, c) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(c.x - eye.x, c.z - eye.z));
+        }
         for (let i = 0; i < 5; i++) {
           const q = lamps[i];
           const done = q && q.key && S.used.has(q.key);
@@ -1058,8 +1326,15 @@
           share.warm.value[i] = done ? 1 : 0;
         }
         for (const q of flashes) q.w = Math.max(0, q.w - dt * 9);
-        for (const e of S.fx) if (e.k === 'boom' && e.t < 0.03) { const q = flashes[0].w < flashes[1].w ? flashes[0] : flashes[1]; q.set(e.x, 2, e.z, Math.min(2.4, e.r * 0.8)); }
-        flashes.forEach((q, i) => { share.spots.value[5 + i].copy(q); share.warm.value[5 + i] = 1; });
+        for (const e of S.fx)
+          if (e.k === 'boom' && e.t < 0.03) {
+            const q = flashes[0].w < flashes[1].w ? flashes[0] : flashes[1];
+            q.set(e.x, 2, e.z, Math.min(2.4, e.r * 0.8));
+          }
+        flashes.forEach((q, i) => {
+          share.spots.value[5 + i].copy(q);
+          share.warm.value[5 + i] = 1;
+        });
 
         if (S.weather === 'snow') {
           const last = tracks[tracks.length - 1];
@@ -1072,8 +1347,20 @@
         for (const m of Object.values(fxMesh)) m.count = 0;
         drawCreatures(time);
         drawEffects(time);
-        for (const m of herds.values()) { m.instanceMatrix.needsUpdate = m.state.needsUpdate = m.count > 0; m.instanceMatrix.updateRange.count = m.count * 16; m.state.updateRange.count = m.count * 4; }
-        for (const m of Object.values(fxMesh)) for (const [q, n] of [[m.instanceMatrix, 16], [m.tone, 4], [m.par, 4]]) { q.updateRange.count = m.count * n; q.needsUpdate = m.count > 0; }
+        for (const m of herds.values()) {
+          m.instanceMatrix.needsUpdate = m.state.needsUpdate = m.count > 0;
+          m.instanceMatrix.updateRange.count = m.count * 16;
+          m.state.updateRange.count = m.count * 4;
+        }
+        for (const m of Object.values(fxMesh))
+          for (const [q, n] of [
+            [m.instanceMatrix, 16],
+            [m.tone, 4],
+            [m.par, 4],
+          ]) {
+            q.updateRange.count = m.count * n;
+            q.needsUpdate = m.count > 0;
+          }
 
         un.inv.value.copy(cam.projectionMatrix).multiply(cam.matrixWorldInverse).invert();
         un.lens.value.set(cam.near, cam.far, (2 * Math.tan((cam.fov * Math.PI) / 360)) / (high / share.px.value), 0);
@@ -1089,7 +1376,10 @@
       },
       dispose() {
         for (const b of batches.values()) b.dispose();
-        for (const m of [...herds.values(), ...Object.values(fxMesh)]) { m.geometry.dispose(); m.dispose(); }
+        for (const m of [...herds.values(), ...Object.values(fxMesh)]) {
+          m.geometry.dispose();
+          m.dispose();
+        }
         for (const g of [...Object.values(shapes.geo), ...Object.values(fxGeo), floor.geometry, sheet.geometry]) g.dispose();
         for (const m of [...Object.values(mats), beastMat, sheet.material]) m.dispose();
         for (const t of [...Object.values(tex), shade, plates]) t.dispose();

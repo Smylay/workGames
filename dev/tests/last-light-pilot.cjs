@@ -45,7 +45,10 @@ function pilot(S, { mode = 'goal', seed = 1 } = {}) {
   function decide() {
     if (mode === 'still') return;
     const want = wanted();
-    if (S.goal && S.goal.n !== leg) { leg = S.goal.n; since = S.time; }
+    if (S.goal && S.goal.n !== leg) {
+      leg = S.goal.n;
+      since = S.time;
+    }
     const urge = 1.7 + Math.min(2.3, Math.max(0, S.time - since - 60) / 40); // the longer it takes, the bolder it gets
     const near = S.foes.filter((f) => !f.under && !f.calm && Math.hypot(f.x - p.x, f.z - p.z) < 14);
     const care = p.hp < p.max * 0.4 ? 1.5 : 1;
@@ -123,8 +126,8 @@ function pickCard(S, rnd) {
   return Math.floor(((rnd * 977) % 1) * c.length);
 }
 
-/** Play one run to the end. */
-function playRun(kind, seed, { mode = 'goal', weather = null, limit = 900, tier = 0, carry = null, dt = 1 / 30 } = {}) {
+/** Play one run to the end. ease below 1 gives back part of every hit. */
+function playRun(kind, seed, { mode = 'goal', weather = null, limit = 900, tier = 0, carry = null, dt = 1 / 30, ease = 1 } = {}) {
   const S = create({ kind, seed, weather, tier, carry });
   const act = pilot(S, { mode, seed });
   const log = { goals: [], boss: 0, took: {}, peak: 0, ups: 0, slowest: 0 };
@@ -146,6 +149,7 @@ function playRun(kind, seed, { mode = 'goal', weather = null, limit = 900, tier 
       if (e.k === 'hurt') {
         const who = e.from ? e.from.kind : 'other';
         log.took[who] = (log.took[who] || 0) + e.v;
+        if (S.state === 'play') S.player.hp = Math.min(S.player.max, S.player.hp + e.v * (1 - ease));
       }
     }
   }
@@ -156,15 +160,26 @@ module.exports = { pilot, pickCard, playRun, create, D };
 
 if (require.main === module) {
   const [, , kind = 'planet', runs = 5, mode = 'goal', tier = 0, first = 0] = process.argv;
-  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ${Math.round(v)}`).join(', ');
+  const top = (o) =>
+    Object.entries(o)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([k, v]) => `${k} ${Math.round(v)}`)
+      .join(', ');
   const all = [];
   for (let i = +first; i < +first + +runs; i++) {
     const weather = kind === 'planet' ? D.WEATHER[i % D.WEATHER.length].id : null;
     const { S, log } = playRun(kind, 100 + i * 37, { mode, weather, tier: +tier });
     all.push({ S, log });
-    const build = Object.entries(S.weapons).map(([k, w]) => k + w.level + (w.path || '')).join(' ');
-    console.log(`${kind}${weather ? ` ${weather}` : ''}: ${S.state} at ${Math.round(S.time)}s, landmarks ${log.goals.join('/') || '-'}, boss ${log.boss || '-'}, level ${S.level}, kills ${S.kills}, most alive ${log.peak}, woke ${S.wakes}, slowest step ${log.slowest.toFixed(0)}ms\n   ${build}\n   took: ${top(log.took)} | dealt: ${top(S.dealt)}`);
+    const build = Object.entries(S.weapons)
+      .map(([k, w]) => k + w.level + (w.path || ''))
+      .join(' ');
+    console.log(
+      `${kind}${weather ? ` ${weather}` : ''}: ${S.state} at ${Math.round(S.time)}s, landmarks ${log.goals.join('/') || '-'}, boss ${log.boss || '-'}, level ${S.level}, kills ${S.kills}, most alive ${log.peak}, woke ${S.wakes}, slowest step ${log.slowest.toFixed(0)}ms\n   ${build}\n   took: ${top(log.took)} | dealt: ${top(S.dealt)}`,
+    );
   }
   const mid = (f) => all.map(f).sort((a, b) => a - b)[all.length >> 1];
-  console.log(`== ${kind} ${mode} tier ${tier}: won ${all.filter((a) => a.S.state === 'won').length} of ${all.length}, median ${Math.round(mid((a) => a.S.time))}s, ${mid((a) => a.log.ups)} upgrades, ${(all.reduce((n, a) => n + a.log.goals.length, 0) / all.length).toFixed(1)} landmarks`);
+  console.log(
+    `== ${kind} ${mode} tier ${tier}: won ${all.filter((a) => a.S.state === 'won').length} of ${all.length}, median ${Math.round(mid((a) => a.S.time))}s, ${mid((a) => a.log.ups)} upgrades, ${(all.reduce((n, a) => n + a.log.goals.length, 0) / all.length).toFixed(1)} landmarks`,
+  );
 }

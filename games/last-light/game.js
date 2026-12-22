@@ -64,6 +64,12 @@ WorkGames.registerGame('last-light', {
 
     let view;
     try {
+      // Ask on a spare canvas first: Three.js fills the console with errors if there is no WebGL.
+      const spare = document.createElement('canvas');
+      const gl = spare.getContext('webgl2') || spare.getContext('webgl');
+      if (!gl) throw new Error('no WebGL context');
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
       view = window.LastLightView.View(canvas);
     } catch (error) {
       console.info('[last-light] WebGL unavailable', error);
@@ -159,17 +165,47 @@ WorkGames.registerGame('last-light', {
         if (code === 'KeyR') reroll();
       }
     });
-    over.addEventListener('pointerdown', (e) => {
-      if (mode !== 'play') return;
-      if (e.button === 2 || (e.pointerType !== 'mouse' && pointer.on)) { wantDash = true; return; }
-      if (e.button !== 0) return;
-      Object.assign(pointer, { on: true, id: e.pointerId, touch: e.pointerType !== 'mouse', x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY });
-      over.setPointerCapture(e.pointerId);
-    }, { signal });
-    over.addEventListener('pointermove', (e) => { if (pointer.on && e.pointerId === pointer.id) { pointer.x = e.offsetX; pointer.y = e.offsetY; } }, { signal });
-    for (const k of ['pointerup', 'pointercancel']) over.addEventListener(k, (e) => { if (e.pointerId === pointer.id) pointer.on = false; }, { signal });
+    over.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (mode !== 'play') return;
+        if (e.button === 2 || (e.pointerType !== 'mouse' && pointer.on)) {
+          wantDash = true;
+          return;
+        }
+        if (e.button !== 0) return;
+        Object.assign(pointer, { on: true, id: e.pointerId, touch: e.pointerType !== 'mouse', x: e.offsetX, y: e.offsetY, x0: e.offsetX, y0: e.offsetY });
+        over.setPointerCapture(e.pointerId);
+      },
+      { signal },
+    );
+    over.addEventListener(
+      'pointermove',
+      (e) => {
+        if (pointer.on && e.pointerId === pointer.id) {
+          pointer.x = e.offsetX;
+          pointer.y = e.offsetY;
+        }
+      },
+      { signal },
+    );
+    for (const k of ['pointerup', 'pointercancel'])
+      over.addEventListener(
+        k,
+        (e) => {
+          if (e.pointerId === pointer.id) pointer.on = false;
+        },
+        { signal },
+      );
     over.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
-    dashButton.addEventListener('pointerdown', (e) => { e.preventDefault(); wantDash = true; }, { signal });
+    dashButton.addEventListener(
+      'pointerdown',
+      (e) => {
+        e.preventDefault();
+        wantDash = true;
+      },
+      { signal },
+    );
 
     /** Which way to walk, turned from screen directions to map directions. */
     function steer() {
@@ -180,7 +216,10 @@ WorkGames.registerGame('last-light', {
         const dx = pointer.x - cx;
         const dy = pointer.y - cy;
         const d = Math.hypot(dx, dy);
-        if (d > 12) { x = dx / d; y = dy / d; }
+        if (d > 12) {
+          x = dx / d;
+          y = dy / d;
+        }
       }
       const out = { x: (x + y) * Math.SQRT1_2, z: (y - x) * Math.SQRT1_2, dash: wantDash };
       wantDash = false;
@@ -205,13 +244,15 @@ WorkGames.registerGame('last-light', {
       },
       slam: () => prefs.shake === 'on' && view.bump(0.6),
       wake: () => announce('Old ground', WORLDS[S.kind].wake.line, 2.4),
+      hunted: () => announce('Hunted', 'You have stayed too long. More are coming, and they are worth next to nothing', 3.4),
       elite: () => announce('Something big', 'It carries a crate', 2.2),
       lowpower: () => announce('Lamp low', `Any unlit ${goalLine().thing} fills it once`, 2.8),
       acidsoon: () => announce('Acid coming', 'Get close to rock or ruins', 2.8),
       goal: () => announce(`Hold the ring`, `${goalLine().verb} the ${goalLine().thing}: standing here charges it, and so do kills`, 3.6),
       done(e) {
         marks.push(Math.round(S.time));
-        if (e.n < e.need) announce(`${e.n} of ${e.need}`, S.kind === 'caves' ? 'The old machines are waking' : `Follow the arrow to the next ${goalLine().thing}`);
+        if (e.n < e.need)
+          announce(`${e.n} of ${e.need}`, S.kind === 'caves' ? 'The old machines are waking' : `Follow the arrow to the next ${goalLine().thing}`);
         else announce('That woke something', 'Get ready');
       },
       open: () => announce('A way opens', 'The engine has cut a path to the next one', 3),
@@ -219,7 +260,10 @@ WorkGames.registerGame('last-light', {
       arena: () => announce('Locked in', 'The ring burns', 2.2),
       merge: () => announce('Golem', 'Shards left together join up', 2),
       fusion: (e) => announce(e.name, 'Two weapons become one'),
-      bossdown: () => { announce('It is done'); if (prefs.shake === 'on') view.bump(1); },
+      bossdown: () => {
+        announce('It is done');
+        if (prefs.shake === 'on') view.bump(1);
+      },
       level: drawBuild,
     };
 
@@ -238,7 +282,10 @@ WorkGames.registerGame('last-light', {
 
     // ================================================================ choosing upgrades
     let cardsAt = 0;
-    const pairOf = (id) => Object.values(FUSIONS).filter((f) => f.from.includes(id)).map((f) => ({ f, other: f.from.find((x) => x !== id) }));
+    const pairOf = (id) =>
+      Object.values(FUSIONS)
+        .filter((f) => f.from.includes(id))
+        .map((f) => ({ f, other: f.from.find((x) => x !== id) }));
     function cardNote(c) {
       if (c.type === 'fusion') return `${WEAPONS[c.from[0]].name} + ${WEAPONS[c.from[1]].name}. Frees a slot.`;
       if (c.type === 'passive' || c.type === 'heal') return '';
@@ -251,26 +298,49 @@ WorkGames.registerGame('last-light', {
       const d = WEAPONS[id];
       const at = (k) => [d[k][level - 2], d[k][level - 1]];
       const out = [];
-      for (const [k, name] of [['dmg', 'Damage'], ['dps', 'Damage a second']]) if (d[k]) out.push(`${name} ${at(k).join(' to ')}`);
+      for (const [k, name] of [
+        ['dmg', 'Damage'],
+        ['dps', 'Damage a second'],
+      ])
+        if (d[k]) out.push(`${name} ${at(k).join(' to ')}`);
       if (d.n && at('n')[0] !== at('n')[1]) out.push(id === 'ricochet' ? 'one more bounce' : id === 'coil' ? 'one more jump' : 'one more at a time');
-      for (const [k, name] of [['r', 'more reach'], ['len', 'longer'], ['stun', 'longer stun']]) if (d[k]) out.push(`${Math.round((at(k)[1] / at(k)[0] - 1) * 100)}% ${name}`);
+      for (const [k, name] of [
+        ['r', 'more reach'],
+        ['len', 'longer'],
+        ['stun', 'longer stun'],
+      ])
+        if (d[k]) out.push(`${Math.round((at(k)[1] / at(k)[0] - 1) * 100)}% ${name}`);
       if (d.cd) out.push(`fires ${Math.round((1 - at('cd')[1] / at('cd')[0]) * 100)}% sooner`);
       return `${out.join(', ')}.`;
     }
     function showCards() {
       mode = 'cards';
       cardsAt = performance.now();
-      const what = (c) => ({ fusion: 'Fusion', path: `${c.of}: path`, weapon: c.level === 1 ? 'New weapon' : `Level ${c.level}`, passive: c.level === 1 ? 'New system' : `System level ${c.level}`, heal: 'Repair' })[c.type];
-      const cards = h('div', { class: 'lt-cards' }, S.choices.map((c, i) => {
-        const note = cardNote(c);
-        return h('button', { class: `lt-card lt-card--${c.type}`, type: 'button', onclick: () => choose(i) },
-          h('span', { class: 'lt-card__key' }, String(i + 1)),
-          h('span', { class: 'lt-card__icon' }, icon(c.id)),
-          h('span', { class: 'lt-card__what' }, what(c)),
-          h('strong', {}, c.name),
-          h('span', { class: 'lt-card__info' }, c.type === 'weapon' && c.level > 1 ? gains(c.id, c.level) : c.info),
-          note ? h('em', {}, note) : '');
-      }));
+      const what = (c) =>
+        ({
+          fusion: 'Fusion',
+          path: `${c.of}: path`,
+          weapon: c.level === 1 ? 'New weapon' : `Level ${c.level}`,
+          passive: c.level === 1 ? 'New system' : `System level ${c.level}`,
+          heal: 'Repair',
+        })[c.type];
+      const cards = h(
+        'div',
+        { class: 'lt-cards' },
+        S.choices.map((c, i) => {
+          const note = cardNote(c);
+          return h(
+            'button',
+            { class: `lt-card lt-card--${c.type}`, type: 'button', onclick: () => choose(i) },
+            h('span', { class: 'lt-card__key' }, String(i + 1)),
+            h('span', { class: 'lt-card__icon' }, icon(c.id)),
+            h('span', { class: 'lt-card__what' }, what(c)),
+            h('strong', {}, c.name),
+            h('span', { class: 'lt-card__info' }, c.type === 'weapon' && c.level > 1 ? gains(c.id, c.level) : c.info),
+            note ? h('em', {}, note) : '',
+          );
+        }),
+      );
       overlay.show({
         kicker: S.pending > 1 ? `${S.pending} to choose` : `Level ${S.level}`,
         title: S.choices.some((c) => c.type === 'path') ? 'Choose a path' : 'Choose an upgrade',
@@ -293,8 +363,18 @@ WorkGames.registerGame('last-light', {
 
     // ================================================================ readouts
     let shown = {};
-    const put = (key, value, fn) => { if (shown[key] !== value) { shown[key] = value; fn(value); } };
-    const pips = (n, max) => h('span', { class: 'lt-pips' }, Array.from({ length: max }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
+    const put = (key, value, fn) => {
+      if (shown[key] !== value) {
+        shown[key] = value;
+        fn(value);
+      }
+    };
+    const pips = (n, max) =>
+      h(
+        'span',
+        { class: 'lt-pips' },
+        Array.from({ length: max }, (_, i) => h('i', { class: i < n ? 'on' : '' })),
+      );
     function drawBuild() {
       if (!S) return;
       const slots = [];
@@ -302,9 +382,18 @@ WorkGames.registerGame('last-light', {
       for (let i = 0; i < PLAYER.slots; i++) {
         const [id, w] = guns[i] || [];
         const name = id && (FUSIONS[id] || WEAPONS[id]).name;
-        slots.push(h('div', { class: `lt-slot${id ? '' : ' is-empty'}${w && w.fused ? ' is-fused' : ''}`, title: name || 'Empty' }, id ? icon(id) : '', id && !w.fused ? pips(w.level, PLAYER.maxLevel) : ''));
+        slots.push(
+          h(
+            'div',
+            { class: `lt-slot${id ? '' : ' is-empty'}${w && w.fused ? ' is-fused' : ''}`, title: name || 'Empty' },
+            id ? icon(id) : '',
+            id && !w.fused ? pips(w.level, PLAYER.maxLevel) : '',
+          ),
+        );
       }
-      const systems = Object.entries(S.passives).map(([id, n]) => h('div', { class: 'lt-slot lt-slot--small', title: `${PASSIVES[id].name} ${n}` }, icon(id), pips(n, PLAYER.maxLevel)));
+      const systems = Object.entries(S.passives).map(([id, n]) =>
+        h('div', { class: 'lt-slot lt-slot--small', title: `${PASSIVES[id].name} ${n}` }, icon(id), pips(n, PLAYER.maxLevel)),
+      );
       build.replaceChildren(h('div', { class: 'lt-slots' }, slots), h('div', { class: 'lt-slots' }, systems));
     }
     function readouts() {
@@ -334,6 +423,7 @@ WorkGames.registerGame('last-light', {
         note = `${g.n + 1} of ${g.need}${!g.on && g.left ? `, ${Math.max(5, Math.round(g.left / 5) * 5)} m` : ''}`;
         if (g.on || g.charge) fill = g.charge / g.full;
         if (g.charge && !g.on) note = 'Get back in the ring';
+        if (S.hunted) note = 'Hunted: move on to new ground';
       } else title = 'Something is coming';
       put('gt', title, (v) => (goalText.textContent = v));
       put('gn', note, (v) => (goalNote.textContent = v));
@@ -352,7 +442,10 @@ WorkGames.registerGame('last-light', {
       if (mode === 'menu') return;
       const c = view.colours;
       const p = S.player;
-      const spot = (x, y, z) => { const [a, b] = view.project(x, y, z); return [a * w, b * t]; };
+      const spot = (x, y, z) => {
+        const [a, b] = view.project(x, y, z);
+        return [a * w, b * t];
+      };
       pen.textAlign = 'center';
       pen.lineJoin = 'round';
       for (const n of S.nums) {
@@ -395,7 +488,10 @@ WorkGames.registerGame('last-light', {
       if (p.power < 35 && time > refuelAt) {
         refuelAt = time + 1;
         const M = S.world.U * S.world.N;
-        const near = S.world.landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 26).filter((l) => !S.used.has(`${l.x},${l.y}`)).sort((a, b) => a.d - b.d)[0];
+        const near = S.world
+          .landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 26)
+          .filter((l) => !S.used.has(`${l.x},${l.y}`))
+          .sort((a, b) => a.d - b.d)[0];
         refuel = near ? { x: (near.x + 0.5) * M, z: (near.y + 0.5) * M } : null;
       }
       if (p.power < 35 && refuel && !S.feeding) arrow(Math.atan2(refuel.x - p.x, refuel.z - p.z), out - 40, 15, c.hot);
@@ -473,7 +569,8 @@ WorkGames.registerGame('last-light', {
       };
       for (const f of S.foes) if (f.elite) pin(f.x, f.z, 7, view.colours.acc, true);
       const M = U * N;
-      for (const l of world.landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 11)) if (!S.used.has(`${l.x},${l.y}`)) pin((l.x + 0.5) * M, (l.y + 0.5) * M, 8, view.colours.paper);
+      for (const l of world.landmarks(Math.floor(p.x / M), Math.floor(p.z / M), 0, 11))
+        if (!S.used.has(`${l.x},${l.y}`)) pin((l.x + 0.5) * M, (l.y + 0.5) * M, 8, view.colours.paper);
       if (S.goal) pin(S.goal.x, S.goal.z, 12, view.colours.hot, true);
       if (S.boss) pin(S.boss.x, S.boss.z, 12, view.colours.acc, true);
       pin(p.x, p.z, 7, view.colours.paper);
@@ -481,25 +578,49 @@ WorkGames.registerGame('last-light', {
     }
 
     // ================================================================ screens
-    const nameOf = (id) => (WEAPONS[id] || FUSIONS[id] || { goal: { name: 'Landmarks' }, spores: { name: 'Spores' }, dash: { name: 'Dash Coil' }, breach: { name: 'Hull breach' } }[id] || { name: id }).name;
+    const nameOf = (id) =>
+      (
+        WEAPONS[id] ||
+        FUSIONS[id] ||
+        { goal: { name: 'Landmarks' }, spores: { name: 'Spores' }, dash: { name: 'Dash Coil' }, breach: { name: 'Hull breach' } }[id] || { name: id }
+      ).name;
     /** A small table of who did what, for the pause and end screens. */
     function tally(title, list, unit = '') {
-      const rows = Object.entries(list).sort((a, b) => b[1] - a[1]).slice(0, 7);
+      const rows = Object.entries(list)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 7);
       if (!rows.length) return '';
       const top = rows[0][1];
-      return h('div', { class: 'lt-tally' }, h('h3', {}, title), rows.map(([k, v]) => h('div', {}, h('span', {}, k), h('i', { style: `width:${(v / top) * 100}%` }), h('b', {}, `${Math.round(v).toLocaleString('en-GB')}${unit}`))));
+      return h(
+        'div',
+        { class: 'lt-tally' },
+        h('h3', {}, title),
+        rows.map(([k, v]) =>
+          h('div', {}, h('span', {}, k), h('i', { style: `width:${(v / top) * 100}%` }), h('b', {}, `${Math.round(v).toLocaleString('en-GB')}${unit}`)),
+        ),
+      );
     }
     const named = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [nameOf(k), v]));
     const report = () => h('div', { class: 'lt-report' }, tally('Damage you dealt', named(S.dealt)), tally('Damage you took', took));
     /** Everything worth knowing about a run, as plain text to paste somewhere. */
     function notes(won) {
-      const list = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v)}`).join(', ') || 'none';
+      const list = (o) =>
+        Object.entries(o)
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, v]) => `${k} ${Math.round(v)}`)
+          .join(', ') || 'none';
       return [
         `Last Light run: ${climb ? `the Climb, part ${climb.at + 1}, ` : ''}${WORLDS[S.kind].name}${S.weather ? `, ${WEATHER.find((w) => w.id === S.weather).name}` : ''}, map ${S.seed}`,
         `${won ? 'Won' : 'Died'} at ${kit.formatTime(Math.floor(S.time))}, level ${S.level}, ${S.kills} kills, old ground woken ${S.wakes} times`,
         `Landmarks done at: ${marks.map((m) => kit.formatTime(m)).join(', ') || 'none'}${S.boss ? `; boss at ${Math.max(0, Math.round((S.boss.hp / S.boss.max) * 100))}% health` : ''}`,
-        `Weapons: ${Object.entries(S.weapons).map(([k, w]) => `${nameOf(k)}${w.fused ? '' : ` ${w.level}${w.path ? ` (${WEAPONS[k][w.path].name})` : ''}`}`).join(', ')}`,
-        `Systems: ${Object.entries(S.passives).map(([k, n]) => `${PASSIVES[k].name} ${n}`).join(', ') || 'none'}`,
+        `Weapons: ${Object.entries(S.weapons)
+          .map(([k, w]) => `${nameOf(k)}${w.fused ? '' : ` ${w.level}${w.path ? ` (${WEAPONS[k][w.path].name})` : ''}`}`)
+          .join(', ')}`,
+        `Systems: ${
+          Object.entries(S.passives)
+            .map(([k, n]) => `${PASSIVES[k].name} ${n}`)
+            .join(', ') || 'none'
+        }`,
         `Dealt: ${list(named(S.dealt))}`,
         `Taken: ${list(took)}`,
       ].join('\n');
@@ -522,28 +643,70 @@ WorkGames.registerGame('last-light', {
     }
 
     const settings = () => [
-      { id: 'graphics', label: 'Graphics', value: prefs.graphics, choices: [{ value: 'auto', label: 'Auto' }, { value: 'sharp', label: 'Sharp' }, { value: 'fast', label: 'Fast' }] },
-      { id: 'dots', label: 'Print dots', value: prefs.dots, choices: [{ value: 'full', label: 'Full' }, { value: 'soft', label: 'Soft' }, { value: 'off', label: 'Off' }] },
-      { id: 'shake', label: 'Screen shake', value: prefs.shake, choices: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
+      {
+        id: 'graphics',
+        label: 'Graphics',
+        value: prefs.graphics,
+        choices: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'sharp', label: 'Sharp' },
+          { value: 'fast', label: 'Fast' },
+        ],
+      },
+      {
+        id: 'dots',
+        label: 'Print dots',
+        value: prefs.dots,
+        choices: [
+          { value: 'full', label: 'Full' },
+          { value: 'soft', label: 'Soft' },
+          { value: 'off', label: 'Off' },
+        ],
+      },
+      {
+        id: 'shake',
+        label: 'Screen shake',
+        value: prefs.shake,
+        choices: [
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ],
+      },
     ];
-    function takeSettings(v) {
-      if (v.graphics === 'auto' && prefs.graphics !== 'auto') prefs.scale = 1;
-      Object.assign(prefs, { graphics: v.graphics, dots: v.dots, shake: v.shake });
-      savePrefs();
-      applyPrefs();
-    }
+    // Settings take effect as you click them, so you can see what they do to the picture behind.
+    overlay.el.addEventListener(
+      'click',
+      (event) => {
+        const pill = event.target.closest('.kit-seg__btn');
+        const option = pill && settings().find((o) => o.label === pill.parentElement.getAttribute('aria-label'));
+        if (!option) return;
+        const { value } = option.choices.find((c) => c.label === pill.textContent);
+        if (option.id === 'graphics' && value === 'auto' && prefs.graphics !== 'auto') prefs.scale = 1;
+        prefs[option.id] = value;
+        savePrefs();
+        applyPrefs();
+      },
+      { signal },
+    );
 
     function pause() {
       if (mode !== 'play') return;
       mode = 'paused';
+      banner.classList.remove('is-on');
       overlay.show({
         kicker: WORLDS[S.kind].name,
         title: 'Paused',
         content: report(),
         options: settings(),
         buttons: [
-          { label: 'Resume', primary: true, onClick: (v) => { takeSettings(v); resume(); } },
-          { label: 'Give up', onClick: (v) => { takeSettings(v); climb = null; menu(); } },
+          { label: 'Resume', primary: true, onClick: resume },
+          {
+            label: 'Give up',
+            onClick: () => {
+              climb = null;
+              menu();
+            },
+          },
         ],
       });
     }
@@ -557,6 +720,7 @@ WorkGames.registerGame('last-light', {
 
     function finish(won) {
       mode = 'over';
+      banner.classList.remove('is-on');
       const id = climb ? 'climb' : S.kind;
       const total = Math.floor((climb ? climb.time : 0) + S.time);
       const last = !climb || climb.at === CLIMB.length - 1;
@@ -570,9 +734,19 @@ WorkGames.registerGame('last-light', {
       r.far = Math.max(r.far, climb ? climb.at + (won ? 1 : 0) : S.goal ? S.goal.n : 3);
       records[id] = r;
       storage.set('worlds', records);
-      const stats = [['Time', kit.formatTime(total)], ['Level', S.level], ['Kills', S.kills]];
+      const stats = [
+        ['Time', kit.formatTime(total)],
+        ['Level', S.level],
+        ['Kills', S.kills],
+      ];
       const copy = { label: 'Copy run notes', onClick: () => copyNotes(won) };
-      const back = { label: 'Worlds', onClick: () => { climb = null; menu(); } };
+      const back = {
+        label: 'Worlds',
+        onClick: () => {
+          climb = null;
+          menu();
+        },
+      };
       if (won && !last) {
         const next = CLIMB[climb.at + 1];
         const carry = carryFrom(S);
@@ -582,7 +756,19 @@ WorkGames.registerGame('last-light', {
           text: next.line,
           stats,
           content: report(),
-          buttons: [{ label: `On to ${WORLDS[next.kind].name}`, primary: true, onClick: () => { climb.time += S.time; climb.at += 1; play(next.kind, { carry, tier: climb.at }); } }, copy, back],
+          buttons: [
+            {
+              label: `On to ${WORLDS[next.kind].name}`,
+              primary: true,
+              onClick: () => {
+                climb.time += S.time;
+                climb.at += 1;
+                play(next.kind, { carry, tier: climb.at });
+              },
+            },
+            copy,
+            back,
+          ],
         });
         return;
       }
@@ -590,16 +776,32 @@ WorkGames.registerGame('last-light', {
       overlay.show({
         kicker: climb ? 'The Climb' : WORLDS[S.kind].name,
         title: won ? (climb ? 'You made it home' : 'The light holds') : 'The light went out',
-        text: won && opened && unlocked() ? 'All three worlds beaten. The Climb is open: all of them in one run, keeping your weapons.' : won ? `${FOES[WORLDS[S.kind].boss].name} is down.` : whatKilled(),
+        text:
+          won && opened && unlocked()
+            ? 'All three worlds beaten. The Climb is open: all of them in one run, keeping your weapons.'
+            : won
+              ? `${FOES[WORLDS[S.kind].boss].name} is down.`
+              : whatKilled(),
         stats,
         content: report(),
-        buttons: [{ label: 'Again', primary: true, onClick: () => { if (climb) climb = { at: 0, time: 0 }; play(again); } }, copy, back],
+        buttons: [
+          {
+            label: 'Again',
+            primary: true,
+            onClick: () => {
+              if (climb) climb = { at: 0, time: 0 };
+              play(again);
+            },
+          },
+          copy,
+          back,
+        ],
       });
     }
     function whatKilled() {
       const worst = Object.entries(took).sort((a, b) => b[1] - a[1])[0];
       const done = S.goal ? S.goal.n : 3;
-      return `${done} of 3 ${WORLDS[S.kind].goal.thing}s${worst ? `. Worst of it: ${worst[0].toLowerCase()}` : ''}.`;
+      return `${done} of 3 ${WORLDS[S.kind].goal.thing}s${worst ? `. Most damage from: ${worst[0].toLowerCase()}` : ''}.`;
     }
 
     function menu() {
@@ -619,36 +821,80 @@ WorkGames.registerGame('last-light', {
       };
       const tile = (id, name, grade, blurb, locked) => {
         const r = recordOf(id);
-        const line = locked ? 'Beat all three worlds to open' : r.wins ? `Won ${r.wins}, best ${kit.formatTime(r.best)}` : r.tries ? (id === 'climb' ? `Reached world ${Math.min(3, r.far + 1)}` : `Got to ${r.far} of 3`) : 'Not tried yet';
-        return h('button', { class: `lt-world lt-world--${id}`, type: 'button', role: 'radio', 'data-id': id, 'aria-checked': 'false', disabled: locked || null, onclick: () => pickWorld(id, true), ondblclick: start, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); pickWorld(id, true); start(); } } },
-          h('span', { class: 'lt-world__grade' }, grade), h('strong', {}, name), h('span', {}, blurb), h('small', {}, line));
+        const line = locked
+          ? 'Beat all three worlds to open'
+          : r.wins
+            ? `Won ${r.wins}, best ${kit.formatTime(r.best)}`
+            : r.tries
+              ? id === 'climb'
+                ? `Reached world ${Math.min(3, r.far + 1)}`
+                : `Got to ${r.far} of 3`
+              : 'Not tried yet';
+        return h(
+          'button',
+          {
+            class: `lt-world lt-world--${id}`,
+            type: 'button',
+            role: 'radio',
+            'data-id': id,
+            'aria-checked': 'false',
+            disabled: locked || null,
+            onclick: () => pickWorld(id, true),
+            ondblclick: start,
+            onkeydown: (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                pickWorld(id, true);
+                start();
+              }
+            },
+          },
+          h('span', { class: 'lt-world__grade' }, grade),
+          h('strong', {}, name),
+          h('span', {}, blurb),
+          h('small', {}, line),
+        );
       };
       function start() {
         climb = prefs.world === 'climb' ? { at: 0, time: 0 } : null;
         play(climb ? 'planet' : prefs.world);
       }
-      cards.append(...KINDS.map((k) => tile(k, WORLDS[k].name, WORLDS[k].grade, WORLDS[k].blurb)), tile('climb', 'The Climb', 'All three', 'One run, keeping your weapons', !unlocked()));
+      cards.append(
+        ...KINDS.map((k) => tile(k, WORLDS[k].name, WORLDS[k].grade, WORLDS[k].blurb)),
+        tile('climb', 'The Climb', 'All three', 'One run, keeping your weapons', !unlocked()),
+      );
       overlay.show({
         title: 'Last Light',
         text: 'Your weapons fire on their own at whatever your lamp can reach. Reach three landmarks, hold each one while it wakes, then beat what comes. Keep moving on: ground you have already crossed wakes up behind you.',
         content: cards,
         options: settings(),
         buttons: [
-          { label: 'Start', primary: true, onClick: (v) => { takeSettings(v); start(); } },
-          { label: 'Weapons', onClick: (v) => { takeSettings(v); codex(); } },
+          { label: 'Start', primary: true, onClick: start },
+          { label: 'Weapons', onClick: codex },
         ],
       });
       pickWorld(prefs.world, true);
       overlay.el.querySelector('.btn--primary').focus({ preventScroll: true });
     }
     function codex() {
-      const row = (id, d, extra) => h('div', { class: 'lt-codex__row' }, h('span', { class: 'lt-card__icon' }, icon(id)), h('div', {}, h('strong', {}, d.name), h('p', {}, d.info), extra || ''));
+      const row = (id, d, extra) =>
+        h(
+          'div',
+          { class: 'lt-codex__row' },
+          h('span', { class: 'lt-card__icon' }, icon(id)),
+          h('div', {}, h('strong', {}, d.name), h('p', {}, d.info), extra || ''),
+        );
       overlay.show({
         title: 'Weapons',
         text: `You carry ${PLAYER.slots}. At level 3 each one splits into one of two paths. Two at level ${PLAYER.maxLevel} can fuse into one, which frees a slot.`,
-        content: h('div', { class: 'lt-codex' },
-          h('h3', {}, 'Fusions'), Object.entries(FUSIONS).map(([id, d]) => row(id, d, h('small', {}, `${WEAPONS[d.from[0]].name} + ${WEAPONS[d.from[1]].name}`))),
-          h('h3', {}, 'Weapons'), Object.entries(WEAPONS).map(([id, d]) => row(id, d, h('small', {}, `${d.a.name}: ${d.a.info} `, h('br'), `${d.b.name}: ${d.b.info}`)))),
+        content: h(
+          'div',
+          { class: 'lt-codex' },
+          h('h3', {}, 'Fusions'),
+          Object.entries(FUSIONS).map(([id, d]) => row(id, d, h('small', {}, `${WEAPONS[d.from[0]].name} + ${WEAPONS[d.from[1]].name}`))),
+          h('h3', {}, 'Weapons'),
+          Object.entries(WEAPONS).map(([id, d]) => row(id, d, h('small', {}, `${d.a.name}: ${d.a.info} `, h('br'), `${d.b.name}: ${d.b.info}`))),
+        ),
         buttons: [{ label: 'Back', primary: true, onClick: menu }],
       });
       overlay.el.querySelector('.lt-codex').scrollTop = 0;
@@ -658,8 +904,14 @@ WorkGames.registerGame('last-light', {
     const loop = kit.loop(signal, (dt, now) => {
       const time = now / 1000;
       clockTime = time;
-      if (bannerOff && time > bannerOff) { bannerOff = 0; banner.classList.remove('is-on'); }
-      if (mode === 'play') { step(dt); watchSpeed(dt); }
+      if (bannerOff && time > bannerOff) {
+        bannerOff = 0;
+        banner.classList.remove('is-on');
+      }
+      if (mode === 'play') {
+        step(dt);
+        watchSpeed(dt);
+      }
       if (mode === 'menu') {
         // Look about slowly, with you standing to the right of the panel.
         menuTurn += dt;
@@ -668,7 +920,10 @@ WorkGames.registerGame('last-light', {
         view.look = { x: S.player.x - Math.cos(view.yaw) * aside, z: S.player.z + Math.sin(view.yaw) * aside };
       } else view.look = null;
       view.render(time, mode === 'play' || mode === 'menu' ? dt : 0);
-      if (mode !== 'menu') { readouts(); drawMap(time); }
+      if (mode !== 'menu') {
+        readouts();
+        drawMap(time);
+      }
       drawOver(time);
     });
     applyPrefs();
@@ -677,10 +932,34 @@ WorkGames.registerGame('last-light', {
 
     if (debug) {
       window.__lastLight = {
-        get S() { return S; }, get mode() { return mode; }, get climb() { return climb; }, get prefs() { return prefs; },
-        view, play, menu, choose, finish, notes, loop, setClimb: (c) => (climb = c), records,
+        get S() {
+          return S;
+        },
+        get mode() {
+          return mode;
+        },
+        get climb() {
+          return climb;
+        },
+        get prefs() {
+          return prefs;
+        },
+        view,
+        play,
+        menu,
+        choose,
+        finish,
+        notes,
+        loop,
+        setClimb: (c) => (climb = c),
+        records,
         /** Run the rules without waiting for the clock. act(dt) says where to go. */
-        skip(seconds, act) { for (let t = 0; t < seconds && S.state === 'play'; t += 1 / 30) { S.step(1 / 30, act ? act(1 / 30) : {}); for (const e of S.events) if (HEAR[e.k]) HEAR[e.k](e); } },
+        skip(seconds, act) {
+          for (let t = 0; t < seconds && S.state === 'play'; t += 1 / 30) {
+            S.step(1 / 30, act ? act(1 / 30) : {});
+            for (const e of S.events) if (HEAR[e.k]) HEAR[e.k](e);
+          }
+        },
       };
     }
     return () => {

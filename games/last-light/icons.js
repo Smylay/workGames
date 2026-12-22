@@ -45,7 +45,10 @@
     const add = (k, transform) => {
       const g = document.createElementNS(NS, 'g');
       if (transform) g.setAttribute('transform', transform);
-      for (const [d, filled] of [[ICONS[k].d, false], [ICONS[k].f, true]]) {
+      for (const [d, filled] of [
+        [ICONS[k].d, false],
+        [ICONS[k].f, true],
+      ]) {
         if (!d) continue;
         const path = document.createElementNS(NS, 'path');
         path.setAttribute('d', d);
