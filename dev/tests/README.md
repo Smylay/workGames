@@ -45,6 +45,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `harness.cjs` | Shared `run(name, fn, options)` helper plus `sleep()` |
 | `run-all.cjs` | Runs the `t-*.cjs` tests (all, by name, or `--changed`) and prints a pass/fail table |
 | `atom-works-solutions.cjs` | A reference solution for each of the 25 puzzles in The Shipyards |
+| `boomtown-bot.cjs` | Scripted players for Boomtown (random, careless, sensible, expert). Run it by itself to see how often each one wins; `t-ace-high-rules.cjs` uses it to check the balance |
+| `t-ace-high*.cjs` | Boomtown (once called Ace High): the rules and balance in Node, a run played through the page, and the flight and every screen at five window sizes |
 | `t-all-games.cjs`, `t-home.cjs`, `t-template.cjs` | The menu, and every game mounting and unmounting cleanly |
 | `t-skins.cjs` | The menu styles: the Style picker, every game reachable and playable in each style, search, each style's own controls, phone width |
 | `t-atom-works-*.cjs` | The Shipyards (once called Atom Works): every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots, GIF export, hull shapes, the ship log, zooming and old saves |

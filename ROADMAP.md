@@ -37,6 +37,24 @@ To do:
 - [ ] **Daily order.** One Random Orders seed per date, so everyone in the office gets the same ship that day.
 - [ ] **Track ghost.** Placing track still previews one cell, and track can't be moved as a whole.
 
+## Boomtown (once called Ace High)
+
+Done:
+
+- [x] New name, look, rules and scoring in place of Ace High. Cards are the stages of a firework, burning bottom to top: spades add height, hearts multiply it, clubs make the next stage fire again, diamonds copy the stage below. The poker hand is the blast at the top. Best round and wins carry over; old saved runs don't
+- [x] 27 fittings, five bosses, hand upgrades, rerolls, stars for beating a target ten times over, and a head start from your best rocket in the sky before
+- [x] One continuous shot from launch to blast: speed only builds, the rocket itself bursts, and the town (which grows each round) reacts
+- [x] Keep going after round 8, with targets that run away much faster
+- [x] Options for sound, shake, launch speed, the print filter and effects. Effects turn themselves down on a slow PC, and reduced motion skips the flight
+- [x] Scripted players to measure the balance (`dev/tests/boomtown-bot.cjs`). Runs won: random cards 0%, always the biggest hand about 3%, sensible planning about 36%
+
+To do:
+
+- [ ] **Human balance pass.** Every win rate comes from scripted players. The endless targets have hardly been tuned at all.
+- [ ] **Listen to the sound.** It is synthesised and was only checked for errors, never by ear.
+- [ ] **Try it on a real work PC.** Without a graphics card the launch ran at 55–60 frames a second at 1280×800 and the explosion at about 40.
+- [ ] Show the order hint on phones too: there is no room for it under the cards.
+
 ## Contrail
 
 Done:

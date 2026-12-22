@@ -13,6 +13,7 @@
 - `games/_shared/ink.js`, `cockpit.js`, `toon-scenery.js` and `toon-cars.js` are the shared comic-book look of Apex Circuit and Fast Lane. A change there affects both, so run and look at both. Each place has its own drawing style (`SCENES[..].look`); manga is only for custom roads.
 - Attach listeners with `{ signal }` so they clean up when the game closes.
 - The Shipyards was called Atom Works until its re-theme. Its id (`atom-works`), element codes (`H`, `Fe`…), part ids (`bonder`, `charger`…) and lab codes stay as they are, because players' saves use them. `games/atom-works/art.js` does its drawing: joined rooms share one hull, worked out from the bonds.
+- Boomtown replaced Ace High and keeps its id (`ace-high`), so My List, best round and wins carry over. `games/ace-high/rules.js` has no page code and also runs in Node: after changing any number in it, run `node dev/tests/boomtown-bot.cjs` and compare the win rates with the ones in `ROADMAP.md`. In `world.js`, height in metres and movement on screen are separate on purpose, so the rocket never stalls or jumps.
 - Games that need debugging hooks expose them only when the URL has `?debug`, for example `window.__atomWorks`.
 
 ## Workflow
