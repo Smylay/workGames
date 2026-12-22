@@ -18,7 +18,7 @@
     null,
     { id: 'round', name: 'Roundabout', key: 'C', tip: 'Click a junction. Click it again to take the roundabout out.' },
     { id: 'lights', name: 'Lights', key: 'G', tip: 'Click a junction, then set the timings in its panel.' },
-    { id: 'stop', name: 'Stop sign', key: 'V', tip: 'Click a junction. The busier road keeps going; the others stop.' },
+    { id: 'stop', name: 'Stop sign', key: 'V', tip: 'Click a junction. Everyone stops, then takes turns.' },
     null,
     { id: 'demolish', name: 'Demolish', key: 'X', tip: 'Click a road, or sweep across several. You get back every pound.' },
   ];

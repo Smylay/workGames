@@ -24,9 +24,11 @@
     grant: (year) => 40000 + 10000 * year, // paid at the start of each year after the first
     tax: 20, // per trip that gets there, paid each season
     grace: 75, // seconds before an unconnected place starts to count
+    drives: 0.6, // share of days a worker takes the car
+    errands: 0.75, // shoppers and lorries, against the figures in PLACES
     firstPop: 42,
-    popEvery: (t) => Math.max(17, 52 - t / 50),
-    places: (years) => 6 + 4 * years, // about how many there are by then
+    popEvery: (t) => Math.max(22, 62 - t / 50),
+    places: (years) => 5 + 3 * years, // about how many there are by then
     jamBase: 5,
     jamPerCar: 0.045,
     fill: 75, // seconds for the meter to fill when queues are at twice the limit
@@ -47,7 +49,7 @@
     lake: { name: 'Lakeside inn', r: 25, jobs: 4, visits: 5, loads: 0 },
     green: { name: 'Village green', r: 30, jobs: 2, visits: 5, loads: 0 },
   };
-  const SIZE = [0, 1, 1.9, 3];
+  const SIZE = [0, 0.75, 1.5, 2.5];
 
   TP.SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
   TP.EVENTS = [
@@ -658,8 +660,8 @@
         const haul = ev.on && ev.id === 'harvest' && p.type === 'farm' ? 4 + ev.year : 1;
         const day = c.phase > 0.14 && c.phase < 0.86 ? 1.4 : 0.12;
         const early = p.type === 'school' ? (c.phase > 0.12 && c.phase < 0.42 ? 2.4 : 0.3) : 1;
-        const vis = (T.visits * SIZE[p.size] * boost * day * early * push) / DAY;
-        const hol = (T.loads * SIZE[p.size] * haul * (c.phase > 0.1 && c.phase < 0.9 ? 1.15 : 0.5) * push) / DAY;
+        const vis = (T.visits * SIZE[p.size] * boost * day * early * push * RULES.errands) / DAY;
+        const hol = (T.loads * SIZE[p.size] * haul * (c.phase > 0.1 && c.phase < 0.9 ? 1.15 : 0.5) * push * RULES.errands) / DAY;
         p.vis = Math.min(4, p.vis + vis);
         p.trucks = Math.min(3, p.trucks + hol);
         if (p.vis >= 1 && city.homes.length) {
@@ -698,7 +700,8 @@
           if (w.due > city.time + DAY * 0.6) w.due = city.time + 14;
         } else {
           w.st = 'home';
-          w.due = (c.day + 1 + w.out) * DAY;
+          // Not everybody drives in every day.
+          w.due = (c.day + (rand() < RULES.drives ? 1 : 2) + w.out) * DAY;
           if (c.phase < 0.08) w.due = Math.max((c.day + w.out) * DAY, city.time + 4);
         }
       } else if (v.visit && !v.visit.back) city.visits.push({ ...v.visit, due: city.time + 5 + rand() * 10 });
@@ -735,7 +738,7 @@
       let pace = 0;
       for (const v of city.sim.vehicles) {
         pace += Math.min(1, v.v / ((v.link || v.mv).speed * city.sim.env.speed * v.p.vmul * 0.8));
-        if (v.wait > 8) jam += clamp((v.wait - 8) / 14, 0, 2.6);
+        if (v.wait > 12) jam += clamp((v.wait - 12) / 12, 0, 2.6); // one red light is nothing to complain about
         if (v.wait > 5) queued++;
       }
       jam += city.held * 0.4;

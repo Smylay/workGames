@@ -12,7 +12,9 @@
 
   const GAP_T = 1.6; // seconds of gap a driver wants before pulling out, plus time to get across
   const STOP_T = 0.7; // seconds a driver must stand still at a stop line
+  const LOOK_T = 0.7; // and how long they take to make up their mind once the way is clear
   const LOOK = 110; // how far ahead of a junction drivers start to deal with it
+  const GREEN_MIN = 3; // shortest green
   const ZIP = 90; // how far before a merge the two streams start to sort themselves out
 
   // Length, width, acceleration, comfortable braking, standing gap, headway (s), speed factor.
@@ -29,7 +31,7 @@
     const list = N.ctl.phases;
     if (!list[N.ph % list.length].moves.includes(key)) return 'red';
     if (!N.yellow) return 'green';
-    return list[(N.ph + 1) % list.length].moves.includes(key) ? 'green' : 'yellow';
+    return list[N.nx % list.length].moves.includes(key) ? 'green' : 'yellow';
   }
   TP.lightState = lightState;
   const signAt = (N, arm) => (N.ctl.signs ? N.ctl.signs[arm.key] : N.type === 'round' ? 'yield' : 'major');
@@ -250,7 +252,7 @@
         if (!best || r.cost < best.r.cost) best = { r, link, s, k };
       }
       if (!best) return any ? 'wait' : 'noway';
-      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, maxB: Infinity, detours: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, maxS: Infinity }, extra);
+      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, maxB: Infinity, detours: 0, look: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, maxS: Infinity }, extra);
       setWay(v);
       insert(best.link, v);
       sim.vehicles.add(v);
@@ -318,14 +320,32 @@
     // ================================================================ who goes first at a junction
     function exitRoom(mv, v) {
       const out = mv.outLink;
-      let tail = out.L;
-      for (let i = out.vehicles.length - 1; i >= 0; i--) {
-        const o = out.vehicles[i];
-        if (!inLane(o, mv.outLane)) continue;
-        // Moving traffic will have made room by the time we get there.
-        tail = Math.min(tail, o.s - o.len + (o.v > 5 ? Math.min(o.v * 1.1, 26) : 0));
-        break;
+      // Traffic that is moving will have made room by the time we get there.
+      const home = out.to.type === 'door' || out.to.type === 'exit'; // they vanish at the end of this one
+      const flows = home ? 60 : mv.ring ? 48 : 26;
+      let tail = 0;
+      let seen = false;
+      let link = out;
+      let lane = mv.outLane;
+      // A bend where two roads meet is no obstacle: look on past it.
+      for (let hop = 0; hop < 4 && !seen; hop++) {
+        for (let i = link.vehicles.length - 1; i >= 0; i--) {
+          const o = link.vehicles[i];
+          if (!inLane(o, lane)) continue;
+          tail += o.s - o.len + (o.v > 5 ? Math.min(o.v * (home ? 6 : mv.ring ? 2 : 1.1), flows) : 0);
+          seen = true;
+          break;
+        }
+        if (seen) break;
+        tail += link.L;
+        const way = link.to.flow && link.next.length === 1 && link.next[0];
+        if (!way || tail > 90) break;
+        const m = way.moves.find((q) => q.lane === lane) || way.moves[0];
+        tail += m.len;
+        link = m.outLink;
+        lane = m.outLane;
       }
+      if (!seen && (home || tail > 20)) tail += flows;
       const N = mv.N;
       const same = (m) => m.outLink === out && m.outLane === mv.outLane;
       for (const o of N.box) if (o !== v && same(o.mv)) tail -= o.len + o.p.s0 - Math.min(o.v * 0.4, 6);
@@ -353,7 +373,7 @@
         if (om === mv || (om.inLink === mv.inLink && om.lane === mv.lane)) return bs > o.len + 4;
         // Joining the outside lane: someone staying on the inside is no bother.
         if (me.r > r.r + 1 && left - toMe > 16) return true;
-        if (toMe <= left + 2 && toMe < 24 + o.v * 1.3) return false;
+        if (toMe <= left + 2 && toMe < 15 + o.v * 0.95) return false;
         const past = wrapPos(th - me.thIn) * r.r;
         return !(past < o.len + 4 && bs >= r.start);
       };
@@ -377,12 +397,15 @@
       } else if (N.type !== 'round' && signAt(N, mv.inArm) === 'stop' && v.stopT < STOP_T) return 'stop';
       if (!exitRoom(mv, v)) return 'full';
       if (N.type === 'round') return ringClear(N, mv, v) ? null : 'gap';
-      for (const o of N.box) if (o.mv === mv ? o.bs < o.len + v.p.s0 + 1 : mv.conflicts.has(o.mv)) return 'box';
+      for (const o of N.box) {
+        const clear = mv.conflicts.get(o.mv);
+        if (clear != null && o.bs - o.len < clear) return 'box';
+      }
       for (const o of N.reserved) if (o !== v && o.committed !== mv && mv.conflicts.has(o.committed)) return 'box';
       const mine = rank(N, mv);
       const key = v.since != null ? v.since : sim.time + d / Math.max(v.v, 1);
       // A driver who has waited a long time takes a smaller gap.
-      const gapT = (GAP_T + mv.len / 30) * (1 - Math.min(0.5, v.stuck / 50));
+      const gapT = ((lights ? 1 : GAP_T) + mv.len / 32) * (1 - Math.min(0.5, v.stuck / 50));
       for (const arm of N.arms) {
         const L = arm.inLink;
         if (!L) continue;
@@ -393,10 +416,10 @@
           if (arm === mv.inArm && o.lane === v.lane) continue;
           const om = moveOf(o);
           if (!om || !mv.conflicts.has(om)) continue;
-          const ot = od / Math.max(o.v, 1);
-          if (ot > gapT) continue;
           const or = rank(N, om);
-          if (or < mine || !couldGo(o, om, od)) continue;
+          // At lights, someone at the line with right of way is about to go, even from a standstill.
+          const ot = lights && od < 9 && or > mine ? 0 : od / Math.max(o.v, 1);
+          if (ot > gapT || or < mine || !couldGo(o, om, od)) continue;
           if (or > mine) return 'gap';
           if (!lights && signAt(N, om.inArm) === 'stop' && o.stopT < STOP_T && od > 1) continue;
           const ok = o.since != null ? o.since : sim.time + ot;
@@ -476,18 +499,58 @@
       const near = gap < 1e6 ? Math.pow(want / Math.max(gap, 0.05), 2) : 0;
       return Math.max(-p.b * 3, a * (free - near));
     }
+    /** Is anybody near the line who needs this phase and can't use phase `but`? */
+    function wanted(N, phase, but, reach) {
+      for (const a of N.arms) {
+        const L = a.inLink;
+        if (!L) continue;
+        for (const v of L.vehicles) {
+          if (L.L - v.s > reach) break;
+          if (!v.way) continue;
+          const key = `${a.key}:${v.way.turn}`;
+          // Someone stuck waiting for a gap wants a green arrow, even though their light is green now.
+          if (phase.moves.includes(key) && (!but.moves.includes(key) || (v.wait > 4 && v.v < 3 && v.way.turn === 'R'))) return true;
+        }
+      }
+      return false;
+    }
+    /** Is traffic still coming through on this phase? Someone waiting for a gap doesn't count. */
+    function busy(N, phase) {
+      for (const a of N.arms) {
+        const L = a.inLink;
+        if (!L) continue;
+        for (const v of L.vehicles) {
+          if (L.L - v.s > 40) break;
+          if (v.way && phase.moves.includes(`${a.key}:${v.way.turn}`) && (v.v > 3 || N.lt < 5)) return true;
+        }
+      }
+      return false;
+    }
+    /**
+     * Lights watch the road: a phase nobody is waiting for is skipped, and green ends early once its
+     * queue has gone. The time a player sets is the longest a phase stays green while others wait.
+     */
     function updateLights(dt) {
       for (const N of sim.net.nodes.values()) {
         const c = N.ctl;
         if (!c || c.type !== 'lights') continue;
+        const was = N.lt;
         N.lt += dt;
-        if (!N.yellow && N.lt >= c.phases[N.ph % c.phases.length].dur) {
-          N.yellow = c.phases.length > 1;
-          N.lt = 0;
-        } else if (N.yellow && N.lt >= c.yellow) {
+        const n = c.phases.length;
+        N.ph %= n;
+        if (N.yellow) {
+          if (N.lt < c.yellow) continue;
           N.yellow = false;
           N.lt = 0;
-          N.ph = (N.ph + 1) % c.phases.length;
+          N.ph = N.nx % n;
+        } else if (n > 1 && N.lt >= GREEN_MIN && Math.floor(was * 4) !== Math.floor(N.lt * 4)) {
+          const now = c.phases[N.ph];
+          let next = -1;
+          for (let k = 1; k < n && next < 0; k++) if (wanted(N, c.phases[(N.ph + k) % n], now, LOOK)) next = (N.ph + k) % n;
+          if (next < 0 || (N.lt < now.dur && busy(N, now))) continue;
+          N.nx = next;
+          N.yellow = true;
+          N.lt = 0;
         }
       }
     }
@@ -496,7 +559,8 @@
       let gap = Infinity;
       let lv = 0;
       for (const o of mv.N.box) {
-        if (o.mv !== mv && !(mv.ring && o.mv.inLink === mv.inLink && o.mv.lane === mv.lane)) continue;
+        // Someone from our lane who turned off another way is still in front until they're clear of it.
+        if (o.mv !== mv && (o.mv.inLink !== mv.inLink || o.mv.lane !== mv.lane || (!mv.ring && o.bs - o.len > 10))) continue;
         if (o.bs - o.len < gap) {
           gap = o.bs - o.len;
           lv = o.v;
@@ -655,7 +719,16 @@
                 if (v.since == null) v.since = sim.time;
                 v.stopT += dt;
               }
-              const ok = canEnter(v, mv, d);
+              let ok = canEnter(v, mv, d);
+              // With no lights to go by, drivers creep up, look both ways, and take a moment to pull out.
+              if (N.type === 'cross' && N.ctl.type !== 'lights' && (mv.turn === 'R' || signAt(N, mv.inArm) !== 'major')) {
+                v0 = Math.min(v0, 9 + d * 0.5);
+                if (!ok) v.look = v.why === 'gap' || v.why === 'box' ? (N.ctl.type === 'stop' ? 0.25 : LOOK_T) : 0;
+                else if (v.look > 0 && v.v < 5) {
+                  v.look -= dt;
+                  ok = false;
+                }
+              }
               const brake = (v.v * v.v) / (2 * v.p.b * sim.env.grip);
               const go = ok ? d < brake + 7 : d < brake * 0.42 && N.ctl.type !== 'lights' && N.type !== 'round';
               if (go) {
@@ -882,7 +955,7 @@
       const net = TP.buildNetwork(next);
       for (const [id, N] of old.nodes) {
         const M = net.nodes.get(id);
-        if (M && M.ctl && M.ctl.type === 'lights' && N.ctl && N.ctl.type === 'lights') Object.assign(M, { ph: N.ph % M.ctl.phases.length, lt: N.lt, yellow: N.yellow });
+        if (M && M.ctl && M.ctl.type === 'lights' && N.ctl && N.ctl.type === 'lights') Object.assign(M, { ph: N.ph % M.ctl.phases.length, nx: N.nx % M.ctl.phases.length, lt: N.lt, yellow: N.yellow });
       }
       sim.plan = next;
       sim.net = net;

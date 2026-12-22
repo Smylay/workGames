@@ -438,7 +438,9 @@
     return !lost ? null : lost === id ? 'A slip road has to run the same way as the traffic it joins' : 'That would cut off a slip road';
   }
   /** Is there enough road between one slip road and the next? */
-  function crowded(plan) {
+  function crowded(plan, old) {
+    const why = squeezed(plan, old);
+    if (why) return why;
     for (const k in plan.s) {
       const S = plan.s[k];
       let need = 0;
@@ -453,6 +455,34 @@
           }
       }
       if (need && curveOf(plan, S).len < need + 14) return slipAt(S, S.a) || slipAt(S, S.b) ? 'Too short for a slip road: it needs room to pull clear' : 'Too close to another junction';
+    }
+    return null;
+  }
+
+  const QUEUE = 25; // road left between two junctions: room for a couple of cars to wait
+  /** How much road is missing between the junctions at the ends of k (0 or less when it's fine). */
+  function squeeze(plan, k) {
+    const S = plan.s[k];
+    if (S.free === 'drive' || slipAt(S, S.a) || slipAt(S, S.b)) return 0;
+    let need = 0;
+    let busy = 0;
+    for (const n of [S.a, S.b]) {
+      const at = TP.segsAt(plan, n);
+      if (at.length < 3 || at.some((o) => slipAt(plan.s[o], n))) {
+        need += 6;
+        continue;
+      }
+      const c = plan.n[n].ctl;
+      busy++;
+      need += c && c.type === 'round' ? TP.ringOf(plan, n).trim : 7 + Math.max(...at.map((o) => (o === k ? 0 : halfOf(plan.s[o]))));
+    }
+    return busy ? need + (busy > 1 ? QUEUE : 8) - curveOf(plan, S).len : 0;
+  }
+  /** Junctions so close that they would lock each other up. Only what this change makes worse counts. */
+  function squeezed(plan, old) {
+    for (const k in plan.s) {
+      const q = squeeze(plan, k);
+      if (q > 0.5 && !(old && old.s[k] && squeeze(old, k) >= q - 0.5)) return 'Too close to the next junction';
     }
     return null;
   }
@@ -647,7 +677,7 @@
     }
     made.push(rest);
     for (const id of made) delete plan.s[id].was;
-    const tight = settle(plan) || crowded(plan);
+    const tight = settle(plan) || crowded(plan, old);
     if (tight) return fail(tight);
     for (const id of made) {
       const bad = placeProblem(plan, id, made, env);
@@ -774,7 +804,7 @@
     const lost = settle(plan);
     const pl = curveOf(plan, S);
     const shape = { pl, half: halfOf(S), z: S.lv ? (d) => heightOf(plan, S, d) : null };
-    const why = lost || crowded(plan) || shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
+    const why = lost || crowded(plan, old) || shapeProblem(plan, id, env) || crossProblem(plan, id) || placeProblem(plan, id, [], env);
     return why ? { why, shape } : { plan, made: [id], len: pl.len, shape };
   };
   /** A changed road may pass over or under others, but not make new junctions. */
@@ -799,7 +829,7 @@
     for (const k in S) if (S[k] == null) delete S[k];
     if (S.ta && S.ta.length !== S.r + (S.pa ? 1 : 0)) delete S.ta;
     if (S.tb && S.tb.length !== S.f + (S.pb ? 1 : 0)) delete S.tb;
-    const why = settle(plan, id) || crowded(plan) || shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
+    const why = settle(plan, id) || crowded(plan, old) || shapeProblem(plan, id, env) || placeProblem(plan, id, [], env);
     return why ? { why } : { plan, made: [id] };
   };
   TP.removeRoad = function (old, id) {
@@ -884,13 +914,9 @@
     if (TP.segsAt(plan, id).some((k) => slipAt(plan.s[k], id))) return { why: 'Traffic runs straight through here' };
     if (type === 'round') {
       const { outer, trim } = TP.ringOf(plan, id);
-      for (const k of TP.segsAt(plan, id)) {
-        const S = plan.s[k];
-        const o = S.a === id ? S.b : S.a;
-        const M = plan.n[o];
-        const there = M.ctl && M.ctl.type === 'round' ? TP.ringOf(plan, o).trim : 8;
-        if (curveOf(plan, S).len < trim + there) return { why: 'Not enough room for a roundabout here' };
-      }
+      plan.n[id].ctl = { type };
+      if (squeezed(plan, old)) return { why: 'Too close to the next junction for a roundabout' };
+      if (TP.segsAt(plan, id).some((k) => curveOf(plan, plan.s[k]).len < trim + 8)) return { why: 'Not enough room for a roundabout here' };
       if (env) {
         for (let i = 0; i < 16; i++) {
           const x = N.x + Math.cos(i * 0.3927) * outer;
@@ -907,7 +933,7 @@
   };
 
   // ------------------------------------------------------------------ money: what a plan is worth
-  const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2, below: 2.6, fast: 1.2, lights: 1200, round: 1800, pocket: 600 };
+  const PRICE = { lane: 10, water: 3, hill: 1.8, above: 2, below: 2.6, fast: 1.2, lights: 1200, round: 2400, pocket: 600 };
   TP.PRICE = PRICE;
   /** Price of one road. env.ground says 'water' / 'hill' / anything else. */
   TP.roadCost = function (plan, S, env) {
@@ -956,7 +982,7 @@
     const nodes = new Map();
     for (const id in plan.n) {
       const N = plan.n[id];
-      nodes.set(id, { id, x: N.x, y: N.y, fix: N.fix || null, site: N.site, arms: [], box: [], reserved: new Set(), moves: [], ctl: null, R: 0, ph: 0, lt: 0, yellow: false, lv: nodeLevel(plan, id), z: 0 });
+      nodes.set(id, { id, x: N.x, y: N.y, fix: N.fix || null, site: N.site, arms: [], box: [], reserved: new Set(), moves: [], ctl: null, R: 0, ph: 0, nx: 0, lt: 0, yellow: false, lv: nodeLevel(plan, id), z: 0 });
     }
     for (const id in plan.s) {
       const S = plan.s[id];
@@ -1126,6 +1152,8 @@
       left.delete(best.a);
       left.delete(best.b);
       phases.push({ dur: 14, moves: ['L', 'S', 'R'].flatMap((t) => [`${best.a.key}:${t}`, `${best.b.key}:${t}`]) });
+      // With a lane of their own, traffic turning across the junction gets a green arrow too.
+      if ([best.a, best.b].some((a) => a.inLink.pocket || a.inLink.n > 2)) phases.push({ dur: 10, moves: [`${best.a.key}:R`, `${best.b.key}:R`] });
     }
     for (const a of left) phases.push({ dur: 10, moves: ['L', 'S', 'R'].map((t) => `${a.key}:${t}`) });
     return phases;
@@ -1140,10 +1168,11 @@
       const phases = (c.phases || []).map((p) => ({ dur: clamp(Number(p.dur) || 12, 3, 60), moves: (p.moves || []).filter((m) => has.has(m.split(':')[0])) })).filter((p) => p.moves.length);
       if (!phases.length) phases.push(...TP.defaultPhases(N));
       for (const a of N.arms) if (a.inLink && !phases.some((p) => p.moves.some((m) => m.startsWith(a.key + ':')))) phases.push({ dur: 10, moves: ['L', 'S', 'R'].map((t) => `${a.key}:${t}`) });
-      return { type: 'lights', phases, yellow: 2 };
+      return { type: 'lights', phases, yellow: 1.6 };
     }
-    const minor = c && c.type === 'stop' ? 'stop' : 'yield';
-    const signs = TP.defaultSigns(N, minor);
+    const signs = TP.defaultSigns(N, 'yield');
+    // Stop signs start out on every road, so everyone takes turns.
+    if (c && c.type === 'stop') for (const a of N.arms) signs[a.key] = 'stop';
     if (c && c.signs) for (const a of N.arms) if (['major', 'yield', 'stop'].includes(c.signs[a.key])) signs[a.key] = c.signs[a.key];
     return { type: c && c.type === 'stop' ? 'stop' : 'none', signs };
   };
@@ -1215,8 +1244,8 @@
           if (q.id <= p.id || (p.inLink === q.inLink && p.lane === q.lane)) continue;
           const merge = p.outLink === q.outLink && p.outLane === q.outLane;
           if (merge || polyMinDist(p.pl.pts, q.pl.pts) < 5.2) {
-            p.conflicts.add(q);
-            q.conflicts.add(p);
+            p.conflicts.set(q, clearOf(q, p, merge));
+            q.conflicts.set(p, clearOf(p, q, merge));
           }
         }
       }
@@ -1227,6 +1256,16 @@
       for (const p of N.moves) p.speed = Math.min(p.inLink.speed, p.outLink.speed, Math.sqrt(24 * tightest(p.pl)));
     }
     if (N.flow) zips(N);
+  }
+  /** How far along path q somebody's tail has to be before a car on path p can set off. */
+  function clearOf(q, p, merge) {
+    // Both end up in the same lane: far enough in front to follow is enough.
+    if (merge) return clamp(q.len - p.len + 12, 6, q.len);
+    let last = 0;
+    q.pl.pts.forEach((c, i) => {
+      if (nearest(p.pl, c.x, c.y).d < 5.6) last = q.pl.cum[Math.min(i + 1, q.pl.pts.length - 1)];
+    });
+    return last || q.len;
   }
   /** The tightest bend on a path. */
   function tightest(pl) {
@@ -1345,7 +1384,7 @@
       pts = bezierPts(p0, go(p0, k), go(p3, -k), p3, 10);
     }
     const pl = polyline(pts);
-    const speed = round ? 20 : turn === 'U' ? 11 : turn === 'S' ? Math.min(inL.speed, outL.speed) : turn === 'L' ? 17 : 20;
-    return { id: 0, N, inArm: a, outArm: b, inLink: inL, outLink: outL, lane, outLane, turn, pl, len: Math.max(1, pl.len), speed, ring, conflicts: new Set() };
+    const speed = round ? 23 : turn === 'U' ? 11 : turn === 'S' ? Math.min(inL.speed, outL.speed) : turn === 'L' ? 17 : 20;
+    return { id: 0, N, inArm: a, outArm: b, inLink: inL, outLink: outL, lane, outLane, turn, pl, len: Math.max(1, pl.len), speed, ring, conflicts: new Map() }; // move → how far along it its tail must be to be out of the way
   }
 })((window.WorkGames = window.WorkGames || {}));
