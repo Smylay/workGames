@@ -123,11 +123,11 @@
       #endif
       if(snow>0.&&k!=1&&k<5||k>=20||k==10){ float up=smoothstep(.3,.72,n.y+(noise(vW.xz*.8)-.5)*.35); base=mix(base,vec3(.88,.92,1.),clamp(up*snow,0.,1.)); }
       float s=shadow(vW+n*.35,.0011,3.2)*cloud(vW);
-      float ao=k==0||k==4||k>=20?mix(.72,1.,smoothstep(0.,7.,vH)):1.;
+      float ao=k==0||k==4||k>20?mix(.72,1.,smoothstep(0.,7.,vH)):1.;
       vec3 c=lit(base,n,s,wrap)*ao;
       if(wrap>0.) c+=base*uSunCol*pow(max(0.,dot(-v,uSun)),3.)*.35*s;
       if(k==4){ vec3 h=normalize(v+uSun); c+=uSunCol*pow(max(0.,dot(n,h)),60.)*.35*s+uSky*pow(1.-max(0.,dot(n,v)),4.)*.35; }
-      c+=lampLight(base,vW)+em;
+      c+=lampLight(base,vW)*(k==20?1.25:1.)+em;
       gl_FragColor=vec4(c,1.);
     }`;
   const GROUND_F =
@@ -651,8 +651,10 @@
     let avenue = []; // street trees along the wide roads
     const BANK = 7; // a ramp lower than this is a bank with stone sides; higher up it stands on pillars
     const PAINT = lin('#f6efdd');
-    const TAR = lin('#6b6870');
+    const FLUSH = [KIND.road, 0, 1, 0]; // the top of a kerb: lit like the ground it runs on from
+    const TAR = [0.15, 0.142, 0.15]; // as in the ground shader
     const KERB = lin('#ddd2be');
+    const RIM = [0.78, 0.72, 0.62]; // the same stone as the kerbs in the ground shader
     const CONC = lin('#d3c7b4');
     const RED = lin('#cf3a2c');
 
@@ -936,7 +938,7 @@
             const [a, b] = [line[k], line[k + 1]];
             fan(a, b);
             S.quad(v(b, 0), v(b, 2.2), v(a, 2.2), v(a, 0), CONC, SIDE);
-            S.quad(v(b, 2.2), v(b, 2.2, 1.2), v(a, 2.2, 1.2), v(a, 2.2), KERB, TOP);
+            S.quad(v(b, 2.2), v(b, 2.2, 1.2), v(a, 2.2, 1.2), v(a, 2.2), RIM, FLUSH);
             S.quad(v(a, 2.2, 1.2), v(b, 2.2, 1.2), v(b, -2.2, 1.2), v(a, -2.2, 1.2), CONC, SIDE);
             S.quad(v(a, -2.2, 1.2), v(b, -2.2, 1.2), v(b, -2.2), v(a, -2.2), CONC, SIDE);
           }
@@ -955,19 +957,22 @@
         S.at(x, g - 6, y).cyl(0, 0, 0, 2.1, 2.1, top - g + 4, 10, CONC, SIDE);
         return true;
       }
-      function deck(R, d0, d1, thick, rails) {
+      function deck(R, d0, d1, thick) {
         const p = (d, lat, y) => pt(R, d, lat, y);
-        const w = (d, s) => (edge(R, d, s) + 0.6) * s;
+        // The wall grows out of the kerb as the ramp leaves the ground.
+        const grow = (d) => ss(0.2, 4, R.z(d));
+        const w = (d, s) => (edge(R, d, s) + 0.6 * grow(d)) * s;
         S.quad(p(d0, w(d0, 1), 0.05), p(d1, w(d1, 1), 0.05), p(d1, w(d1, -1), 0.05), p(d0, w(d0, -1), 0.05), TAR, [KIND.road, 0, 0.12, 0]);
         for (const s of [-1, 1]) {
           const open = mouth(R, (d0 + d1) / 2, s);
           const o = (d) => w(d, s);
           const e = (d) => o(d) + (open ? 0 : 1.2 * s);
-          const top = rails && !open ? 2.2 : 0.05;
+          const top = (d) => 0.2 + 2 * grow(d);
+          const at = (y, d) => (typeof y === 'function' ? y(d) : y);
           const [a, b] = s > 0 ? [d1, d0] : [d0, d1]; // so that every face points outwards
-          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0(a), y0), p(b, l0(b), y0), p(b, l1(b), y1), p(a, l1(a), y1), col, aux);
-          if (rails && !open) wall(o, 0, o, top, CONC);
-          if (!open) wall(o, top, e, top, KERB, TOP);
+          const wall = (l0, y0, l1, y1, col, aux = SIDE) => S.quad(p(a, l0(a), at(y0, a)), p(b, l0(b), at(y0, b)), p(b, l1(b), at(y1, b)), p(a, l1(a), at(y1, a)), col, aux);
+          if (!open) wall(o, 0, o, top, CONC);
+          if (!open) wall(o, top, e, top, RIM, FLUSH);
           if (!open) wall(e, top, e, -thick, CONC);
           wall(e, -thick, () => 0, -thick, CONC);
         }
@@ -988,7 +993,7 @@
           for (let i = 0; i < n; i++) {
             const [a, b] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
             const t = thick || Math.max(R.z(a), R.z(b)) + 1.2;
-            deck(R, a, b, t, R.z((a + b) / 2) > 0.9);
+            deck(R, a, b, t);
           }
         };
         if (up > d0) stretch(d0, Math.min(up, d1));
@@ -1028,6 +1033,8 @@
           return [x, hill(x, z) + y, z];
         };
         const w = R.half + 1.5;
+        const sunk = (d) => ss(-0.1, -3, R.z(d)); // the cutting opens out from the width of the road
+        const wide = (d) => R.half + 1.5 * sunk(d);
         const dark = lin('#231d22');
         const st = lin('#cdbfa8');
         for (const [end, dir, open] of [[0, 1, !R.la], [R.len, -1, !R.lb]]) {
@@ -1039,13 +1046,14 @@
             const shade = R.z(at(d)) < -14.5;
             const a = at(d);
             const b = at(d + 4);
-            const f = w * dir;
-            S.quad(p(a, f, 0.03), p(b, f, 0.03), p(b, -f, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
-            const y = shade ? -3 : 0.5;
+            const [f, j] = [wide(a) * dir, wide(b) * dir];
+            S.quad(p(a, f, 0.03), p(b, j, 0.03), p(b, -j, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
+            const y = (u) => (shade ? -3 : 0.08 + 0.42 * sunk(u));
+            const out = (u) => R.half + 1.6 + 1.3 * sunk(u);
             for (const s of [-1, 1]) {
               const [e, g] = dir * s > 0 ? [b, a] : [a, b]; // so that every face points outwards
-              S.quad(p(e, w * s, 0), p(g, w * s, 0), rim(g, w * s, y), rim(e, w * s, y), shade ? dark : st, SIDE);
-              if (!shade) S.quad(rim(e, w * s, y), rim(g, w * s, y), rim(g, (w + 1.4) * s, y), rim(e, (w + 1.4) * s, y), KERB, TOP);
+              S.quad(p(e, wide(e) * s, 0), p(g, wide(g) * s, 0), rim(g, wide(g) * s, y(g)), rim(e, wide(e) * s, y(e)), shade ? dark : st, SIDE);
+              if (!shade) S.quad(rim(e, wide(e) * s, y(e)), rim(g, wide(g) * s, y(g)), rim(g, out(g) * s, y(g)), rim(e, out(e) * s, y(e)), RIM, FLUSH);
             }
           }
           // The mouth: a stone arch where the cutting ends.
