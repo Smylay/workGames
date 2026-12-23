@@ -131,6 +131,7 @@ Brinkhold and Swarmbreak share one world and one set of painted pictures. `node 
 | `games/_shared/brink-atlas.js`, `games/<id>/atlas.js` | The pictures. Generated: don't edit them by hand. |
 | `games/_shared/brink.js` | Unpacks the pictures and draws them, smoke, flames and blasts included. |
 | `games/<id>/look.js` | How each game puts them together: rock, chasm, rooms, guns, bugs. |
+| `games/brinkhold/canyon.js` | Brinkhold's background: the moon, the far holds and their war. |
 
 How bright the pictures are is one number, `LIFT` in `dev/art/brink/sprites.js` (lower is brighter). After changing it, run the baker with no arguments so both games stay matched.
 

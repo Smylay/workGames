@@ -6,11 +6,8 @@ WorkGames.registerGame('brinkhold', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js'), kit.script('games/brinkhold/look.js'), kit.script('games/_shared/brink.js')]);
-    // A trial of three canyons behind the war, chosen in the address: ?canyon=a, b, c or ab.
-    const canyonTry = (/[?&]canyon=(ab|[abc])\b/.exec(location.search) || [])[1] || '';
-    if (canyonTry) await kit.script('games/brinkhold/canyon.js');
-    const pen = await WorkGames.brink.load({ shared: 'games/_shared/brink-atlas.js', brinkhold: 'games/brinkhold/atlas.js', ...(canyonTry ? { canyon: 'games/brinkhold/canyon-atlas.js' } : {}) });
+    await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js'), kit.script('games/brinkhold/look.js'), kit.script('games/brinkhold/canyon.js'), kit.script('games/_shared/brink.js')]);
+    const pen = await WorkGames.brink.load({ shared: 'games/_shared/brink-atlas.js', brinkhold: 'games/brinkhold/atlas.js' });
     if (signal.aborted) {
       pen.free();
       return null;
@@ -468,7 +465,7 @@ WorkGames.registerGame('brinkhold', {
     }
 
     // Everything painted (rooms, guns, people, rock, sky, chasm) is placed by look.js.
-    const look = WorkGames.holdLook({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO, canyonTry });
+    const look = WorkGames.holdLook({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO });
     const { art } = look;
     /** A knotted rope down a shaft the raiders dug. */
     function drawRopes(F) {
@@ -1040,7 +1037,7 @@ WorkGames.registerGame('brinkhold', {
       look.backdrop(t, M, { cam, cw, ch, dpr });
     }
     function drawBackdrop() {
-      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}|${M ? `${M.diff}${Math.round(look.war(M) * 12)}` : ''}`;
+      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}|${M ? M.diff : ''}`;
       if (key !== bdKey) {
         bdKey = key;
         bdStill = 0;
@@ -2268,7 +2265,7 @@ WorkGames.registerGame('brinkhold', {
           const r = 110 + (i % 3) * 40;
           const span = GW * C + r * 3;
           const x = ((((i * 263 + now * (12 + i * 4)) % span) + span) % span) - r * 1.6;
-          L.drawImage(look.skyFor(M).wisps[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
+          L.drawImage(look.wisps()[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
         }
       } else if (kind === 'gale') {
         L.globalAlpha = 0.5;

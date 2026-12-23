@@ -41,7 +41,8 @@
 
   /**
    * One wall of the canyon: rock to the left, the gap to the right of x = 0. Pins: [x, y, what], where what is gun, rod, room (a
-   * place a shell can hit), red (a warning light) or smoke.
+   * place a shell can hit), red (a warning light),
+   * smoke or brood (a foothold for eggs).
    */
   function wall(id, seed) {
     const L = 1360, T = 330, H = 1560, out = 190; const pins = [];
@@ -69,6 +70,8 @@
       S.dark(nx(y0) - 208, y0 - 6, 22, 480, 0.4, 3);
       // shelves along the rim: guns above, rods below them
       for (const [dy, what] of [[34, 'gun'], [168, 'rod'], [300, 'gun'], [470, 'gun'], [560, 'rod']]) { const y = oy + dy; const x = nx(y); shelf(S, x, y, 46); pin(x + 16, y, what); }
+      // where a brood can hang its eggs
+      for (const dy of [430, 640, 820, 1010]) pin(nx(oy + dy) + 2, oy + dy, 'brood');
       // cables looping down the face
       for (let k = 0; k < 5; k++) { const a = oy + 60 + r() * 500, b = a + 90 + r() * 240; S.part(line(sag(nx(a) + 2, a, nx(b) + 2, b, 30), 1.8), { col: '#2a2221', bevel: 0.6, shade: 0 }); }
     }, { light: MOONLIT, shadow: 0, dab: 1, keep: 0.3, bloom: 0.35, grade: { ex: 1.7, sat: 0.62 }, pins });

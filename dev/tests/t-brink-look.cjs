@@ -23,10 +23,7 @@ function pictures() {
     want.push(id + '.off');
   }
   n('rod.whip', 4);
-  each(['rod.derrick', 'rod.net', 'end.whip', 'end.derrick', 'end.net', 'sky.pale', 'sky.dusk', 'lure', 'rock']);
-  n('spire.bare', 4);
-  n('spire.camp', 3);
-  n('spire.town', 3);
+  each(['rod.derrick', 'rod.net', 'end.whip', 'end.derrick', 'end.net', 'sky.blood', 'canyon.0', 'canyon.1', 'canyon.moon', 'lure', 'rock']);
   n('brood', 4);
   // Swarmbreak
   for (const m of ['mite', 'skitter', 'drone', 'glider', 'shell', 'mother', 'brute', 'titan']) n('m.' + m, 4);

@@ -1,6 +1,6 @@
 // How Brinkhold looks: places the painted pictures of atlas.js, and lights and moves them. It only reads the game's state.
 // The rules are in sim.js, the controls and the frame loop in game.js. Pictures: dev/art/brink.cjs.
-WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO, canyonTry }) => {
+WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO }) => {
   const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, STONE, OPEN, AIR, VOID, RUBBLE } = B;
   const { put, turn } = pen;
   const W = GW * C;
@@ -632,39 +632,20 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   }
 
   // ================================================================ the sky, and what stands across the gap
-  // Pale dust when a siege begins, ember dusk by the end of a long one.
+  // How far a siege has gone, from its ceasefire to a long one's end.
   const war = (M) => clamp((M.time - B.DIFFS[M.diff].ceasefire * 0.6) / 1000, 0, 1);
-  const canyon = canyonTry ? WorkGames.holdCanyon({ B, pen, glow, hash, clamp, lerp, war, version: canyonTry }) : null; // a trial: see canyon.js
-  const PALE = canyon ? canyon.tones[0] : { top: [122, 108, 98], haze: [173, 157, 138], low: [99, 116, 104] };
-  const DUSK = canyon ? canyon.tones[1] : { top: [58, 40, 36], haze: [126, 88, 70], low: [58, 48, 45] };
-  const SKIES = canyon ? canyon.skies : ['sky.pale', 'sky.dusk'];
-  // What lies in the chasm goes with the difficulty: mist, the old hunter, or the brood.
-  const DEEP = { easy: { id: 'mist', far: 'bare', deep: [40, 55, 52], a: 0.86 }, normal: { id: 'lure', far: 'camp', deep: [10, 18, 18], a: 0.95 }, hard: { id: 'brood', far: 'town', deep: [30, 40, 22], a: 0.92 } };
+  const canyon = WorkGames.holdCanyon({ B, pen, glow, hash, clamp, lerp, war });
+  // What lies in the chasm goes with the difficulty: mist, the old hunter, or the brood. canyon.js has what the canyon makes of it.
+  const DEEP = { easy: { id: 'mist', deep: [40, 55, 52], a: 0.86 }, normal: { id: 'lure', deep: [10, 18, 18], a: 0.95 }, hard: { id: 'brood', deep: [30, 40, 22], a: 0.92 } };
+  const deepOf = (M) => DEEP[M ? M.diff : 'normal'] || DEEP.normal;
   const mix = (a, b, k) => a.map((v, i) => Math.round(lerp(v, b[i], k)));
   const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-  const STEPS = 12;
-  let sky = null; // the painting for this step, its colours, and the spires with that haze on them
-  let skyKey = '';
+  let sky = null; // the painting, and wisps of dust in its colour
 
-  function skyFor(M) {
-    const diff = M ? M.diff : 'normal';
-    const step = M ? Math.round(war(M) * STEPS) : 0;
-    const key = `${diff}|${step}`;
-    if (key === skyKey) return sky;
-    skyKey = key;
-    const k = step / STEPS;
-    const D = DEEP[diff] || DEEP.normal;
-    const f = pen.frame(SKIES[0]);
-    const cv = document.createElement('canvas');
-    cv.width = f.w;
-    cv.height = f.h;
+  function skyFor() {
+    if (sky) return sky;
+    const cv = pen.cut(canyon.sky);
     const t = cv.getContext('2d');
-    t.drawImage(f.lv[0], 0, 0);
-    if (k > 0) {
-      t.globalAlpha = k;
-      t.drawImage(pen.frame(SKIES[1]).lv[0], 0, 0);
-      t.globalAlpha = 1;
-    }
     // Packing the picture small leaves faint blocks in the smooth parts: blur them out, then lay a fine grain over it.
     t.globalCompositeOperation = 'copy';
     t.filter = 'blur(5px)';
@@ -682,61 +663,22 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     gt.putImageData(gi, 0, 0);
     t.fillStyle = t.createPattern(grain, 'repeat');
     t.fillRect(0, 0, cv.width, cv.height);
-    const tone = { top: mix(PALE.top, DUSK.top, k), haze: mix(PALE.haze, DUSK.haze, k), low: mix(PALE.low, DUSK.low, k) };
-    const n = D.far === 'bare' ? 4 : 3;
-    const layers = LAYERS.map((L) => {
-      const cut = Array.from({ length: n }, (_, i) => {
-        const id = `spire.${D.far}.${i}`;
-        const s = pen.cut(id, L.res);
-        const q = s.getContext('2d');
-        q.globalCompositeOperation = 'source-atop';
-        const gr = q.createLinearGradient(0, 0, 0, s.height);
-        gr.addColorStop(0, css(tone.haze, L.fog * 0.86));
-        gr.addColorStop(0.45, css(mix(tone.haze, tone.low, 0.5), L.fog));
-        gr.addColorStop(1, css(tone.low, 1));
-        q.fillStyle = gr;
-        q.fillRect(0, 0, s.width, s.height);
-        q.globalCompositeOperation = 'destination-out';
-        const out = q.createLinearGradient(0, s.height * 0.5, 0, s.height);
-        out.addColorStop(0, 'rgba(0,0,0,0)');
-        out.addColorStop(1, 'rgba(0,0,0,1)');
-        q.fillStyle = out;
-        q.fillRect(0, 0, s.width, s.height);
-        return { cv: s, f: pen.frame(id) };
-      });
-      return { ...L, cut };
-    });
     const wisps = Array.from({ length: 4 }, (_, i) => {
       const s = pen.cut('wisp.' + i);
       const q = s.getContext('2d');
       q.globalCompositeOperation = 'source-atop';
-      q.fillStyle = css(mix(tone.haze, [230, 220, 200], 0.15), 0.8);
+      q.fillStyle = css(mix(canyon.tone.haze, [230, 220, 200], 0.15), 0.8);
       q.fillRect(0, 0, s.width, s.height);
       return s;
     });
-    sky = { cv, k, tone, layers, wisps, D };
+    sky = { cv, wisps };
     return sky;
   }
-
   const mid = WORLD_W / 2;
-  /** Two rows of spires. p: how much they move with the camera; zk: how much they grow with it. */
-  const LAYERS = [
-    { p: 0.2, zk: 0.6, fog: 0.74, res: 0.7, seed: 11, gap: 330, top: GROUND_Y - 210 },
-    { p: 0.45, zk: 0.8, fog: 0.5, res: 1, seed: 29, gap: 560, top: GROUND_Y - 120 },
-  ].map((L) => {
-    const at = [];
-    let x = mid - 5200;
-    for (let i = 0; x < mid + 5200; i++) {
-      const near = Math.abs(x - mid) < 420;
-      at.push({ x, y: L.top + (hash(i, L.seed) - 0.35) * 260 + (near ? 150 : 0), n: Math.floor(hash(i, L.seed + 1) * 12), k: 0.8 + hash(i, L.seed + 2) * 0.7, flip: hash(i, L.seed + 3) < 0.5 });
-      x += L.gap * (0.55 + hash(i, L.seed + 4) * 0.9);
-    }
-    return { ...L, at };
-  });
 
   /** The still part of the backdrop. view: { cam, cw, ch, dpr }. */
   function backdrop(t, M, { cam, cw, ch, dpr }) {
-    const s = skyFor(M);
+    const s = skyFor();
     // the painting covers the screen and slides a little; low cameras see its misty lower half
     const k = Math.max(cw / s.cv.width, (ch * 1.35) / s.cv.height) * 1.12;
     const w = s.cv.width * k;
@@ -744,55 +686,13 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     const v = clamp((cam.y + 400) / (BOTTOM_Y + 1000), 0, 1);
     const u = clamp((cam.x + 500) / (WORLD_W + 1000), 0, 1);
     t.drawImage(s.cv, -(w - cw) * u, -(hh - ch) * v, w, hh);
-    if (canyon) return canyon.still(t, M, { cam, cw, ch, dpr });
-    for (const L of s.layers) {
-      layer(t, L, { cam, cw, ch, dpr });
-      const x0 = cam.x - 6000;
-      for (const p of L.at) {
-        const c = L.cut[p.n % L.cut.length];
-        const z = cam.z * L.zk;
-        const lx = mid + (cam.x - mid) * L.p;
-        if (Math.abs(p.x - lx) > cw / 2 / z + c.f.dw * p.k || x0 > 1e9) continue;
-        const px = p.x + (p.flip ? -1 : 1) * c.f.dx * p.k;
-        if (p.flip) {
-          t.save();
-          t.translate(px, 0);
-          t.scale(-1, 1);
-          t.drawImage(c.cv, 0, p.y + c.f.dy * p.k, c.f.dw * p.k, c.f.dh * p.k);
-          t.restore();
-        } else t.drawImage(c.cv, px, p.y + c.f.dy * p.k, c.f.dw * p.k, c.f.dh * p.k);
-        // lamps of the camps burn through the haze
-        for (const [ax, ay] of c.f.pins) glow(t, p.x + (p.flip ? -1 : 1) * ax * p.k, p.y + ay * p.k, 26 * p.k, '#ffb866', 0.95 - L.fog * 0.6);
-      }
-    }
-    t.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  function layer(t, L, { cam, cw, ch, dpr }) {
-    const z = cam.z * L.zk;
-    const lx = mid + (cam.x - mid) * L.p;
-    const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
-    t.setTransform(dpr * z, 0, 0, dpr * z, dpr * (cw / 2 - lx * z), dpr * (ch / 2 - ly * z));
-  }
-  /** Somewhere far off, other holds are at war too: a flash behind the spires now and then. */
-  function farWar(t, M, view, now) {
-    if (canyon) return canyon.live(t, M, view, now);
-    const L = LAYERS[0];
-    const n = Math.floor(now / 2.3);
-    const ph = now / 2.3 - n;
-    if (!M || war(M) <= 0 || hash(n, 5) > 0.35 + 0.4 * war(M) || ph > 0.32) return;
-    layer(t, L, view);
-    const x = mid + (hash(n, 6) - 0.5) * 2200;
-    const y = GROUND_Y + hash(n, 7) * 420;
-    const a = (1 - ph / 0.32) * (hash(Math.floor(now * 24), n) < 0.3 ? 0.4 : 1);
-    glow(t, x, y, 130 + 120 * hash(n, 8), '#ffb06a', 0.55 * a);
-    glow(t, x, y, 34, '#fff0c8', 0.6 * a);
-    t.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    canyon.still(t, M, { cam, cw, ch, dpr });
   }
 
   const drift = Array.from({ length: 16 }, (_, i) => ({ x: (i / 16) * WORLD_W + hash(i, 1) * 200, y: GROUND_Y + 80 + hash(i, 2) * (BOTTOM_Y - GROUND_Y + 260), w: 480 + hash(i, 3) * 560, v: 6 + hash(i, 4) * 12, a: 0.13 + hash(i, 5) * 0.16 }));
   /** Torn wisps of dust in the gap: most behind the holds, some in front. */
   function fog(g, front, v, M, now) {
-    const s = skyFor(M);
+    const s = skyFor();
     for (let i = 0; i < drift.length; i++) {
       if ((i % 3 === 0) !== front) continue;
       const f = drift[i];
@@ -816,9 +716,9 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   /** The rock and the light fade out on the way down, into whatever lives there. */
   function depth(g, v, M, now) {
     if (v.y1 < BOTTOM_Y - 160) return;
-    const s = skyFor(M);
-    const D = s.D;
-    const c = mix(D.deep, [12, 12, 13], s.k * 0.35);
+    const s = skyFor();
+    const D = deepOf(M);
+    const c = mix(D.deep, [12, 12, 13], (M ? war(M) : 0) * 0.35);
     const top = BOTTOM_Y - 160;
     const bot = BOTTOM_Y + 700;
     const gr = g.createLinearGradient(0, top, 0, bot);
@@ -890,11 +790,11 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   /** On the cliff itself, under the hold: the brood's eggs (they climb as a siege drags on), and bugs that come up, look, and drop back. */
   function growth(g, F, M, v, now) {
     if (v.y1 < BOTTOM_Y - 1200) return;
-    const s = skyFor(M);
+    const D = deepOf(M);
     const edge = (y) => {
       return F.face[clamp(Math.floor(y / C) - SKY, 0, ROCK - 1)] * C + (y > BOTTOM_Y ? Math.min(120, (y - BOTTOM_Y) * 0.05) : 0);
     };
-    if (s.D.id === 'brood') {
+    if (D.id === 'brood') {
       const high = 300 + 900 * war(M);
       for (let i = 0; i < 14; i++) {
         const up = -520 + i * 110;
@@ -909,11 +809,11 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
         for (const [px, py] of pen.frame('brood.' + n).pins) glow(g, x + px, y + py, 22, '#a8c860', a * (0.1 + 0.2 * beat));
       }
     }
-    const busy = s.D.id === 'mist' ? 3 : s.D.id === 'lure' ? 6 : 9;
+    const busy = D.id === 'mist' ? 3 : D.id === 'lure' ? 6 : 9;
     for (let i = 0; i < busy; i++) {
       const cl = climbers[i];
       if (cl.side !== F.side) continue;
-      const span = s.D.id === 'brood' ? 900 : 560;
+      const span = D.id === 'brood' ? 900 : 560;
       const p = ((now * cl.v) / span + cl.ph) % 1;
       const y = BOTTOM_Y + 560 - p * span;
       if (y < v.y0 - 40 || y > v.y1 + 40) continue;
@@ -928,5 +828,5 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     }
   }
 
-  return { art, torn, ladder, beam, bracket, plating, crew, raider, Bake, cliffs, backdrop, farWar, fog, depth, growth, skyFor, war, rodOf, rodTip, wisps: () => skyFor(null).wisps, DEEP, W, bakeScale: RS };
+  return { art, torn, ladder, beam, bracket, plating, crew, raider, Bake, cliffs, backdrop, farWar: canyon.live, fog, depth, growth, war, rodOf, rodTip, wisps: () => skyFor().wisps, W, bakeScale: RS };
 };
