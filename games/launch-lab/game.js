@@ -213,7 +213,7 @@ WorkGames.registerGame('launch-lab', {
             if (kind === 'coins' || kind === 'gems') {
               const gem = kind === 'gems';
               for (let i = 0; i < (gem ? 3 : 5); i++) objects.push({ kind: gem ? 'gem' : 'coin', x: x + i * 38, y: y + Math.sin(i) * 18, r: gem ? 13 : 11 });
-            } else objects.push(airObject(kind, x, y));
+            } else objects.push(airObject(kind, x, kind === 'hotair' ? Math.max(y, 130) : y)); // its basket hangs 108 px down
           }
         }
       }

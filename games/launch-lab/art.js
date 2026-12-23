@@ -1450,7 +1450,7 @@ case 'wrecker': drawWrecker(o, x, gr); break;
     /** A missile on its way in: a blinking sign at the edge, at the height it is flying. */
     function drawWarnings() {
       for (const o of S.objects) {
-        if (o.kind !== 'missile' || o.used || !o.lit || bx(o.x) < BW - 6) continue;
+        if (o.kind !== 'missile' || o.used || !o.lit || bx(o.x) < BW - 6 || Math.abs(o.y - S.dummy.y) > 700) continue; // one far above or below is no threat
         const y = clamp(by(o.y), 34, BH - 34);
         const near = clamp(1 - (o.x - S.camX - 960) / 1400, 0, 1);
         if (Math.floor(clock * (5 + near * 9)) % 2) continue;
