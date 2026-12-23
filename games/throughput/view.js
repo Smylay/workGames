@@ -11,8 +11,6 @@
   const TP = WG.throughput;
   const { FULL, LW, along, ss, clamp, linkPos, laneLat, roadD, polyline } = TP;
   const K = 2; // the kerb map has one pixel for each 2 x 2 units
-  const W = (FULL.x * 2) / K;
-  const H = (FULL.y * 2) / K;
   const FAR = 24; // the kerb map stops counting this far out
   const FILLET = 22; // how round the corners of a junction are
 
@@ -33,12 +31,14 @@
     float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return texture(uNoise,(i+f+.5)/256.).r; }
     float fbm(vec2 p){ return .5*noise(p)+.25*noise(p*2.03+17.1)+.125*noise(p*4.12+51.8)+.06; }
   `;
+  const OFFMAP = `bool offMap(vec2 p){ ivec2 i=ivec2(floor((p-uArea.xy)/uArea.zw)); return i.x<0||i.y<0||i.x>=uAreaN.x||i.y>=uAreaN.y||texelFetch(uAreas,i,0).r<.75; }`;
   const COMMON = `
-    uniform float uTime, uSnow, uNight, uFlow; uniform vec3 uSun, uSunCol, uSky, uGround, uEye; uniform vec2 uBoard, uBounds;
+    uniform float uTime, uSnow, uNight, uFlow; uniform vec3 uSun, uSunCol, uSky, uGround, uEye; uniform vec4 uBoard, uArea, uSpan; uniform ivec2 uAreaN; uniform sampler2D uAreas;
     uniform sampler2D uShadow, uRoad, uLand, uGlow, uSoft, uFields; uniform mat4 uShadowM; uniform vec4 uLandAt; uniform vec2 uShadowK;
     uniform vec3 uG[3], uLeaf[3], uPine, uCrop, uWater[2], uFlower[3];
     ${NOISE}
-    vec2 bv(vec3 w){ return w.xz/uBoard+.5; }
+    vec2 bv(vec3 w){ return (w.xz-uBoard.xy)/uBoard.zw; }
+    ${OFFMAP}
     vec2 land(vec2 p){ return texture(uLand,((p-uLandAt.xy)/uLandAt.z+.5)/vec2(textureSize(uLand,0))).rg; }
     float hash1(float n){ return fract(sin(n*91.345)*47453.5453); }
     float cloud(vec3 w){ return mix(.66,1.,smoothstep(.34,.56,fbm(w.xz*.0042+uTime*vec2(.011,.004)))); }
@@ -64,7 +64,7 @@
     attribute vec3 iState;
     #endif
     #ifdef CAR
-    attribute float iBrake;
+    attribute vec2 iBrake; varying float vF;
     #endif
     uniform float uTime; uniform vec3 uWalls[8], uRoofs[8], uDoors[5];
     void main(){
@@ -73,7 +73,7 @@
         vI=iState;
       #endif
       #ifdef CAR
-        vB=iBrake;
+        vB=iBrake.x; vF=iBrake.y;
       #endif
       #ifdef USE_INSTANCING
         w=instanceMatrix*w; n=mat3(instanceMatrix)*n;
@@ -93,7 +93,13 @@
     COMMON +
     `
     varying vec3 vW, vN, vC, vI; varying vec4 vA; varying float vB, vH;
+    #ifdef CAR
+    varying float vF;
+    #endif
     void main(){
+      #ifdef CAR
+        if(offMap(vW.xz)||hash(gl_FragCoord.xy*.37)>=vF) discard;
+      #endif
       vec3 n=normalize(vN), base=vC, em=vec3(0.); int k=int(vA.x+.5); float snow=vA.z*uSnow, wrap=0.;
       vec3 v=normalize(uEye-vW);
       if(k==20){ base*=1.+.12*(noise(vW.xz*1.7)-.5); }
@@ -114,8 +120,8 @@
       #endif
       else if(k==4){ base=vI; }
       else if(k==5){ em=vec3(1.,.62,.26)*(uNight*9.+.25); }
-      else if(k==6){ base=vec3(.5,.02,.015); em=vec3(1.,.06,.03)*mix(.15+uNight*1.4,2.2+uNight*5.,vB); }
-      else if(k==7){ em=vec3(1.,.83,.55)*(.2+uNight*5.); }
+      else if(k==6){ base=vec3(.5,.02,.015); em=vec3(1.,.06,.03)*mix(.15+uNight*1.4,2.2+uNight*5.,max(vB,0.))*step(-.5,vB); }
+      else if(k==7){ em=vec3(1.,.83,.55)*mix(.05,.2+uNight*5.,step(-.5,vB)); }
       else if(k==9){ em=vC*(.4+uNight*5.)*(.75+.25*sin(uTime*3.+vW.x*2.)); }
       else if(k==11){ em=vI; base=vI*.1; }
       #ifdef CAR
@@ -126,7 +132,7 @@
       float ao=k==0||k==4||k>20?mix(.72,1.,smoothstep(0.,7.,vH)):1.;
       vec3 c=lit(base,n,s,wrap)*ao;
       if(wrap>0.) c+=base*uSunCol*pow(max(0.,dot(-v,uSun)),3.)*.35*s;
-      if(k==4){ vec3 h=normalize(v+uSun); c+=uSunCol*pow(max(0.,dot(n,h)),60.)*.35*s+uSky*pow(1.-max(0.,dot(n,v)),4.)*.35; }
+      if(k==4){ vec3 h=normalize(v+uSun); c+=uSunCol*pow(max(0.,dot(n,h)),60.)*.35*s+uSky*pow(max(0.,1.-max(0.,dot(n,v))),4.)*.35; }
       c+=lampLight(base,vW)*(k==20?1.25:1.)+em;
       gl_FragColor=vec4(c,1.);
     }`;
@@ -135,7 +141,7 @@
     `
     varying vec3 vW, vN;
     void main(){
-      vec2 p=vW.xz, uv=bv(vW); if(abs(p.x)>uBounds.x||abs(p.y)>uBounds.y) discard;
+      vec2 p=vW.xz, uv=bv(vW);
       vec2 rc=texture(uRoad,uv).rg; float r=rc.r; if(rc.g<0.) discard;
       vec2 ld=land(p); float w=ld.r; vec3 n=normalize(vN);
       vec3 soft=texture(uSoft,uv).rgb; float aa=max(fwidth(r),.12), aw=max(fwidth(w),.12);
@@ -165,11 +171,11 @@
     `
     varying vec3 vW;
     void main(){
-      vec2 uv=bv(vW), p=vW.xz; if(abs(p.x)>uBounds.x||abs(p.y)>uBounds.y) discard;
+      vec2 uv=bv(vW), p=vW.xz;
       float w=land(p).r; if(w>5.) discard;
       float ice=uSnow, t=uTime*(1.-ice); vec2 q=p*.09; float a=fbm(q+vec2(0.,t*.12)), b=fbm(q*1.7-vec2(t*.1,0.)+a);
       vec3 c=mix(uWater[1],uWater[0],smoothstep(2.,-26.,w+(a-.5)*8.)); vec3 v=normalize(uEye-vW);
-      vec3 n=normalize(vec3((a-.5)*.5,1.,(b-.5)*.5)); float fr=pow(1.-max(0.,dot(n,v)),3.); vec3 h=normalize(v+uSun);
+      vec3 n=normalize(vec3((a-.5)*.5,1.,(b-.5)*.5)); float fr=pow(max(0.,1.-max(0.,dot(n,v))),3.); vec3 h=normalize(v+uSun);
       c*=uSky*.75+uSunCol*.24*shadow(vW,.0012,4.); c+=mix(uSky,uSunCol*.3,.3)*fr*.7; 
       // Small glints when looking towards the sun, on finer ripples than the ones that tint the water.
       vec3 f=normalize(vec3((noise(p*.32+t)-.5)*1.5,1.,(noise(p*.32+31.-t)-.5)*1.5)); c+=uSunCol*(pow(max(0.,dot(f,h)),420.)*.2+pow(max(0.,dot(n,h)),24.)*.1)*(1.-ice);
@@ -178,7 +184,7 @@
       vec3 g=texture(uGlow,uv+vec2((a-.5)*.012,0.)).rgb; c+=g*g*uNight*3.2;
       gl_FragColor=vec4(c,1.);
     }`;
-  const FLAT_V = `varying vec3 vW; void main(){ vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
+  const FLAT_V = `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
   TP.createView = function (THREE, canvas, opts = {}) {
     const M = TP.models || (TP.models = TP.makeModels(THREE));
@@ -208,13 +214,15 @@
       t.needsUpdate = true;
       return t;
     })();
-    const roadF = new Float32Array(W * H).fill(FAR); // distance to the kerb, negative on the road
-    const cutF = new Float32Array(W * H).fill(FAR); // the same for holes dug for tunnel ramps
-    const airF = new Float32Array(W * H).fill(FAR); // the same for decks overhead: keeps trees clear
-    const roadPix = new Uint16Array(W * H * 2).fill(half(FAR));
-    const roadTex = keep(new THREE.DataTexture(roadPix, W, H, THREE.RGFormat, THREE.HalfFloatType));
-    roadTex.minFilter = roadTex.magFilter = THREE.LinearFilter;
-    roadTex.needsUpdate = true;
+    // These cover the whole map, which in an endless town is as big as the areas added so far.
+    let board = { x0: 0, y0: 0, x1: 0, y1: 0 };
+    let W = 0; // the kerb map's size in cells
+    let H = 0;
+    let roadF = null; // distance to the kerb, negative on the road
+    let cutF = null; // the same for holes dug for tunnel ramps
+    let airF = null; // the same for decks overhead: keeps trees clear
+    let roadPix = null;
+    let roadTex = null;
     const paintable = (w, h) => {
       const c = document.createElement('canvas');
       c.width = w;
@@ -225,16 +233,58 @@
       t.generateMipmaps = false;
       return { c, g: c.getContext('2d', { willReadFrequently: false }), t, w, h };
     };
-    const glow = paintable(FULL.x / 2, FULL.y / 2); // these are a pixel to 4 units
-    const soft = paintable(FULL.x / 2, FULL.y / 2);
-    const fields = paintable(FULL.x / 2, FULL.y / 2);
+    const glow = paintable(4, 4); // these are a pixel to 4 units
+    const soft = paintable(4, 4);
+    const fields = paintable(4, 4);
+    /** Make everything that covers the map the right size, keeping what's already drawn. Returns true if it changed. */
+    function setBoard(b, fresh) {
+      if (!fresh && b.x0 === board.x0 && b.y0 === board.y0 && b.x1 === board.x1 && b.y1 === board.y1) return false;
+      const was = { ...board, W, H, roadF, cutF, airF, roadPix };
+      board = { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+      W = (b.x1 - b.x0) / K;
+      H = (b.y1 - b.y0) / K;
+      const same = fresh && was.W === W && was.H === H;
+      roadF = same ? roadF.fill(FAR) : new Float32Array(W * H).fill(FAR);
+      cutF = same ? cutF.fill(FAR) : new Float32Array(W * H).fill(FAR);
+      airF = same ? airF.fill(FAR) : new Float32Array(W * H).fill(FAR);
+      roadPix = same ? roadPix.fill(half(FAR)) : new Uint16Array(W * H * 2).fill(half(FAR));
+      if (!fresh && was.W) {
+        const dx = (was.x0 - b.x0) / K;
+        const dy = (was.y0 - b.y0) / K;
+        for (let y = 0; y < was.H; y++) {
+          const from = y * was.W;
+          const to = (y + dy) * W + dx;
+          roadF.set(was.roadF.subarray(from, from + was.W), to);
+          cutF.set(was.cutF.subarray(from, from + was.W), to);
+          airF.set(was.airF.subarray(from, from + was.W), to);
+          roadPix.set(was.roadPix.subarray(from * 2, (from + was.W) * 2), to * 2);
+        }
+      }
+      if (!same) {
+        if (roadTex) roadTex.dispose();
+        roadTex = new THREE.DataTexture(roadPix, W, H, THREE.RGFormat, THREE.HalfFloatType);
+        roadTex.minFilter = roadTex.magFilter = THREE.LinearFilter;
+        for (const P of [glow, soft, fields]) {
+          P.t.dispose(); // a texture can't change size once it has been used
+          P.c.width = P.w = (b.x1 - b.x0) / 4;
+          P.c.height = P.h = (b.y1 - b.y0) / 4;
+        }
+      }
+      roadTex.needsUpdate = true;
+      patches.length = 0;
+      U.uRoad.value = roadTex;
+      U.uBoard.value.set(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      return true;
+    }
+    const areaTex = keep(new THREE.DataTexture(new Uint8Array(25), 5, 5, THREE.RedFormat, THREE.UnsignedByteType)); // which parts of the board are land
     const arr3 = (n) => Array.from({ length: n }, () => V3());
     const U = {
       uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uSeason: { value: 0 }, uFlow: { value: 1 }, uView: { value: 0 },
       uSun: { value: V3() }, uSunCol: { value: V3() }, uSky: { value: V3() }, uGround: { value: V3() }, uEye: { value: V3() },
       uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowK: { value: new THREE.Vector2(1, 1) },
-      uNoise: { value: noiseTex }, uRoad: { value: roadTex }, uLand: { value: null }, uLandAt: { value: new THREE.Vector4() }, uGlow: { value: glow.t }, uSoft: { value: soft.t }, uFields: { value: fields.t },
-      uBoard: { value: new THREE.Vector2(FULL.x * 2, FULL.y * 2) }, uBounds: { value: new THREE.Vector2(400, 275) },
+      uNoise: { value: noiseTex }, uRoad: { value: null }, uLand: { value: null }, uLandAt: { value: new THREE.Vector4() }, uGlow: { value: glow.t }, uSoft: { value: soft.t }, uFields: { value: fields.t },
+      uBoard: { value: new THREE.Vector4() }, uSpan: { value: new THREE.Vector4(0, 0, 400, 275) }, uAir: { value: new THREE.Vector4(0, 0, 400, 275) },
+      uArea: { value: new THREE.Vector4() }, uAreaN: { value: [1, 1] }, uAreas: { value: areaTex },
       uG: { value: arr3(3) }, uLeaf: { value: arr3(3) }, uPine: { value: V3() }, uCrop: { value: V3() }, uWater: { value: arr3(2) }, uFlower: { value: arr3(3) },
       uWalls: { value: M.WALLS.map((c) => V3(...c)) }, uRoofs: { value: M.ROOFS.map((c) => V3(...c)) }, uDoors: { value: M.AWN.map((c) => V3(...c)) },
     }; // prettier-ignore
@@ -264,33 +314,79 @@
     };
 
     // ================================================================ the land
-    const groundMat = mat(`varying vec3 vW, vN; void main(){ vW=position; vN=normal; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`, GROUND_F);
-    const ground = add(empty(), groundMat);
-    const water = add(new THREE.PlaneGeometry(FULL.x * 2, FULL.y * 2).rotateX(-Math.PI / 2).translate(0, -2.6, 0), mat(FLAT_V, WATER_F), { cast: false });
-    const sides = add(empty(), mat(FLAT_V, COMMON + `varying vec3 vW; void main(){ float y=vW.y+noise(vW.xz*.08)*5.; vec3 a=vec3(.42,.27,.17), b=vec3(.56,.4,.26), d=vec3(.3,.2,.15); vec3 c=y>-6.?a:y>-14.?b:y>-21.?a*.8:d; c*=.9+.2*noise(vW.xz*.5+vW.y); gl_FragColor=vec4(c*(uSky*.8+uSunCol*.16),1.); }`, { side: THREE.DoubleSide }), { cast: false });
-    const table = add(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2).translate(0, -30, 0), mat(FLAT_V, COMMON + `uniform vec3 uBack[2]; varying vec3 vW; void main(){ float e=length(max(abs(vW.xz)-uBounds,0.)); vec3 c=mix(uBack[0],uBack[1],smoothstep(0.,2400.,length(vW.xz)*.6)); c*=1.-.42*exp(-e*.022); gl_FragColor=vec4(c,1.); }`, { uniforms: { uBack: { value: [V3(), V3()] } } }), { cast: false });
-    void water;
+    // The land is drawn an area at a time, so an endless town only draws the parts in view.
+    const groundMat = mat(`varying vec3 vW, vN; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normal; gl_Position=projectionMatrix*viewMatrix*w; }`, GROUND_F);
+    const waterMat = mat(FLAT_V, WATER_F);
+    const sidesMat = mat(FLAT_V, COMMON + `varying vec3 vW; void main(){ float y=vW.y+noise(vW.xz*.08)*5.; vec3 a=vec3(.42,.27,.17), b=vec3(.56,.4,.26), d=vec3(.3,.2,.15); vec3 c=y>-6.?a:y>-14.?b:y>-21.?a*.8:d; c*=.9+.2*noise(vW.xz*.5+vW.y); gl_FragColor=vec4(c*(uSky*.8+uSunCol*.16),1.); }`, { side: THREE.DoubleSide });
+    const table = add(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2).translate(0, -30, 0), mat(FLAT_V, COMMON + `uniform vec3 uBack[2]; varying vec3 vW; void main(){ float e=1e5; vec2 p=vW.xz;
+      for(int j=0;j<uAreaN.y;j++) for(int i=0;i<uAreaN.x;i++) if(texelFetch(uAreas,ivec2(i,j),0).r>.25){ vec2 a=uArea.xy+vec2(i,j)*uArea.zw; e=min(e,length(max(max(a-p,p-a-uArea.zw),0.))); }
+      vec3 c=mix(uBack[0],uBack[1],smoothstep(0.,2400.,length(p-uSpan.xy)*.6)); c*=1.-.42*exp(-e*.022); gl_FragColor=vec4(c,1.); }`, { uniforms: { uBack: { value: [V3(), V3()] } } }), { cast: false });
 
     const sink = (w) => 11 * ss(5, -7, w);
     /** Height of the land people build on: hills, but not the river bed. */
     const hill = (x, y) => city.land.hill(x, y);
-    function groundTo(b) {
-      const st = b.x > 1200 ? 10 : b.x > 900 ? 8 : 5; // every size of map divides by these
-      const nx = Math.round((b.x * 2) / st);
-      const nz = Math.round((b.y * 2) / st);
+    const chunks = []; // { rect, ground, water, sides, trees: [three kinds], woods, lift }
+    function clearChunks() {
+      for (const c of chunks.splice(0)) {
+        for (const m of [c.ground, c.water, c.sides, ...c.trees]) {
+          scene.remove(m);
+          casters.delete(m);
+          m.geometry.dispose();
+          if (m.isInstancedMesh) m.dispose();
+        }
+      }
+    }
+    /** rect: the land to draw. wild: where to plant (more than the land, if the map will grow). */
+    function addChunk(rect, wild, seed, share) {
+      const c = { rect, lift: 0, touched: true, trees: [], woods: [], crops: [], standing: [] };
+      c.ground = add(empty(), groundMat);
+      c.water = add(empty(), waterMat, { cast: false });
+      c.sides = add(empty(), sidesMat, { cast: false });
+      chunks.push(c);
+      plantLand(c, wild, seed, share);
+      shapeChunk(c);
+      return c;
+    }
+    function shapeChunk(c) {
+      const { x0, y0, x1, y1 } = c.rect;
+      swap(c.ground, groundOf(c.rect));
+      swap(c.water, new THREE.PlaneGeometry(x1 - x0, y1 - y0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -2.6, (y0 + y1) / 2));
+      swap(c.sides, sidesOf(c.rect));
+      // Only what the camera can see gets drawn.
+      const ball = new THREE.Sphere(V3((x0 + x1) / 2, 0, (y0 + y1) / 2), Math.hypot(x1 - x0, y1 - y0) / 2 + 60);
+      for (const m of [c.ground, c.water, c.sides, ...c.trees]) {
+        m.geometry.boundingSphere = ball;
+        m.frustumCulled = true;
+      }
+    }
+    /** Something changed near here, so the trees and shade of that part need another look. */
+    function touch(x0, y0, x1, y1) {
+      for (const c of chunks) if (x1 > c.rect.x0 - 40 && x0 < c.rect.x1 + 40 && y1 > c.rect.y0 - 40 && y0 < c.rect.y1 + 40) c.touched = true;
+    }
+    const touchAll = () => chunks.forEach((c) => (c.touched = true));
+    /** Move a whole area up or down: new land rises out of the table. */
+    function liftChunk(c, y) {
+      c.lift = y;
+      for (const m of [c.ground, c.water, c.sides, ...c.trees]) m.position.y = y;
+    }
+    function groundOf({ x0, y0, x1, y1 }) {
+      const wide = (x1 - x0) / 2;
+      const st = city.endless || wide > 1200 ? 10 : wide > 900 ? 8 : 5; // every size of map divides by these
+      const nx = Math.round((x1 - x0) / st);
+      const nz = Math.round((y1 - y0) / st);
       const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
       const nor = new Float32Array(pos.length);
       const idx = new Uint32Array(nx * nz * 6);
       const h = (x, y) => city.land.hill(x, y) - sink(city.land.water(x, y));
       const at = new Float32Array((nx + 3) * (nz + 3));
-      for (let j = 0; j < nz + 3; j++) for (let i = 0; i < nx + 3; i++) at[j * (nx + 3) + i] = h(-b.x + (i - 1) * st, -b.y + (j - 1) * st);
+      for (let j = 0; j < nz + 3; j++) for (let i = 0; i < nx + 3; i++) at[j * (nx + 3) + i] = h(x0 + (i - 1) * st, y0 + (j - 1) * st);
       let k = 0;
       for (let j = 0; j <= nz; j++) {
         for (let i = 0; i <= nx; i++, k += 3) {
           const q = (j + 1) * (nx + 3) + i + 1;
-          pos[k] = -b.x + i * st;
+          pos[k] = x0 + i * st;
           pos[k + 1] = at[q];
-          pos[k + 2] = -b.y + j * st;
+          pos[k + 2] = y0 + j * st;
           const dx = (at[q + 1] - at[q - 1]) / (2 * st);
           const dz = (at[q + nx + 3] - at[q - nx - 3]) / (2 * st);
           const l = Math.hypot(dx, 1, dz);
@@ -315,64 +411,59 @@
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
-      swap(ground, g);
+      return g;
     }
-    /** The cut sides of the board: layers of soil, like a slice of cake. */
-    function sidesTo(b) {
+    /** The cut sides of the board: layers of soil, like a slice of cake. Only where there's no more land. */
+    function sidesOf({ x0, y0, x1, y1 }) {
       const pos = [];
       const idx = [];
-      const wall = (x0, y0, x1, y1) => {
-        const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5);
+      const wall = (xa, ya, xb, yb, dx, dy) => {
+        if (city.endless && city.inside((xa + xb) / 2 + dx, (ya + yb) / 2 + dy)) return;
+        const n = Math.ceil(Math.hypot(xb - xa, yb - ya) / 5);
         for (let i = 0; i <= n; i++) {
-          const x = x0 + ((x1 - x0) * i) / n;
-          const y = y0 + ((y1 - y0) * i) / n;
+          const x = xa + ((xb - xa) * i) / n;
+          const y = ya + ((yb - ya) * i) / n;
           const k = pos.length / 3;
           pos.push(x, city.land.hill(x, y) - sink(city.land.water(x, y)), y, x, -30, y);
           if (i < n) idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
         }
       };
-      wall(-b.x, -b.y, b.x, -b.y);
-      wall(-b.x, b.y, b.x, b.y);
-      wall(-b.x, -b.y, -b.x, b.y);
-      wall(b.x, -b.y, b.x, b.y);
+      wall(x0, y0, x1, y0, 0, -9);
+      wall(x0, y1, x1, y1, 0, 9);
+      wall(x0, y0, x0, y1, -9, 0);
+      wall(x1, y0, x1, y1, 9, 0);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setIndex(idx);
-      swap(sides, g);
+      return g;
     }
 
     // ---------------------------------------------------------------- trees and farmland, fixed per map
-    let woods = [];
-    const crops = [];
-    const treeMeshes = [];
-    function plantLand() {
-      const { land, seed } = city;
+    /** share: how much of a whole normal map this is. */
+    function plantLand(c, wild, seed, share) {
+      const { land } = city;
       const r = TP.mulberry32(seed ^ 0x3c6ef372);
-      crops.length = 0;
-      fields.g.fillStyle = '#000';
-      fields.g.fillRect(0, 0, fields.w, fields.h);
-      for (let i = 0; i < 900 && crops.length < 80; i++) {
-        const x = (r() * 2 - 1) * (FULL.x - 40);
-        const y = (r() * 2 - 1) * (FULL.y - 40);
-        const c = { x, y, a: Math.floor(r() * 5) * 0.62, w: 34 + r() * 44, h: 26 + r() * 30, k: r() };
-        const R = Math.hypot(c.w, c.h) / 2;
-        if (Math.hypot(x, y * 1.3) < 260 || land.water(x, y) < R + 8 || land.hill(x, y) > 3 || crops.some((q) => Math.hypot(q.x - x, q.y - y) < (Math.hypot(q.w, q.h) / 2 + R) * 0.86)) continue;
-        crops.push(c);
-        fields.g.save();
-        fields.g.translate((x + FULL.x) / 4, (y + FULL.y) / 4);
-        fields.g.rotate(c.a);
-        fields.g.fillStyle = `rgb(255,${Math.floor((c.a / 0.62 + 0.2 + 0.6 * c.k) * 51)},0)`;
-        fields.g.fillRect(-c.w / 8, -c.h / 8, c.w / 4, c.h / 4);
-        fields.g.restore();
+      const cx = (wild.x0 + wild.x1) / 2;
+      const cy = (wild.y0 + wild.y1) / 2;
+      const hx = (wild.x1 - wild.x0) / 2;
+      const hy = (wild.y1 - wild.y0) / 2;
+      const { crops, woods } = c;
+      const home = !city.endless || (cx === 0 && cy === 0); // the town starts here, so leave it open
+      const thick = c.rect.kind === 'woods' ? 0.32 : 0;
+      for (let i = 0; i < 900 * share && crops.length < 80 * share * (thick ? 0.3 : c.rect.kind === 'meadow' ? 1.8 : 1); i++) {
+        const x = cx + (r() * 2 - 1) * (hx - 40);
+        const y = cy + (r() * 2 - 1) * (hy - 40);
+        const q = { x, y, a: Math.floor(r() * 5) * 0.62, w: 34 + r() * 44, h: 26 + r() * 30, k: r() };
+        const R = Math.hypot(q.w, q.h) / 2;
+        if ((home && Math.hypot(x, y * 1.3) < 260) || land.water(x, y) < R + 8 || land.hill(x, y) > 3 || crops.some((o) => Math.hypot(o.x - x, o.y - y) < (Math.hypot(o.w, o.h) / 2 + R) * 0.86)) continue;
+        crops.push(q);
       }
-      fields.t.needsUpdate = true;
       const inCrop = (x, y) =>
-        crops.some((c) => {
-          const dx = x - c.x;
-          const dy = y - c.y;
-          return Math.abs(dx * Math.cos(c.a) + dy * Math.sin(c.a)) < c.w / 2 + 4 && Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) < c.h / 2 + 4;
+        crops.some((q) => {
+          const dx = x - q.x;
+          const dy = y - q.y;
+          return Math.abs(dx * Math.cos(q.a) + dy * Math.sin(q.a)) < q.w / 2 + 4 && Math.abs(-dx * Math.sin(q.a) + dy * Math.cos(q.a)) < q.h / 2 + 4;
         });
-      woods = [];
       const cell = new Map();
       const near = (x, y) => {
         const i = Math.floor(x / 8);
@@ -381,10 +472,11 @@
         return false;
       };
       const n = land.noise;
-      for (let i = 0; i < 90000 && woods.length < (low.on ? 4200 : 7000); i++) {
-        const x = (r() * 2 - 1) * (FULL.x - 5);
-        const y = (r() * 2 - 1) * (FULL.y - 5);
-        const clump = n.fbm(x / 105 + 30, y / 105 + 4) + ss(4, 26, land.hill(x, y)) * 0.35 + ss(800, 1700, Math.hypot(x, y * 1.4)) * 0.12;
+      const most = (low.on ? 4200 : 7000) * share * (thick ? 1.5 : 1);
+      for (let i = 0; i < 90000 * share && woods.length < most; i++) {
+        const x = cx + (r() * 2 - 1) * (hx - 5);
+        const y = cy + (r() * 2 - 1) * (hy - 5);
+        const clump = n.fbm(x / 105 + 30, y / 105 + 4) + ss(4, 26, land.hill(x, y)) * 0.35 + (city.endless ? thick : ss(800, 1700, Math.hypot(x, y * 1.4)) * 0.12);
         if (clump < 0.2 && r() > 0.035) continue;
         if (land.water(x, y) < 8 || inCrop(x, y) || near(x, y)) continue;
         const k = n.fbm(x / 140 + 70, y / 140 + 20) + land.hill(x, y) / 130;
@@ -394,57 +486,78 @@
         if (!cell.has(key)) cell.set(key, []);
         cell.get(key).push(t);
       }
-      treeMeshes.forEach((m) => {
-        scene.remove(m);
-        casters.delete(m);
-        m.dispose();
-      });
-      treeMeshes.length = 0;
-      M.trees.forEach((geo, kind) => {
+      c.trees = M.trees.map((geo, kind) => {
         const max = woods.filter((t) => t.kind === kind).length + (kind ? 0 : 400);
         const g = geo.clone();
         g.setAttribute('iState', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
         const m = new THREE.InstancedMesh(g, plant, max);
-        m.frustumCulled = false;
+        m.count = 0;
         scene.add(m);
         casters.add(m);
-        treeMeshes.push(m);
+        return m;
       });
     }
-    let standing = [];
-    const m4 = new THREE.Matrix4();
-    function placeTrees() {
-      const b = city.bounds;
-      standing = [];
-      const n = [0, 0, 0];
-      const put = (t) => {
-        const m = treeMeshes[t.kind];
-        const i = n[t.kind];
-        if (i >= m.instanceMatrix.count) return;
-        n[t.kind]++;
-        const c = Math.cos(t.yaw) * t.s;
-        const s = Math.sin(t.yaw) * t.s;
-        m4.set(c, 0, -s, t.x, 0, t.s, 0, t.z - 0.3, s, 0, c, t.y, 0, 0, 0, 1);
-        m.setMatrixAt(i, m4);
-        m.geometry.attributes.iState.setXYZ(i, t.q, t.kind, 0);
-        standing.push(t);
-      };
-      for (const t of woods) {
-        if (Math.abs(t.x) > b.x - 4 || Math.abs(t.y) > b.y - 4) continue;
-        const r = 3 * t.s;
-        if (kerbAt(t.x, t.y) < r + 3 || overAt(t.x, t.y) < r + 4) continue;
-        if (city.places.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < TP.PLACES[p.type].r + r - 2)) continue;
-        if (city.homes.some((h) => Math.abs(h.x - t.x) < 14 && Math.abs(h.y - t.y) < 14)) continue;
-        put(t);
+    function paintFields() {
+      const { g } = fields;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, fields.w, fields.h);
+      for (const c of chunks) {
+        for (const q of c.crops) {
+          g.save();
+          g.translate((q.x - board.x0) / 4, (q.y - board.y0) / 4);
+          g.rotate(q.a);
+          g.fillStyle = `rgb(255,${Math.floor((q.a / 0.62 + 0.2 + 0.6 * q.k) * 51)},0)`;
+          g.fillRect(-q.w / 8, -q.h / 8, q.w / 4, q.h / 4);
+          g.restore();
+        }
       }
-      for (const t of avenue) put(t);
-      treeMeshes.forEach((m, k) => {
-        m.count = n[k];
-        m.instanceMatrix.needsUpdate = true;
-        m.geometry.attributes.iState.needsUpdate = true;
-      });
+      fields.t.needsUpdate = true;
     }
-    const cellOf = (x, y) => clamp(Math.floor((y + FULL.y) / K), 0, H - 1) * W + clamp(Math.floor((x + FULL.x) / K), 0, W - 1);
+    const m4 = new THREE.Matrix4();
+    const taken = new Set(); // squares of ground with a building on them
+    const SQ = 6;
+    const square = (x, y) => Math.floor(x / SQ) * 10000 + Math.floor(y / SQ);
+    function placeTrees() {
+      taken.clear();
+      const cover = (x, y, r, round) => {
+        for (let a = x - r; a <= x + r + SQ - 1; a += SQ) for (let b = y - r; b <= y + r + SQ - 1; b += SQ) if (!round || Math.hypot(a - x, b - y) < r + 3) taken.add(square(a, b));
+      };
+      for (const p of city.places) cover(p.x, p.y, TP.PLACES[p.type].r + 1, true);
+      for (const h of city.homes) cover(h.x, h.y, 15);
+      for (const [k, m] of signs) if (k.endsWith(':face')) cover(m.position.x, m.position.z, 7, true);
+      for (const c of chunks) {
+        if (!c.touched) continue;
+        c.standing = [];
+        const n = [0, 0, 0];
+        const put = (t) => {
+          const m = c.trees[t.kind];
+          const i = n[t.kind];
+          if (i >= m.instanceMatrix.count) return;
+          n[t.kind]++;
+          const co = Math.cos(t.yaw) * t.s;
+          const si = Math.sin(t.yaw) * t.s;
+          m4.set(co, 0, -si, t.x, 0, t.s, 0, t.z - 0.3, si, 0, co, t.y, 0, 0, 0, 1);
+          m.setMatrixAt(i, m4);
+          m.geometry.attributes.iState.setXYZ(i, t.q, t.kind, 0);
+          c.standing.push(t);
+        };
+        const { x0, y0, x1, y1 } = c.rect;
+        for (const t of c.woods) {
+          if (t.x < x0 + 4 || t.x > x1 - 4 || t.y < y0 + 4 || t.y > y1 - 4) continue;
+          const r = 3 * t.s;
+          if (kerbAt(t.x, t.y) < r + 3 || overAt(t.x, t.y) < r + 4 || taken.has(square(t.x, t.y))) continue;
+          put(t);
+        }
+        for (const t of avenue) if (t.x >= x0 && t.x < x1 && t.y >= y0 && t.y < y1) put(t);
+        c.trees.forEach((m, k) => {
+          m.count = n[k];
+          m.instanceMatrix.needsUpdate = true;
+          m.geometry.attributes.iState.needsUpdate = true;
+        });
+      }
+    }
+    const cellOf = (x, y) => clamp(Math.floor((y - board.y0) / K), 0, H - 1) * W + clamp(Math.floor((x - board.x0) / K), 0, W - 1);
     const kerbAt = (x, y) => roadF[cellOf(x, y)];
     const overAt = (x, y) => airF[cellOf(x, y)];
 
@@ -452,10 +565,10 @@
     const tmp = { size: 0 };
     /** Redraw the kerb map inside a box, from every road that reaches into it. */
     function drawKerbs(x0, y0, x1, y1) {
-      x0 = clamp(Math.floor((x0 + FULL.x) / K), 0, W - 1);
-      x1 = clamp(Math.ceil((x1 + FULL.x) / K), 0, W - 1);
-      y0 = clamp(Math.floor((y0 + FULL.y) / K), 0, H - 1);
-      y1 = clamp(Math.ceil((y1 + FULL.y) / K), 0, H - 1);
+      x0 = clamp(Math.floor((x0 - board.x0) / K), 0, W - 1);
+      x1 = clamp(Math.ceil((x1 - board.x0) / K), 0, W - 1);
+      y0 = clamp(Math.floor((y0 - board.y0) / K), 0, H - 1);
+      y1 = clamp(Math.ceil((y1 - board.y0) / K), 0, H - 1);
       const w = x1 - x0 + 1;
       const h = y1 - y0 + 1;
       if (w < 1 || h < 1) return;
@@ -495,10 +608,10 @@
           by0 = Math.min(by0, p.y);
           by1 = Math.max(by1, p.y);
         }
-        const X0 = Math.max(x0, Math.floor((bx0 - reach + FULL.x) / K));
-        const X1 = Math.min(x1, Math.ceil((bx1 + reach + FULL.x) / K));
-        const Y0 = Math.max(y0, Math.floor((by0 - reach + FULL.y) / K));
-        const Y1 = Math.min(y1, Math.ceil((by1 + reach + FULL.y) / K));
+        const X0 = Math.max(x0, Math.floor((bx0 - reach - board.x0) / K));
+        const X1 = Math.min(x1, Math.ceil((bx1 + reach - board.x0) / K));
+        const Y0 = Math.max(y0, Math.floor((by0 - reach - board.y0) / K));
+        const Y1 = Math.min(y1, Math.ceil((by1 + reach - board.y0) / K));
         if (X0 > X1 || Y0 > Y1) continue;
         for (let y = Y0; y <= Y1; y++) {
           const k = (y - y0) * w - x0;
@@ -513,15 +626,15 @@
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const l2 = dx * dx + dy * dy || 1;
-          const sx0 = Math.max(X0, Math.floor((Math.min(a.x, b.x) - reach + FULL.x) / K));
-          const sx1 = Math.min(X1, Math.ceil((Math.max(a.x, b.x) + reach + FULL.x) / K));
-          const sy0 = Math.max(Y0, Math.floor((Math.min(a.y, b.y) - reach + FULL.y) / K));
-          const sy1 = Math.min(Y1, Math.ceil((Math.max(a.y, b.y) + reach + FULL.y) / K));
+          const sx0 = Math.max(X0, Math.floor((Math.min(a.x, b.x) - reach - board.x0) / K));
+          const sx1 = Math.min(X1, Math.ceil((Math.max(a.x, b.x) + reach - board.x0) / K));
+          const sy0 = Math.max(Y0, Math.floor((Math.min(a.y, b.y) - reach - board.y0) / K));
+          const sy1 = Math.min(Y1, Math.ceil((Math.max(a.y, b.y) + reach - board.y0) / K));
           for (let y = sy0; y <= sy1; y++) {
-            const wy = (y + 0.5) * K - FULL.y - a.y;
+            const wy = (y + 0.5) * K + board.y0 - a.y;
             const k0 = (y - y0) * w - x0;
             for (let x = sx0; x <= sx1; x++) {
-              const wx = (x + 0.5) * K - FULL.x - a.x;
+              const wx = (x + 0.5) * K + board.x0 - a.x;
               let t = (wx * dx + wy * dy) / l2;
               t = t < 0 ? 0 : t > 1 ? 1 : t;
               const ex = wx - dx * t;
@@ -564,8 +677,8 @@
         }
       }
       const disc = (N0, R, fn) => {
-        const cx = (N0.x + FULL.x) / K;
-        const cy = (N0.y + FULL.y) / K;
+        const cx = (N0.x - board.x0) / K;
+        const cy = (N0.y - board.y0) / K;
         R /= K;
         for (let y = Math.max(y0, Math.floor(cy - R)); y <= Math.min(y1, cy + R); y++)
           for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3) * K, (x + 0.5 - cx) * K, (y + 0.5 - cy) * K);
@@ -1235,7 +1348,7 @@
     // ================================================================ homes and workplaces
     const homeMeshes = M.homes.map((geo) => {
       const g = geo.clone();
-      const max = 420;
+      const max = 600;
       g.setAttribute('iState', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
       const m = new THREE.InstancedMesh(g, homeMat, max);
       m.frustumCulled = false;
@@ -1244,13 +1357,12 @@
       casters.add(m);
       return m;
     });
-    const styleOf = (h) => (h.big ? 4 : h.cars > 2 ? 2 + (h.seed % 2) : h.seed % 2);
     const pop = (t) => (t >= 1 ? 1 : 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2)); // springs up a little past full size
     function placeHomes(now) {
       const n = M.homes.map(() => 0);
       let busy = false;
       for (const h of city.homes) {
-        const k = styleOf(h);
+        const k = TP.homeStyle(h);
         const m = homeMeshes[k];
         const i = n[k];
         if (i >= m.instanceMatrix.count) continue;
@@ -1260,7 +1372,7 @@
         const s = Math.max(0.01, pop(age));
         const c = Math.cos(h.ang);
         const w = Math.sin(h.ang);
-        const flip = (h.seed >> 3) % 2 ? -1 : 1; // half of them mirrored
+        const flip = TP.homeFlip(h);
         m4.set(c * s, 0, -w * s * flip, h.x, 0, s, 0, hill(h.x, h.y) - 0.2, w * s, 0, c * s * flip, h.y, 0, 0, 0, 1);
         m.setMatrixAt(i, m4);
         m.geometry.attributes.iState.setXYZ(i, h.seed % 8, (h.seed >> 4) % 8, ((h.seed * 7) % 101) / 101);
@@ -1271,6 +1383,144 @@
         m.geometry.attributes.iState.needsUpdate = true;
       });
       return busy;
+    }
+    // Drives and car parks, laid over the land.
+    const pads = add(empty(), paintMat, { cast: false, order: 1 });
+    const GRAVEL = ['#c9b694', '#b9a98f', '#a79a8c', '#b98d73'].map(lin);
+    const BAYLINE = lin('#efe6d2');
+    function placePads() {
+      const G = new M.Geo();
+      const aux = [KIND.road, 0, 0.4, 0];
+      const swept = [KIND.road, 0, 0.12, 0];
+      /** A flat patch in the yard of `o`, from (x0, z0) to (x1, z1) in its own directions, following the land. */
+      const patch = (o, x0, z0, x1, z1, col, up = 0.1, a = aux) => {
+        const c = Math.cos(o.ang);
+        const s = Math.sin(o.ang);
+        const at = (x, z) => {
+          const wx = o.x + c * x - s * z;
+          const wy = o.y + s * x + c * z;
+          return [wx, hill(wx, wy) + up, wy];
+        };
+        const nx = Math.max(1, Math.ceil((x1 - x0) / 5));
+        const nz = Math.max(1, Math.ceil((z1 - z0) / 5));
+        for (let i = 0; i < nx; i++) {
+          for (let j = 0; j < nz; j++) {
+            const [xa, xb] = [x0 + ((x1 - x0) * i) / nx, x0 + ((x1 - x0) * (i + 1)) / nx];
+            const [za, zb] = [z0 + ((z1 - z0) * j) / nz, z0 + ((z1 - z0) * (j + 1)) / nz];
+            G.quad(at(xa, za), at(xa, zb), at(xb, zb), at(xb, za), col, a);
+          }
+        }
+      };
+      for (const h of city.homes) {
+        const col = GRAVEL[h.seed % GRAVEL.length];
+        if (TP.homeStyle(h) === 4) patch(h, 6.2, -3, 13.4, 3, GRAVEL[2], 0.1);
+        else {
+          const z = TP.driveOf(h) * TP.homeFlip(h);
+          patch(h, -8.6, z - 2.9, 13.4, z + 2.9, col, 0.1);
+        }
+      }
+      for (const p of city.places) {
+        const { bays } = TP.LOTS[p.type];
+        const soft = p.type === 'farm' || p.type === 'lake' || p.type === 'green';
+        const col = soft ? GRAVEL[0] : [0.15, 0.142, 0.15];
+        const line = soft ? GRAVEL[2] : BAYLINE;
+        const snow = soft ? aux : swept;
+        for (const side of [-1, 1]) {
+          const mine = bays.filter((b) => b[1] === side).map((b) => b[0]);
+          if (!mine.length) continue;
+          const [a, b] = [Math.min(...mine) - 2.5, Math.max(...mine) + 2.5];
+          const z = (q) => [Math.min(side * q[0], side * q[1]), Math.max(side * q[0], side * q[1])];
+          const [z0, z1] = z([2.5, 15]);
+          patch(p, a, z0, b, z1, col, 0.1, snow);
+          const [l0, l1] = z([5, 14.6]);
+          for (let x = a; x <= b + 0.1; x += 5) patch(p, x - 0.16, l0, x + 0.16, l1, line, 0.16, snow);
+        }
+        // The way in, from the road's end to the door.
+        const gate = TP.LOTS[p.type].gate;
+        const far = TP.PLACES[p.type].r + 2;
+        const near = gate ? gate[0] : Math.min(...bays.map((b) => b[0])) - 3;
+        if (gate && gate[1]) patch(p, gate[0], gate[1] - 3.2, Math.min(...bays.map((b) => b[0])) + 1, 3.2, col, 0.08, snow);
+        else patch(p, near, -3.2, far, 3.2, col, 0.08, snow);
+      }
+      swap(pads, G.done());
+    }
+
+    // Signposts with the name of the next town, where roads leave the map.
+    const signs = new Map();
+    const signFaces = new Map();
+    function signFace(name) {
+      if (signFaces.has(name)) return signFaces.get(name);
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 192;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2f6b5c';
+      g.fillRect(0, 0, 512, 192);
+      g.strokeStyle = '#fbf5ea';
+      g.lineWidth = 9;
+      g.beginPath();
+      g.roundRect(14, 14, 484, 164, 22);
+      g.stroke();
+      g.fillStyle = '#fbf5ea';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      let px = 92;
+      do g.font = `700 ${(px -= 4)}px "Trebuchet MS", "Segoe UI", sans-serif`;
+      while (px > 30 && g.measureText(name).width > 430);
+      g.fillText(name, 256, 102);
+      const t = keep(new THREE.CanvasTexture(c));
+      t.encoding = THREE.sRGBEncoding;
+      t.anisotropy = 4;
+      const m = mat(
+        `varying vec2 vU; varying vec3 vW, vN; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vU=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`,
+        COMMON + `uniform sampler2D uFace; varying vec2 vU; varying vec3 vW, vN; void main(){ vec3 b=texture(uFace,vU).rgb; gl_FragColor=vec4(lit(b,vN,shadow(vW+vN*.4,.0011,3.),.3)+b*uNight*.9,1.); }`,
+        { uniforms: { uFace: { value: t } } },
+      );
+      signFaces.set(name, m);
+      return m;
+    }
+    function placeSigns() {
+      const seen = new Set();
+      for (const e of city.exits) {
+        const key = e.id + e.node;
+        const id = Object.keys(city.plan.s).find((k) => city.plan.s[k].a === e.node || city.plan.s[k].b === e.node);
+        if (!id) continue;
+        const S = city.plan.s[id];
+        const pl = TP.curveOf(city.plan, S);
+        const out = S.b === e.node; // the road runs towards the edge
+        const p = along(pl, out ? Math.max(0, pl.len - 46) : Math.min(pl.len, 46), {});
+        const ang = p.ang + (out ? 0 : Math.PI); // the way out of town
+        const off = TP.halfOf(S) + 9.5;
+        const x = p.x + Math.sin(ang) * off;
+        const y = p.y - Math.cos(ang) * off;
+        // Facing the drivers, but turned a little to the south, where the player usually looks from.
+        const turn = -Math.cos(ang) * 0.95;
+        const at = [key, key + ':face'];
+        at.forEach((k) => seen.add(k));
+        const old = signs.get(key);
+        if (old && Math.hypot(old.position.x - x, old.position.z - y) < 0.1) continue;
+        for (const k of at) if (signs.has(k)) scene.remove(signs.get(k));
+        const post = add(M.signpost.clone(), solid);
+        // The name on both sides.
+        const one = new THREE.PlaneGeometry(13, 4.9).rotateY(Math.PI / 2).translate(0.32, 6.1, 0);
+        const two = one.clone().rotateY(Math.PI);
+        const both = new THREE.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv']) both.setAttribute(k, new THREE.BufferAttribute(new Float32Array([...one.attributes[k].array, ...two.attributes[k].array]), one.attributes[k].itemSize));
+        both.setIndex([...one.index.array, ...[...two.index.array].map((q) => q + 4)]);
+        const face = add(both, signFace(e.name), { cast: false });
+        for (const m of [post, face]) {
+          m.position.set(x, hill(x, y), y);
+          m.rotation.y = -(ang + Math.PI + turn);
+        }
+        signs.set(at[0], post);
+        signs.set(at[1], face);
+      }
+      for (const [k, m] of signs) {
+        if (seen.has(k)) continue;
+        scene.remove(m);
+        casters.delete(m);
+        signs.delete(k);
+      }
     }
     const placeMeshes = new Map();
     const fairMeshes = new Map();
@@ -1346,11 +1596,21 @@
     const puff = (c) => sprite([[0, `rgba(${c},1)`], [0.55, `rgba(${c},.6)`], [1, `rgba(${c},0)`]]);
     const SHADE = { r: puff('255,0,0'), g: puff('0,255,0'), b: puff('0,0,255') };
     function paintLight() {
+      const todo = chunks.filter((c) => c.touched);
+      if (!todo.length) return;
+      const whole = !city.endless;
+      const near = (x, y, r) => whole || todo.some(({ rect: q }) => x + r > q.x0 && x - r < q.x1 && y + r > q.y0 && y - r < q.y1);
       const dot = (P, s, x, y, r, a) => {
+        if (!near(x, y, r)) return;
         P.g.globalAlpha = a;
-        P.g.drawImage(s, (x - r + FULL.x) / 4, (y - r + FULL.y) / 4, r / 2, r / 2);
+        P.g.drawImage(s, (x - r - board.x0) / 4, (y - r - board.y0) / 4, r / 2, r / 2);
       };
       for (const P of [glow, soft]) {
+        P.g.save();
+        P.g.beginPath();
+        if (whole) P.g.rect(0, 0, P.w, P.h);
+        else for (const { rect: q } of todo) P.g.rect((q.x0 - board.x0) / 4, (q.y0 - board.y0) / 4, (q.x1 - q.x0) / 4, (q.y1 - q.y0) / 4);
+        P.g.clip();
         P.g.globalCompositeOperation = 'source-over';
         P.g.globalAlpha = 1;
         P.g.fillStyle = '#000';
@@ -1372,9 +1632,12 @@
         if (p.type !== 'green') dot(soft, SHADE.r, p.x - c * 5, p.y - s * 5, r * 1.15, 0.55);
         dot(soft, SHADE.b, p.x, p.y, r * 1.5, wild ? 0.2 : 0.95);
       }
-      for (const t of standing) dot(soft, SHADE.g, t.x, t.y, 7.5 * t.s, 0.5);
-      glow.t.needsUpdate = true;
-      soft.t.needsUpdate = true;
+      for (const { rect: q, standing } of chunks) if (whole || todo.some((c) => c.rect.x0 <= q.x1 && c.rect.x1 >= q.x0 && c.rect.y0 <= q.y1 && c.rect.y1 >= q.y0)) for (const t of standing) dot(soft, SHADE.g, t.x, t.y, 7.5 * t.s, 0.5);
+      for (const P of [glow, soft]) {
+        P.g.restore();
+        P.t.needsUpdate = true;
+      }
+      for (const c of todo) c.touched = false;
     }
 
     // ================================================================ smoke, and things in the air
@@ -1387,7 +1650,7 @@
       g.setAttribute('o', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
       g.setAttribute('k', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
       g.instanceCount = 0;
-      const m = add(g, mat(`attribute vec4 o; attribute float k; uniform float uTime; varying vec2 vP; varying float vA; void main(){ float a=fract(o.w+uTime*.05); vP=position.xy*2.; vA=smoothstep(0.,.12,a)*pow(1.-a,1.5); vec3 c=o.xyz+vec3(a*a*16.*k+sin(a*9.+o.x)*1.2,a*17.*sqrt(k),a*5.*k); float s=(1.6+a*8.)*(.6+.55*k); vec4 v=viewMatrix*vec4(c,1.); v.xy+=position.xy*s; gl_Position=projectionMatrix*v; }`, COMMON + `varying vec2 vP; varying float vA; void main(){ float a=smoothstep(1.,.1,length(vP))*.42*vA; gl_FragColor=vec4(vec3(.95,.93,.92)*(uSky*.8+uSunCol*.3),a); }`, { transparent: true, depthWrite: false }), { cast: false, layer: MOVES, order: 8 });
+      const m = add(g, mat(`attribute vec4 o; attribute float k; uniform float uTime; varying vec2 vP; varying float vA; void main(){ float a=fract(o.w+uTime*.05); vP=position.xy*2.; vA=smoothstep(0.,.12,a)*pow(max(0.,1.-a),1.5); vec3 c=o.xyz+vec3(a*a*16.*k+sin(a*9.+o.x)*1.2,a*17.*sqrt(k),a*5.*k); float s=(1.6+a*8.)*(.6+.55*k); vec4 v=viewMatrix*vec4(c,1.); v.xy+=position.xy*s; gl_Position=projectionMatrix*v; }`, COMMON + `varying vec2 vP; varying float vA; void main(){ float a=smoothstep(1.,.1,length(vP))*.42*vA; gl_FragColor=vec4(vec3(.95,.93,.92)*(uSky*.8+uSunCol*.3),a); }`, { transparent: true, depthWrite: false }), { cast: false, layer: MOVES, order: 8 });
       m.max = max / 6;
       return m;
     })();
@@ -1400,7 +1663,7 @@
       };
       for (const p of city.places) for (const o of M.place(p.type, p.size).extra.smoke || []) at(o, p.x, p.y, p.ang, hill(p.x, p.y));
       for (const h of city.homes) {
-        const o = M.homes[styleOf(h)].extra.smoke;
+        const o = M.homes[TP.homeStyle(h)].extra.smoke;
         if (o && h.seed % 5 < 2 && list.length < smoke.max) at((h.seed >> 3) % 2 ? [o[0], o[1], -o[2]] : o, h.x, h.y, h.ang, hill(h.x, h.y));
       }
       const g = smoke.geometry;
@@ -1422,7 +1685,7 @@
       const o = new THREE.Points(
         g,
         mat(
-          `uniform float uTime, uSeason, uPx; uniform vec2 uBounds; varying float vK, vS; void main(){ vec3 p=position; float sp=uSeason>2.5?7.:uSeason>1.5?4.5:uSeason<.5?3.:.6; float y=mod(p.y*90.-uTime*sp*(.7+p.x*.6),90.); vec3 w=vec3((p.x-.5)*uBounds.x*2.+sin(uTime*.6+p.z*40.)*5.+(90.-y)*.35,y,(p.z-.5)*uBounds.y*2.+cos(uTime*.5+p.x*40.)*4.); vK=fract(p.x*71.3); vS=fract(p.z*37.7); if(uSeason<2.5&&vS>(uSeason>1.5?.5:uSeason<.5?.45:.28)) w.y=-500.; if(uSeason>.5&&uSeason<1.5) w.y=3.+mod(y*.2,14.); vec4 v=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*v; gl_PointSize=max(1.,uPx/-v.z*(uSeason>2.5?1.5:uSeason>1.5?2.2:1.7)*(.6+vS*.9)); }`,
+          `uniform float uTime, uSeason, uPx; uniform vec4 uAir; varying float vK, vS; void main(){ vec3 p=position; float sp=uSeason>2.5?7.:uSeason>1.5?4.5:uSeason<.5?3.:.6; float y=mod(p.y*90.-uTime*sp*(.7+p.x*.6),90.); vec2 at=uAir.xy+(fract(p.xz-uAir.xy/(uAir.zw*2.))-.5)*uAir.zw*2.; vec3 w=vec3(at.x+sin(uTime*.6+p.z*40.)*5.+(90.-y)*.35,y,at.y+cos(uTime*.5+p.x*40.)*4.); vK=fract(p.x*71.3); vS=fract(p.z*37.7); if(uSeason<2.5&&vS>(uSeason>1.5?.5:uSeason<.5?.45:.28)) w.y=-500.; if(uSeason>.5&&uSeason<1.5) w.y=3.+mod(y*.2,14.); vec4 v=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*v; gl_PointSize=max(1.,uPx/-v.z*(uSeason>2.5?1.5:uSeason>1.5?2.2:1.7)*(.6+vS*.9)); }`,
           COMMON + `uniform float uSeason; varying float vK, vS; void main(){ vec2 p=gl_PointCoord*2.-1.; float a=uTime*(1.+vK*2.)+vK*30.; p=mat2(cos(a),sin(a),-sin(a),cos(a))*p; bool fly=uSeason>.5&&uSeason<1.5; if(uSeason<2.5&&!fly) p.y*=1.9; float d=length(p); if(d>1.) discard; vec3 c=uSeason>2.5?vec3(1.):uSeason>1.5?mix(uLeaf[0],uLeaf[1],vK):uFlower[0]*1.1; c*=uSky+uSunCol*.45; float al=uSeason>2.5?smoothstep(1.,.3,d)*.85:.9; if(fly){ float bl=pow(max(0.,sin(uTime*(1.+vK)+vK*50.)),2.); c=vec3(1.,.8,.3)*3.*uNight; al=smoothstep(1.,0.,d)*bl*uNight; } gl_FragColor=vec4(c,al); }`,
           { uniforms: { uPx: { value: 1 } }, transparent: true, depthWrite: false },
         ),
@@ -1439,17 +1702,17 @@
     const LORRY = ['#3f7f78', '#d2563c', '#4f6fa3', '#d99a2f'].map(lin);
     const cars = {};
     for (const k of ['car', 'van', 'hauler', 'freighter']) {
-      const max = k === 'car' ? 700 : 90;
+      const max = k === 'car' ? 2600 : 260;
       const g = M.vehicles[k].clone();
       g.setAttribute('iState', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
-      g.setAttribute('iBrake', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
+      g.setAttribute('iBrake', new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2));
       const m = new THREE.InstancedMesh(g, carMat, max);
       m.frustumCulled = false;
       m.layers.set(MOVES);
       scene.add(m);
       cars[k] = m;
     }
-    const MAXV = 900;
+    const MAXV = 3000;
     const quad = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const spread = (geo, vs, fs, o, order) => {
       const m = new THREE.InstancedMesh(geo, mat(vs, fs, Object.assign({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }, o)), MAXV);
@@ -1459,48 +1722,80 @@
       scene.add(m);
       return m;
     };
-    const under = spread(quad(), `varying vec2 vU; void main(){ vU=uv*2.-1.; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }`, `varying vec2 vU; void main(){ float s=smoothstep(1.,.45,length(max(abs(vU)-.35,0.))/.65); gl_FragColor=vec4(vec3(.05,.04,.09),s*.52); }`, {}, 4);
-    const beams = spread(quad().translate(0.5, 0, 0), `varying vec2 vU; void main(){ vU=vec2(uv.x,uv.y*2.-1.); gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }`, `uniform float uNight; varying vec2 vU; void main(){ float a=smoothstep(1.,.0,abs(vU.y)/(.35+vU.x*.65))*pow(1.-vU.x,1.6)*smoothstep(0.,.1,vU.x); gl_FragColor=vec4(vec3(1.,.8,.5)*a*uNight*uNight*.62,1.); }`, { blending: THREE.AdditiveBlending }, 5);
+    const EDGE = `uniform vec4 uArea; uniform ivec2 uAreaN; uniform sampler2D uAreas; varying vec2 vU, vP; ${OFFMAP}\n`;
+    const under = spread(quad(), `varying vec2 vU, vP; void main(){ vU=uv*2.-1.; vec4 w=instanceMatrix*vec4(position,1.); vP=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`, EDGE + `void main(){ if(offMap(vP)) discard; float s=smoothstep(1.,.45,length(max(abs(vU)-.35,0.))/.65); gl_FragColor=vec4(vec3(.05,.04,.09),s*.52); }`, {}, 4);
+    // The beam's far edge can be sampled just past 1, so its fade must not go negative: some graphics
+    // cards then draw a black line across the road in front of every car.
+    const beams = spread(quad().translate(0.5, 0, 0), `varying vec2 vU, vP; void main(){ vU=vec2(uv.x,uv.y*2.-1.); vec4 w=instanceMatrix*vec4(position,1.); vP=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }`, EDGE + `uniform float uNight; void main(){ if(offMap(vP)) discard; float a=smoothstep(1.,.0,abs(vU.y)/(.35+vU.x*.65))*pow(max(0.,1.-vU.x),1.6)*smoothstep(0.,.1,vU.x); gl_FragColor=vec4(vec3(1.,.8,.5)*a*uNight*uNight*.62,1.); }`, { blending: THREE.AdditiveBlending }, 5);
     const out = {};
+    const KINDS = TP.VEHICLES;
+    /** Give a car standing on the land its height and tilt. */
+    const onGround = (o) => {
+      const c = Math.cos(o.ang) * 3.6;
+      const s = Math.sin(o.ang) * 3.6;
+      const a = hill(o.x + c, o.y + s);
+      const b = hill(o.x - c, o.y - s);
+      return Object.assign(o, { h: (a + b) / 2, slope: (a - b) / 7.2, z: 0 });
+    };
     function placeCars() {
       const n = { car: 0, van: 0, hauler: 0, freighter: 0 };
       let u = 0;
-      const sx0 = U.uSun.value.x * -1.4;
-      const sz0 = U.uSun.value.z * -1.4;
-      for (const v of city.sim.vehicles) {
-        const m = cars[v.kind];
-        const i = n[v.kind];
-        if (i >= m.instanceMatrix.count) continue;
-        city.sim.posOf(v, out);
-        const age = Math.min(1, (city.sim.time - v.born) * 3 + 0.05); // grows as it leaves the drive
-        const c = Math.cos(out.ang);
-        const s = Math.sin(out.ang);
-        const { x, y: z, slope: sl } = out;
-        if (out.z < -16.5 || (layer === 'ground' && out.z > 3)) continue; // deep in a tunnel, or on a hidden bridge
-        const y = out.h;
-        const ln = Math.hypot(1, sl) / age;
-        m4.set(c / ln, (-c * sl) / ln, -s * age, x, sl / ln, 1 / ln, 0, y + 0.12, s / ln, (-s * sl) / ln, c * age, z, 0, 0, 0, 1);
+      let lit = 0;
+      const sx0 = U.uSun.value.x * -0.8;
+      const sz0 = U.uSun.value.z * -0.8;
+      const { park } = city;
+      /** o: where it is. brake: 1 lit, 0 not, -1 for a parked car with everything switched off. */
+      const draw = (o, kind, len, wid, truck, paint, brake, fade) => {
+        const m = cars[kind];
+        const i = n[kind];
+        if (i >= m.instanceMatrix.count) return;
+        if (o.z < -16.5 || (layer === 'ground' && o.z > 3)) return; // deep in a tunnel, or on a hidden bridge
+        const c = Math.cos(o.ang);
+        const s = Math.sin(o.ang);
+        const { x, y: z, slope: sl, h: y } = o;
+        const ln = Math.hypot(1, sl);
+        m4.set(c / ln, (-c * sl) / ln, -s, x, sl / ln, 1 / ln, 0, y + 0.12, s / ln, (-s * sl) / ln, c, z, 0, 0, 0, 1);
         m.setMatrixAt(i, m4);
-        const p = v.truck ? LORRY[v.id % 4] : PAINTS[(v.w ? v.w.home.seed || v.id : v.id) % PAINTS.length];
+        const p = truck ? LORRY[paint % 4] : PAINTS[paint % PAINTS.length];
         m.geometry.attributes.iState.setXYZ(i, p[0], p[1], p[2]);
-        m.geometry.attributes.iBrake.setX(i, v.v < 1.5 ? 1 : v.acc < -1.2 ? 0.8 : 0);
-        n[v.kind]++;
-        if (u >= MAXV) continue;
-        const a = v.len * 1.22 * age;
-        const b = v.wid * 1.45 * age;
-        m4.set(c * a, 0, -s * b, x + sx0, sl * a, 1, 0, y + 0.3, s * a, 0, c * b, z + sz0, 0, 0, 0, 1);
-        under.setMatrixAt(u, m4);
-        m4.set(c * 30, 0, -s * 17, x + c * v.len * 0.5, sl * 30, 1, 0, y + sl * v.len * 0.5 + 0.45, s * 30, 0, c * 17, z + s * v.len * 0.5, 0, 0, 0, 1);
-        beams.setMatrixAt(u, m4);
-        u++;
+        m.geometry.attributes.iBrake.setXY(i, brake, fade);
+        n[kind]++;
+        if (fade < 0.5) return;
+        if (u < MAXV) {
+          const a = len * 1.22;
+          const b = wid * 1.45;
+          m4.set(c * a, 0, -s * b, x + sx0, sl * a, 1, 0, y + 0.3, s * a, 0, c * b, z + sz0, 0, 0, 0, 1);
+          under.setMatrixAt(u++, m4);
+        }
+        if (lit < MAXV && brake >= 0) {
+          m4.set(c * 30, 0, -s * 17, x + c * len * 0.5, sl * 30, 1, 0, y + sl * len * 0.5 + 0.45, s * 30, 0, c * 17, z + s * len * 0.5, 0, 0, 0, 1);
+          beams.setMatrixAt(lit++, m4);
+        }
+      };
+      const wide = (kind) => KINDS[kind].wid;
+      for (const v of city.sim.vehicles) {
+        park.place(v, out);
+        draw(out, v.kind, v.len, v.wid, v.truck, v.truck ? v.id : v.paint != null ? v.paint : v.id, v.v < 1.5 ? 1 : v.acc < -1.2 ? 0.8 : 0, out.fade);
       }
+      for (const g of park.ghosts) {
+        park.pose(g, city.sim.time - g.t0, out);
+        draw(out, g.kind, g.len, g.wid, g.truck, g.truck ? g.id : g.paint != null ? g.paint : g.id, 0.5, out.fade);
+      }
+      park.eachParked((o, paint) => draw(o, 'car', KINDS.car.len, wide('car'), false, paint, -1, 1));
+      // People waiting on a road out of town that doesn't lead anywhere yet.
+      for (const e of city.exits)
+        if (e.wait)
+          city.waiting(e, (at, link, s, i) => {
+            if (s > 8) draw(onGround(TP.linkPos(link, s - KINDS.car.len / 2, TP.laneLat(link, 0))), 'car', KINDS.car.len, wide('car'), false, e.id * 7 + i * 5, 1, 1);
+          });
       for (const k in cars) {
         cars[k].count = n[k];
         cars[k].instanceMatrix.needsUpdate = true;
         cars[k].geometry.attributes.iState.needsUpdate = true;
         cars[k].geometry.attributes.iBrake.needsUpdate = true;
       }
-      under.count = beams.count = u;
+      under.count = u;
+      beams.count = lit;
       under.instanceMatrix.needsUpdate = beams.instanceMatrix.needsUpdate = true;
     }
     const LIT = { red: [7, 0.55, 0.25], yellow: [6, 2.6, 0.3], green: [0.5, 5.2, 1.5], off: [0.02, 0.02, 0.02] };
@@ -1626,19 +1921,37 @@
     }
     const sunCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, 3000);
     const depthMat = keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }));
+    // An endless town can outgrow one shadow map, so there the map follows the camera about.
+    const cast = { x: 0, y: 0, hx: 1, hy: 1, whole: true };
+    function shadowWindow() {
+      const b = city.box();
+      const w = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, hx: (b.x1 - b.x0) / 2, hy: (b.y1 - b.y0) / 2, whole: true };
+      const { x: HX, y: HY } = TP.FULL;
+      if ((w.hx <= HX && w.hy <= HY) || eye.span > (cast.whole ? 1500 : 1800)) return w;
+      const hx = Math.min(HX, w.hx);
+      const hy = Math.min(HY, w.hy);
+      return { x: clamp(eye.x, b.x0 + hx, b.x1 - hx), y: clamp(eye.y, b.y0 + hy, b.y1 - hy), hx, hy, whole: false };
+    }
+    /** Has the camera moved on from where the shadows were worked out? */
+    function shadowLeft() {
+      const w = shadowWindow();
+      return w.whole !== cast.whole || Math.abs(w.x - cast.x) > 420 || Math.abs(w.y - cast.y) > 320;
+    }
     function bakeShadow() {
-      const b = city.bounds;
-      const far = Math.hypot(b.x, b.y) + 150;
+      Object.assign(cast, shadowWindow());
+      const far = Math.hypot(cast.hx, cast.hy) + 150;
       sunCam.position.copy(U.uSun.value).multiplyScalar(far);
+      sunCam.position.x += cast.x;
+      sunCam.position.z += cast.y;
       sunCam.near = 1;
       sunCam.far = far * 2;
-      sunCam.lookAt(0, 0, 0);
+      sunCam.lookAt(cast.x, 0, cast.y);
       sunCam.updateMatrixWorld();
       // Fit the board as tightly as it goes.
       let rx = 0;
       let ry = 0;
       for (const [x, y] of [[1, 1], [1, -1]]) {
-        const v = V3(x * b.x, 0, y * b.y).applyMatrix4(sunCam.matrixWorldInverse);
+        const v = V3(cast.x + x * cast.hx, 0, cast.y + y * cast.hy).applyMatrix4(sunCam.matrixWorldInverse);
         rx = Math.max(rx, Math.abs(v.x));
         ry = Math.max(ry, Math.abs(v.y));
       }
@@ -1699,7 +2012,7 @@
         const k = (h - o.y) / Math.min(d.y, -1e-3);
         x = o.x + d.x * k;
         y = o.z + d.z * k;
-        const [u, v] = [clamp(x, -FULL.x, FULL.x), clamp(y, -FULL.y, FULL.y)];
+        const [u, v] = [clamp(x, board.x0, board.x1), clamp(y, board.y0, board.y1)];
         h = up(u, v) + hill(u, v);
       }
       return { x, y };
@@ -1723,8 +2036,8 @@
     const down = ps({ t: tx() }, `varying vec2 vUv; uniform sampler2D t; void main(){ vec2 p=1./vec2(textureSize(t,0)); vec3 c=texture(t,vUv).rgb*.25; for(int i=0;i<4;i++){ vec2 o=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.); c+=min(texture(t,vUv+o*p).rgb,vec3(14.))*.1875; } gl_FragColor=vec4(min(c,vec3(14.)),1.); }`);
     const up = ps({ t: tx(), s: tx(), k: { value: 0.6 } }, `varying vec2 vUv; uniform sampler2D t,s; uniform float k; void main(){ vec2 p=1./vec2(textureSize(t,0)); vec3 c=texture(t,vUv).rgb*.25; for(int i=0;i<4;i++){ vec2 o=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.); c+=texture(t,vUv+o*p).rgb*.1875; } gl_FragColor=vec4(mix(texture(s,vUv).rgb,c,k),1.); }`);
     const last = ps(
-      { tS: tx(), tD: tx(), tB: tx(), t1: tx(), t2: tx(), inv: { value: new THREE.Matrix4() }, near: { value: 1 }, far: { value: 2 }, D: { value: 1 }, uTime: U.uTime, uNight: U.uNight, uNoise: U.uNoise, uBounds: U.uBounds, haze: { value: V3() }, hazeK: { value: 0.5 }, dof: { value: 1 }, expo: { value: 1 }, dim: { value: 0 }, grey: { value: 0 }, uView: U.uView },
-      `varying vec2 vUv; uniform sampler2D tS,tD,tB,t1,t2; uniform mat4 inv; uniform float near,far,D,uTime,uNight,hazeK,dof,expo,dim,grey,uView; uniform vec3 haze; uniform vec2 uBounds;
+      { tS: tx(), tD: tx(), tB: tx(), t1: tx(), t2: tx(), inv: { value: new THREE.Matrix4() }, near: { value: 1 }, far: { value: 2 }, D: { value: 1 }, uTime: U.uTime, uNight: U.uNight, uNoise: U.uNoise, uSpan: U.uSpan, haze: { value: V3() }, hazeK: { value: 0.5 }, dof: { value: 1 }, expo: { value: 1 }, dim: { value: 0 }, grey: { value: 0 }, uView: U.uView },
+      `varying vec2 vUv; uniform sampler2D tS,tD,tB,t1,t2; uniform mat4 inv; uniform float near,far,D,uTime,uNight,hazeK,dof,expo,dim,grey,uView; uniform vec3 haze; uniform vec4 uSpan;
       ${NOISE}
       vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
       void main(){
@@ -1732,12 +2045,12 @@
         vec4 wp=inv*vec4(uv*2.-1.,d*2.-1.,1.); wp/=wp.w;
         if(dof>0.){ float b=abs(vUv.y-.47); float k=smoothstep(.16,.52,b)*dof; c=mix(c,texture(t1,uv).rgb,smoothstep(0.,.4,k)); c=mix(c,texture(t2,uv).rgb,smoothstep(.4,1.,k)*.8); }
         float drift=fbm(wp.xz*.006+uTime*vec2(.02,.008));
-        float away=smoothstep(.9,1.6,z/D), lowly=exp(-max(wp.y,0.)*.05), edge=smoothstep(.72,1.12,length(wp.xz/uBounds));
+        float away=smoothstep(.9,1.6,z/D), lowly=exp(-max(wp.y,0.)*.05), edge=smoothstep(.72,1.12,length((wp.xz-uSpan.xy)/uSpan.zw));
         float h=clamp(hazeK*(away*(.5+.55*drift)+lowly*smoothstep(.42,.75,drift)*.24+edge*.18),0.,.8);
         c=mix(c,haze,h);
         float r=smoothstep(1.25,.0,distance(vUv*vec2(1.25,1.),vec2(.0,1.16))); c+=haze*r*r*.3*(1.-uNight*.8);
         vec3 b=texture(tB,uv).rgb; c=mix(c,b,.2); c+=b*.2*(.35+.55*uNight);
-        c=aces(c*expo*.92); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.08-grey); c=mix(c,vec3(1.,.95,.88)*(.2+l*.62),uView*.94*smoothstep(.1,.9,cs.a)); c=pow(c,vec3(1./2.2))*(1.-dim);
+        c=aces(c*expo*.92); float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.08-grey); c=mix(c,vec3(1.,.95,.88)*(.2+l*.62),uView*.94*smoothstep(.1,.9,cs.a)); c=pow(max(c,0.),vec3(1./2.2))*(1.-dim);
         c*=1.-.36*smoothstep(.46,.9,length((vUv-.5)*vec2(1.,.85)));
         c+=(hash(vUv*vec2(1920.,1080.)+fract(uTime))-.5)*.012;
         gl_FragColor=vec4(c,1.);
@@ -1831,10 +2144,37 @@
     let layer = 'all'; // 'all', 'ground' (bridges hidden) or 'below' (tunnels show through)
     let stale = true; // the kept pictures no longer match
     let lastFix = -9;
-    let growing = null;
+    let growing = null; // the board stretching, or a new area coming up
     function setCity(c) {
       city = c;
-      const L = c.land;
+      setLand();
+      for (const list of [placeMeshes, fairMeshes, wheelMeshes, signs]) {
+        for (const m of list.values()) {
+          scene.remove(m);
+          casters.delete(m);
+        }
+        list.clear();
+      }
+      for (const h of c.homes) h.shown = -9;
+      strips.forEach((m) => (m.visible = false));
+      clearChunks();
+      growing = null;
+      const all = { x0: -FULL.x, y0: -FULL.y, x1: FULL.x, y1: FULL.y };
+      setBoard(c.endless ? c.land.box : all, true);
+      if (c.endless) c.land.areas.forEach(addArea);
+      else addChunk(c.areas()[0], all, c.seed, 1);
+      paintFields();
+      setSpan();
+      seenRoads = new Map();
+      seenNodes = new Map();
+      seenHomes = new Map();
+      mood.key = '';
+      Object.assign(dirty, { roads: true, homes: true, places: true, shade: true, trees: true });
+      stale = true;
+      lastFix = -9;
+    }
+    function setLand() {
+      const L = city.land;
       const d = new Uint16Array(L.gw * L.gh * 2);
       for (let i = 0; i < L.wat.length; i++) {
         d[i * 2] = half(L.wat[i]);
@@ -1846,34 +2186,79 @@
       t.needsUpdate = true;
       U.uLand.value = t;
       U.uLandAt.value.set(L.ox, L.oy, L.C, 0);
-      for (const list of [placeMeshes, fairMeshes, wheelMeshes]) {
-        for (const m of list.values()) {
-          scene.remove(m);
-          casters.delete(m);
-        }
-        list.clear();
-      }
-      for (const h of c.homes) h.shown = -9;
-      strips.forEach((m) => (m.visible = false));
-      plantLand();
-      roadF.fill(FAR);
-      cutF.fill(FAR);
-      airF.fill(FAR);
-      seenRoads = new Map();
-      seenNodes = new Map();
-      mood.key = '';
-      growing = null;
-      setBounds(c.bounds);
-      Object.assign(dirty, { roads: true, homes: true, places: true, shade: true, all: true });
-      lastFix = -9;
     }
-    function setBounds(b) {
-      U.uBounds.value.set(b.x, b.y);
-      groundTo(b);
-      sidesTo(b);
-      dirty.shade = true;
-      dirty.trees = true;
-      stale = true;
+    /** An endless town's areas each get their own land and trees. */
+    const addArea = (a) => addChunk(a, a, (city.seed + a.i * 7919 + a.j * 104729) | 0, (TP.AREA.x * TP.AREA.y) / (FULL.x * FULL.y * 4));
+    /** Tell the shaders where there's land and where there isn't. */
+    function setSpan() {
+      const list = chunks.map((c) => c.rect);
+      const x0 = Math.min(...list.map((q) => q.x0));
+      const y0 = Math.min(...list.map((q) => q.y0));
+      const x1 = Math.max(...list.map((q) => q.x1));
+      const y1 = Math.max(...list.map((q) => q.y1));
+      const w = list[0].x1 - list[0].x0;
+      const h = list[0].y1 - list[0].y0;
+      U.uArea.value.set(x0, y0, w, h);
+      U.uAreaN.value = [Math.round((x1 - x0) / w), Math.round((y1 - y0) / h)];
+      areaTex.image.data.fill(0);
+      for (const c of chunks) areaTex.image.data[Math.round((c.rect.y0 - y0) / h) * 5 + Math.round((c.rect.x0 - x0) / w)] = c.lift ? 128 : 255;
+      areaTex.needsUpdate = true;
+      U.uSpan.value.set((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2);
+    }
+    /** Draw the board as big as the town now is, a little at a time. Returns whether it's still changing. */
+    function keepGrowing(dt) {
+      if (city.endless) {
+        if (city.land.areas.length > chunks.length) {
+          setLand();
+          setBoard(city.land.box);
+          for (const a of city.land.areas.slice(chunks.length)) {
+            liftChunk(addArea(a), pictures ? 0 : -95);
+            drawKerbs(a.x0 - 40, a.y0 - 40, a.x1 + 40, a.y1 + 40);
+          }
+          paintFields();
+          setSpan();
+          growing = { t: pictures ? 1 : 0 };
+        }
+        if (!growing) return false;
+        growing.t = Math.min(1, growing.t + dt / 2.4);
+        const y = growing.t < 1 ? -95 * Math.pow(1 - growing.t, 2.2) - 0.01 : 0;
+        for (const c of chunks) if (c.lift) liftChunk(c, y);
+        stale = true;
+        if (growing.t < 1) return true;
+        growing = null;
+        setSpan();
+        chunks.forEach((c) => {
+          swap(c.sides, sidesOf(c.rect)); // no more walls where there's now land
+          c.sides.geometry.boundingSphere = c.ground.geometry.boundingSphere;
+        });
+        touchAll();
+        dirty.roads = dirty.shade = dirty.trees = true;
+        return false;
+      }
+      const c = chunks[0];
+      const { x, y } = city.bounds;
+      if (c.rect.x1 === x && c.rect.y1 === y && !growing) return false;
+      if (!growing) growing = { from: { x: c.rect.x1, y: c.rect.y1 }, t: 0 };
+      growing.t = Math.min(1, growing.t + dt / 2.2);
+      const k = ss(0, 1, growing.t);
+      const at = growing.t < 1 ? { x: Math.round((growing.from.x + (x - growing.from.x) * k) / 5) * 5, y: Math.round((growing.from.y + (y - growing.from.y) * k) / 5) * 5 } : { x, y };
+      if (growing.t >= 1) growing = null;
+      c.rect = { x0: -at.x, y0: -at.y, x1: at.x, y1: at.y };
+      shapeChunk(c);
+      setSpan();
+      touchAll();
+      dirty.shade = dirty.trees = stale = true;
+      return !!growing;
+    }
+    let seenHomes = new Map();
+    /** Only the parts where a home or a workplace has come or gone need new trees and shade. */
+    function touchBuildings() {
+      const now = new Map();
+      for (const h of city.homes) now.set('h' + h.id + ':' + Math.round(h.x) + ':' + Math.round(h.y), h);
+      for (const p of city.places) now.set('p' + p.id + ':' + p.size + ':' + fairMeshes.has(p.id), p);
+      for (const [k, q] of now) if (!seenHomes.has(k)) touch(q.x - 60, q.y - 60, q.x + 60, q.y + 60);
+      for (const [k, q] of seenHomes) if (!now.has(k)) touch(q.x - 60, q.y - 60, q.x + 60, q.y + 60);
+      seenHomes = now;
     }
     let seenRoads = new Map();
     let seenNodes = new Map();
@@ -1899,7 +2284,10 @@
       }
       seenRoads = roads;
       seenNodes = nodes;
-      if (box) drawKerbs(...box);
+      if (box) {
+        drawKerbs(...box);
+        touch(...box);
+      }
     }
     /** An inn's jetty goes away if a road is built across it. */
     function clearJetties() {
@@ -1915,12 +2303,13 @@
         m.visible = ok;
       }
     }
-    function catchUp(now, still) {
+    function catchUp(now, still, rising) {
       const jetties = dirty.roads || dirty.places;
-      if (dirty.roads) {
+      if (dirty.roads && !(rising && city.endless)) {
         dirty.roads = false;
         kerbsForChange();
         buildRoads();
+        placeSigns();
         dirty.trees = dirty.shade = stale = true;
       }
       if (dirty.places) {
@@ -1937,10 +2326,17 @@
       if (dirty.shade && now - lastFix > (still ? 1.1 : 0.35)) {
         dirty.shade = false;
         lastFix = now;
-        if (dirty.trees) placeTrees();
+        if (dirty.trees) {
+          touchBuildings();
+          placeTrees();
+          placePads();
+        }
         dirty.trees = false;
         placeSmoke();
         paintLight();
+        bakeShadow();
+        stale = true;
+      } else if (city.endless && shadowLeft()) {
         bakeShadow();
         stale = true;
       }
@@ -1955,18 +2351,9 @@
     function frame(dt) {
       clock += dt;
       U.uTime.value += dt;
-      const b = city.bounds;
-      if (b.x !== U.uBounds.value.x || growing) {
-        // The board stretches to its new size over a couple of seconds.
-        if (!growing) growing = { from: { x: U.uBounds.value.x, y: U.uBounds.value.y }, t: 0 };
-        growing.t = Math.min(1, growing.t + dt / 2.2);
-        const k = ss(0, 1, growing.t);
-        const at = { x: Math.round((growing.from.x + (b.x - growing.from.x) * k) / 5) * 5, y: Math.round((growing.from.y + (b.y - growing.from.y) * k) / 5) * 5 };
-        if (growing.t >= 1) growing = null;
-        setBounds(growing ? at : b);
-      }
+      const rising = keepGrowing(dt);
       setSeason();
-      catchUp(clock, pictures);
+      catchUp(clock, pictures, rising);
       upload();
       heatQueues(dt);
       placeCars();
@@ -1982,6 +2369,8 @@
       last.uniforms.dof.value = low.on || U.uView.value ? 0 : 0.85 * (1 - ss(46, 66, eye.pitch));
       mood.night = 0.92 * darkness(city.clock().phase);
       air.material.uniforms.uPx.value = size.h * 2.4;
+      const S = U.uSpan.value;
+      U.uAir.value.set(...(city.endless ? [eye.x, eye.y, Math.min(S.z, 1150), Math.min(S.w, 850)] : [S.x, S.y, S.z, S.w]));
       if (pictures && watch.moved > 0.14) {
         // A change of resolution throws the pictures away, so then there's no waiting.
         if (!noon || (stale && (clock - made > 0.9 || watch.moved < 0.4))) takePictures();
@@ -2082,6 +2471,7 @@
       dispose() {
         drop();
         if (U.uLand.value) U.uLand.value.dispose();
+        if (roadTex) roadTex.dispose();
         scene.traverse((o) => {
           if (o.geometry && !Object.values(M.vehicles).includes(o.geometry)) o.geometry.dispose();
           if (o.isInstancedMesh) o.dispose();
