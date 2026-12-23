@@ -360,22 +360,26 @@ To do:
 
 Done:
 
-- [x] Software raycaster on a plain 2D canvas, drawn as a 320x200 palette-indexed picture, so it works from file:// on a locked-down PC with no WebGL
+- [x] Real 3D in WebGL (the Three.js copy already in the repo) instead of the old software raycaster: look up and down, jump, pull yourself up ledges, steer in the air, ride lifts, and blast-jump off your own Thumper charges. A PC with WebGL turned off gets a message instead of the game
+- [x] Two looks. Lamplight: 400 rows, baked lamp light with shadows, glow, haze, light shafts and relief on the walls. Crunch: 200 rows and the 256-colour palette, for slow PCs. Lamplight drops rows by itself when it cannot keep up
+- [x] Six weapons and six monsters as 3D models. Monsters break into pieces; shots and blasts leave marks, and blood stays
+- [x] Pithead remade with height: a yard with a shed to climb, a loft, a slag pit under a bridge and a gallery, a lift, a catwalk, and two secrets (one door, one blast jump). Best times for it start afresh
+- [x] Monsters use height: Foremen shoot from galleries, Slaggers and the Mother Lode lob in an arc, Hollowed drop off ledges, Gloamers fly over pits
 - [x] Four levels (Pithead, Galleries, Pump Rooms, Deepest Shaft) with brass, crimson and cobalt keys, secret rooms and par times
 - [x] Level select with a starting kit for each level; the loadout carries from level to level
 - [x] Six weapons (Pick, Rivet pistol, Scattergun, Spinner, Thumper, Sunlamp) and pickups for ammo, medkits, armour and the satchel
 - [x] Five regular enemies (Hollowed, Foreman, Slagger, Rockjaw, Gloamer) and the Mother Lode boss, 1800 hp, at the end of Deepest Shaft
-- [x] Four skills, with Veteran and Nightmare adding extra monsters; textures and sprites drawn in code (no image files in the game itself) and synthesised sound
-- [x] Browser tests for the controls, weapons, doors, death, exit and end panel, and Node tests for level structure, reachability, ammo budget and a bot that finishes every level in god mode and most Rookie runs without it
+- [x] Four skills, with Veteran and Nightmare adding extra monsters; textures, models and sprites drawn in code (no image files in the game itself) and synthesised sound
+- [x] Browser tests for the controls, weapons, doors, death, exit and end panel, and Node tests for level structure, reachability (on foot, by jumping and by blasting), ways out of every pit, movement, ammo budget and a bot that finishes every level in god mode and most Rookie runs without it
 
 To do:
 
-- [ ] **Human playtest.** Difficulty, the boss fight and weapon feel have only been checked with the bot. Nobody has played it by hand yet.
+- [ ] **Play Pithead, then remake the other three.** Galleries, Pump Rooms and Deepest Shaft still have their old flat layouts on the new engine. They wait until the owner has played Pithead and said what to change. The boss needs a tall arena.
+- [ ] **Human playtest.** Difficulty, the boss fight, jumping and weapon feel have only been checked with the bot, and it walks and drops but never jumps. It wins 7 or 8 of 8 Rookie runs on every level.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
-- [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
+- [ ] **Slow PC check.** Never measured on a real graphics chip. With no graphics card at all (software rendering, 1280x800) Lamplight takes about 50 ms a frame and Crunch about 18 ms; the game's own code takes 1 to 3 ms.
 - [ ] **Weakness: Ctrl does not fire.** Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is a click or F.
 - [ ] **Touch and more levels.** There are no touch controls, and only four levels are built.
-- [ ] **Vertical overhaul (proposed, not agreed).** Real 3D in WebGL, jumping, ledge pull-ups, a Thumper blast jump, monsters as models, and the four levels remade with height, Pithead first. `dev/mockups/blackseam-vertical.html` is a playable test room that compares three looks, sprites against models, and real against faked pitch. Waiting on the owner to pick.
 
 ## Copy That
 
@@ -429,7 +433,7 @@ To do:
 - [x] City traffic: Throughput (build the roads for a town that keeps growing)
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
-- [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter on a software raycaster: four levels, six weapons and a boss)
+- [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter in WebGL: four levels, six weapons and a boss)
 - [x] Crowd lane battler: Copy That (printers fire paper people through a copier that charges up the longer you feed it, against living ink; a roguelite with coins and permanent upgrades)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics

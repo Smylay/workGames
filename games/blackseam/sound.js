@@ -199,6 +199,22 @@
       'melee-hit'(o, t) {
         hiss(o, t, { dur: 0.1, from: 700, to: 150, gain: 0.5 });
       },
+      jump(o, t) {
+        hiss(o, t, { dur: 0.12, from: 500, to: 1300, type: 'bandpass', q: 1.2, gain: 0.16 });
+        tone(o, t, { type: 'triangle', from: 120, to: 190, dur: 0.09, gain: 0.12 });
+      },
+      land(o, t) {
+        hiss(o, t, { dur: 0.1, from: 420, to: 90, gain: 0.4 });
+        tone(o, t, { from: 95, to: 42, dur: 0.1, gain: 0.35 });
+      },
+      climb(o, t) {
+        hiss(o, t, { dur: 0.22, from: 1500, to: 500, type: 'bandpass', q: 1.5, gain: 0.22, attack: 0.05 });
+        hiss(o, t + 0.13, { dur: 0.09, from: 700, to: 200, gain: 0.25 });
+      },
+      lift(o, t) {
+        tone(o, t, { type: 'sawtooth', from: 46, to: 70, dur: 0.7, gain: 0.3, lp: 420, attack: 0.08 });
+        hiss(o, t, { dur: 0.6, from: 900, to: 500, type: 'bandpass', q: 3, gain: 0.12, attack: 0.1 });
+      },
       // the per-monster voices
       see(o, t, v) {
         const m = VOICE[v] || VOICE.hollowed;

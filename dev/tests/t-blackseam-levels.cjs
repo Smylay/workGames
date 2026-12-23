@@ -3,12 +3,15 @@
 //
 //   1. structure   each map parses; one exit switch (or the boss on the last level); every door has clear access cells;
 //                  every thing stands on floor
-//   2. reachable   walking from the start, collecting keys as you find them, you can reach the exit and every pickup
-//                  and monster, and the secret closet is behind its secret door
+//   2. reachable   on foot (walking, stairs and drops only, collecting keys as you find them) you reach the exit and every
+//                  monster and key; every other pickup outside a secret room needs at most a jump and a pull-up; nobody
+//                  can get stuck: the exit can be reached from every place a jumper can get to; secret rooms are shut
+//                  to jumpers unless their secret door is open
 //   3. ammo        the ammunition on offer (start kit plus pickups) could kill everything, with a margin, on every skill
 //   4. the bot     finishes every level from the level-select kit, on every skill, with god mode on (so it proves the
 //                  route and the doors, not the fighting); without god mode it must still win often enough on Rookie
 //                  to show a level is not out of reach; and the levels chain through carry()
+//   5. movement    how far you jump, climb, fall and blast yourself, on the real maps, with the real rules
 const { load, playLevel } = require('./blackseam-bot.cjs');
 
 const BS = load();
@@ -65,63 +68,112 @@ parsed.forEach((L, i) => {
   ok([...keysNeeded].every((k) => keysIn.has(k)), `${name}: every locked door has its key in the level`);
 
   // ------------------------------------------------------------------------------------------ 2. reachable
-  const reach = (haveKeys, secretOpen) => {
-    const seen = new Uint8Array(w * h);
-    const q = [[Math.floor(L.start.x), Math.floor(L.start.y)]];
-    seen[q[0][1] * w + q[0][0]] = 1;
+  // A place is a cell (i), or the top of the slab over it (i + N). `climb` is how far up one move may go: 0.3 on foot,
+  // 1.2 with a jump and a pull-up. Going down is always allowed, because falling never hurts.
+  const N = w * h;
+  const FOOT = BS.MOVE.step + 1e-3;
+  const CLIMB = 1.2;
+  const lo = (c) => (c >= N ? L.sHi[c - N] : L.flo[c]);
+  const hi = (c) => (c >= N ? L.cei[c - N] : L.slab[c] ? L.sLo[c] : L.cei[c]);
+  const liftAt = new Map();
+  for (const lf of L.lifts) for (const c of lf.cells) liftAt.set(c, lf);
+  const placeOf = (t) => {
+    const c = t.cy * w + t.cx;
+    return L.slab[c] && t.z >= L.sHi[c] - 0.01 ? c + N : c;
+  };
+  const blockedAt = new Set();
+  for (const t of L.things) if (t.kind === 'decor' && ['barrel', 'fireBarrel', 'lamp', 'post', 'crate'].includes(t.type)) blockedAt.add(placeOf(t));
+  const shut = (c, haveKeys, secretOpen) => {
+    if (L.solid[c % N] === 1) return true;
+    if (L.solid[c % N] !== 2) return false;
+    const d = L.doors[L.doorAt[c % N] - 1];
+    return d.kind === 'secret' ? !secretOpen : !!d.key && !haveKeys.has(d.key);
+  };
+  /** Can a body go from place a to place b beside it? A lift counts at the bottom to get on and at the top to get off. */
+  const joins = (a, b, climb) => {
+    const from = liftAt.has(a) ? liftAt.get(a).hi : lo(a);
+    const top = Math.max(from, lo(b));
+    return lo(b) - from <= climb && Math.min(hi(a), hi(b)) - top >= BS.MOVE.tall;
+  };
+  const beside = function* (c) {
+    const x = (c % N) % w;
+    const y = ((c % N) / w) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      yield ny * w + nx;
+      if (L.slab[ny * w + nx]) yield ny * w + nx + N;
+    }
+  };
+  const flood = (from, haveKeys, secretOpen, climb) => {
+    const seen = new Uint8Array(N * 2);
+    const q = [from];
+    seen[from] = 1;
     while (q.length) {
-      const [x, y] = q.pop();
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[ny * w + nx] || blocked.has(ny * w + nx)) continue;
-        const s = L.solid[ny * w + nx];
-        if (s === 1) continue;
-        if (s === 2) {
-          const d = L.doors[L.doorAt[ny * w + nx] - 1];
-          if (d.kind === 'secret' ? !secretOpen : d.key && !haveKeys.has(d.key)) continue;
-        }
-        seen[ny * w + nx] = 1;
-        q.push([nx, ny]);
+      const c = q.pop();
+      for (const n of beside(c)) {
+        // jumpers can use a barrel or a crate as a step, so scenery only blocks people on foot
+        if (seen[n] || shut(n, haveKeys, secretOpen) || (climb < CLIMB && blockedAt.has(n)) || !joins(c, n, climb)) continue;
+        seen[n] = 1;
+        q.push(n);
       }
     }
     return seen;
   };
+  const start = Math.floor(L.start.y) * w + Math.floor(L.start.x);
   const have = new Set();
-  let seen = reach(have, false);
+  let seen = flood(start, have, false, FOOT);
   for (let again = true; again; ) {
     again = false;
     for (const t of L.things) {
-      if (t.kind === 'item' && t.type.startsWith('key') && seen[t.cy * w + t.cx] && !have.has(t.type.slice(3).toLowerCase())) {
-        have.add(t.type.slice(3).toLowerCase());
+      const key = t.kind === 'item' && t.type.startsWith('key') && t.type.slice(3).toLowerCase();
+      if (key && seen[placeOf(t)] && !have.has(key)) {
+        have.add(key);
         again = true;
       }
     }
-    if (again) seen = reach(have, false);
+    if (again) seen = flood(start, have, false, FOOT);
   }
+  const list = (things) => (things.length ? `; cut off: ${things.map((t) => `${t.type}@${t.cx},${t.cy}`).join(' ')}` : '');
   const inSecret = (x, y) => L.secretZones.some((z) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1);
-  const unreachable = L.things.filter((t) => t.kind !== 'decor' && !seen[t.cy * w + t.cx] && !inSecret(t.cx, t.cy));
-  ok(unreachable.length === 0, `${name}: every pickup and monster outside the secret room can be reached (keys found on the way: ${[...have].join(', ') || 'none'})${unreachable.length ? `; cut off: ${unreachable.map((t) => `${t.type}@${t.cx},${t.cy}`).join(' ')}` : ''}`);
-  if (L.switches.length) {
-    const sw = L.switches[0];
-    ok([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(sw.y + dy) * w + sw.x + dx]), `${name}: the exit switch can be reached`);
+  const jumper = flood(start, have, false, CLIMB);
+  // monsters up on a gallery only have to be in reach of a jumper: they can be shot from below
+  const offFoot = L.things.filter((t) => ((t.kind === 'item' && t.type.startsWith('key')) || (t.kind === 'monster' && placeOf(t) < N)) && !inSecret(t.cx, t.cy) && !seen[placeOf(t)]);
+  ok(offFoot.length === 0, `${name}: every key and every monster on the ground can be reached on foot (keys: ${[...have].join(', ') || 'none'})${list(offFoot)}`);
+  const offJump = L.things.filter((t) => t.kind !== 'decor' && !inSecret(t.cx, t.cy) && !jumper[placeOf(t)]);
+  ok(offJump.length === 0, `${name}: everything outside the secret rooms is at most a jump and a pull-up away${list(offJump)}`);
+
+  // the way out: the cells beside the exit switch, or the boss
+  const goals = L.switches.length ? [...beside(L.switches[0].cell)].filter((c) => c < N && L.solid[c] === 0) : bosses.map(placeOf);
+  ok(goals.some((c) => seen[c]), `${name}: the ${L.switches.length ? 'exit switch' : 'boss'} can be reached on foot`);
+  const stuck = [];
+  for (let c = 0; c < N * 2; c++) {
+    if (!jumper[c]) continue;
+    const out = flood(c, have, false, CLIMB);
+    if (!goals.some((g) => out[g])) stuck.push(`${(c % N) % w},${((c % N) / w) | 0}`);
   }
-  const all = reach(have, true);
-  let closetCells = 0;
-  let closetReached = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (L.solid[y * w + x] === 0 && inSecret(x, y)) {
-        closetCells++;
-        if (all[y * w + x]) closetReached++;
+  ok(stuck.length === 0, `${name}: there is a way out of every pit and off every ledge${stuck.length ? ` (stuck at ${stuck.slice(0, 8).join(' ')})` : ''}`);
+
+  // secret rooms: shut to a jumper; open once the secret door is, or up a ledge that needs a blast (which the movement
+  // checks at the end really do)
+  const opened = flood(start, have, true, CLIMB);
+  for (const z of L.secretZones) {
+    let leaked = 0;
+    let cells = 0;
+    let viaDoor = 0;
+    for (let y = z.y0; y <= z.y1; y++) {
+      for (let x = z.x0; x <= z.x1; x++) {
+        const c = y * w + x;
+        if (L.solid[c] !== 0) continue;
+        cells++;
+        leaked += jumper[c];
+        viaDoor += opened[c];
       }
     }
+    const byDoor = viaDoor === cells;
+    ok(cells > 0 && leaked === 0 && (byDoor || viaDoor === 0), `${name}: the secret at ${z.x0},${z.y0} is shut until you ${byDoor ? 'find its secret door' : 'blast your way up'}${leaked ? ` (${leaked} cells leak)` : ''}`);
   }
-  ok(closetCells > 0 && closetReached === closetCells, `${name}: the secret room is reached only through its secret door (${closetReached}/${closetCells} cells)`);
-  const closetOpen = reach(have, false);
-  let leaked = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (L.solid[y * w + x] === 0 && inSecret(x, y) && closetOpen[y * w + x]) leaked++;
-  ok(leaked === 0, `${name}: nothing in the secret room is reachable without opening the secret door`);
 });
 
 // ------------------------------------------------------------------------------------------------ 3. ammunition
@@ -220,6 +272,88 @@ console.log('a run depends on its seed and nothing else (not on what was played 
   playLevel(BS, 1, { skill: 1, seed: 4, god: false, carry: BS.startKit(1), maxSeconds: 400 }); // other work in between
   const b = again();
   ok(a.tics === b.tics && a.done === b.done, `the boss level on Nightmare ends the same way twice (${a.tics} and ${b.tics} tics)`);
+}
+
+// ------------------------------------------------------------------------------------------------ 5. movement
+console.log('movement');
+{
+  /** Pithead with nobody in it, the player at (x, y, z) facing `angle` with a loaded thumper. */
+  const at = (x, y, z, angle, god = true) => {
+    const sim = BS.makeSim(BS.levels[0], { skill: 1, seed: 1 });
+    sim.monsters.length = 0;
+    sim.god = god;
+    const p = sim.player;
+    Object.assign(p, { x, y, z, px: x, py: y, pz: z, angle, pAngle: angle, vx: 0, vy: 0, vz: 0, ground: true, weapon: 4 });
+    p.owned[4] = true;
+    p.ammo.charges = 9;
+    Object.assign(p.ws, { state: 'ready', y: 0 });
+    return { sim, p };
+  };
+  const tics = (sim, n, cmd) => {
+    for (let i = 0; i < n; i++) {
+      sim.tic(typeof cmd === 'function' ? cmd(i) : cmd);
+      sim.events.length = 0;
+    }
+  };
+  const fwd = { fwd: 1, run: true };
+  const NORTH = -Math.PI / 2;
+  const SOUTH = Math.PI / 2;
+
+  let { sim, p } = at(5, 32, 0, 0);
+  let top = 0;
+  sim.tic({ jump: true });
+  for (let i = 0; i < 45; i++) {
+    sim.tic({});
+    top = Math.max(top, p.z);
+  }
+  ok(top > 0.55 && top < 0.75 && p.ground && p.z === 0, `a jump rises ${top.toFixed(2)} blocks and lands back on the floor`);
+
+  ({ sim, p } = at(20.9, 14.6, 0, NORTH));
+  tics(sim, 60, fwd);
+  ok(p.z > 1.4, `stairs are climbed by walking (up to ${p.z.toFixed(2)})`);
+
+  ({ sim, p } = at(8.5, 26.5, 0, 0));
+  tics(sim, 160, (i) => ({ ...fwd, jump: i % 25 < 3 }));
+  ok(p.z >= 1.59, `the crates in the yard lead up to the shed roof by jumping (${p.z.toFixed(2)})`);
+
+  ({ sim, p } = at(27.5, 10.5, -1.2, Math.PI, false));
+  p.health = 100;
+  tics(sim, 200, (i) => ({ ...fwd, jump: i % 20 < 3 }));
+  ok(p.z >= -0.01, `the slag pit can be climbed out of (to ${p.z.toFixed(2)}, with ${p.health} health left)`);
+
+  // falling: off the high gallery, all the way to the bottom of the pit's edge
+  ({ sim, p } = at(5, 32, 5, 0, false));
+  p.ground = false;
+  tics(sim, 80, {});
+  ok(p.z === 0 && p.health === 100, 'a fall of five blocks does no damage');
+
+  ({ sim, p } = at(38, 28.3, -1.5, NORTH));
+  tics(sim, 140, {});
+  ok(Math.abs(p.z - 0.4) < 0.02, `the lift carries you up (to ${p.z.toFixed(2)})`);
+
+  // the blast jump: run, look at your feet, jump, and fire within a tenth of a second
+  let made = 0;
+  let tries = 0;
+  for (const x of [38.3, 38.7, 39.2]) {
+    for (const delay of [0, 1, 2, 3]) {
+      tries++;
+      ({ sim, p } = at(x, 3.4, 1.5, SOUTH));
+      p.pitch = -1.35;
+      tics(sim, 3, fwd);
+      tics(sim, 90, (i) => (p.ground && p.z >= 2.99 ? {} : { ...fwd, jump: i === 0, fire: i === delay }));
+      if (p.z >= 2.99) made++;
+    }
+  }
+  ok(made >= tries * 0.75, `a blast jump reaches the high secret ledge from the gallery (${made} of ${tries} timings)`);
+  ({ sim, p } = at(22.5, 16.5, 0, 0, false));
+  p.pitch = -1.5;
+  p.health = 100;
+  top = 0;
+  for (let i = 0; i < 70; i++) {
+    sim.tic({ jump: i === 0, fire: i === 1 });
+    top = Math.max(top, p.z);
+  }
+  ok(top > 1.6 && p.health >= 60 && p.health < 100, `blasting yourself costs health but is capped (rose ${top.toFixed(2)}, ${100 - p.health} damage)`);
 }
 
 if (failures) {

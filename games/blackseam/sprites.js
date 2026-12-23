@@ -1,467 +1,236 @@
-// Blackseam art, part 2: monster, pickup, decoration and effect sprites. Each is a Paint (palette indices, 0 =
-// see-through) drawn from shaded shapes: nothing is loaded from a file. Plain script, runs in Node too.
+// Blackseam art, part 2: the flat pictures. Pickups, the face in the corner of the screen and the key icons, each painted
+// from shaded shapes into palette indices (0 = see-through). Nothing is loaded from a file. Everything else in the mine is
+// a 3D model (models.js).
 (function (WG) {
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
-  const { R, c, Paint, M, hash } = BS.art;
+  const { R, c, Paint, M, BAYER } = BS.art;
   const OL = c(R.stone, 1); // outline colour
-  const TAU = Math.PI * 2;
 
   const limb = (P, x0, y0, x1, y1, r0, r1, ramp, base, o) => P.shape(M.cap(x0, y0, x1, y1, r0, r1), ramp, Object.assign({ bevel: Math.min(r0, r1) + 0.6, base, gain: 12 }, o));
   const ball = (P, x, y, rx, ry, ramp, base, o) => P.shape(M.ell(x, y, rx, ry), ramp, Object.assign({ bevel: Math.min(rx, ry), base, gain: 13 }, o));
-  const sprite = (P, extra) => Object.assign({ w: P.w, h: P.h, d: P.d }, extra);
+  const sprite = (P) => ({ w: P.w, h: P.h, d: P.d });
 
-  /** Fall-over death frames from a standing frame: tips about the feet, flattens, and bleeds. */
-  function deathFrames(P, o = {}) {
-    const pool = o.pool || R.blood;
-    const steps = o.squash
-      ? [[0, 32, 61, 1.04, 0.82, 0, 0], [0, 32, 61, 1.12, 0.58, 0, 0], [0, 32, 61, 1.22, 0.36, 0, 0], [0, 32, 61, 1.3, 0.22, 0, 0]]
-      : [[0.28, 32, 61, 1, 0.98, -3, 0], [0.8, 32, 61, 1, 0.92, -9, 0], [1.32, 32, 61, 1, 0.75, -16, 0], [1.5708, 32, 61, 1, 0.46, -21, 0]];
-    return steps.map((s, i) => {
-      const Q = new Paint(64, 64);
-      const r = 6 + i * 5;
-      Q.shape(M.ell(32 + (i > 0 ? 3 : 0), 61, r, 2 + i * 1.2), pool, { bevel: 2, base: 5, gain: 6 });
-      Q.blit(P.transformed(...s), 0, 0);
-      return Q;
-    });
-  }
-  /** Generic gore burst for an "extreme death": three frames of flying then settled chunks. */
-  function goreFrames(ramp, bone = R.bone) {
-    const out = [];
-    for (let f = 0; f < 3; f++) {
-      const Q = new Paint(64, 64);
-      const spread = [9, 17, 22][f];
-      const fall = [-10, -2, 8][f];
-      Q.shape(M.ell(32, 61, 8 + f * 8, 2 + f * 1.5), R.blood, { bevel: 2, base: 5, gain: 6 });
-      for (let i = 0; i < 11; i++) {
-        const a = hash(i, 1, 200) * TAU;
-        const rr = spread * (0.35 + hash(i, 2, 200) * 0.65);
-        const x = 32 + Math.cos(a) * rr * 1.15;
-        const y = Math.min(60, 44 + Math.sin(a) * rr * 0.7 + fall + (f === 2 ? hash(i, 3, 200) * 6 : 0));
-        const s = 1.5 + hash(i, 4, 200) * 3;
-        ball(Q, x, y, s, s * 0.8, hash(i, 5, 200) > 0.72 ? bone : ramp, 8, { bevel: 1.5 });
-      }
-      Q.outline(OL);
-      out.push(Q);
-    }
-    return out;
-  }
-
-  // ------------------------------------------------------------------ Foreman: hitscan gunman in a long coat
-  function foreman(pose, ph) {
-    const P = new Paint(64, 64);
-    const sw = Math.sin(ph * TAU) * 5;
-    const lean = pose === 'pain' ? -3 : 0;
-    limb(P, 28, 41, 27 + sw, 58, 4.2, 3.4, R.stone, 3);
-    limb(P, 36, 41, 37 - sw, 58, 4.2, 3.4, R.stone, 3);
-    ball(P, 26.5 + sw, 60.5, 5.5, 3.2, R.earth, 4, { bevel: 2 });
-    ball(P, 37.5 - sw, 60.5, 5.5, 3.2, R.earth, 4, { bevel: 2 });
-    P.shape(M.poly([21 + lean, 21, 43 + lean, 21, 49, 54, 15, 54]), R.steel, { bevel: 8, base: 4.5, gain: 10, outline: OL });
-    P.line(32 + lean, 22, 27, 44, c(R.stone, 2), 1);
-    P.line(32 + lean, 22, 37, 44, c(R.stone, 2), 1);
-    P.shape(M.poly([30 + lean, 22, 34 + lean, 22, 36, 44, 28, 44]), R.bone, { bevel: 2, base: 7, gain: 6 });
-    P.rect(21, 43, 22, 2, c(R.earth, 3));
-    P.rect(31, 43, 3, 2, c(R.gold, 10));
-    P.line(18, 53, 46, 53, c(R.steel, 8), 1);
-    const gun = (x0, y0, x1, y1) => {
-      limb(P, x0, y0, x1, y1, 2.2, 1.9, R.stone, 3, { outline: OL });
-      limb(P, x0 - 1, y0 + 1, x0 + (x1 - x0) * 0.3, y0 + (y1 - y0) * 0.3 + 1, 3.2, 3, R.earth, 4);
-      P.line(x1, y1 - 1, x1 - (x1 - x0) * 0.35, y1 - (y1 - y0) * 0.35 - 1, c(R.stone, 12), 1);
-    };
-    if (pose === 'aim' || pose === 'fire') {
-      limb(P, 21, 25, 29, 36, 3.6, 3, R.steel, 5, { outline: OL });
-      limb(P, 43, 25, 36, 36, 3.6, 3, R.steel, 5, { outline: OL });
-      ball(P, 33, 35, 5.5, 5.5, R.stone, 3, { bevel: 3 });
-      ball(P, 33, 35, 3.4, 3.4, R.stone, 1, { flat: 1, bevel: 0 });
-      P.px(31, 33, c(R.stone, 9));
-      P.px(32, 33, c(R.stone, 7));
-      if (pose === 'fire') {
-        const flash = M.poly([33, 22, 36, 31, 45, 28, 38, 35, 46, 43, 36, 39, 33, 47, 30, 39, 20, 44, 28, 35, 20, 27, 30, 31]);
-        P.shape(flash, R.fire, { bevel: 4, base: 13, gain: 4 });
-      }
-    } else {
-      limb(P, 21, 25, 17, 40, 3.6, 3, R.steel, 5, { outline: OL });
-      limb(P, 43, 25, 47, 38, 3.6, 3, R.steel, 5, { outline: OL });
-      gun(16, 47, 46, 30);
-      ball(P, 17, 41, 3, 3, R.stone, 9, { bevel: 2 });
-      ball(P, 46, 36, 3, 3, R.stone, 9, { bevel: 2 });
-    }
-    ball(P, 32 + lean, 14, 7, 8.5, R.stone, 9.5, { bevel: 6, gain: 11, outline: OL });
-    ball(P, 32 + lean, 10, 13, 3.6, R.earth, 4, { bevel: 3, outline: OL });
-    ball(P, 32 + lean, 7, 7.5, 5.5, R.earth, 5, { bevel: 4, outline: OL });
-    P.rect(25 + lean, 9, 15, 1, c(R.stone, 2));
-    const eye = pose === 'pain' ? [3, 1] : [4, 3];
-    P.rect(27 + lean, 13, eye[0], eye[1], OL);
-    P.rect(34 + lean, 13, eye[0], eye[1], OL);
-    P.px(28 + lean, 13 + (pose === 'pain' ? 0 : 1), c(R.fire, 13));
-    P.px(35 + lean, 13 + (pose === 'pain' ? 0 : 1), c(R.fire, 13));
-    P.line(29 + lean, 19, 35 + lean, 19, OL);
-    P.outline(OL);
-    return P;
-  }
-
-  // ------------------------------------------------------------------ Rockjaw: low armoured biter
-  function rockjaw(pose, ph) {
-    const P = new Paint(64, 64);
-    const sw = Math.sin(ph * TAU) * 4;
-    const open = pose === 'attack' ? 1 : pose === 'attack2' ? 0.55 : 0;
-    const hurt = pose === 'pain';
-    limb(P, 14, 44, 11 + sw, 60, 6, 4.6, R.earth, 4, { outline: OL });
-    limb(P, 50, 44, 53 - sw, 60, 6, 4.6, R.earth, 4, { outline: OL });
-    for (const [fx, d] of [[11 + sw, 1], [53 - sw, -1]]) {
-      for (let k = -1; k <= 1; k++) P.line(fx + k * 3, 60, fx + k * 3 + d * 1, 63, c(R.bone, 12), 1);
-    }
-    ball(P, 32, 41, 25, 17, R.earth, 4.5, { bevel: 12, gain: 11, outline: OL });
-    for (const [x, y, r] of [[16, 34, 6], [48, 34, 6], [24, 28, 5], [40, 28, 5], [32, 26, 5], [10, 42, 4.5], [54, 42, 4.5]]) ball(P, x, y, r, r * 0.8, R.stone, 5, { bevel: 3, outline: OL });
-    const lift = open * -2;
-    ball(P, 32, 33 + lift, 16, 14, R.rust, 6, { bevel: 9, gain: 12, outline: OL });
-    ball(P, 32, 43 - lift * 0 + open * 3, 12.5, 6 + open * 2, R.rust, 4, { bevel: 4, outline: OL });
-    ball(P, 32, 40 + open * 1.5, 11, 4.4 + open * 3.2, R.blood, 2, { flat: 2, bevel: 0 });
-    if (open > 0) ball(P, 32, 44 + open * 3, 5, 2.4 + open * 1.4, R.blood, 6, { bevel: 2 });
-    const topY = 36 + open * -1;
-    const botY = 41 + open * 5;
-    for (let i = 0; i < 7; i++) {
-      const tx = 23 + i * 3;
-      P.shape(M.poly([tx - 1.5, topY, tx + 1.5, topY, tx, topY + 4 + (i % 2)]), R.bone, { bevel: 1, base: 11, gain: 5 });
-      P.shape(M.poly([tx - 1.5, botY, tx + 1.5, botY, tx, botY - 3.5 - (i % 2)]), R.bone, { bevel: 1, base: 10, gain: 5 });
-    }
-    const ey = 27 + lift;
-    if (hurt) {
-      P.line(21, ey, 27, ey + 1, OL, 2);
-      P.line(37, ey + 1, 43, ey, OL, 2);
-    } else {
-      P.line(20, ey - 3, 28, ey, c(R.stone, 1), 2);
-      P.line(44, ey - 3, 36, ey, c(R.stone, 1), 2);
-      P.rect(23, ey, 4, 2, c(R.fire, 6));
-      P.rect(37, ey, 4, 2, c(R.fire, 6));
-      P.px(24, ey, c(R.fire, 14));
-      P.px(38, ey, c(R.fire, 14));
-      P.px(25, ey + 1, c(R.fire, 12));
-      P.px(39, ey + 1, c(R.fire, 12));
-    }
-    P.px(29, 33 + lift, OL);
-    P.px(35, 33 + lift, OL);
-    P.outline(OL);
-    return P;
-  }
-
-  // ------------------------------------------------------------------ Slagger: lean thrower made of cooled slag
-  function slagger(pose, ph) {
-    const P = new Paint(64, 64);
-    const sw = Math.sin(ph * TAU) * 4.5;
-    const hurt = pose === 'pain';
-    const lean = hurt ? -3 : 0;
-    limb(P, 28, 38, 26 + sw, 56, 4, 3, R.stone, 3.5, { outline: OL });
-    limb(P, 36, 38, 38 - sw, 56, 4, 3, R.stone, 3.5, { outline: OL });
-    limb(P, 26 + sw, 56, 24 + sw, 61, 2.6, 3, R.stone, 3.5);
-    limb(P, 38 - sw, 56, 40 - sw, 61, 2.6, 3, R.stone, 3.5);
-    for (const fx of [24 + sw, 40 - sw]) {
-      P.line(fx - 2, 62, fx - 3, 63, c(R.fire, 9), 1);
-      P.line(fx + 2, 62, fx + 3, 63, c(R.fire, 9), 1);
-    }
-    limb(P, 32, 40, 32 + lean, 21, 7, 8.6, R.stone, 3.8, { bevel: 6, outline: OL });
-    // shoulder spikes
-    for (const s of [-1, 1]) P.shape(M.poly([32 + lean + s * 8, 21, 32 + lean + s * 17, 11, 32 + lean + s * 12, 25]), R.stone, { bevel: 2, base: 5, outline: OL });
-    // arms
-    const throwing = pose === 'throw' || pose === 'throw2';
-    limb(P, 24 + lean, 24, 15, 40, 3.4, 2.6, R.stone, 4, { outline: OL });
-    if (throwing) {
-      const up = pose === 'throw' ? 1 : 0;
-      limb(P, 40 + lean, 24, up ? 47 : 42, up ? 8 : 34, 3.4, 2.6, R.stone, 4, { outline: OL });
-      if (up) {
-        ball(P, 48, 4, 6, 6, R.fire, 12, { bevel: 6, gain: 4 });
-        ball(P, 48, 4, 3, 3, R.fire, 15, { flat: 15, bevel: 0 });
-      } else {
-        ball(P, 40, 36, 8, 8, R.fire, 12, { bevel: 8, gain: 4 });
-        ball(P, 40, 36, 4, 4, R.fire, 15, { flat: 15, bevel: 0 });
-      }
-    } else {
-      limb(P, 40 + lean, 24, 49, 40, 3.4, 2.6, R.stone, 4, { outline: OL });
-    }
-    for (const [hx, hy] of [[15, 41], [49, 41]]) {
-      if (throwing && hx === 49) continue;
-      for (let k = -1; k <= 1; k++) P.line(hx + k * 2, hy, hx + k * 2.5, hy + 4, c(R.fire, 8), 1);
-    }
-    // head with a crest of horns
-    ball(P, 32 + lean, 13, 7.5, 8, R.stone, 5, { bevel: 6, gain: 11, outline: OL });
-    for (const s of [-1, 1]) P.shape(M.poly([32 + lean + s * 5, 8, 32 + lean + s * 13, -1, 32 + lean + s * 9, 11]), R.stone, { bevel: 2, base: 6, outline: OL });
-    if (hurt) {
-      P.line(27 + lean, 12, 31 + lean, 12, OL, 1);
-      P.line(34 + lean, 12, 38 + lean, 12, OL, 1);
-    } else {
-      P.rect(27 + lean, 11, 4, 3, c(R.fire, 7));
-      P.rect(34 + lean, 11, 4, 3, c(R.fire, 7));
-      P.rect(28 + lean, 12, 2, 1, c(R.fire, 15));
-      P.rect(35 + lean, 12, 2, 1, c(R.fire, 15));
-    }
-    P.line(28 + lean, 18, 36 + lean, 18, c(R.fire, throwing ? 14 : 9), 1);
-    // glowing cracks across the torso
-    const cr = (pts) => {
-      for (let i = 0; i + 3 < pts.length; i += 2) P.line(pts[i] + lean, pts[i + 1], pts[i + 2] + lean, pts[i + 3], c(R.fire, 10), 1);
-    };
-    cr([28, 24, 31, 28, 29, 33, 33, 37]);
-    cr([37, 26, 35, 31, 38, 35]);
-    cr([30, 40, 33, 44, 31, 48]);
-    P.outline(OL);
-    return P;
-  }
-
-  // ------------------------------------------------------------------ Hollowed: stooped miner with a pick
-  function hollowed(pose, ph) {
-    const P = new Paint(64, 64);
-    const sw = Math.sin(ph * TAU) * 4;
-    const hurt = pose === 'pain';
-    const lean = hurt ? -3 : 0;
-    limb(P, 28, 41, 27 + sw, 58, 4.2, 3.4, R.steel, 3);
-    limb(P, 36, 41, 37 - sw, 58, 4.2, 3.4, R.steel, 3);
-    ball(P, 26 + sw, 60.5, 5.5, 3.2, R.stone, 3, { bevel: 2 });
-    ball(P, 38 - sw, 60.5, 5.5, 3.2, R.stone, 3, { bevel: 2 });
-    // pick (behind the body in the walking poses)
-    const pick = (x0, y0, x1, y1) => {
-      limb(P, x0, y0, x1, y1, 1.8, 1.8, R.earth, 6, { outline: OL });
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-      P.shape(M.poly([x1 + nx * 9, y1 + ny * 9 - dx * 0.05, x1 + dx / len * 3, y1 + dy / len * 3 - 2, x1 - nx * 9, y1 - ny * 9, x1 - nx * 9 + dx / len * 1, y1 - ny * 9 + dy / len * 1 + 1, x1 + dx / len * 2, y1 + dy / len * 2 + 2, x1 + nx * 9 + dx / len * 1, y1 + ny * 9 + dy / len * 1 + 1]), R.steel, { bevel: 1.6, base: 7, gain: 9, outline: OL });
-    };
-    if (pose === 'attack') pick(47, 34, 45, 4);
-    // torso: orange vest over a pale hunched chest
-    ball(P, 32 + lean, 33, 14, 14, R.steel, 6, { bevel: 9, gain: 11, outline: OL });
-    P.shape(M.poly([22 + lean, 24, 42 + lean, 24, 44, 47, 40, 45, 36, 48, 32, 45, 27, 48, 20, 46]), R.rust, { bevel: 6, base: 8, gain: 10, outline: OL });
-    P.rect(22 + lean, 31, 22, 2, c(R.bone, 13));
-    P.rect(21 + lean, 39, 24, 2, c(R.bone, 12));
-    P.line(32 + lean, 25, 32, 45, c(R.rust, 3), 1);
-    // arms hang low; the right one holds the pick
-    limb(P, 21 + lean, 25, 16, 45, 3.6, 3, R.steel, 6, { outline: OL });
-    ball(P, 16, 46, 3.2, 3.2, R.steel, 8, { bevel: 2 });
-    if (pose === 'attack') {
-      limb(P, 43 + lean, 25, 47, 34, 3.6, 3, R.steel, 6, { outline: OL });
-      ball(P, 47, 35, 3.2, 3.2, R.steel, 8, { bevel: 2 });
-    } else if (pose === 'attack2') {
-      limb(P, 43 + lean, 25, 38, 40, 4.4, 4, R.steel, 6, { outline: OL });
-      pick(36, 41, 28, 58);
-      ball(P, 36, 41, 3.6, 3.6, R.steel, 8, { bevel: 2 });
-    } else {
-      limb(P, 43 + lean, 25, 49, 44, 3.6, 3, R.steel, 6, { outline: OL });
-      ball(P, 49, 46, 3.2, 3.2, R.steel, 8, { bevel: 2 });
-      pick(49, 46, 55, 58);
-    }
-    // head, hard hat, dead lamp
-    ball(P, 32 + lean, 17, 7, 7.6, R.steel, 8.5, { bevel: 6, gain: 10, outline: OL });
-    ball(P, 32 + lean, 11, 9.4, 5, R.gold, 7, { bevel: 4, outline: OL });
-    P.rect(22 + lean, 12, 21, 2, c(R.gold, 5));
-    P.rect(35 + lean, 8, 4, 3, c(R.stone, 2));
-    P.rect(36 + lean, 9, 2, 1, c(R.ice, hurt ? 12 : 7));
-    P.rect(27 + lean, 16, 4, 3, OL);
-    P.rect(34 + lean, 16, 4, 3, OL);
-    if (!hurt) {
-      P.px(28 + lean, 17, c(R.fire, 13));
-      P.px(36 + lean, 17, c(R.fire, 13));
-    }
-    P.line(28 + lean, 22, 37 + lean, 22, OL, 1);
-    for (let i = 0; i < 4; i++) P.px(29 + i * 2 + lean, 21 + (i & 1), c(R.bone, 11));
-    P.outline(OL);
-    return P;
-  }
-
-  // ------------------------------------------------------------------ Gloamer: floating lantern jelly
-  function gloamer(pose, ph) {
-    const P = new Paint(64, 64);
-    const hurt = pose === 'pain';
-    const hot = pose === 'attack' ? 1 : 0;
-    const bob = Math.sin(ph * TAU) * 1.2;
-    for (let i = 0; i < 6; i++) {
-      const x0 = 15 + i * 6.8;
-      const sway = Math.sin(ph * TAU + i * 1.2) * 3.2;
-      limb(P, x0, 36, x0 + sway, 50, 2.6, 1.8, R.violet, 5 + (i % 2), { outline: OL });
-      limb(P, x0 + sway, 50, x0 + sway * 1.6 + (i % 2 ? 2 : -2), 61, 1.8, 0.9, R.violet, 5);
-      P.px(x0 + sway * 1.6 + (i % 2 ? 2 : -2), 61, c(R.ice, 12));
-    }
-    ball(P, 32, 24 + bob, 22, 17, R.violet, 7.5, { bevel: 15, gain: 12, outline: OL });
-    ball(P, 32, 30 + bob, 20, 9, R.violet, 5, { bevel: 6, gain: 8 });
-    for (const a of [-1, 0, 1]) P.shape(M.poly([32 + a * 13, 8 + bob + Math.abs(a) * 4, 32 + a * 15, 2 + bob + Math.abs(a) * 4, 32 + a * 10, 9 + bob + Math.abs(a) * 4]), R.violet, { bevel: 1.5, base: 8, outline: OL });
-    const cr = hurt ? 6 : 7 + hot * 2.5;
-    ball(P, 32, 26 + bob, cr + 3, cr + 2.4, R.violet, 4, { flat: 3, bevel: 0 });
-    ball(P, 32, 26 + bob, cr, cr - 0.6, R.ice, 12, { bevel: cr, gain: 5, lift: hot * 1.5 });
-    ball(P, 32, 26 + bob, Math.max(2, cr - 4), Math.max(2, cr - 4.6), R.white, 15, { flat: 15, bevel: 0 });
-    if (!hurt) for (const x of [18, 26, 38, 46]) P.rect(x - 1, 36 + bob + (Math.abs(x - 32) > 10 ? -2 : 0), 3, 1, c(R.ice, 11));
-    P.outline(OL);
-    return P;
-  }
-
-  // ------------------------------------------------------------------ Mother Lode: the seam itself, a heap of ore with a furnace for a heart
-  // Drawn on a 128 x 128 canvas (the other monsters use 64 x 64) because it stands 2.2 cells tall.
-  function motherlode(pose, ph) {
-    const P = new Paint(128, 128);
-    const step = Math.sin(ph * TAU);
-    const hurt = pose === 'pain';
-    const wind = pose === 'wind';
-    const rel = pose === 'release';
-    const open = wind ? 0.5 : rel ? 1 : 0;
-    const glow = hurt ? 0.5 : wind || rel ? 1.1 : 0.75 + 0.2 * Math.sin(ph * TAU * 2);
-    const ore = (x, y, rx, ry, base, o) => ball(P, x, y, rx, ry, R.stone, base, Object.assign({ bevel: Math.min(rx, ry) * 0.85, gain: 11, outline: OL }, o));
-
-    // legs: two stumps of ore that take turns lifting
-    for (const [side, lift] of [[-1, Math.max(0, step)], [1, Math.max(0, -step)]]) {
-      const lx = 64 + side * 22;
-      const ly = 121 - lift * 5;
-      limb(P, lx, 90, lx + side * 2, ly - 5, 14, 12, R.stone, 4.5, { bevel: 9, gain: 11, outline: OL });
-      ore(lx + side * 2, ly - 4, 16, 7, 3.5);
-    }
-    // torso: a heap of lumps round a dark core
-    ore(64, 70, 41, 34, 4.5, { bevel: 24 });
-    for (let i = 0; i < 18; i++) {
-      const a = hash(i, 1, 310) * TAU;
-      const rr = 12 + hash(i, 2, 310) * 28;
-      const r = 4 + hash(i, 3, 310) * 6;
-      ore(64 + Math.cos(a) * rr * 1.05, 70 + Math.sin(a) * rr * 0.8, r, r * 0.85, 3 + hash(i, 4, 310) * 4);
-    }
-    // glowing seams of amber ore running through it
-    for (let k = 0; k < 9; k++) {
-      let x = 40 + hash(k, 1, 311) * 48;
-      let y = 44 + hash(k, 2, 311) * 8;
-      for (let s = 0; s < 6; s++) {
-        const nx = x + (hash(k, s + 3, 311) - 0.5) * 12;
-        const ny = y + 5 + hash(k, s + 9, 311) * 5;
-        if (Math.hypot(nx - 64, ny - 72) < 40) P.line(x, y, nx, ny, c(R.fire, Math.round(7 + glow * 3 + (s % 2) * 2)), 1);
-        x = nx;
-        y = ny;
+  /** A cylinder lit from the left: shaded columns with ordered dithering. */
+  function cyl(P, x, y, w, h, ramp, base, gain = 10) {
+    for (let i = 0; i < w; i++) {
+      const u = (i + 0.5) / w;
+      const lit = 1 - Math.abs(u - 0.32) * 1.7;
+      for (let j = 0; j < h; j++) {
+        const dith = (BAYER[((y + j) & 3) * 4 + ((x + i) & 3)] + 0.5) / 16;
+        P.px(x + i, y + j, ramp * 16 + Math.max(0, Math.min(15, Math.floor(base + (lit - 0.5) * gain + dith))));
       }
     }
-    // the furnace in its chest
-    ball(P, 64, 74, 16, 13, R.stone, 1, { flat: 1, bevel: 0, outline: OL });
-    ball(P, 64, 75, 13, 10, R.fire, 4 + glow * 5, { bevel: 9, gain: 5 });
-    ball(P, 64, 76, 7, 5.5, R.white, 11 + glow * 3, { flat: Math.min(15, Math.round(11 + glow * 3)), bevel: 0 });
-    for (const bx of [58, 64, 70]) P.line(bx, 63, bx, 87, OL, 1);
-    // arms
-    for (const side of [-1, 1]) {
-      const sx = 64 + side * 38;
-      let hx;
-      let hy;
-      if (wind) {
-        hx = 64 + side * 24;
-        hy = 22;
-      } else if (rel) {
-        hx = 64 + side * 30;
-        hy = 88;
-      } else {
-        hx = 64 + side * 49 + side * step * 2;
-        hy = 88 - side * step * 3;
-      }
-      limb(P, sx, 56, hx - side * 3, hy - 6, 12, 10, R.stone, 4, { bevel: 9, outline: OL });
-      ore(hx, hy, 13, 12, 4.5, { bevel: 9, gain: 12 });
-      for (const a of [-0.8, 0, 0.8]) {
-        const bx = hx + Math.sin(a) * 9;
-        const by = hy + 9 + Math.cos(a) * 3;
-        P.shape(M.poly([bx - 2.4, by - 3, bx + 2.4, by - 3, bx + Math.sin(a) * 2, by + 6]), R.steel, { bevel: 1.5, base: 8, gain: 10, outline: OL });
-      }
-    }
-    // a boulder held overhead while it winds up
-    if (wind) {
-      ball(P, 64, 14, 17, 14, R.rust, 6, { bevel: 12, gain: 12, outline: OL });
-      for (let k = 0; k < 4; k++) P.line(52 + k * 6, 8 + (k % 2) * 4, 56 + k * 6, 20, c(R.fire, 12), 1);
-    }
-    // head with the hard hat and lamp fused into the rock
-    const hy = wind ? 34 : 33;
-    ore(64, hy, 17, 14, 5, { bevel: 11, gain: 12 });
-    ball(P, 64, hy - 9, 15, 6.5, R.gold, 7.5, { bevel: 5, gain: 11, outline: OL });
-    P.rect(46, hy - 5, 36, 3, c(R.gold, 6));
-    P.rect(46, hy - 5, 36, 1, c(R.gold, 12));
-    ball(P, 64, hy - 11, 5.5, 3.4, R.ice, 13, { flat: 13, bevel: 0 });
-    ball(P, 64, hy - 11, 2.6, 1.7, R.white, 15, { flat: 15, bevel: 0 });
-    const ey = hy + 1;
-    if (hurt) {
-      P.line(54, ey, 61, ey + 1, OL, 2);
-      P.line(67, ey + 1, 74, ey, OL, 2);
-    } else {
-      P.line(53, ey - 3, 61, ey, OL, 2);
-      P.line(75, ey - 3, 67, ey, OL, 2);
-      P.rect(55, ey, 6, 3, c(R.fire, 7));
-      P.rect(67, ey, 6, 3, c(R.fire, 7));
-      P.px(56, ey, c(R.fire, 14));
-      P.px(68, ey, c(R.fire, 14));
-      P.rect(55, ey + 1, 6, 1, c(R.fire, 12));
-      P.rect(67, ey + 1, 6, 1, c(R.fire, 12));
-    }
-    ball(P, 64, hy + 8 + open * 2, 11, 3 + open * 4.5, R.blood, 2, { flat: 2, bevel: 0 });
-    for (let i = 0; i < 7; i++) {
-      const tx = 55 + i * 3;
-      P.shape(M.poly([tx - 1.5, hy + 5, tx + 1.5, hy + 5, tx, hy + 9 + (i % 2)]), R.bone, { bevel: 1, base: 11, gain: 5 });
-      P.shape(M.poly([tx - 1.5, hy + 12 + open * 8, tx + 1.5, hy + 12 + open * 8, tx, hy + 8 + open * 7 - (i % 2)]), R.bone, { bevel: 1, base: 10, gain: 5 });
-    }
-    P.outline(OL);
-    return P;
   }
-  /** The boss collapses in a heap: it sinks into itself, the furnace flares and goes out in the rubble. */
-  function motherlodeDeath(stand) {
-    return [[1.02, 0.95], [1.08, 0.8], [1.18, 0.56], [1.32, 0.34]].map(([sx, sy], i) => {
-      const Q = new Paint(128, 128);
-      Q.shape(M.ell(64, 121, 26 + i * 13, 3 + i * 2.5), R.stone, { bevel: 3, base: 3.5, gain: 8 });
-      Q.blit(stand.transformed(0, 64, 122, sx, sy), 0, 0);
-      for (let k = 0; k < 14 + i * 10; k++) {
-        const a = hash(k, i, 320) * TAU;
-        const rr = (6 + hash(k, i + 4, 320) * 30) * (0.6 + i * 0.3);
-        const x = 64 + Math.cos(a) * rr;
-        const y = 120 - Math.abs(Math.sin(a)) * rr * (0.18 + 0.1 * (3 - i));
-        const s = 1.5 + hash(k, i + 8, 320) * 3.5;
-        if (k % 3 === 0) Q.px(x, y - 1, c(R.fire, 9 + ((k + i) % 5)));
-        else ball(Q, x, y, s, s * 0.7, R.stone, 3 + hash(k, i + 12, 320) * 4, { bevel: 1.5 });
-      }
-      Q.outline(OL);
-      return Q;
-    });
-  }
-  function bossMonster() {
-    const walk = [0, 0.25, 0.5, 0.75].map((ph) => motherlode('walk', ph));
-    const stand = motherlode('walk', 0);
-    const out = {
-      walk: walk.map((p) => sprite(p)),
-      attack: [sprite(motherlode('wind', 0)), sprite(motherlode('release', 0))],
-      pain: [sprite(motherlode('pain', 0))],
-      death: motherlodeDeath(stand).map((p) => sprite(p)),
-      xdeath: motherlodeDeath(stand).slice(0, 3).map((p) => sprite(p)),
-    };
-    out.stand = out.walk[0];
-    return out;
-  }
+  const box = (P, x, y, w, h, ramp, base, o) => P.shape(M.rect(x, y, w, h), ramp, Object.assign({ bevel: 2.5, base, gain: 10, outline: OL }, o));
 
-  // ------------------------------------------------------------------ builders per monster
-  function walkFrames(fn) {
-    return [0, 0.25, 0.5, 0.75].map((ph) => fn('walk', ph));
-  }
-  function monster(name, spec) {
-    const walk = walkFrames(spec.walk);
-    const base = spec.rest ? spec.rest() : walk[0];
-    const out = {
-      walk: walk.map((p) => sprite(p)),
-      attack: spec.attack.map((p) => sprite(p)),
-      pain: [sprite(spec.pain)],
-      death: deathFrames(base, spec.death).map((p) => sprite(p)),
-      xdeath: goreFrames(spec.gore || R.blood).map((p) => sprite(p)),
-    };
-    out.stand = out.walk[0];
-    return out;
-  }
-
-  /** Everything: returns { monsters, items, decor, fx }. */
   let cache = null;
+  /** Every picture, painted once: { items, faces, keyIcons }. */
   function build() {
     if (cache) return cache;
-    const monsters = {
-      foreman: monster('foreman', { walk: (p, ph) => foreman(p === 'walk' ? 'walk' : p, ph), attack: [foreman('aim', 0), foreman('fire', 0)], pain: foreman('pain', 0.1) }),
-      rockjaw: monster('rockjaw', { walk: (p, ph) => rockjaw('walk', ph), attack: [rockjaw('attack', 0), rockjaw('attack2', 0)], pain: rockjaw('pain', 0), death: { squash: true } }),
-      slagger: monster('slagger', { walk: (p, ph) => slagger('walk', ph), attack: [slagger('throw', 0), slagger('throw2', 0)], pain: slagger('pain', 0.1), gore: R.stone }),
-      hollowed: monster('hollowed', { walk: (p, ph) => hollowed('walk', ph), attack: [hollowed('attack', 0), hollowed('attack2', 0)], pain: hollowed('pain', 0.1) }),
-      gloamer: monster('gloamer', { walk: (p, ph) => gloamer('walk', ph), attack: [gloamer('attack', 0), gloamer('attack', 0.5)], pain: gloamer('pain', 0), death: { squash: true, pool: R.violet }, gore: R.violet }),
-      motherlode: bossMonster(),
-    };
-    cache = { monsters };
-    BS.sprites2 && Object.assign(cache, BS.sprites2(BS.art));
-    BS.sprites3 && Object.assign(cache, BS.sprites3(BS.art));
+    // ---------------------------------------------------------------- pickups (32 x 32)
+    const items = {};
+    {
+      let P = new Paint(32, 32);
+      box(P, 13, 6, 6, 6, R.stone, 8, { bevel: 1.5 });
+      P.rect(14, 4, 4, 3, c(R.earth, 8));
+      ball(P, 16, 21, 8.5, 9, R.acid, 8, { bevel: 7, gain: 7, outline: OL });
+      P.rect(11, 16, 1, 5, c(R.white, 14));
+      P.px(12, 15, c(R.white, 15));
+      P.outline(OL);
+      items.tonic = sprite(P);
+
+      P = new Paint(32, 32);
+      box(P, 4, 11, 24, 17, R.bone, 9, { bevel: 3 });
+      P.rect(5, 17, 22, 1, c(R.stone, 4));
+      box(P, 11, 7, 10, 4, R.stone, 5, { bevel: 1 });
+      P.rect(13, 15, 6, 11, c(R.moss, 7));
+      P.rect(9, 18, 14, 5, c(R.moss, 7));
+      P.rect(14, 16, 4, 9, c(R.moss, 11));
+      P.rect(10, 19, 12, 3, c(R.moss, 11));
+      P.outline(OL);
+      items.medkit = sprite(P);
+
+      P = new Paint(32, 32);
+      P.shape(M.poly([7, 6, 12, 6, 16, 11, 20, 6, 25, 6, 27, 28, 5, 28]), R.rust, { bevel: 6, base: 8.5, gain: 11, outline: OL });
+      P.rect(6, 15, 20, 2, c(R.bone, 13));
+      P.rect(6, 21, 20, 2, c(R.bone, 12));
+      P.line(16, 12, 16, 27, c(R.rust, 3), 1);
+      P.outline(OL);
+      items.vest = sprite(P);
+
+      P = new Paint(32, 32);
+      P.shape(M.poly([7, 5, 25, 5, 28, 14, 25, 28, 7, 28, 4, 14]), R.steel, { bevel: 6, base: 7.5, gain: 11, outline: OL });
+      P.line(8, 14, 24, 14, c(R.stone, 2), 1);
+      P.line(16, 6, 16, 27, c(R.stone, 2), 1);
+      for (const [x, y] of [[9, 8], [21, 8], [9, 23], [21, 23]]) {
+        P.px(x, y, c(R.steel, 13));
+        P.px(x + 1, y + 1, c(R.steel, 3));
+      }
+      P.outline(OL);
+      items.plate = sprite(P);
+
+      P = new Paint(32, 32);
+      for (let i = 0; i < 6; i++) {
+        const x = 7 + i * 3.4;
+        P.shape(M.rect(x, 7, 2.6, 8), R.gold, { bevel: 1.2, base: 9, gain: 8 });
+        P.rect(x, 7, 3, 1, c(R.earth, 9));
+      }
+      box(P, 4, 14, 24, 14, R.earth, 6.5, { bevel: 3 });
+      P.rect(6, 17, 20, 7, c(R.gold, 8));
+      P.rect(6, 17, 20, 1, c(R.gold, 12));
+      P.rect(8, 19, 3, 3, c(R.stone, 2));
+      P.rect(13, 19, 11, 1, c(R.stone, 2));
+      P.rect(13, 21, 8, 1, c(R.stone, 2));
+      P.outline(OL);
+      items.bullets = sprite(P);
+
+      P = new Paint(32, 32);
+      for (let i = 0; i < 4; i++) {
+        const x = 3 + i * 7;
+        const y = 9 + (i % 2);
+        cyl(P, x, y, 6, 14, R.blood, 7, 9);
+        P.rect(x, y + 12, 6, 6, c(R.gold, 9));
+        P.rect(x, y + 12, 6, 1, c(R.gold, 13));
+        P.rect(x, y, 6, 2, c(R.blood, 4));
+        P.px(x + 2, y, c(R.stone, 3));
+      }
+      P.outline(OL);
+      items.shells = sprite(P);
+
+      P = new Paint(32, 32);
+      for (let i = 0; i < 3; i++) {
+        cyl(P, 5 + i * 7, 9, 7, 19, R.blood, 6, 11);
+        P.rect(5 + i * 7, 9, 7, 2, c(R.blood, 3));
+      }
+      P.rect(4, 17, 24, 3, c(R.bone, 9));
+      P.rect(4, 17, 24, 1, c(R.bone, 13));
+      P.line(19, 9, 22, 4, c(R.earth, 8), 1);
+      P.line(22, 4, 25, 3, c(R.earth, 8), 1);
+      P.px(26, 2, c(R.fire, 15));
+      P.px(25, 3, c(R.fire, 12));
+      P.px(27, 3, c(R.fire, 11));
+      P.px(26, 4, c(R.fire, 11));
+      P.outline(OL);
+      items.charges = sprite(P);
+
+      P = new Paint(32, 32);
+      box(P, 5, 8, 22, 21, R.steel, 6.5, { bevel: 4 });
+      box(P, 10, 12, 12, 12, R.stone, 2, { bevel: 1, outline: undefined, flat: 2 });
+      P.rect(11, 13, 10, 10, c(R.ice, 8));
+      P.rect(12, 14, 8, 3, c(R.ice, 13));
+      P.rect(12, 19, 8, 2, c(R.ice, 10));
+      P.rect(10, 4, 4, 5, c(R.gold, 10));
+      P.rect(18, 4, 4, 5, c(R.gold, 8));
+      P.outline(OL);
+      items.cells = sprite(P);
+
+      P = new Paint(32, 32);
+      ball(P, 16, 19, 11, 11, R.earth, 6, { bevel: 9, outline: OL });
+      P.shape(M.poly([8, 12, 24, 12, 22, 17, 10, 17]), R.earth, { bevel: 2, base: 8, outline: OL });
+      box(P, 13, 15, 6, 5, R.gold, 10, { bevel: 1 });
+      P.line(6, 14, 4, 6, c(R.earth, 3), 2);
+      P.line(26, 14, 28, 6, c(R.earth, 3), 2);
+      P.outline(OL);
+      items.satchel = sprite(P);
+    }
+
+    // keys (24 x 28): iron bow, shaft and two teeth, in the colour of the door they open
+    const KEYC = { crimson: R.blood, cobalt: R.ice, brass: R.gold };
+    for (const [name, ramp] of Object.entries(KEYC)) {
+      const P = new Paint(24, 28);
+      P.shape(M.not(M.ell(12, 7, 7, 7), M.ell(12, 7, 3, 3)), ramp, { bevel: 3, base: 10, gain: 10, outline: OL });
+      limb(P, 12, 13, 12, 26, 2, 2, ramp, 9, { outline: OL });
+      box(P, 12, 20, 6, 3, ramp, 9, { bevel: 1 });
+      box(P, 12, 24, 5, 3, ramp, 8, { bevel: 1 });
+      P.px(8, 4, c(R.white, 15));
+      P.px(9, 3, c(R.white, 14));
+      P.outline(OL);
+      items['key' + name[0].toUpperCase() + name.slice(1)] = sprite(P);
+    }
+
+    // ---------------------------------------------------------------- the face in the corner (24 x 28)
+    // tier 0 is healthy (80+) .. tier 4 nearly dead. mode: 'calm' | 'left' | 'right' | 'pain' | 'grin' | 'dead' | 'rage'
+    const LENS = [R.acid, R.moss, R.gold, R.fire, R.blood];
+    function face(tier, mode) {
+      const P = new Paint(24, 28);
+      const dead = mode === 'dead';
+      const lensRamp = mode === 'rage' ? R.white : dead ? R.stone : LENS[tier];
+      ball(P, 12, 18, 9.5, 10, R.skin, 8, { bevel: 8, gain: 10, outline: OL });
+      // hard hat and lamp
+      ball(P, 12, 9, 11, 6.2, R.gold, 8, { bevel: 5, gain: 11, outline: OL });
+      P.rect(1, 11, 22, 2, c(R.gold, 5));
+      P.rect(1, 11, 22, 1, c(R.gold, 11));
+      P.rect(9, 2, 6, 4, c(R.stone, 3));
+      P.rect(10, 3, 4, 2, c(R.ice, dead ? 3 : 14));
+      if (tier >= 3) for (const [x, y] of [[4, 8], [5, 9], [6, 10]]) P.px(x, y, c(R.gold, 2));
+      // goggle strap and lenses
+      P.rect(2, 15, 20, 2, c(R.stone, 2));
+      const lx = mode === 'left' ? -1 : mode === 'right' ? 1 : 0;
+      const lens = (cx) => {
+        if (dead) {
+          P.line(cx - 2, 14, cx + 2, 18, c(R.stone, 12), 1);
+          P.line(cx + 2, 14, cx - 2, 18, c(R.stone, 12), 1);
+          return;
+        }
+        const squint = mode === 'pain' ? 1.2 : 3.3;
+        ball(P, cx, 16, 4.2, squint + 0.7, R.stone, 3, { flat: 3, bevel: 0 });
+        if (mode === 'grin') {
+          P.line(cx - 3, 17, cx, 14, c(lensRamp, 13), 1);
+          P.line(cx, 14, cx + 3, 17, c(lensRamp, 13), 1);
+          P.line(cx - 3, 18, cx, 15, c(lensRamp, 9), 1);
+          P.line(cx, 15, cx + 3, 18, c(lensRamp, 9), 1);
+        } else {
+          ball(P, cx + lx, 16, 3.3, squint, lensRamp, 12, { bevel: 3, gain: 4 });
+          P.px(cx + lx, 16, c(R.white, 15));
+        }
+      };
+      lens(7.5);
+      lens(16.5);
+      if (tier >= 3 && !dead) {
+        P.line(14, 13, 18, 19, OL, 1);
+        P.px(15, 15, c(lensRamp, 14));
+      }
+      const brow = mode === 'pain' ? [[4, 12, 10, 14], [20, 12, 14, 14]] : mode === 'rage' ? [[4, 12, 10, 14], [20, 12, 14, 14]] : tier >= 2 ? [[4, 13, 10, 13], [20, 14, 14, 13]] : [[4, 13, 10, 13], [20, 13, 14, 13]];
+      for (const [x0, y0, x1, y1] of brow) P.line(x0, y0, x1, y1, c(R.stone, 2), 1);
+      // respirator with two filter canisters
+      P.shape(M.poly([4, 20, 20, 20, 17, 27, 7, 27]), R.stone, { bevel: 4, base: 5, gain: 10, outline: OL });
+      for (const cx of [6, 18]) {
+        ball(P, cx, 23, 3.3, 3.3, R.steel, 7, { bevel: 3, outline: OL });
+        P.px(cx - 1, 22, c(R.steel, 14));
+      }
+      P.rect(10, 22, 4, 1, c(R.stone, 10));
+      P.rect(10, 24, 4, 1, c(R.stone, 10));
+      if (tier >= 1) for (const [x, y] of [[6, 7], [19, 18], [3, 19]]) P.px(x, y, c(R.blood, 8));
+      if (tier >= 2) {
+        P.rect(14, 18, 2, 5, c(R.blood, 7));
+        P.px(14, 22, c(R.blood, 11));
+      }
+      if (tier >= 3) {
+        P.rect(3, 21, 3, 2, c(R.blood, 7));
+        P.rect(18, 5, 2, 4, c(R.blood, 6));
+      }
+      P.outline(OL);
+      return sprite(P);
+    }
+    const faces = {};
+    for (let t = 0; t < 5; t++) for (const m of ['calm', 'left', 'right', 'pain', 'grin', 'rage']) faces[t + m] = face(t, m);
+    faces.dead = face(4, 'dead');
+
+    // small key icons for the HUD (8 x 10)
+    const keyIcons = {};
+    for (const [name, ramp] of [['crimson', R.blood], ['cobalt', R.ice], ['brass', R.gold]]) {
+      const P = new Paint(8, 10);
+      P.shape(M.not(M.ell(4, 2.6, 3.4, 2.6), M.ell(4, 2.6, 1.2, 1)), ramp, { bevel: 1.5, base: 10, gain: 6 });
+      P.rect(3, 5, 2, 5, c(ramp, 9));
+      P.rect(5, 7, 2, 1, c(ramp, 8));
+      P.rect(5, 9, 2, 1, c(ramp, 8));
+      keyIcons[name] = sprite(P);
+    }
+
+    cache = { items, faces, keyIcons };
     return cache;
   }
 
-  BS.sprites = { build, Paint, limb, ball, sprite, deathFrames, goreFrames, OL };
+  BS.sprites = { build };
 })(window.WorkGames);
