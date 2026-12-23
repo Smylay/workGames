@@ -359,4 +359,57 @@ for (const diff of ['easy', 'hard']) {
   check(B.planStands(F, { type: 'depot', c: 1, r: B.GH - 3 }).length === 0, 'a spot buried far from any floor should not be reachable');
 }
 
+// ---- a gun hangs off rock: when a shot takes the last of it, the gun goes down the chasm
+{
+  const fresh = () => {
+    const M = B.createMatch({ seed: 7, diff: 'normal', ai: [], ceasefire: 0 });
+    const F = M.sides[0];
+    B.grantTech(F, 'all');
+    return { M, F, foe: M.sides[1] };
+  };
+  /** The first spot down the cliff where a room of this type may hang from the bare face. */
+  const spot = (F, type, from = B.SKY + 6) => {
+    for (let r = from; r < B.GH; r++) for (let c = B.GW - 1; c >= 0; c--) if (B.checkPlace(F, type, c, r).ok) return [c, r];
+    return null;
+  };
+  const rock = (F, room) => B.around(room.c, room.r, room.w, room.h).filter(([x, y]) => B.rockAt(F, x, y));
+  /** Shoot the rock round a room away, all but `leave` blocks of it. */
+  const shootOut = (M, foe, F, room, leave = 0) => {
+    for (const [x, y] of rock(F, room).slice(leave)) for (let k = 0; k < 40 && B.rockAt(F, x, y); k++) B.damageCell(M, foe, F, x, y, 60, 1);
+  };
+  const fell = (M, id) => M.events.some((e) => e.t === 'destroyed' && e.id === id && e.why === 'fell');
+
+  for (const type of ['autocannon', 'howitzer', 'grapple', 'plate']) {
+    const { M, F, foe } = fresh();
+    const at = spot(F, type);
+    check(at, `setup: a ${type} should fit on the cliff`);
+    const room = B.addRoom(F, type, at[0], at[1]);
+    check(B.hangs(type) && B.held(F, room), `a ${type} on the cliff should be held by it`);
+    check(B.footing(F, room) === rock(F, room).length && B.footing(F, room) > 0, `its footing should be the rock it touches (${B.footing(F, room)})`);
+    M.events.length = 0;
+    shootOut(M, foe, F, room, 1);
+    check(F.byId.get(room.id) && !fell(M, room.id), `a ${type} should hang on by its last block`);
+    shootOut(M, foe, F, room);
+    // The hole behind it may leave a ledge it can still stand on, like the end of a tunnel: that has to go as well.
+    for (const [x, y, side] of B.around(at[0], at[1], room.w, room.h)) if (side === 'in' || side === 'out') for (let k = 0; k < 40 && B.rockAt(F, x, y + 1); k++) B.damageCell(M, foe, F, x, y + 1, 60, 1);
+    check(!F.byId.get(room.id) && fell(M, room.id), `and fall when that goes (${JSON.stringify(M.events.map((e) => [e.t, e.why]))})`);
+    check(!F.roomAt.includes(room.id), `a fallen ${type} should leave its cells empty`);
+  }
+  // Only guns, arms and plates fall: a room dug into the rock stays put.
+  check(!B.hangs('depot') && !B.hangs('core') && !B.hangs('quarters'), 'a room inside the rock should not be the falling kind');
+  // The player's own digging is a different path and drops nothing by itself; and nothing falls in a save and restore.
+  {
+    const { M, F, foe } = fresh();
+    const at = spot(F, 'autocannon');
+    const gun = B.addRoom(F, 'autocannon', at[0], at[1]);
+    shootOut(M, foe, F, gun, 1);
+    const R = B.restore(JSON.parse(JSON.stringify(B.serialise(M))));
+    const G = R.sides[0].byId.get(gun.id);
+    check(G && B.held(R.sides[0], G) && B.footing(R.sides[0], G) === 1, 'a gun on its last block should come back from a save still on it');
+    for (let k = 0; k < 20; k++) B.step(R, 0.05);
+    check(R.sides[0].byId.get(gun.id), 'and still be there a second later');
+    M.events.length = 0;
+  }
+}
+
 console.log('[brinkhold-sim] ok');

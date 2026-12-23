@@ -103,6 +103,9 @@ async function body(page, { shot: rawShot }, tap) {
     F.byId.get(F.coreId).inv.water = 2;
     window.__brinkhold.fast(1);
   }, w.id);
+  // the toast, read at once: it is gone after a few seconds
+  const toasts = await page.locator('.kit-toast').allInnerTexts();
+  check(toasts.some((t) => /Mist Condenser cut off/.test(t) && /lay ladders/.test(t)), `a cut-off toast should show: ${JSON.stringify(toasts)}`);
   check(await cutNow(), 'with the walkway floor broken the sim should mark the condenser cut off');
   check((await T(() => window.__brinkhold.M.sides[0].stranded.water)) >= 5, 'its water should be counted as stranded');
 
@@ -161,10 +164,6 @@ async function body(page, { shot: rawShot }, tap) {
   check(!cutLine(lines), `the cut-off line should go away: ${JSON.stringify(lines)}`);
   await clickCell(page, T, w.end, w.r, tap);
   check(!/Cut off/.test(await stateText(page)), `the panel should stop saying cut off: ${await stateText(page)}`);
-
-  // ---- the toast when it happened
-  const toasts = await page.locator('.kit-toast').allInnerTexts();
-  check(toasts.some((t) => /Mist Condenser cut off/.test(t) && /lay ladders/.test(t)), `a cut-off toast should have shown: ${JSON.stringify(toasts)}`);
 
   // ---- the "Lay ladders" button on a cut-off room's panel
   const ladderPlans = () => T(() => window.__brinkhold.M.sides[0].plans.filter((p) => p.type === 'ladder').map((p) => ({ i: p.r * 30 + p.c, bridge: p.bridge })));

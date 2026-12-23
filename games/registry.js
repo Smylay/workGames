@@ -78,6 +78,7 @@ WorkGames.games = [
     title: 'Brinkhold',
     description:
       'Your hold clings to the lip of a bottomless chasm, and theirs glares back from the far wall. Dig down into the cliff, power and crew it, mine ore from the rock and fish scrap from the void, then hang guns on the cliff face and shell their Command Core into the dark.',
+    cover: 'games/brinkhold/cover.webp',
     genre: 'arcade',
     tags: ['Strategy', 'Base building', 'Artillery'],
     players: '1 Player vs AI',
@@ -108,6 +109,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–30 min',
     controls: 'Click a tower (or 1–6) then an open tile to build. Click a tower to upgrade (U), change targeting (T) or sell (Delete). Space sends the next wave, F speed, P or Esc pause',
+    cover: 'games/swarmbreak/cover.webp',
     isNew: true,
   },
   {
