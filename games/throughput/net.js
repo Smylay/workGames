@@ -983,7 +983,7 @@
             if (Math.abs(H.n(c.u) - O.n(c.v)) > JOIN) return fail(NO_ROOM);
             if (S.free === 'drive') return fail("That crosses a building's drive");
             if (Math.abs(Math.sin(c.ang)) < 0.4) return fail('Crosses at too sharp an angle');
-            cuts.push({ k, u: c.u, seg: q, v: c.v, x: c.x, y: c.y, flat: grounded(plan, road) || grounded(plan, S) });
+            cuts.push({ self: isMine(q), x: c.x, y: c.y, flat: grounded(plan, road) || grounded(plan, S) });
           }
         }
       }
@@ -1000,7 +1000,7 @@
           }
           return best;
         };
-        const self = isMine(c.seg);
+        const { self } = c;
         const m = find(true);
         const mid = m && cutAt(plan, m.k, m.u, true);
         const o = mid && (self ? otherAt(plan, c, mid, isMine) : find(false));

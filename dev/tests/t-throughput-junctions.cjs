@@ -109,6 +109,17 @@ run(
       G.city.bounds = { ...TP.FULL };
       G.city.edit({ plan: TP.newPlan() });
     });
+    // A road that crosses the same old road three times makes three junctions. The second used to crash.
+    const weave = await page.evaluate(() => {
+      const TP = window.WorkGames.throughput;
+      const { env } = window.__throughput.city;
+      const S = { f: 1, r: 1 };
+      const at = (x, y) => ({ x, y });
+      const old = TP.layShape(TP.newPlan(), { shape: 'straight', S, from: at(-600, 0), to: at(600, 0) }, env).plan;
+      const r = TP.addRoad(old, { from: at(-350, -250), to: at(350, 250), c1: at(0, 1200), c2: at(0, -1200), ...S }, env);
+      return r.why || [...TP.buildNetwork(r.plan).nodes.values()].filter((n) => n.arms.length === 4).length;
+    });
+    check(weave === 3, `weaving across a road should make three junctions, got ${weave}`);
     for (const [name, want, steps, view] of JUNCTIONS) {
       const got = await page.evaluate(
         ([steps, view]) => {

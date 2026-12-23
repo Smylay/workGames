@@ -1218,6 +1218,15 @@
     bottom: 108px;
   }
 }
+/* Where the window is narrow, the tips go on the left: the first road starts on the right. */
+@media (max-width: 1080px) and (min-width: 761px) {
+  .tp-coach {
+    top: 146px;
+    right: auto;
+    bottom: auto;
+    left: 16px;
+  }
+}
 @media (max-width: 760px) {
   .tp {
     font-size: 14.5px;
