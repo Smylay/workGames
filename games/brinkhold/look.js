@@ -25,6 +25,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
 
   /** A picture that has a dark twin: the dark one first, then the lit one as strong as the power is. */
   function lights(t, id, x, y, lit, z) {
+    if (!pen.has(id + '.off')) return put(t, id, x, y, 1, 1, z); // nothing on it lights up
     if (lit < 0.97) put(t, id + '.off', x, y, 1, 1, z);
     if (lit > 0.12) put(t, id, x, y, lit < 0.97 ? lit : 1, 1, z);
   }
@@ -658,7 +659,25 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     if (k > 0) {
       t.globalAlpha = k;
       t.drawImage(pen.frame('sky.dusk').lv[0], 0, 0);
+      t.globalAlpha = 1;
     }
+    // Packing the picture small leaves faint blocks in the smooth parts: blur them out, then lay a fine grain over it.
+    t.globalCompositeOperation = 'copy';
+    t.filter = 'blur(5px)';
+    t.drawImage(cv, 0, 0);
+    t.filter = 'none';
+    t.globalCompositeOperation = 'source-over';
+    const grain = document.createElement('canvas');
+    grain.width = grain.height = 256;
+    const gt = grain.getContext('2d');
+    const gi = gt.createImageData(256, 256);
+    for (let i = 0; i < 256 * 256; i++) {
+      gi.data[i * 4] = gi.data[i * 4 + 1] = gi.data[i * 4 + 2] = hash(i, 77) < 0.5 ? 0 : 255;
+      gi.data[i * 4 + 3] = hash(i, 91) * 13;
+    }
+    gt.putImageData(gi, 0, 0);
+    t.fillStyle = t.createPattern(grain, 'repeat');
+    t.fillRect(0, 0, cv.width, cv.height);
     const tone = { top: mix(PALE.top, DUSK.top, k), haze: mix(PALE.haze, DUSK.haze, k), low: mix(PALE.low, DUSK.low, k) };
     const n = D.far === 'bare' ? 4 : 3;
     const layers = LAYERS.map((L) => {

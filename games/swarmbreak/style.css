@@ -8,8 +8,8 @@
   --sb-text: #dbe3ec;
   --sb-dim: #8693a3;
   --sb-amber: #ffb547;
-  --sb-cyan: #46e8ff;
-  --sb-goo: #8fd63a;
+  --sb-cyan: #86d6d4;
+  --sb-goo: #a9c652;
   --sb-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.45 0 0 0 0 0.4 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
   user-select: none;
   -webkit-user-select: none;
@@ -312,27 +312,12 @@
 .sb-menu {
   position: absolute;
   inset: 0;
-  z-index: 15;
+  z-index: 9; /* under the bar with the way back */
   overflow-y: auto;
   padding: 72px 16px 32px;
-  background:
-    var(--sb-grain),
-    radial-gradient(ellipse at 50% 118%, rgba(143, 214, 58, 0.22), transparent 50%),
-    radial-gradient(ellipse 80% 40% at 50% 0%, rgba(140, 50, 34, 0.42), transparent 70%),
-    linear-gradient(#0c0709, #1b0d0e 38%, #0a0607 70%, #050304);
+  /* The clifftop itself is drawn behind this (drawScene in game.js). */
+  background: radial-gradient(ellipse 70% 60% at 50% 42%, rgba(9, 6, 6, 0.84), rgba(9, 6, 6, 0.55) 70%, rgba(9, 6, 6, 0.36));
   color: var(--sb-text);
-}
-
-/* The far walls of the chasm behind the title, like the ones across Brinkhold's chasm. */
-.sb-menu::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 560px;
-  pointer-events: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1400 520' preserveAspectRatio='xMidYMin slice'%3E%3Cpath d='M0 520 L0 197 L69 197 L69 122 L100 122 L100 131 L122 131 L122 198 L166 198 L166 183 L230 183 L230 182 L250 182 L261 200 L244 236 L240 272 L254 308 L236 344 L244 380 L249 416 L242 452 L251 488 L250 520 Z M1400 520 L1400 195 L1311 195 L1311 132 L1268 132 L1268 110 L1226 110 L1226 187 L1160 187 L1160 192 L1150 192 L1164 200 L1156 236 L1166 272 L1143 308 L1149 344 L1159 380 L1162 416 L1162 452 L1162 488 L1150 520 Z' fill='%23160c0e'/%3E%3Crect x='85' y='138' width='3' height='3' fill='%23ff8f4a' opacity='0.52'/%3E%3Crect x='111' y='145' width='3' height='3' fill='%23ff8f4a' opacity='0.44'/%3E%3Crect x='295' y='204' width='3' height='3' fill='%23ff8f4a' opacity='0.52'/%3E%3Crect x='338' y='310' width='3' height='3' fill='%23ff8f4a' opacity='0.37'/%3E%3Crect x='336' y='357' width='3' height='3' fill='%23ff8f4a' opacity='0.33'/%3E%3Crect x='363' y='437' width='3' height='3' fill='%23ff8f4a' opacity='0.53'/%3E%3Crect x='1290' y='148' width='3' height='3' fill='%23ff8f4a' opacity='0.59'/%3E%3Crect x='1247' y='133' width='3' height='3' fill='%23ff8f4a' opacity='0.55'/%3E%3Crect x='1066' y='202' width='3' height='3' fill='%23ff8f4a' opacity='0.53'/%3E%3Crect x='1044' y='309' width='3' height='3' fill='%23ff8f4a' opacity='0.54'/%3E%3Crect x='1118' y='346' width='3' height='3' fill='%23ff8f4a' opacity='0.51'/%3E%3Crect x='1112' y='392' width='3' height='3' fill='%23ff8f4a' opacity='0.33'/%3E%3Crect x='1090' y='432' width='3' height='3' fill='%23ff8f4a' opacity='0.43'/%3E%3Crect x='1094' y='499' width='3' height='3' fill='%23ff8f4a' opacity='0.37'/%3E%3Cpath d='M0 520 L0 283 L39 283 L39 249 L66 249 L66 300 L121 300 L121 290 L140 290 L146 300 L144 336 L126 372 L149 408 L150 444 L144 480 L129 516 L140 520 Z M1400 520 L1400 261 L1369 261 L1369 297 L1324 297 L1324 293 L1287 293 L1287 282 L1260 282 L1259 300 L1252 336 L1249 372 L1249 408 L1245 444 L1275 480 L1266 516 L1260 520 Z' fill='%230d0709'/%3E%3Crect x='53' y='267' width='3' height='3' fill='%23ff5a4a' opacity='0.26'/%3E%3Crect x='215' y='447' width='3' height='3' fill='%23ff5a4a' opacity='0.26'/%3E%3Crect x='169' y='486' width='3' height='3' fill='%23ff5a4a' opacity='0.35'/%3E%3Crect x='152' y='516' width='3' height='3' fill='%23ff5a4a' opacity='0.34'/%3E%3Crect x='1385' y='284' width='3' height='3' fill='%23ff5a4a' opacity='0.49'/%3E%3Crect x='1231' y='310' width='3' height='3' fill='%23ff5a4a' opacity='0.58'/%3E%3Crect x='1115' y='388' width='3' height='3' fill='%23ff5a4a' opacity='0.41'/%3E%3Crect x='1205' y='521' width='3' height='3' fill='%23ff5a4a' opacity='0.58'/%3E%3C/svg%3E") center top / cover no-repeat;
-  mask-image: linear-gradient(#000 70%, transparent);
-  -webkit-mask-image: linear-gradient(#000 70%, transparent);
 }
 
 .sb .btn--secondary {
@@ -370,7 +355,7 @@
   margin: 0 0 4px;
   padding: 8px 10px;
   border-left: 3px solid var(--sb-goo);
-  background: rgba(143, 214, 58, 0.06);
+  background: rgba(169, 198, 82, 0.06);
   color: var(--sb-dim);
 }
 
@@ -392,7 +377,7 @@
 
 .sb-logo span {
   color: var(--sb-goo);
-  text-shadow: 0 3px 0 #10200a, 0 0 26px rgba(143, 214, 58, 0.45);
+  text-shadow: 0 3px 0 #10200a, 0 0 26px rgba(169, 198, 82, 0.45);
 }
 
 .sb-tag {
@@ -727,11 +712,4 @@
   .sb-run__stats {
     grid-template-columns: repeat(2, 1fr);
   }
-}
-
-/* The proposed look (?look=relief): the bar floats, so the hold in the cliff shows through the gap in the middle. */
-.sb--relief .sb-bar {
-  border-color: transparent;
-  background: none;
-  box-shadow: none;
 }

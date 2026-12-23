@@ -670,7 +670,7 @@ WorkGames.registerGame('brinkhold', {
       flash(x, y, 16 * k, '#ffe2b8');
       const long = 0.42 + 0.2 * Math.min(2, k);
       fx.parts.push({ kind: 'blast', x, y: y - 4 * k, vx: 0, vy: -10 * k, life: long, max: long, size: 36 * k, n: (Math.random() * 2) | 0, rot: Math.random() * 6.3 });
-      fx.parts.push({ kind: 'ring', x, y, life: 0.3, max: 0.3, size: 70 * k, color: '#ffd8a0', a: 0.45 });
+      fx.parts.push({ kind: 'ring', x, y, life: 0.3, max: 0.3, size: 70 * k, color: '#ffd8a0', a: 0.2 });
       spark(x, y, Math.round(14 * k), '#ffd27a', k * 1.15);
       smoke(x, y, Math.round(5 * k), k);
       smoke(x, y - 6, Math.max(1, Math.round(3 * k)), k * 1.6, '28,24,24');
@@ -991,8 +991,8 @@ WorkGames.registerGame('brinkhold', {
         g.fillRect(x + 4, y + hh - 8, (w - 8) * k, 4);
       }
       if (M.time - (room.hit != null ? room.hit : -9) < 0.12) {
-        g.fillStyle = 'rgba(255,120,80,0.35)';
-        g.fillRect(x, y, w, hh);
+        // Struck: it flares from the middle.
+        glow(g, x + w / 2, y + hh / 2, Math.max(w, hh) * 0.75, '#ffb27a', 0.6);
       }
       if (!building && room.stun > 0) {
         // Stopped by a pulse: dull, with blue-white crackle running through it
