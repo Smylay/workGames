@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blackseam: vertical test room</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #e6e4e8; font: 14px/1.45 system-ui, "Segoe UI", Arial, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  #hud { pointer-events: none; }
+  #bar { position: fixed; left: 12px; top: 12px; display: grid; gap: 8px; max-width: 420px; padding: 12px 14px; background: rgba(8, 9, 13, .82); border: 1px solid #2c2d36; border-radius: 8px; }
+  #bar h1 { margin: 0; font-size: 16px; }
+  #bar p { margin: 0; color: #b9b7bf; }
+  #bar .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #bar .row span { width: 72px; color: #8d8b95; }
+  #bar button { background: #1b1c24; color: inherit; border: 1px solid #3a3b46; border-radius: 5px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  #bar button[aria-pressed="true"] { background: #c99a1c; border-color: #c99a1c; color: #14110a; }
+  #bar button:focus-visible { outline: 2px solid #fff0a0; outline-offset: 2px; }
+  body.playing #bar { display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="hud"></canvas>
+<div id="bar">
+  <h1>Blackseam: vertical test room</h1>
+  <p>A design mockup, not the game. Click the view to play. Esc brings this panel back.</p>
+  <div class="row"><span>Look</span><button data-look="crunch">1 Crunch</button><button data-look="lamp">2 Lamplight</button><button data-look="full">3 Full res</button></div>
+  <div class="row"><span>Monsters</span><button data-mon="model">Models</button><button data-mon="sprite">Today's sprites</button></div>
+  <div class="row"><span>Pitch</span><button data-pitch="true">True 3D</button><button data-pitch="shear">Sheared (raycaster)</button></div>
+  <p>WASD move, mouse look, Space jump, Shift walk. Click fires a thumper charge: aim at your feet and jump to blast yourself up. F fires rivets, C toggles the cap lamp.</p>
+</div>
+<script>window.WorkGames = window.WorkGames || {};</script>
+<script src="../../games/_shared/vendor/three.min.js"></script>
+<script src="../../games/blackseam/art.js"></script>
+<script src="../../games/blackseam/sprites.js"></script>
+<script src="../../games/blackseam/items.js"></script>
+<script src="../../games/blackseam/weapons.js"></script>
+<script src="blackseam-vertical.js"></script>
+</body>
+</html>

@@ -369,6 +369,7 @@ To do:
 - [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
 - [ ] **Weakness: Ctrl does not fire.** Ctrl+W closes the tab and the shared keyboard helper ignores Ctrl combinations, so fire is a click or F.
 - [ ] **Touch and more levels.** There are no touch controls, and only four levels are built.
+- [ ] **Vertical overhaul (proposed, not agreed).** Real 3D in WebGL, jumping, ledge pull-ups, a Thumper blast jump, monsters as models, and the four levels remade with height, Pithead first. `dev/mockups/blackseam-vertical.html` is a playable test room that compares three looks, sprites against models, and real against faked pitch. Waiting on the owner to pick.
 
 ## Copy That
 
