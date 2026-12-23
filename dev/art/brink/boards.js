@@ -52,6 +52,7 @@
   /** A dead shack: no light, half its roof gone. */
   function ruin(S, x, y, w, h, dir, fog, r) { const X = (u) => x + dir * u; S.part(poly([[X(-6), y], [X(w), y], [X(w - 3), y - h * 0.7], [X(w * 0.6), y - h * (0.8 + r() * 0.3)], [X(-6), y - h]]), { col: W.pick(r, ['#4d4038', '#46494a', '#52483b']), mat: 'concrete', bevel: 1.4, fog, shade: 0.5, shadeR: 6, ox: r() * 500 }); for (let k = 0; k < 2; k++) S.part(rect(Math.min(X(6 + k * w * 0.42), X(6 + k * w * 0.42 + w * 0.22)), y - h * 0.62, w * 0.22, h * 0.3), { col: '#0b0a09', fog: fog * 0.95, bevel: 0.5, shade: 0 }); S.part(line([[X(-4), y + h * 0.5], [X(w * 0.7), y]], 2), { col: '#2f2723', fog, shade: 0.2 }); }
 
+  B.parts = { clutch, dead, ruin };
   // ---- across the gap: scenery only, nothing in it can be shot or walked on
   function farside(id) { const w = 1000, h = 620; const S = new A.Surface(w, h, 1.6); const air = W.air({ cx: 560, cy: 170, w, h, seed: 11, spread: 0.32, lk: 0.85, ...HAZE, f0: 0.72, floor: 0.85 }); const r = rng(12);
     for (const [x, ww, top, f, sd] of [[470, 60, 150, 0.8, 3], [690, 90, 90, 0.78, 4], [585, 44, 260, 0.82, 5], [380, 90, 210, 0.7, 6], [820, 120, 130, 0.62, 7], [930, 190, 40, 0.44, 8]]) { const P = W.spire(S, x, ww, top, f, sd);
