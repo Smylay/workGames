@@ -142,8 +142,8 @@
   grid-area: name;
   color: #fff6dc;
   font-family: var(--ll-mono);
+  font-size: 0.85rem; /* the longest name has to fit beside a five-figure price */
   font-weight: 800;
-  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 

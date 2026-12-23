@@ -3,7 +3,8 @@
 // palette colours, that the sky darkens with height, that the dummy is drawn where it is, that a
 // mine sets off the layered explosion and still launches the dummy, that the blast is visible during
 // the hit-stop, that a tumbling dummy never sinks into the ground, that reduced motion removes the
-// white flash, and that every upgrade fits in the shop without scrolling.
+// white flash, that every upgrade fits in the shop without scrolling, and that a five-figure price
+// fits on its card beside the name.
 const { run, sleep } = require('./harness.cjs');
 
 const assert = (ok, message) => {
@@ -29,6 +30,15 @@ run(
     await shot('shop');
     const list = await page.evaluate(() => { const c = document.querySelector('.kit-content'); return { scroll: c.scrollHeight - c.clientHeight, items: document.querySelectorAll('.ll-item').length }; });
     assert(list.items === 7 && list.scroll <= 1, `all 7 upgrades should show without scrolling at 1280 × 800, got ${JSON.stringify(list)}`);
+    const tight = await page.evaluate(() => [...document.querySelectorAll('.ll-item')].filter((el) => {
+      const cost = el.querySelector('.ll-item__cost');
+      const was = cost.textContent;
+      cost.textContent = '$35,000';
+      const out = cost.getBoundingClientRect().right > el.getBoundingClientRect().right - 8;
+      cost.textContent = was;
+      return out;
+    }).map((el) => el.querySelector('.ll-item__name').textContent));
+    assert(!tight.length, `a five-figure price does not fit on its card: ${tight.join(', ')}`);
     await page.getByRole('button', { name: /^Launch/ }).click();
     await sleep(300);
     // Read the game's buffer through a copy made for frequent reads, so the game's own canvas stays as it is.

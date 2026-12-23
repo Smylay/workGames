@@ -1652,7 +1652,7 @@ WorkGames.registerGame('launch-lab', {
       text: 'Fire the crash-test dummy as far as you can. Space or click sets the angle, then the power. In the air, WASD steers, Shift burns the jetpack, and clicking the dummy slings it a boost (hit its chest target for a bullseye).',
     });
 
-    if (/[?&]debug\b/.test(location.search)) {
+    if (/[?&]debug\b/.test(location.search) || WorkGames.debug) {
       window.__launchLab = {
         get state() { return state; },
         get dummy() { return dummy; },
@@ -1725,6 +1725,14 @@ WorkGames.registerGame('launch-lab', {
         /** Buffer pixel of a world point (y up) as last drawn. */
         bufferPoint(x, y) { return { x: bx(x), y: by(y) }; },
         PALETTE: PX.COLORS,
+        /** Everything a second renderer needs to draw the same moment (dev/mockups/launch-lab-golden.html). */
+        get scene() {
+          return {
+            view, state, time, camX, camY, dummy, objects, floaters, pellets, captured, aimAngle, power, aimPt, slingKick,
+            boosts: boostsLeft, boostsMax: stat('boost'), fuel, fuelMax: stat('jetpack'), shields, shieldsMax: stat('shield'),
+            best: save.best, shake: shakeFor, chest: dummy ? chest() : null, hot: ringHot, tip: save.runs <= 5,
+          };
+        },
         /** Fly one launch headlessly with the given upgrade levels (balance testing). */
         simulate(levels, { angle = 0.82, pow = 1, steer = null, bullseyes = 0 } = {}) {
           const real = save;

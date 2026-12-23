@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launch Lab golden hour</title>
+<meta name="claude:search" content="A playable design proposal for Launch Lab, a pixel-art cannon distance game. The page runs the game with its current look and a proposed new look side by side, with a handle to wipe between them, scene buttons, a list of what changes, and the cost of building it.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Development only: open this file directly. It loads the real game from the repo, plus the proposed renderer. -->
+<base href="../../">
+<link rel="stylesheet" href="src/styles/app.css">
+<style>
+:root { color-scheme: dark; --plum: #2a1238; --deep: #1c0b28; --cream: #fff0d8; --sand: #e8bfa0; --sun: #ffc42c; --coral: #ff6f4c; }
+* { box-sizing: border-box; }
+html { background: var(--plum); }
+body { margin: 0; min-height: 0; background: var(--plum); color: var(--cream); font: 17px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; overflow-x: clip; }
+.wrap { max-width: 1240px; margin-inline: auto; padding-inline: 16px; }
+header { padding-block: 22px 14px; display: flex; flex-wrap: wrap; align-items: end; gap: 10px 32px; }
+h1 { margin: 0; line-height: 0; }
+h1 canvas { width: min(420px, 78vw); height: auto; image-rendering: pixelated; }
+header p { margin: 0; max-width: 58ch; flex: 1 1 320px; color: var(--sand); }
+#stage { position: relative; width: 100%; aspect-ratio: 960 / 596; background: #1e0f1f; overflow: hidden; touch-action: none; }
+#stage .kit-hud { right: 14px; top: 8px; gap: 1.25rem; }
+#game { position: absolute; inset: 0; font-size: 16px; line-height: 1.4; } /* as in the app */
+#over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+#wipe { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; z-index: 12; cursor: ew-resize; border: 0; padding: 0; background: none; touch-action: none; }
+#wipe::before { content: ""; position: absolute; left: 21px; top: 56px; bottom: 12px; width: 3px; background: var(--cream); }
+#wipe::after { content: "◂ ▸"; position: absolute; left: 0; top: 50%; width: 44px; height: 32px; margin-top: -16px; display: grid; place-items: center; background: var(--cream); color: var(--plum); font: 700 15px/1 system-ui, sans-serif; }
+.tag { position: absolute; top: 15px; left: 14px; z-index: 11; font: 700 15px/1.2 "Segoe UI", system-ui, sans-serif; color: var(--cream); pointer-events: none; }
+#bar { display: flex; flex-wrap: wrap; gap: 10px 26px; padding-block: 14px 26px; align-items: center; }
+#bar > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#bar button { min-height: 44px; padding: 0 15px; border: 0; background: #48235c; color: var(--cream); font: 600 15px/1 "Segoe UI", system-ui, sans-serif; }
+#bar button:hover { background: #5e3074; }
+#bar button[aria-pressed="true"] { background: var(--sun); color: var(--plum); }
+#bar button.go { background: var(--coral); color: #2a0e20; }
+button:focus-visible, #wipe:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
+section { padding-block: clamp(30px, 5vw, 60px); }
+h2 { margin: 0 0 18px; font-size: clamp(26px, 3.4vw, 38px); line-height: 1.1; font-weight: 800; text-wrap: balance; }
+.dark { background: var(--deep); }
+figure { margin: 0; }
+.lead { max-width: 62ch; margin: 0 0 20px; color: var(--sand); }
+.pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(44%, 250px), 1fr)); gap: 20px 16px; }
+.pairs div { aspect-ratio: 302 / 150; background: url("dev/mockups/launch-lab-golden.png") 0 0 / 100.662% auto no-repeat; image-rendering: pixelated; }
+figcaption { padding-top: 6px; font-weight: 600; }
+dt { color: var(--cream); font-weight: 700; }
+dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 22px 40px; }
+dt { font-size: 19px; line-height: 1.25; }
+dd { margin: 4px 0 0; color: var(--sand); max-width: 60ch; }
+.cost p { max-width: 68ch; margin: 0 0 14px; color: var(--sand); }
+.cost strong { color: var(--cream); }
+@media (max-width: 700px) {
+  body { font-size: 16px; }
+  #stage .kit-hud { gap: .8rem; }
+  #stage .kit-hud__value { font-size: 1rem; }
+  .tag { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1 aria-label="Golden hour"></h1>
+  <p>A proposed next step for Launch Lab's pixel look. This is the real game running, drawn twice: drag the handle to compare, or press Play and fly it yourself.</p>
+</header>
+
+<div class="wrap">
+  <div id="stage">
+    <div id="game"></div>
+    <canvas id="over"></canvas>
+    <span class="tag" id="tag"></span>
+    <button id="wipe" type="button" role="slider" aria-label="Wipe between the proposal and the current look" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"></button>
+  </div>
+  <div id="bar">
+    <div id="views" role="group" aria-label="Which look to show"></div>
+    <div id="scenes" role="group" aria-label="Scene"></div>
+  </div>
+</div>
+
+<section class="dark">
+  <div class="wrap">
+    <h2>Every object, now and proposed</h2>
+    <p class="lead">Same scale and same hit areas. The current drawing is on the left of each pair.</p>
+    <div class="pairs">
+      <figure><div style="background-position: 0 0.000%" role="img" aria-label="Mine, current drawing on the left, proposed drawing on the right"></div><figcaption>Mine</figcaption></figure>
+      <figure><div style="background-position: 0 6.667%" role="img" aria-label="Spikes, current drawing on the left, proposed drawing on the right"></div><figcaption>Spikes</figcaption></figure>
+      <figure><div style="background-position: 0 13.333%" role="img" aria-label="Mud, current drawing on the left, proposed drawing on the right"></div><figcaption>Mud</figcaption></figure>
+      <figure><div style="background-position: 0 20.000%" role="img" aria-label="Trampoline, current drawing on the left, proposed drawing on the right"></div><figcaption>Trampoline</figcaption></figure>
+      <figure><div style="background-position: 0 26.667%" role="img" aria-label="Boost pad, current drawing on the left, proposed drawing on the right"></div><figcaption>Boost pad</figcaption></figure>
+      <figure><div style="background-position: 0 33.333%" role="img" aria-label="Stunt ramp, current drawing on the left, proposed drawing on the right"></div><figcaption>Stunt ramp</figcaption></figure>
+      <figure><div style="background-position: 0 40.000%" role="img" aria-label="Relay cannon, current drawing on the left, proposed drawing on the right"></div><figcaption>Relay cannon</figcaption></figure>
+      <figure><div style="background-position: 0 46.667%" role="img" aria-label="Geyser, current drawing on the left, proposed drawing on the right"></div><figcaption>Geyser</figcaption></figure>
+      <figure><div style="background-position: 0 53.333%" role="img" aria-label="Balloon, current drawing on the left, proposed drawing on the right"></div><figcaption>Balloon</figcaption></figure>
+      <figure><div style="background-position: 0 60.000%" role="img" aria-label="Birds, current drawing on the left, proposed drawing on the right"></div><figcaption>Birds</figcaption></figure>
+      <figure><div style="background-position: 0 66.667%" role="img" aria-label="Storm cloud, current drawing on the left, proposed drawing on the right"></div><figcaption>Storm cloud</figcaption></figure>
+      <figure><div style="background-position: 0 73.333%" role="img" aria-label="Tailwind, current drawing on the left, proposed drawing on the right"></div><figcaption>Tailwind</figcaption></figure>
+      <figure><div style="background-position: 0 80.000%" role="img" aria-label="Drone, current drawing on the left, proposed drawing on the right"></div><figcaption>Drone</figcaption></figure>
+      <figure><div style="background-position: 0 86.667%" role="img" aria-label="Unstable ring, current drawing on the left, proposed drawing on the right"></div><figcaption>Unstable ring</figcaption></figure>
+      <figure><div style="background-position: 0 93.333%" role="img" aria-label="Warp ring, current drawing on the left, proposed drawing on the right"></div><figcaption>Warp ring</figcaption></figure>
+      <figure><div style="background-position: 0 100.000%" role="img" aria-label="Space junk, current drawing on the left, proposed drawing on the right"></div><figcaption>Space junk</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What the review found, and what changes</h2>
+    <dl>
+      <div><dt>The sunset lights nothing</dt><dd>Today the sun is a sticker and everything else is flat colour. In the proposal one low sun shades every object, throws long shadows and glints off the ground. The light changes as you climb.</dd></div>
+      <div><dt>The sky competes with the obstacles</dt><dd>Dots cover the whole sky, so small dark objects get lost. The sky becomes clean bands with dots only where two colours meet.</dd></div>
+      <div><dt>Pixels are too coarse for the detail</dt><dd>The picture goes from 320 × 180 to 480 × 270. It is still chunky, but the dummy gets a face, elbows and knees.</dd></div>
+      <div><dt>Height does not feel like progress</dt><dd>Each band becomes its own place: test range, cloud sea, aurora, then orbit above a curved planet. The neon mock-up's colours come in from the aurora up.</dd></div>
+      <div><dt>Hits and speed lack weight</dt><dd>Big hits cut to one or two flat comic-style frames, then a fire that turns to smoke, bouncing debris and a scorch mark. Those cuts happen at most twice a second, and never with reduced motion on. When fast, the dummy smears, its limbs trail, and the ground slides past in depth.</dd></div>
+      <div><dt>Boxes cover the action</dt><dd>The boxed panels go. Supplies, height and speed sit at the edges in a larger, clearer font.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="dark cost">
+  <div class="wrap">
+    <h2>What it costs</h2>
+    <p><strong>It is heavier to draw.</strong> On the test machine with no graphics card it took 2 to 3 ms of script time per frame, with peaks near 9 ms, against about 1.3 ms for the current look. A slow work PC will take longer, and none has been tested.</p>
+    <p><strong>It takes about a second to start,</strong> because this mock-up paints all its art when it loads. The finished version should ship the art as image files instead.</p>
+    <p><strong>It replaces the drawing code, not the game.</strong> Speeds, prices, hit areas and saves stay as they are. The shop, the results screen and the menu cover have not been redesigned here.</p>
+    <p><strong>Known weak spots:</strong> the busiest skies still have a lot going on, and labels on neighbouring rare boosters can overlap.</p>
+  </div>
+</section>
+
+<script src="src/dom.js"></script>
+<script src="games/_shared/kit.js"></script>
+<script>
+{
+  // ---------------------------------------------------------------- run the real game in the page
+  const WG = window.WorkGames;
+  WG.debug = true; // turns on the game's read-only hooks
+  let game = null;
+  WG.registerGame = (id, def) => { game = def; };
+  const $ = (id) => document.getElementById(id);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const HOME = { cash: 9000, best: 640, runs: 9, levels: { cannon: 3, aero: 3, boost: 4, bounce: 3, jetpack: 3, shield: 3, luck: 2 } };
+  let stop = null;
+  async function mount() {
+    if (stop) stop();
+    const box = $('game');
+    box.replaceChildren();
+    const ctl = new AbortController();
+    const kept = { save: JSON.parse(JSON.stringify(HOME)) }; // never touches the player's own save
+    const storage = { get: (k, f) => (k in kept ? kept[k] : f), set: (k, v) => { kept[k] = v; } };
+    const off = await game.mount(box, { signal: ctl.signal, storage, exit: () => show('tour') });
+    stop = () => { ctl.abort(); if (off) off(); };
+  }
+
+  // ---------------------------------------------------------------- scenes
+  const row = (kind, x, y, n, dx, dy = 0, r = 11) => Array.from({ length: n }, (_, i) => ({ kind, x: x + i * dx, y: y + i * dy, r }));
+  const arc = (x, y, vx, vy, n, t0, dt) => Array.from({ length: n }, (_, i) => { const t = t0 + i * dt; return { kind: 'coin', x: x + vx * t, y: y + 14 + vy * t - 490 * t * t, r: 11 }; });
+  const SCENES = {
+    ground: ['Test range', 6.2, { dummy: { x: 2600, y: 210, vx: 820, vy: -60, angle: 0.5 }, objects: [
+      { kind: 'trampoline', x: 3080 }, ...arc(3080, 0, 850, 900, 7, 0.35, 0.17), { kind: 'spikes', x: 3420 }, { kind: 'mud', x: 3760 }, { kind: 'boostpad', x: 4040 }, { kind: 'balloon', x: 3560, y: 250, r: 26 },
+      { kind: 'mine', x: 4490 }, { kind: 'spikes', x: 4760 }, { kind: 'bird', x: 4300, y: 470, r: 24, phase: 0.2 }, { kind: 'bird', x: 5500, y: 470, r: 24, phase: 0.7 }, { kind: 'geyser', x: 5300, rare: true }, { kind: 'ramp', x: 6050, rare: true }, { kind: 'relay', x: 6900, rare: true }] }],
+    clouds: ['Cloud sea', 4.6, { dummy: { x: 9000, y: 700, vx: 800, vy: 760, angle: 0.3 }, objects: [
+      { kind: 'gust', x: 9330, y: 960, r: 40 }, ...row('coin', 9500, 1010, 5, 40, 16), { kind: 'storm', x: 9760, y: 930, r: 54, phase: 0.2 }, { kind: 'storm', x: 10900, y: 1190, r: 54, phase: 0.7 }, { kind: 'gust', x: 10300, y: 1290, r: 40 }, { kind: 'storm', x: 9250, y: 1230, r: 54, phase: 0.5 }] }],
+    aurora: ['Jet stream', 4.4, { dummy: { x: 14000, y: 2050, vx: 900, vy: 560, angle: 0.9 }, objects: [
+      { kind: 'rocket', x: 14420, y: 2210, r: 44, phase: 0.62 }, ...row('gem', 14760, 2330, 3, 46, 14, 13), { kind: 'drone', x: 15100, y: 2160, r: 24, phase: 0 }, { kind: 'rocket', x: 15600, y: 2560, r: 44, phase: 0.05 }, { kind: 'drone', x: 14300, y: 2430, r: 24, phase: 0.4 }, { kind: 'drone', x: 16500, y: 2430, r: 24, phase: 0.4 }] }],
+    orbit: ['Edge of space', 4.4, { dummy: { x: 22000, y: 4500, vx: 900, vy: 520, angle: 0.4 }, objects: [
+      { kind: 'warp', x: 22460, y: 4660, r: 50, phase: 0.6 }, { kind: 'junk', x: 22250, y: 4860, r: 24, phase: 0.2 }, { kind: 'junk', x: 23200, y: 4560, r: 24, phase: 0.7 }, ...row('gem', 23000, 4900, 3, 46, 6, 13), { kind: 'warp', x: 24600, y: 5000, r: 50, phase: 0.02 }, { kind: 'junk', x: 25200, y: 4700, r: 24, phase: 0.4 }] }],
+    blast: ['Mine hit', 2.2, { dummy: { x: 3300, y: 150, vx: 760, vy: -330, angle: 0.6 }, objects: [
+      { kind: 'mine', x: 3560 }, { kind: 'trampoline', x: 3960 }, { kind: 'spikes', x: 4200 }, ...row('coin', 3640, 300, 4, 34, 30), { kind: 'balloon', x: 3300, y: 330, r: 26 }] }],
+  };
+  const ORDER = ['launch', 'ground', 'clouds', 'aurora', 'orbit'];
+  const NAMES = { tour: 'Tour', launch: 'Launch', ground: 'Test range', blast: 'Mine hit', clouds: 'Cloud sea', aurora: 'Jet stream', orbit: 'Edge of space', play: 'Play' };
+  let mode = 'tour';
+  let now = 'launch';
+  let left = 0; // seconds left in this scene
+  let cue = [];
+  let busy = false;
+  const L = () => window.__launchLab;
+  const tap = () => $('game').querySelector('canvas').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+  async function run(name) {
+    now = name;
+    cue = [];
+    if (name === 'launch' || name === 'play') {
+      busy = true;
+      await mount();
+      busy = false;
+      if (name === 'play') { left = Infinity; return; }
+      left = 6;
+      cue = [[0.1, () => $('game').querySelector('.btn--primary').click()], [1.5, tap], [2.5, tap]];
+    } else {
+      if (!L()) await mount();
+      const [, secs, opts] = SCENES[name];
+      left = secs;
+      L().stage(JSON.parse(JSON.stringify(opts)));
+      L().stage(null);
+    }
+  }
+  function show(name) {
+    mode = name;
+    if (name === 'play') setView('new'); // the handle would sit in the way of aiming
+    for (const el of $('scenes').children) el.setAttribute('aria-pressed', String(el.dataset.id === name));
+    return run(name === 'tour' ? ORDER[0] : name);
+  }
+  /** In the staged scenes, keep the crosshair near the dummy, as a player would. */
+  function point(type) {
+    const at = L().clientAtDummy(6 + Math.sin(performance.now() / 300) * 14, Math.cos(performance.now() / 410) * 12);
+    $('game').querySelector('canvas').dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: at.x, clientY: at.y }));
+  }
+  function direct(dt) {
+    if (busy || !L()) return;
+    if (mode !== 'play' && L().state === 'flying') point('pointermove');
+    left -= dt;
+    for (const c of cue) c[0] -= dt;
+    while (cue.length && cue[0][0] <= 0) cue.shift()[1]();
+    if (mode === 'play') return;
+    if (left <= 0 || L().state === 'done' || (L().state === 'menu' && !cue.length && now !== 'launch')) run(mode === 'tour' ? ORDER[(ORDER.indexOf(now) + 1) % ORDER.length] : mode);
+  }
+
+  // ---------------------------------------------------------------- the two looks
+  let view = 'wipe';
+  let cut = 0.6;
+  const VIEWS = { wipe: 'Compare', new: 'Proposal', old: 'Current look' };
+  const over = $('over');
+  const og = over.getContext('2d');
+  let art = null;
+  function setView(v) {
+    view = v;
+    for (const el of $('views').children) el.setAttribute('aria-pressed', String(el.dataset.id === v));
+    $('wipe').hidden = v !== 'wipe';
+    $('tag').textContent = v === 'wipe' ? 'Proposal, left of the handle. Current look, right.' : v === 'new' ? 'Proposal' : 'Current look';
+    setCut(cut);
+  }
+  function setCut(c) {
+    cut = Math.min(0.97, Math.max(0.03, c));
+    $('wipe').style.left = `${cut * 100}%`;
+    $('wipe').setAttribute('aria-valuenow', String(Math.round(cut * 100)));
+  }
+  $('wipe').addEventListener('pointerdown', (e) => { $('wipe').setPointerCapture(e.pointerId); e.preventDefault(); });
+  $('wipe').addEventListener('pointermove', (e) => { if (!$('wipe').hasPointerCapture(e.pointerId)) return; const r = $('stage').getBoundingClientRect(); setCut((e.clientX - r.left) / r.width); });
+  $('wipe').addEventListener('keydown', (e) => { const d = { ArrowLeft: -0.03, ArrowRight: 0.03 }[e.key]; if (d) { setCut(cut + d); e.preventDefault(); e.stopPropagation(); } });
+
+  const chip = (id, name, fn, cls) => { const el = document.createElement('button'); el.type = 'button'; el.dataset.id = id; el.id = `b-${id}`; el.textContent = name; if (cls) el.className = cls; el.onclick = () => { fn(id); el.blur(); }; return el; };
+  $('views').append(...Object.entries(VIEWS).map(([id, n]) => chip(id, n, setView)));
+  $('scenes').append(...Object.entries(NAMES).map(([id, n]) => chip(id, n, show, id === 'play' ? 'go' : '')));
+
+  let last = 0;
+  function tick(t) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    direct(dt);
+    const s = L() && L().scene;
+    const v = s && s.view;
+    if (v && v.cssWidth) {
+      const w = Math.round(v.cssWidth * v.ratio);
+      const h = Math.round(v.cssHeight * v.ratio);
+      if (over.width !== w || over.height !== h) { over.width = w; over.height = h; }
+      og.setTransform(1, 0, 0, 1, 0, 0);
+      og.clearRect(0, 0, w, h);
+      if (view !== 'old' && art.frame(t)) {
+        og.save();
+        const k = v.ratio * v.scale;
+        const x = v.ratio * v.offsetX;
+        const y = v.ratio * v.offsetY;
+        og.beginPath();
+        og.rect(x, y, view === 'wipe' ? Math.max(0, w * cut - x) : 960 * k, 540 * k);
+        og.clip();
+        art.blit(og, x, y, 960 * k, 540 * k);
+        og.restore();
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  (async () => {
+    const add = (src) => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.append(el); });
+    await add('dev/mockups/launch-lab-golden.js');
+    await add('games/launch-lab/game.js');
+    document.querySelector('h1').append(LaunchLabGolden.textImage('Golden hour', ['#fffbe0', '#ffe08a', '#ffb63a', '#ff7a3c'], { scale: 3, ink: '#14061e' }));
+    art = LaunchLabGolden.create(() => L() && L().scene, { reducedMotion: calm });
+    setView('wipe');
+    window.__mock = { levels: (n) => { for (const k in HOME.levels) HOME.levels[k] = n; }, show, setView, setCut, art, hold: (opts) => { mode = 'play'; left = Infinity; L().stage(opts); }, scenes: SCENES };
+    await show('tour');
+    requestAnimationFrame(tick);
+  })();
+}
+</script>
+</body>
+</html>
