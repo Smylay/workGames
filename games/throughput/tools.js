@@ -47,6 +47,7 @@
     const env = () => G.city.env;
     const metres = (u) => Math.round(u / 2);
     const money = (n) => '£' + Math.abs(Math.round(n)).toLocaleString('en-GB');
+    const free = () => G.city.endless; // money is no object, so prices aren't shown
     T.money = money;
 
     // ================================================================ what is under the pointer
@@ -192,7 +193,7 @@
           ring('x' + k++, { ...d.plan.n[id], lv: nodeLevel(d.plan, id) }, 'move', 15);
         }
       }
-      G.quote(d.why || `${d.name}, ${metres(pl.len)} m, ${money(cost)}` + (short ? `. You need ${money(short)} more` : ''), !!(d.why || short));
+      G.quote(d.why || `${d.name}, ${metres(pl.len)} m${free() ? '' : ', ' + money(cost)}` + (short ? `. You need ${money(short)} more` : ''), !!(d.why || short));
       result = d;
     }
     function buildRoad(b) {
@@ -298,7 +299,7 @@
       const cost = G.city.priceOf(e);
       const short = cost != null && cost > 0 && cost > G.city.cash() ? cost - G.city.cash() : 0;
       t.draw(e.why || short ? 'bad' : 'hover');
-      G.quote(e.why || t.text + (cost > 0 ? `, ${money(cost)}` : cost < 0 ? `, ${money(cost)} back` : ', free') + (short ? `. You need ${money(short)} more` : ''), !!(e.why || short));
+      G.quote(e.why || t.text + (free() ? '' : cost > 0 ? `, ${money(cost)}` : cost < 0 ? `, ${money(cost)} back` : ', free') + (short ? `. You need ${money(short)} more` : ''), !!(e.why || short));
     }
     function apply(back) {
       const t = target(at.x, at.y, back);
@@ -348,7 +349,7 @@
       const short = cost != null && cost > G.city.cash() && cost > 0;
       const { pl, half, z } = e.shape;
       ribbon('draft', { pl, half: half + 0.5, z, tint: e.why || short ? 'bad' : 'good', through: S.lv < 0 });
-      G.quote(e.why || `${metres(pl.len)} m, ${cost > 0 ? money(cost) + ' more' : cost < 0 ? money(cost) + ' back' : 'same price'}`, !!(e.why || short));
+      G.quote(e.why || `${metres(pl.len)} m${free() ? '' : ', '}${free() ? '' : cost > 0 ? money(cost) + ' more' : cost < 0 ? money(cost) + ' back' : 'same price'}`, !!(e.why || short));
     }
 
     // ================================================================ each frame
@@ -418,6 +419,7 @@
     };
     /** Step back out of whatever is going on. Returns false when there was nothing to leave. */
     T.cancel = function () {
+      if (G.choosing) return G.stopChoosing(), true;
       if (bend) bend = null;
       else if (T.from) T.from = null;
       else if (T.sel) G.select(null);
@@ -431,10 +433,11 @@
     const goal = { x: 0, y: 0, span: 620, yaw: -14, pitch: 40 };
     T.goal = goal;
     function limit() {
-      const b = G.city.bounds;
-      goal.span = clamp(goal.span, 150, b.x * 2.7);
-      goal.x = clamp(goal.x, -b.x, b.x);
-      goal.y = clamp(goal.y, -b.y, b.y);
+      const b = G.city.box();
+      const m = G.choosing ? TP.AREA.x : 0; // when choosing new land the camera can go out over it
+      goal.span = clamp(goal.span, 150, ((b.x1 - b.x0) / 2 + m) * 2.7);
+      goal.x = clamp(goal.x, b.x0 - m, b.x1 + m);
+      goal.y = clamp(goal.y, b.y0 - m, b.y1 + m);
       goal.pitch = clamp(goal.pitch, 26, 84);
     }
     /** Jump the camera there now (used when a town opens). */

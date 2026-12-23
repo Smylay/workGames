@@ -190,12 +190,15 @@ Done:
 - [x] Low graphics keeps the town as a picture while the camera is still, and drops its own resolution if a PC still can't keep up
 - [x] New cover, photographed in the game (`dev/covers/throughput.cjs`)
 - [x] Building rules that keep roads believable: ramps no steeper than about 1 in 7, level bridge decks, gentle hills, room between junctions, no side roads on a motorway, no slivers between streets, and roundabouts only on level ground with straight ways in. The label on the cursor says what is wrong and, for ramps, how much longer the road must be
+- [x] Roads from other towns are announced, marked and signposted. Cars queue on them until they're joined up, and joining one pays a grant. Commuters, shoppers and day trippers then drive in, and some cars and lorries pass straight through
+- [x] Cars reverse out of drives, park in bays outside each place and drive off the edge of the map, instead of appearing and vanishing. The black line in front of them is gone
+- [x] Endless towns: no budget and no game over. Enough residents and a season of good traffic earn another piece of land: pick a side and one of three landscapes, up to 25 pieces. A jam pauses growth instead of ending the run. One endless town is saved beside the normal one
 
 To do:
 
-- [ ] **Human balance pass.** Growth and money were tuned with a scripted player. Drawing roads and never fixing a junction lasts about 19 minutes, fixing the worst queues about 25 (with money left over that it doesn't know how to spend on a bypass); nobody has played a full run by hand.
-- [ ] Performance check on a real office PC with a town past year 4.
-- [ ] Sandbox mode with no gridlock.
+- [ ] **Human balance pass.** Growth and money were tuned with a scripted player that fixes the worst queues. It lasts 22 to 38 minutes, usually about 26, against a target of 30 to 45.
+- [ ] Endless targets (55 more residents for each piece of land) come from the same scripted player, which earns 4 to 7 pieces in half an hour.
+- [ ] Performance check on a real office PC with an endless town of 10 pieces or more. Normal towns ran smoothly.
 - [ ] Sound.
 
 ## Brinkhold
