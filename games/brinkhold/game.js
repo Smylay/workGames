@@ -2265,7 +2265,7 @@ WorkGames.registerGame('brinkhold', {
           const r = 110 + (i % 3) * 40;
           const span = GW * C + r * 3;
           const x = ((((i * 263 + now * (12 + i * 4)) % span) + span) % span) - r * 1.6;
-          L.drawImage(look.wisps()[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
+          L.drawImage(look.fogWisps()[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
         }
       } else if (kind === 'gale') {
         L.globalAlpha = 0.5;

@@ -640,6 +640,17 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   const deepOf = (M) => DEEP[M ? M.diff : 'normal'] || DEEP.normal;
   const mix = (a, b, k) => a.map((v, i) => Math.round(lerp(v, b[i], k)));
   const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  /** Long torn wisps in one colour. */
+  const wispsOf = (col) =>
+    Array.from({ length: 4 }, (_, i) => {
+      const s = pen.cut('wisp.' + i);
+      const q = s.getContext('2d');
+      q.globalCompositeOperation = 'source-atop';
+      q.fillStyle = css(col, 0.8);
+      q.fillRect(0, 0, s.width, s.height);
+      return s;
+    });
+  let fogWisps = null;
   let sky = null; // the painting, and wisps of dust in its colour
 
   function skyFor() {
@@ -663,15 +674,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     gt.putImageData(gi, 0, 0);
     t.fillStyle = t.createPattern(grain, 'repeat');
     t.fillRect(0, 0, cv.width, cv.height);
-    const wisps = Array.from({ length: 4 }, (_, i) => {
-      const s = pen.cut('wisp.' + i);
-      const q = s.getContext('2d');
-      q.globalCompositeOperation = 'source-atop';
-      q.fillStyle = css(mix(canyon.tone.haze, [230, 220, 200], 0.15), 0.8);
-      q.fillRect(0, 0, s.width, s.height);
-      return s;
-    });
-    sky = { cv, wisps };
+    sky = { cv, wisps: wispsOf(mix(canyon.tone.haze, [230, 220, 200], 0.15)) };
     return sky;
   }
   const mid = WORLD_W / 2;
@@ -828,5 +831,5 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     }
   }
 
-  return { art, torn, ladder, beam, bracket, plating, crew, raider, Bake, cliffs, backdrop, farWar: canyon.live, fog, depth, growth, war, rodOf, rodTip, wisps: () => skyFor().wisps, W, bakeScale: RS };
+  return { art, torn, ladder, beam, bracket, plating, crew, raider, Bake, cliffs, backdrop, farWar: canyon.live, fog, depth, growth, war, rodOf, rodTip, fogWisps: () => fogWisps || (fogWisps = wispsOf([182, 178, 172])), W, bakeScale: RS };
 };
