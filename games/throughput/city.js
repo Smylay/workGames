@@ -8,15 +8,12 @@
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
-  const { mulberry32, makeNoise, clamp, ss, along, nearest, segDist, curveOf, halfOf } = TP;
+  const { mulberry32, clamp, ss, along, nearest, curveOf, halfOf, FULL, START } = TP;
 
-  const FULL = { x: 1700, y: 1150 }; // half-size of the finished map
-  const START = { x: 640, y: 440 };
   const DAY = 90; // seconds in a season at normal speed
   const STUB = 46; // the drive from a place's door to where your road joins
   const GROW_YEARS = 7;
   TP.DAY = DAY;
-  TP.FULL = FULL;
 
   // The knobs for difficulty live together here.
   const RULES = {
@@ -24,17 +21,35 @@
     grant: (year) => 70000 + 16000 * year, // paid at the start of each year after the first
     tax: 30, // per trip that gets there, paid each season
     grace: 75, // seconds before an unconnected place starts to count
-    drives: 0.38, // share of days a worker takes the car
-    errands: 0.5, // shoppers and lorries, against the figures in PLACES
+    drives: 0.35, // share of days a worker takes the car
+    errands: 0.42, // shoppers and lorries, against the figures in PLACES
+    roads: [2, 4, 6], // the years in which another road out of town turns up
+    welcome: 20000, // paid when one of those is joined to the town
+    outside: (n) => 0.16 + 0.05 * n, // share of visitors who come from out of town, with n roads out
+    through: (n, year) => (n > 1 ? (1 + 2 * n) * (1 + 0.1 * (year - 1)) : 0), // cars a day that just pass through
     firstPop: 42,
     popEvery: (t) => clamp(72 - (t - 1800) / 45, 26, 72), // steady for half an hour, then faster and faster
     places: (years) => 4.5 + 2.35 * years, // about how many there are by then
-    jamBase: 5,
-    jamPerCar: 0.045,
-    fill: 75, // seconds for the meter to fill when queues are at twice the limit
+    jamBase: 5.5,
+    jamPerCar: 0.055,
+    fill: 85, // seconds for the meter to fill when queues are at twice the limit
     drain: 50,
     countdown: 45,
   };
+  // Endless towns: money is no object and nothing ends the run. A jam stops the town growing instead,
+  // and good traffic is what earns the next piece of land.
+  const ENDLESS = {
+    most: 25, // areas
+    span: 5, // the most there can be across, or down
+    target: (n) => 45 + 55 * (n - 1), // residents needed with n areas
+    good: DAY, // then this many seconds of traffic that moves
+    calm: 0.25, // the gridlock meter has to stay under this for them to count
+    restart: 0.5, // once growth stops, the meter has to fall to here before it starts again
+    popEvery: (n) => clamp(60 - n, 40, 60),
+    places: (n) => 4 + 3 * n,
+    roads: (n) => Math.min(8, 1 + Math.floor(n / 2)), // ways out of town
+  };
+  TP.ENDLESS = ENDLESS;
   TP.RULES = RULES;
   TP.PACE = { gentle: 0.72, standard: 1, rush: 1.35 };
 
@@ -59,205 +74,15 @@
     { id: 'snow', name: 'Snow', note: 'Everyone drives slower and brakes earlier.', needs: null },
   ];
 
+  /** Where the roads out of town lead. */
+  const TOWNS = ['Elmswick', 'Barrowmere', 'Thistledon', 'Kingsferry', 'Merrowby', 'Stonebeck', 'Wrenford', 'Ashenby', 'Coldharbour', 'Larkmoor', 'Penhallow', 'Quarrington', 'Saltby', 'Underhill', 'Fenwater', 'Hobbleton', 'Graywick', 'Marlstone', 'Tidewell', 'Oxley Green', 'Brindle', 'Copperfield', 'Dunmarrow', 'Yarrowgate'];
+
   TP.MAPS = {
     river: { name: 'Willow Bend', note: 'One river, winding through the middle.' },
     lakes: { name: 'Three Meres', note: 'Lakes to build around, or across.' },
     coast: { name: 'Gull Bay', note: 'The sea on one side. No way round.' },
     hills: { name: 'High Fell', note: 'Dry land, but the hills cost more to build on.' },
   };
-
-  // ------------------------------------------------------------------ the land
-  /** water(x, y): distance from the shore, negative in water. hill(x, y): height, 0 near water. */
-  const lands = new Map(); // the last few, because working one out takes a moment
-  TP.makeLand = function (map, seed) {
-    const key = map + seed;
-    if (!lands.has(key)) {
-      if (lands.size > 3) lands.delete(lands.keys().next().value);
-      lands.set(key, layLand(map, seed));
-    }
-    return lands.get(key);
-  };
-  function layLand(map, seed) {
-    const rand = mulberry32(seed);
-    const noise = makeNoise(rand);
-    const flip = rand() < 0.5 ? -1 : 1;
-    const parts = []; // functions returning a signed distance
-    if (map === 'river') {
-      const off = (rand() - 0.5) * 240;
-      const w = 33 + rand() * 9;
-      const p1 = rand() * 6;
-      const mid = (x) => flip * (off + 150 * Math.sin(x / 330 + p1) + 80 * Math.sin(x / 150 + p1 * 2)) + noise.at(x / 110, 3.3) * 32;
-      const pts = [];
-      for (let x = -2000; x <= 2000; x += 16) pts.push({ x, y: mid(x), w: w * (1 + 0.35 * noise.at(x / 130, 9.1)) });
-      parts.push((x, y) => {
-        let d = Infinity;
-        const i0 = clamp(Math.floor((x + 2000) / 16) - 14, 0, pts.length - 2);
-        for (let i = i0; i < Math.min(pts.length - 1, i0 + 29); i++) d = Math.min(d, segDist(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) - pts[i].w);
-        return d;
-      });
-    } else if (map === 'coast') {
-      const at = 250 + rand() * 80;
-      const p1 = rand() * 6;
-      parts.push((x, y) => at + 95 * Math.sin(x / 420 + p1) + 45 * Math.sin(x / 170 + p1 * 3) + noise.at(x / 80, y / 80) * 22 - y * flip);
-      const ix = (rand() - 0.5) * 640;
-      parts.push((x, y) => {
-        const yy = y * flip;
-        const t = clamp((at - yy) / 380, 0, 1);
-        return yy < at - 380 ? Math.hypot(x - ix - 60 * Math.sin(3), yy - at + 380) - 8 : Math.abs(x - ix - 60 * Math.sin(t * 3)) - 36 * (1 - t) - 8;
-      });
-    }
-    if (map === 'lakes' || map === 'hills') {
-      const n = map === 'lakes' ? 13 : 6;
-      const got = [];
-      for (let tries = 0; got.length < n && tries < 700; tries++) {
-        const near = got.length < 3 && map === 'lakes';
-        const x = (rand() - 0.5) * (near ? 1080 : FULL.x * 1.85);
-        const y = (rand() - 0.5) * (near ? 740 : FULL.y * 1.85);
-        const r = map === 'lakes' ? 58 + rand() * 72 : 38 + rand() * 34;
-        if (Math.hypot(x, y) < r + 105 || got.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r + 150)) continue;
-        got.push({ x, y, r, k: 0.6 + rand() * 0.5, a: rand() * 3 });
-      }
-      for (const q of got)
-        parts.push((x, y) => {
-          const c = Math.cos(q.a);
-          const s = Math.sin(q.a);
-          const u = (x - q.x) * c + (y - q.y) * s;
-          const v = (-(x - q.x) * s + (y - q.y) * c) / q.k;
-          return (Math.hypot(u, v) - q.r) * (0.5 + q.k / 2) + noise.at(x / 46, y / 46) * 15;
-        });
-    }
-    const rawWater = (x, y) => {
-      let d = Infinity;
-      for (const f of parts) d = Math.min(d, f(x, y));
-      return d;
-    };
-    const tall = map === 'hills' ? 46 : 24;
-    const steep = map === 'hills' ? 0.1 : 0.06; // no slope is steeper than this, so any of it can take a road
-    const cut = map === 'hills' ? -0.12 : 0.02;
-    const rough = (x, y) => noise.at(x / 760 + 11, y / 760 + 5) * 0.75 + noise.at(x / 380 + 20, y / 380 + 8) * 0.25;
-    const rawHill = (x, y, w, n) => {
-      const mid = ss(120, 340, Math.hypot(x, y * 1.2)); // the start is flat
-      return tall * ss(cut, 0.42, n) * ss(18, 110, w) * mid;
-    };
-    // Sample once on a grid; everything else reads the grid.
-    const C = 10;
-    const M = 260; // land drawn beyond the map
-    const gw = Math.round((FULL.x + M) / C) * 2 + 1;
-    const gh = Math.round((FULL.y + M) / C) * 2 + 1;
-    const ox = (-(gw - 1) / 2) * C;
-    const oy = (-(gh - 1) / 2) * C;
-    const wat = new Float32Array(gw * gh);
-    const hil = new Float32Array(gw * gh);
-    // Working these out is slow, so do it on a loose grid first and only take care near a shore.
-    const loose = (f, k) => {
-      const w = Math.ceil(gw / k) + 1;
-      const g = [];
-      for (let j = 0; j * k < gh + k; j++) for (let i = 0; i < w; i++) g.push(f(ox + i * k * C, oy + j * k * C));
-      return (i, j, sure) => {
-        const p = Math.floor(i / k);
-        const q = Math.floor(j / k) * w + p;
-        const a = g[q];
-        const b = g[q + 1];
-        const c = g[q + w];
-        const d = g[q + w + 1];
-        if (sure && !(Math.min(a, b, c, d) > sure || Math.max(a, b, c, d) < -sure)) return null;
-        const s = (i % k) / k;
-        const t = (j % k) / k;
-        return (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t;
-      };
-    };
-    const wideWater = loose((x, y) => Math.min(rawWater(x, y), 400), 4);
-    const wideHill = loose(rough, 2);
-    for (let j = 0; j < gh; j++) {
-      for (let i = 0; i < gw; i++) {
-        const x = ox + i * C;
-        const y = oy + j * C;
-        const near = wideWater(i, j, 75);
-        const w = near == null ? Math.min(rawWater(x, y), 400) : near;
-        wat[j * gw + i] = w;
-        hil[j * gw + i] = rawHill(x, y, w, wideHill(i, j));
-      }
-    }
-    settleHills(hil, wat, gw, gh, steep * C);
-    // The calm version of the land that bridges and tunnels follow.
-    const over = calm(hil, gw, gh, 1);
-    const under = calm(hil, gw, gh, -1);
-    const read = (g) => (x, y) => {
-      const u = clamp((x - ox) / C, 0, gw - 1.001);
-      const v = clamp((y - oy) / C, 0, gh - 1.001);
-      const i = Math.floor(u);
-      const j = Math.floor(v);
-      const s = u - i;
-      const t = v - j;
-      const k = j * gw + i;
-      return (g[k] * (1 - s) + g[k + 1] * s) * (1 - t) + (g[k + gw] * (1 - s) + g[k + gw + 1] * s) * t;
-    };
-    return { map, seed, C, gw, gh, ox, oy, M, wat, hil, water: read(wat), hill: read(hil), over: read(over), under: read(under), noise };
-  }
-  /** Wear hills down until no two neighbouring points differ by more than `most`, then round them off. */
-  function settleHills(h, wat, w, n, most) {
-    const pull = (k, j, m) => {
-      if (h[k] > h[j] + m) h[k] = h[j] + m;
-    };
-    const far = most * Math.SQRT2;
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < w; x++) {
-        const k = y * w + x;
-        if (x) pull(k, k - 1, most);
-        if (y) pull(k, k - w, most);
-        if (x && y) pull(k, k - w - 1, far);
-        if (y && x < w - 1) pull(k, k - w + 1, far);
-      }
-    }
-    for (let y = n - 1; y >= 0; y--) {
-      for (let x = w - 1; x >= 0; x--) {
-        const k = y * w + x;
-        if (x < w - 1) pull(k, k + 1, most);
-        if (y < n - 1) pull(k, k + w, most);
-        if (x < w - 1 && y < n - 1) pull(k, k + w + 1, far);
-        if (y < n - 1 && x) pull(k, k + w - 1, far);
-      }
-    }
-    for (let i = 0; i < 2; i++) sweep(h, w, n, 5, 0);
-    for (let k = 0; k < w * n; k++) h[k] *= ss(4, 40, wat[k]);
-  }
-  /** Replace each point with the mean of a square around it, or (up: 1 or -1) with its highest or lowest. */
-  function sweep(g, w, n, r, up) {
-    const line = new Float32Array(Math.max(w, n) + r * 2);
-    const run = (from, step, len) => {
-      const all = len + r * 2;
-      for (let i = 0; i < all; i++) line[i] = g[from + clamp(i - r, 0, len - 1) * step];
-      if (up) {
-        // Doubling the stretch each time covers a wide window in a few passes.
-        const size = r * 2 + 1;
-        let have = 1;
-        while (have < size) {
-          const by = Math.min(have, size - have);
-          for (let i = 0; i < all - have; i++) if ((line[i + by] - line[i]) * up > 0) line[i] = line[i + by];
-          have += by;
-        }
-        for (let i = 0; i < len; i++) g[from + i * step] = line[i];
-        return;
-      }
-      let sum = 0;
-      for (let i = 0; i < r * 2; i++) sum += line[i];
-      for (let i = 0; i < len; i++) {
-        sum += line[i + r * 2];
-        g[from + i * step] = sum / (r * 2 + 1);
-        sum -= line[i];
-      }
-    };
-    for (let y = 0; y < n; y++) run(y * w, 1, w);
-    for (let x = 0; x < w; x++) run(x, w, n);
-  }
-  /** The land with its dips filled in (up: 1) or its bumps taken off (-1), smoothed: never past the real thing. */
-  function calm(h, w, n, up) {
-    const g = Float32Array.from(h);
-    sweep(g, w, n, 8, up);
-    sweep(g, w, n, 4, 0);
-    sweep(g, w, n, 4, 0);
-    return g;
-  }
 
   // ------------------------------------------------------------------ the city
   /**
@@ -270,12 +95,13 @@
     const seed = saved ? saved.seed : opts.seed >>> 0;
     const pace = saved ? saved.pace : opts.pace || 'standard';
     const push = TP.PACE[pace];
-    const land = TP.makeLand(map, seed);
+    const endless = !!(saved ? saved.endless : opts.endless);
+    const land = endless ? TP.makeWorld(map, seed, saved ? saved.areas : []) : TP.makeLand(map, seed);
     TP.useLand(land);
     const rand = mulberry32((saved ? saved.rs : seed) ^ 0x5bd1e995);
     const say = (kind, data) => hooks.say && hooks.say(kind, data);
 
-    const city = { map, seed, pace, land, time: 0, plan: null, sim: null, places: [], homes: [], workers: [], visits: [], exits: [], granted: RULES.grant0, tax: 0, trips: 0, loads: 0, meter: 0, flow: 1, jam: 0, limit: RULES.jamBase, alarm: 0, over: false, value: 0, peak: 0, nextId: 1, nextPop: RULES.firstPop, popNo: 0, undo: [], bounds: { ...START } };
+    const city = { map, seed, pace, land, endless, stalled: false, goal: { good: 0, ready: false }, time: 0, plan: null, sim: null, places: [], homes: [], workers: [], visits: [], exits: [], granted: RULES.grant0, tax: 0, trips: 0, loads: 0, meter: 0, flow: 1, jam: 0, limit: RULES.jamBase, alarm: 0, over: false, value: 0, peak: 0, nextId: 1, nextPop: RULES.firstPop, popNo: 0, undo: [], bounds: { ...START } };
 
     const pick = (list) => list[Math.floor(rand() * list.length)];
     const yearOf = (t) => Math.floor(t / (DAY * 4));
@@ -288,10 +114,28 @@
       return { x: Math.round((START.x + (FULL.x - START.x) * k) / 40) * 40, y: Math.round((START.y + (FULL.y - START.y) * k) / 40) * 40 };
     };
 
+    // ================================================================ how far the land goes
+    /** The rectangles the town can use: just one, unless this is an endless town. */
+    city.areas = () => {
+      const { x, y } = city.bounds;
+      return endless ? land.areas : [{ x0: -x, y0: -y, x1: x, y1: y }];
+    };
+    city.box = () => (endless ? land.box : city.areas()[0]);
+    const owned = (x, y) => {
+      const i = Math.floor((x + START.x) / TP.AREA.x);
+      const j = Math.floor((y + START.y) / TP.AREA.y);
+      return land.areas.some((a) => a.i === i && a.j === j);
+    };
+    /** Is there room for something of this size here, without going over the edge? */
+    const inside = (city.inside = (x, y, r = 0) => {
+      if (!endless) return Math.abs(x) <= city.bounds.x - r && Math.abs(y) <= city.bounds.y - r;
+      return owned(x - r, y - r) && owned(x + r, y - r) && owned(x - r, y + r) && owned(x + r, y + r);
+    });
+
     // ================================================================ what the road tools may do
     const env = {
       ground(x, y, r) {
-        if (Math.abs(x) > city.bounds.x - r - 2 || Math.abs(y) > city.bounds.y - r - 2) return 'out';
+        if (!inside(x, y, r + 2)) return 'out';
         if (land.water(x, y) < 1) return 'water';
         return land.hill(x, y) > 7 ? 'hill' : 'land';
       },
@@ -304,7 +148,8 @@
       },
     };
     city.env = env;
-    city.cash = () => city.granted - city.value;
+    const park = (city.park = TP.createParking(city));
+    city.cash = () => (endless ? Infinity : city.granted - city.value);
 
     // ================================================================ roads change
     /** Put a new plan in force: price it, move traffic over, and rehouse anyone in the way. */
@@ -325,7 +170,7 @@
     city.edit = function (result) {
       if (result.why) return result.why;
       const cost = TP.planCost(result.plan, env);
-      if (cost > city.value && cost > city.granted) return `You need £${(cost - city.granted).toLocaleString('en-GB')} more`;
+      if (!endless && cost > city.value && cost > city.granted) return `You need £${(cost - city.granted).toLocaleString('en-GB')} more`;
       city.undo.push(city.plan);
       if (city.undo.length > 40) city.undo.shift();
       setPlan(result.plan);
@@ -341,7 +186,7 @@
         const pl = curveOf(plan, S);
         for (const p of city.places) if (nearest(pl, p.x, p.y).d < TP.PLACES[p.type].r + halfOf(S)) return "Can't undo: something has been built there since";
       }
-      if (TP.planCost(plan, env) > city.granted) return "Can't undo: not enough money to put that back";
+      if (!endless && TP.planCost(plan, env) > city.granted) return "Can't undo: not enough money to put that back";
       city.undo.pop();
       setPlan(plan);
       return null;
@@ -359,7 +204,7 @@
       // side: 0 west, 1 east, 2 north, 3 south. It runs in from the edge at a dry spot.
       const flat = side < 2;
       const sgn = side % 2 ? 1 : -1;
-      const reach = flat ? FULL.x : FULL.y;
+      const reach = flat ? (endless ? START : FULL).x : (endless ? START : FULL).y;
       const span = flat ? 220 : 400;
       let best = null;
       for (let i = 0; i < 60; i++) {
@@ -399,67 +244,214 @@
           if (land.water(x, y) < 14 || env.blocked(x, y, 20) || roadGap(x, y) < 40) return false;
         }
       }
-      city.exits.push({ ...e, node: `x${k}_0`, x: out.x, y: out.y });
+      startRoad({ ...e, i: 0, j: 0 }, out, end);
+      return true;
+    }
+    function startRoad(e, out, end) {
+      const k = e.id;
+      city.exits.push({ ...e, node: `x${k}_0`, x: out.x, y: out.y, name: townName(), wait: 0, linked: false });
       addFree((plan) => {
         plan.n[`x${k}_0`] = { x: out.x, y: out.y, fix: 'exit' };
         plan.n[`x${k}_e`] = { x: end.x, y: end.y, fix: 'join' };
         plan.s[`x${k}_0`] = line(plan, `x${k}_0`, `x${k}_e`, { f: 1, r: 1, free: 'county' });
       });
-      return true;
+    }
+    function townName() {
+      const left = TOWNS.filter((t) => !city.exits.some((e) => e.name === t));
+      return left.length ? pick(left) : 'the next county';
     }
     function line(plan, a, b, extra) {
       const A = plan.n[a];
       const B = plan.n[b];
       return { a, b, c1: { x: A.x + (B.x - A.x) / 3, y: A.y + (B.y - A.y) / 3 }, c2: { x: A.x + ((B.x - A.x) * 2) / 3, y: A.y + ((B.y - A.y) * 2) / 3 }, lv: 0, ...extra };
     }
+    /** Carry the roads out of town on to where the new edge is. ways: [{ e, pts: [p0, c1, c2, p1] }]. */
+    function extend(ways) {
+      const moves = ways.map(({ e, pts }) => {
+        const from = e.node;
+        const p = pts[3];
+        e.stage++;
+        Object.assign(e, { node: `x${e.id}_${e.stage}`, x: p.x, y: p.y });
+        // Anyone on the way out carries on to the new edge.
+        for (const v of city.sim.vehicles) if (v.dest.node === from) v.dest = { node: e.node };
+        return { from, to: e.node, pts };
+      });
+      addFree((plan) => {
+        for (const { from, to, pts } of moves) {
+          const S = Object.values(plan.s).find((q) => q.a === from || q.b === from);
+          const wide = S && S.a !== from; // which way round the old road runs
+          plan.n[from].fix = 'join';
+          plan.n[to] = { x: pts[3].x, y: pts[3].y, fix: 'exit' };
+          plan.s[to] = { a: to, b: from, c1: { ...pts[2] }, c2: { ...pts[1] }, lv: 0, f: S ? (wide ? S.r : S.f) : 1, r: S ? (wide ? S.f : S.r) : 1, free: 'county' };
+          if (S && S.mw) plan.s[to].mw = S.mw;
+        }
+      });
+    }
     function growMap() {
+      if (endless) return;
       const old = city.bounds;
       const b = boundsAt(yearOf(city.time));
       if (b.x === old.x) return;
       city.bounds = b;
-      const moves = [];
+      extend(
+        city.exits.map((e) => {
+          const p = exitAt(e, b);
+          const at = (k) => ({ x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k });
+          return { e, pts: [at(0), at(1 / 3), at(2 / 3), p] };
+        }),
+      );
+    }
+
+    // ================================================================ more land, in an endless town
+    const OUT = TP.OUT;
+    const areaAt = (i, j) => land.areas.find((a) => a.i === i && a.j === j);
+    /**
+     * How the roads out of town would cross a new area at (i, j): straight on if they can, else round
+     * to one side. Null if there is no way through, so that area can't be had.
+     */
+    function crossings(i, j) {
+      const r = TP.rectOf(i, j);
+      const free = [0, 1, 2, 3].filter((s) => !areaAt(i + OUT[s][0], j + OUT[s][1]));
+      const out = [];
       for (const e of city.exits) {
-        const p = exitAt(e, b);
-        e.stage++;
-        moves.push({ from: e.node, to: `x${e.id}_${e.stage}`, ...p });
-        Object.assign(e, { node: `x${e.id}_${e.stage}`, x: p.x, y: p.y });
-      }
-      addFree((plan) => {
-        for (const m of moves) {
-          delete plan.n[m.from].fix;
-          plan.n[m.from].fix = 'join';
-          plan.n[m.to] = { x: m.x, y: m.y, fix: 'exit' };
-          plan.s[m.to] = line(plan, m.to, m.from, { f: 1, r: 1, free: 'county' });
+        const [dx, dy] = OUT[e.side];
+        if (e.i + dx !== i || e.j + dy !== j) continue;
+        const p0 = { x: e.x, y: e.y };
+        const tries = [];
+        if (free.includes(e.side)) {
+          const p1 = dx ? { x: dx > 0 ? r.x1 : r.x0, y: e.y } : { x: e.x, y: dy > 0 ? r.y1 : r.y0 };
+          const at = (k) => ({ x: p0.x + (p1.x - p0.x) * k, y: p0.y + (p1.y - p0.y) * k });
+          tries.push({ side: e.side, pts: [p0, at(1 / 3), at(2 / 3), p1] });
         }
-      });
+        for (const s of free) {
+          if (s < 2 === e.side < 2) continue;
+          for (const t of [0.1, 0.5, -0.4]) {
+            const mid = dx ? (r.x0 + r.x1) / 2 + dx * t * START.x : (r.y0 + r.y1) / 2 + dy * t * START.y;
+            const p1 = dx ? { x: mid, y: s === 3 ? r.y1 : r.y0 } : { x: s === 1 ? r.x1 : r.x0, y: mid };
+            const [ex, ey] = OUT[s];
+            const l = Math.min(Math.abs(p1.x - p0.x), Math.abs(p1.y - p0.y)) * 0.62;
+            if (l < 90) continue;
+            tries.push({ side: s, pts: [p0, { x: p0.x + dx * l, y: p0.y + dy * l }, { x: p1.x - ex * l, y: p1.y - ey * l }, p1] });
+          }
+        }
+        const line = (t) => TP.bezierPts(...t.pts, 16);
+        const fits = tries.find((t) => out.every((o) => line(t).every((p) => line(o).every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 80))));
+        if (!fits) return null;
+        out.push({ e, ...fits });
+      }
+      return out;
+    }
+    /** Every place the next area could go: [{ i, j, x0, y0, x1, y1 }]. */
+    city.frontier = function () {
+      const A = land.areas;
+      if (!endless || A.length >= ENDLESS.most) return [];
+      const out = [];
+      for (const a of A) {
+        for (const [dx, dy] of OUT) {
+          const i = a.i + dx;
+          const j = a.j + dy;
+          if (areaAt(i, j) || out.some((q) => q.i === i && q.j === j)) continue;
+          const is = A.map((q) => q.i).concat(i);
+          const js = A.map((q) => q.j).concat(j);
+          if (Math.max(...is) - Math.min(...is) >= ENDLESS.span || Math.max(...js) - Math.min(...js) >= ENDLESS.span) continue;
+          if (crossings(i, j)) out.push(TP.rectOf(i, j));
+        }
+      }
+      return out;
+    };
+    /** What could lie there: three kinds of land, always the same three for the same spot. */
+    city.choices = function (i, j) {
+      const r = mulberry32((seed ^ 0x51ed270b) + i * 613 + j * 5477);
+      const any = (list) => list[Math.floor(r() * list.length)];
+      const easy = any(['meadow', 'woods']);
+      const wet = any(['river', 'lakes', 'coast', 'river']);
+      return [easy, wet, any(['hills', 'hills', 'river', 'lakes', 'woods', 'meadow'].filter((k) => k !== easy && k !== wet))];
+    };
+    const specOf = (i, j, kind) => ({ i, j, kind, roads: (crossings(i, j) || []).map((q) => q.pts) });
+    /** The land a choice would give, without taking it. */
+    city.look = (i, j, kind) => land.look(specOf(i, j, kind));
+    city.expand = function (i, j, kind) {
+      if (!city.goal.ready || !city.frontier().some((q) => q.i === i && q.j === j)) return false;
+      const ways = crossings(i, j);
+      const area = land.add(specOf(i, j, kind));
+      TP.useLand(land);
+      for (const w of ways) Object.assign(w.e, { side: w.side, i, j });
+      city.goal = { good: 0, ready: false };
+      city.nextPop = Math.min(city.nextPop, city.time + 8);
+      say('area', { area });
+      extend(ways);
+      if (city.exits.length < ENDLESS.roads(land.areas.length) && newRoad(area)) say('road', { exit: city.exits[city.exits.length - 1] });
+      return true;
+    };
+    /** Another road out of town, on one of the outer sides of a new area. */
+    function newRoad(a) {
+      const id = Math.max(...city.exits.map((e) => e.id)) + 1;
+      const sides = [0, 1, 2, 3].filter((s) => !areaAt(a.i + OUT[s][0], a.j + OUT[s][1]) && !city.exits.some((e) => e.i === a.i && e.j === a.j && e.side === s));
+      for (let k = 0; k < 40 && sides.length; k++) {
+        const side = pick(sides);
+        const [dx, dy] = OUT[side];
+        const t = (rand() * 2 - 1) * 0.62;
+        const out = dx ? { x: dx > 0 ? a.x1 : a.x0, y: (a.y0 + a.y1) / 2 + t * START.y } : { x: (a.x0 + a.x1) / 2 + t * START.x, y: dy > 0 ? a.y1 : a.y0 };
+        const end = { x: out.x - dx * 220, y: out.y - dy * 220 };
+        let ok = true;
+        for (let q = 0; q <= 1 && ok; q += 0.1) {
+          const x = out.x + (end.x - out.x) * q;
+          const y = out.y + (end.y - out.y) * q;
+          ok = land.water(x, y) > 20 && !env.blocked(x, y, 24) && roadGap(x, y) > 70 && !city.homes.some((h) => Math.hypot(h.x - x, h.y - y) < 30);
+        }
+        if (!ok) continue;
+        startRoad({ id, side, off: 0, stage: 0, i: a.i, j: a.j }, out, end);
+        return true;
+      }
+      return false;
+    }
+    city.residents = () => city.homes.reduce((n, h) => n + (h.big ? 9 : h.cars + 1), 0);
+    /** How far off the next piece of land is. */
+    city.target = () => ENDLESS.target(land.areas.length);
+    function towardsLand() {
+      const g = city.goal;
+      if (g.ready || land.areas.length >= ENDLESS.most) return;
+      if (city.stalled || city.meter > 0.4) g.good = Math.max(0, g.good - 2);
+      else if (city.meter < ENDLESS.calm && city.residents() >= city.target()) g.good++;
+      if (g.good < ENDLESS.good || !city.frontier().length) return;
+      g.ready = true;
+      say('ready', {});
     }
 
     // ================================================================ where things can go
-    /** Distance from (x, y) to the edge of the nearest road. */
-    function roadGap(x, y, skip) {
-      let d = Infinity;
-      for (const id in city.plan.s) {
-        if (skip && skip === id) continue;
-        const S = city.plan.s[id];
-        const A = city.plan.n[S.a];
-        const B = city.plan.n[S.b];
+    let map1 = null;
+    /** The roads and roundabouts of the plan in force, ready for asking what's near a point. */
+    function layout() {
+      const plan = city.plan;
+      if (map1 && map1.plan === plan) return map1;
+      map1 = { plan, roads: [], rings: [] };
+      for (const id in plan.s) {
+        const S = plan.s[id];
+        const A = plan.n[S.a];
+        const B = plan.n[S.b];
         // The curve lies inside the box round its control points.
-        const bx = Math.max(Math.min(A.x, B.x, S.c1.x, S.c2.x) - x, x - Math.max(A.x, B.x, S.c1.x, S.c2.x), 0);
-        const by = Math.max(Math.min(A.y, B.y, S.c1.y, S.c2.y) - y, y - Math.max(A.y, B.y, S.c1.y, S.c2.y), 0);
-        if (Math.hypot(bx, by) > d + 20) continue;
-        const hit = nearest(curveOf(city.plan, S), x, y);
-        const h = S.lv < 0 ? TP.heightOf(city.plan, S, hit.u) : 0;
-        if (h < -13) continue; // deep enough to build over
-        d = Math.min(d, hit.d - halfOf(S));
+        map1.roads.push({ S, pl: curveOf(plan, S), half: halfOf(S), x0: Math.min(A.x, B.x, S.c1.x, S.c2.x), y0: Math.min(A.y, B.y, S.c1.y, S.c2.y), x1: Math.max(A.x, B.x, S.c1.x, S.c2.x), y1: Math.max(A.y, B.y, S.c1.y, S.c2.y) });
       }
-      for (const id in city.plan.n) {
-        const N = city.plan.n[id];
-        const at = N.ctl && N.ctl.type === 'round' ? 42 : 0;
-        if (at) d = Math.min(d, Math.hypot(N.x - x, N.y - y) - at);
+      for (const id in plan.n) {
+        const N = plan.n[id];
+        if (N.ctl && N.ctl.type === 'round') map1.rings.push({ x: N.x, y: N.y, r: Math.max(42, TP.ringOf(plan, id).outer) });
       }
-      for (const id in city.plan.n) {
-        const N = city.plan.n[id];
-        if (N.ctl && N.ctl.type === 'round') d = Math.min(d, Math.hypot(N.x - x, N.y - y) - TP.ringOf(city.plan, id).outer);
+      return map1;
+    }
+    /** Distance from (x, y) to the edge of the nearest road. Anything under `enough` will do. */
+    function roadGap(x, y, enough = -Infinity) {
+      let d = Infinity;
+      const { roads, rings } = layout();
+      for (const q of rings) d = Math.min(d, Math.hypot(q.x - x, q.y - y) - q.r);
+      for (const R of roads) {
+        const bx = x < R.x0 ? R.x0 - x : x > R.x1 ? x - R.x1 : 0;
+        const by = y < R.y0 ? R.y0 - y : y > R.y1 ? y - R.y1 : 0;
+        const far = d + 20;
+        if (bx > far || by > far || bx * bx + by * by > far * far) continue;
+        const hit = nearest(R.pl, x, y);
+        if (R.S.lv < 0 && TP.heightOf(city.plan, R.S, hit.u) < -13) continue; // deep enough to build over
+        d = Math.min(d, hit.d - R.half);
+        if (d < enough) return d;
       }
       return d;
     }
@@ -469,10 +461,11 @@
       const c = city.clock();
       const soon = c.day; // seasons passed
       const wet = map !== 'hills';
+      const room = endless ? 1 + land.areas.length / 4 : 1;
       if (soon >= 0 && c.phase > 0.55 && !has.lake && wet && c.season === 0) return 'lake';
       if (soon >= 1 && !has.farm) return 'farm';
       if (soon >= 3 && !has.green) return 'green';
-      const w = { office: 3.2, shop: 2.4, school: has.school ? 0.7 : 1.6, factory: soon >= 1 ? 2.2 : 0.6, depot: soon >= 4 ? 1.3 : 0, farm: has.farm > 2 ? 0 : 0.5, lake: wet && (has.lake || 0) < 2 ? 0.4 : 0, green: (has.green || 0) < 2 ? 0.3 : 0 };
+      const w = { office: 3.2, shop: 2.4, school: has.school ? 0.7 : 1.6, factory: soon >= 1 ? 2.2 : 0.6, depot: soon >= 4 ? 1.3 : 0, farm: has.farm > 2 * room ? 0 : 0.5, lake: wet && (has.lake || 0) < 2 * room ? 0.4 : 0, green: (has.green || 0) < 2 * room ? 0.3 : 0 };
       const last = city.places.length ? city.places[city.places.length - 1].type : '';
       if (w[last]) w[last] *= 0.35;
       let sum = 0;
@@ -484,14 +477,23 @@
     /** Find a spot for a new place: near enough to reach, far enough to need a road. */
     function siteFor(type, near = 0) {
       const r = TP.PLACES[type].r;
-      const b = city.bounds;
+      // Empty areas are tried more often, so that new land fills up.
+      const areas = city.areas();
+      const crowds = areas.map((a) => 1 / (1 + city.places.filter((p) => p.x > a.x0 && p.x < a.x1 && p.y > a.y0 && p.y < a.y1).length));
+      const total = crowds.reduce((n, c) => n + c, 0);
       let best = null;
       for (let i = 0; i < 420; i++) {
-        const x = (rand() * 2 - 1) * (b.x - r - 24);
-        const y = (rand() * 2 - 1) * (b.y - r - 24);
+        let q = areas.length > 1 ? rand() * total : 0;
+        let b = areas[0];
+        for (let k = 0; k < areas.length; k++) if ((q -= crowds[k]) <= 0) {
+          b = areas[k];
+          break;
+        }
+        const x = (b.x0 + b.x1) / 2 + (rand() * 2 - 1) * ((b.x1 - b.x0) / 2 - r - 24);
+        const y = (b.y0 + b.y1) / 2 + (rand() * 2 - 1) * ((b.y1 - b.y0) / 2 - r - 24);
         const w = land.water(x, y);
         if (w < r + 6 || (type === 'lake' && w > r + 34)) continue;
-        const gap = roadGap(x, y);
+        const gap = roadGap(x, y, r + 26);
         if (gap < r + 26) continue;
         let crowd = Infinity;
         for (const p of city.places) crowd = Math.min(crowd, Math.hypot(p.x - x, p.y - y) - TP.PLACES[p.type].r - r);
@@ -531,7 +533,7 @@
         for (let q = r - 6; q <= r + STUB + 30 && ok; q += 9) {
           const px = x + Math.cos(a) * q;
           const py = y + Math.sin(a) * q;
-          if (land.water(px, py) < 10 || Math.abs(px) > city.bounds.x - 18 || Math.abs(py) > city.bounds.y - 18) ok = false;
+          if (land.water(px, py) < 10 || !inside(px, py, 18)) ok = false;
           for (const o of city.places) if (Math.hypot(o.x - px, o.y - py) < TP.PLACES[o.type].r + 12) ok = false;
           if (city.homes.some((h) => Math.hypot(h.x - px, h.y - py) < 17)) ok = false;
         }
@@ -583,19 +585,63 @@
       if (!quiet) say('place', { place: p });
       return p;
     }
-    /** Which places the county road can reach, both ways. */
+    /** Which places the roads out of town can reach, both ways. */
     function relink() {
       const root = city.exits[0];
       if (!root || !city.sim) return;
+      const both = (a, b) => city.sim.reachable(a, b) && city.sim.reachable(b, a);
       for (const p of city.places) {
         const me = { node: p.door };
         const was = p.linked;
-        p.linked = city.exits.some((e) => city.sim.reachable(me, { node: e.node }) && city.sim.reachable({ node: e.node }, me));
+        p.linked = city.exits.some((e) => both(me, { node: e.node }));
         if (p.linked && !was) {
           p.off = 0;
           say('linked', { place: p });
         }
       }
+      for (const e of city.exits) {
+        const me = { node: e.node };
+        const was = e.linked;
+        e.linked = city.places.some((p) => p.linked && both(me, { node: p.door })) || (e !== root && city.exits.some((o) => o !== e && both(me, { node: o.node })));
+        if (!e.linked || was) continue;
+        letIn(e);
+        if (e === root || e.paid) continue;
+        e.paid = true;
+        city.granted += RULES.welcome;
+        say('welcome', { exit: e, sum: endless ? 0 : RULES.welcome });
+      }
+    }
+
+    // ================================================================ out of town
+    const open = () => city.exits.filter((e) => e.linked);
+    /** One of the roads out of town that has been joined up. */
+    const wayOut = () => {
+      const all = open();
+      return all.length ? pick(all) : city.exits[0];
+    };
+    const GAP = 14; // between cars waiting on a road that goes nowhere yet
+    /** The cars held up on a road out of town that hasn't been joined to anything: fn(address, how far from its loose end). */
+    function waiting(e, fn) {
+      const id = Object.keys(city.plan.s).find((k) => city.plan.s[k].free === 'county' && (city.plan.s[k].a === `x${e.id}_e` || city.plan.s[k].b === `x${e.id}_e`));
+      const road = id && city.sim.net.roads.get(id);
+      const link = road && road.fwd;
+      if (!link) return;
+      for (let i = 0; i < e.wait; i++) {
+        const d = road.len - 12 - i * GAP;
+        if (d < 30) return;
+        fn({ seg: id, d, side: -1 }, link, d - road.trimA, i);
+      }
+    }
+    city.waiting = waiting;
+    /** Everyone who was waiting sets off at once. */
+    function letIn(e) {
+      const to = city.places.filter((p) => p.linked);
+      if (e.wait && to.length)
+        waiting(e, (at, link, s, i) => {
+          const place = pick(to);
+          city.sim.send('car', at, { node: place.door }, { visit: { home: e, place }, paint: e.id * 7 + i * 5 });
+        });
+      e.wait = 0;
     }
     const jobsOf = (p) => Math.round(TP.PLACES[p.type].jobs * SIZE[p.size]);
     city.jobsOf = jobsOf;
@@ -610,10 +656,27 @@
       return { x: p.x - Math.sin(p.ang) * off * side, y: p.y + Math.cos(p.ang) * off * side, ang: p.ang - (side * Math.PI) / 2, at: { seg, d, side } };
     }
     function plotOk(q, skip) {
-      if (Math.abs(q.x) > city.bounds.x - 12 || Math.abs(q.y) > city.bounds.y - 12) return false;
-      if (land.water(q.x, q.y) < 11 || roadGap(q.x, q.y) < HOME_BACK - 3) return false;
+      if (!inside(q.x, q.y, 12)) return false;
+      if (land.water(q.x, q.y) < 11 || roadGap(q.x, q.y, HOME_BACK - 3) < HOME_BACK - 3) return false;
       for (const p of city.places) if (Math.hypot(p.x - q.x, p.y - q.y) < TP.PLACES[p.type].r + 13) return false;
       for (const h of city.homes) if (h !== skip && Math.hypot(h.x - q.x, h.y - q.y) < 21) return false;
+      return true;
+    }
+    /** Room for the drive as well? h: the would-be home, which has everything but an id. */
+    function driveOk(h) {
+      const spot = (o) => {
+        const k = TP.driveOf(o) * TP.homeFlip(o);
+        return { x: o.x - Math.sin(o.ang) * k, y: o.y + Math.cos(o.ang) * k };
+      };
+      const mine = TP.driveOf(h) ? spot(h) : null;
+      if (mine && roadGap(mine.x, mine.y, 9) < 9) return false;
+      for (const o of city.homes) {
+        if (Math.hypot(o.x - h.x, o.y - h.y) > 44) continue;
+        const theirs = TP.driveOf(o) ? spot(o) : null;
+        if (mine && Math.hypot(mine.x - o.x, mine.y - o.y) < 13.4) return false;
+        if (theirs && Math.hypot(theirs.x - h.x, theirs.y - h.y) < 13.4) return false;
+        if (mine && theirs && Math.hypot(mine.x - theirs.x, mine.y - theirs.y) < 6.6) return false;
+      }
       return true;
     }
     function buildable() {
@@ -632,6 +695,9 @@
       if (!roads.length) return null;
       let sum = 0;
       for (const r of roads) sum += r.len;
+      const year = city.clock().year;
+      const big = year > 2 && rand() < 0.1 * (year - 2);
+      const cars = big ? 4 : rand() < 0.35 ? 3 : 2;
       let best = null;
       for (let i = 0; i < 26; i++) {
         let k = rand() * sum;
@@ -643,18 +709,20 @@
         const d = 30 + Math.round((rand() * (road.len - 60)) / 4) * 4;
         const q = plotAt(road.id, d, rand() < 0.5 ? 1 : -1);
         if (!plotOk(q)) continue;
+        // The seed also says which side the drive is on: try the other one if it doesn't fit.
+        const seed = Math.floor(rand() * 1e6);
+        const h = { ...q, cars, big, seed };
+        if (!driveOk(h) && ((h.seed ^= 8), !driveOk(h))) continue;
         // Close to work, but not too choosy: long commutes make the traffic.
         const far = Math.hypot(place.x - q.x, place.y - q.y);
         const next = city.homes.some((h) => Math.hypot(h.x - q.x, h.y - q.y) < 30) ? 0.25 : 0; // streets fill up neatly
         const score = rand() * 1.3 - far / 1000 + next - land.hill(q.x, q.y) / 40;
-        if (!best || score > best.score) best = { score, q };
+        if (!best || score > best.score) best = { score, q: h };
       }
       if (!best) return null;
       const { q } = best;
       if (!city.sim.reachable(q.at, { node: place.door }) || !city.sim.reachable({ node: place.door }, q.at)) return null;
-      const year = city.clock().year;
-      const big = year > 2 && rand() < 0.1 * (year - 2);
-      const h = { id: city.nextId++, x: q.x, y: q.y, ang: q.ang, at: q.at, cars: big ? 4 : rand() < 0.35 ? 3 : 2, big, seed: Math.floor(rand() * 1e6), born: city.time };
+      const h = { id: city.nextId++, ...q, born: city.time };
       city.homes.push(h);
       say('home', { home: h });
       return h;
@@ -697,20 +765,37 @@
       const i = city.workers.indexOf(w);
       if (i >= 0) city.workers.splice(i, 1);
       w.gone = true;
+      park.free(w.place, w.bay);
+      w.bay = -1;
     }
 
     // ================================================================ people
-    const homeSpot = (w) => (w.home.node ? { node: w.home.node } : w.home.at);
+    const homeSpot = (w) => (w.home.node ? { node: w.home.node } : TP.driveSpot(w.home));
+    /** Show a car that has just set off coming out of its drive, its parking space or the next county. */
+    function setOff(v, from, bay) {
+      if (from.node) park.overEdge(v);
+      else if (from.at) park.outOfHome(v, from, park.atHome(from));
+      else park.outOfPlace(v, from, bay == null ? -1 : bay);
+    }
+    /** And one that has just got there putting itself away. who: whoever needs to know which bay it's in. */
+    function putAway(v, to, who) {
+      if (to.node) park.offEdge(v);
+      else if (to.at) {
+        const T = park.intoHome(v, to, park.atHome(to));
+        if (who) who.in = city.sim.time + T;
+      } else park.intoPlace(v, to, who);
+    }
     function hire(home, place) {
       const c = city.clock();
       const out = 0.1 + 0.36 * ((rand() + rand()) / 2); // leaves home at this time of day
-      const w = { home, place, st: 'home', out, back: out + 0.36 + rand() * 0.12, due: 0, held: 0 };
+      const w = { home, place, st: 'home', out, back: out + 0.36 + rand() * 0.12, due: 0, held: 0, in: 0, bay: -1, paint: home.seed == null ? Math.floor(rand() * 1e6) : home.seed };
       w.due = c.phase < out ? (c.day + out) * DAY : city.time + 1 + rand() * 6;
       if (c.phase > 0.72) w.due = (c.day + 1 + out) * DAY;
       city.workers.push(w);
       return w;
     }
     function staff() {
+      if (city.stalled) return; // nobody moves to a town that's stuck
       const open = [];
       const used = new Map();
       for (const w of city.workers) used.set(w.place, (used.get(w.place) || 0) + 1);
@@ -721,9 +806,9 @@
       city.open = open.length;
       if (!open.length) return;
       const place = pick(open);
-      // One in seven drives in from out of town.
-      if (rand() < 0.14 && city.exits.length) {
-        const e = pick(city.exits);
+      // About one in six drives in from out of town.
+      if (rand() < 0.16 && city.exits.length) {
+        const e = wayOut();
         if (city.sim.reachable({ node: e.node }, { node: place.door })) return void hire(e, place);
       }
       const h = addHome(place);
@@ -731,7 +816,7 @@
         city.full = (city.full || 0) + 1;
         // No free plots: they commute from out of town instead.
         if (city.full > 6 && city.exits.length) {
-          hire(pick(city.exits), place);
+          hire(wayOut(), place);
           city.full = 0;
         }
         return;
@@ -754,8 +839,10 @@
         const going = w.st === 'home';
         const from = going ? homeSpot(w) : { node: w.place.door };
         const to = going ? { node: w.place.door } : homeSpot(w);
-        const v = city.sim.send('car', from, to, { w });
+        const v = city.sim.send('car', from, to, { w, paint: w.paint });
         if (typeof v === 'object') {
+          setOff(v, going ? w.home : w.place, w.bay);
+          w.bay = -1;
           w.st = going ? 'out' : 'back';
           w.held = 0;
         } else {
@@ -767,6 +854,7 @@
       }
       city.held = held;
       // Shoppers, pupils, day trippers and lorries.
+      const ways = open();
       for (const p of city.places) {
         if (!p.linked) continue;
         const T = TP.PLACES[p.type];
@@ -775,32 +863,63 @@
         const haul = ev.on && ev.id === 'harvest' && p.type === 'farm' ? 4 + ev.year : 1;
         const day = c.phase > 0.14 && c.phase < 0.86 ? 1.4 : 0.12;
         const early = p.type === 'school' ? (c.phase > 0.12 && c.phase < 0.42 ? 2.4 : 0.3) : 1;
-        const vis = (T.visits * SIZE[p.size] * boost * day * early * push * RULES.errands) / DAY;
+        const vis = (T.visits * SIZE[p.size] * boost * day * early * push * RULES.errands * (city.stalled ? 0.5 : 1)) / DAY;
         const hol = (T.loads * SIZE[p.size] * haul * (c.phase > 0.1 && c.phase < 0.9 ? 1.15 : 0.5) * push * RULES.errands) / DAY;
         p.vis = Math.min(4, p.vis + vis);
         p.trucks = Math.min(3, p.trucks + hol);
         if (p.vis >= 1 && city.homes.length) {
           p.vis -= 1;
-          const h = pick(city.homes);
-          const v = city.sim.send(rand() < 0.12 ? 'van' : 'car', h.at, { node: p.door }, { visit: { home: h, place: p } });
+          const outside = rand() < RULES.outside(ways.length);
+          const h = outside ? wayOut() : pick(city.homes);
+          const v = city.sim.send(rand() < 0.12 ? 'van' : 'car', outside ? { node: h.node } : TP.driveSpot(h), { node: p.door }, { visit: { home: h, place: p }, paint: outside ? Math.floor(rand() * 1e6) : h.seed });
           if (v === 'wait') p.vis = Math.min(4, p.vis + 1);
+          else if (typeof v === 'object') {
+            setOff(v, h);
+            if (!outside) h.errands = (h.errands || 0) + 1;
+          }
         }
         if (p.trucks >= 1) {
           p.trucks -= 1;
           const shops = city.places.filter((q) => q !== p && q.linked && (q.type === 'shop' || q.type === 'depot'));
-          const to = shops.length && rand() < 0.55 ? { node: pick(shops).door } : { node: pick(city.exits).node };
+          const to = shops.length && rand() < 0.55 ? pick(shops) : wayOut();
           const kind = rand() < (p.type === 'farm' ? 0.75 : 0.5) ? 'hauler' : 'freighter';
-          const v = city.sim.send(kind, { node: p.door }, to, { load: p });
+          const v = city.sim.send(kind, { node: p.door }, { node: to.door || to.node }, { load: to });
           if (v === 'wait') p.trucks = Math.min(3, p.trucks + 1);
+          else if (typeof v === 'object') setOff(v, p);
         }
       }
       for (const v of city.visits.slice()) {
-        if (city.time < v.due) continue;
-        const to = v.home ? v.home.at : null;
-        const r = to ? city.sim.send('car', { node: v.place.door }, to, { visit: { home: v.home, place: v.place, back: true } }) : 'noway';
+        if (city.time < v.due || v.in > city.sim.time) continue;
+        const to = !v.home ? null : v.home.node ? { node: v.home.node } : TP.driveSpot(v.home);
+        const r = to ? city.sim.send(v.kind || 'car', { node: v.place.door }, to, { visit: { home: v.home, place: v.place, back: true }, paint: v.paint }) : 'noway';
         if (r === 'wait') v.due = city.time + 1;
-        else city.visits.splice(city.visits.indexOf(v), 1);
+        else {
+          if (typeof r === 'object') setOff(r, v.place, v.bay);
+          else {
+            park.free(v.place, v.bay);
+            homeAgain(v);
+          }
+          city.visits.splice(city.visits.indexOf(v), 1);
+        }
       }
+      // Some people are only passing through, from one road out of town to another.
+      const busy = c.phase > 0.08 && c.phase < 0.92 ? 1.15 : 0.35;
+      city.through = Math.min(4, (city.through || 0) + (RULES.through(ways.length, Math.min(c.year, 9)) * busy * push * (city.stalled ? 0 : 1)) / DAY);
+      while (city.through >= 1) {
+        city.through -= 1;
+        const a = pick(ways);
+        const b = pick(ways.filter((e) => e !== a));
+        const q = rand();
+        const v = b && city.sim.send(q < 0.7 ? 'car' : q < 0.8 ? 'van' : q < 0.92 ? 'hauler' : 'freighter', { node: a.node }, { node: b.node }, { pass: b, paint: Math.floor(rand() * 1e6) });
+        if (typeof v === 'object') setOff(v, a);
+      }
+      // Nobody can get in along a road that isn't joined up, so they wait at the end of it.
+      for (const e of city.exits) if (!e.linked && e !== city.exits[0] && e.wait < 6 && rand() < 0.12) e.wait++;
+    }
+    /** A shopper from the town is back, or isn't coming back. */
+    function homeAgain(visit) {
+      const h = visit && visit.home;
+      if (h && h.errands) h.errands--;
     }
     function arrive(v) {
       city.trips++;
@@ -808,7 +927,8 @@
       const c = city.clock();
       if (v.w) {
         const w = v.w;
-        if (w.gone) return;
+        if (w.gone) return void park.vanish(v);
+        putAway(v, w.st === 'out' ? w.place : w.home, w);
         if (w.st === 'out') {
           w.st = 'work';
           w.due = Math.max((c.day + w.back) * DAY, city.time + 7);
@@ -819,10 +939,25 @@
           w.due = (c.day + (rand() < RULES.drives ? 1 : 2) + w.out) * DAY;
           if (c.phase < 0.08) w.due = Math.max((c.day + w.out) * DAY, city.time + 4);
         }
-      } else if (v.visit && !v.visit.back) city.visits.push({ ...v.visit, due: city.time + 5 + rand() * 10 });
-      else if (v.load) city.loads++;
+      } else if (v.visit && !v.visit.back) {
+        const visit = { ...v.visit, kind: v.kind, paint: v.paint, due: city.time + 5 + rand() * 10, bay: -1, in: 0 };
+        putAway(v, v.visit.place, visit);
+        city.visits.push(visit);
+      } else if (v.visit) {
+        if (!v.visit.home) return void park.vanish(v);
+        if (v.visit.home.at) homeAgain(v.visit);
+        const h = v.visit.home;
+        if (h.at) park.intoHome(v, h, park.atHome(h) - 1);
+        else putAway(v, h);
+      } else {
+        if (v.load) city.loads++;
+        if (v.load || v.pass) putAway(v, v.load || v.pass);
+        else park.vanish(v); // sent by a script, for a picture: it belongs to nobody
+      }
     }
     function lost(v) {
+      park.vanish(v);
+      if (v.visit) homeAgain(v.visit);
       if (!v.w || v.w.gone) return;
       v.w.st = v.w.st === 'out' ? 'home' : 'work';
       v.w.due = city.time + 4 + rand() * 4;
@@ -835,7 +970,7 @@
       const e = TP.EVENTS[day % 4];
       const year = Math.floor(day / 4) + 1;
       const has = !e.needs || city.places.some((p) => p.type === e.needs && p.linked);
-      return { ...e, year, on: has && !(e.id === 'fair' && year === 1) };
+      return { ...e, year: Math.min(year, 9), on: has && !(e.id === 'fair' && year === 1) };
     };
     function weather() {
       const c = city.clock();
@@ -877,7 +1012,16 @@
       city.meter = clamp(city.meter + rate, 0, 1);
       city.trend = city.meter - was;
       city.peak = Math.max(city.peak, city.meter);
-      if (city.meter >= 1) {
+      if (endless) {
+        if (city.meter >= 1 && !city.stalled) {
+          city.stalled = true;
+          say('stall', {});
+        } else if (city.stalled && city.meter < ENDLESS.restart) {
+          city.stalled = false;
+          say('unstall', {});
+        }
+        towardsLand();
+      } else if (city.meter >= 1) {
         if (!city.alarm) say('alarm', {});
         city.alarm++;
         if (city.alarm >= RULES.countdown) {
@@ -909,10 +1053,11 @@
 
     // ================================================================ growth
     function grow() {
+      if (city.stalled) return;
       city.popNo++;
       const c = city.clock();
       const loose = city.places.filter((p) => !p.linked).length;
-      const most = RULES.places(city.time / (DAY * 4));
+      const most = endless ? ENDLESS.places(land.areas.length) : RULES.places(city.time / (DAY * 4));
       const must = (c.season === 0 && c.phase > 0.5 && map !== 'hills' && !city.places.some((p) => p.type === 'lake')) || (c.day >= 1 && !city.places.some((p) => p.type === 'farm'));
       if (loose < 3 && (city.places.length < most || must || rand() < 0.25)) {
         if (addPlace(typeFor())) return;
@@ -926,26 +1071,27 @@
     }
     function newDay() {
       const c = city.clock();
-      const tax = Math.round((city.tax * (1 + 0.04 * c.year)) / 10) * 10;
+      const tax = endless ? 0 : Math.round((city.tax * (1 + 0.04 * c.year)) / 10) * 10;
       city.tax = 0;
       city.granted += tax;
       let grant = 0;
+      let fresh = null;
       if (c.season === 0) {
-        grant = RULES.grant(c.year - 1);
+        grant = endless ? 0 : RULES.grant(c.year - 1);
         city.granted += grant;
         growMap();
-        for (const [year, k] of [[3, 1], [5, 2], [7, 3]]) {
-          if (c.year < year || city.exits.some((e) => e.id === k)) continue;
+        if (!endless) RULES.roads.forEach((year, i) => {
+          if (c.year < year || city.exits.some((e) => e.id === i + 1)) return;
           const sides = [1, 2, 3].filter((s) => !city.exits.some((e) => e.side === (city.exits[0].side + s) % 4));
-          for (const s of sides) if (openExit(k, (city.exits[0].side + s) % 4)) break;
-        }
+          if (sides.some((s) => openExit(i + 1, (city.exits[0].side + s) % 4))) say('road', { exit: (fresh = city.exits[city.exits.length - 1]) });
+        });
         // A few people change jobs each year, which stirs the traffic up.
         for (const w of city.workers) if (w.st === 'home' && rand() < 0.12) {
           const p = pick(city.places);
           if (p.linked && w.home.at && city.sim.reachable(w.home.at, { node: p.door })) w.place = p;
         }
       }
-      say('season', { ...c, tax, grant, event: city.event() });
+      say('season', { ...c, tax, grant, road: fresh, event: city.event() });
     }
 
     // ================================================================ time
@@ -956,6 +1102,7 @@
       const sec = Math.floor(city.time);
       city.time += dt;
       city.sim.step(dt);
+      park.tidy();
       tick += dt;
       if (Math.floor(city.time) !== sec) {
         tick = 0;
@@ -966,12 +1113,12 @@
         for (let i = 0; i < hurry; i++) staff();
         measure();
         if (city.time >= city.nextPop) {
-          city.nextPop = city.time + (RULES.popEvery(city.time) / push) * (0.8 + rand() * 0.4);
+          city.nextPop = city.time + ((endless ? ENDLESS.popEvery(land.areas.length) : RULES.popEvery(city.time)) / push) * (0.8 + rand() * 0.4);
           grow();
         }
       }
     };
-    city.score = () => ({ trips: city.trips, years: Math.floor(city.time / (DAY * 4)), seasons: Math.floor(city.time / DAY), people: city.workers.length, places: city.places.length });
+    city.score = () => ({ trips: city.trips, years: Math.floor(city.time / (DAY * 4)), seasons: Math.floor(city.time / DAY), people: city.workers.length, places: city.places.length, residents: city.residents(), areas: city.areas().length });
 
     // ================================================================ saving
     city.save = function () {
@@ -979,7 +1126,7 @@
       const places = new Map(city.places.map((p, i) => [p, i]));
       const exits = new Map(city.exits.map((e, i) => [e, i]));
       return {
-        v: 2, map, seed, pace, rs: Math.floor(rand() * 4294967296), time: city.time, plan: TP.copyPlan(city.plan), bounds: city.bounds, exits: city.exits, granted: city.granted, tax: city.tax, trips: city.trips, loads: city.loads, meter: city.meter, alarm: city.alarm, peak: city.peak, nextId: city.nextId, nextPop: city.nextPop, popNo: city.popNo,
+        v: 2, map, seed, pace, endless, areas: endless ? land.areas.slice(1).map((a) => ({ i: a.i, j: a.j, kind: a.kind, roads: a.roads })) : undefined, goal: city.goal, stalled: city.stalled, rs: Math.floor(rand() * 4294967296), time: city.time, plan: TP.copyPlan(city.plan), bounds: city.bounds, exits: city.exits, granted: city.granted, tax: city.tax, trips: city.trips, loads: city.loads, meter: city.meter, alarm: city.alarm, peak: city.peak, nextId: city.nextId, nextPop: city.nextPop, popNo: city.popNo,
         places: city.places, homes: city.homes,
         workers: city.workers.map((w) => [homes.has(w.home) ? homes.get(w.home) : -1 - (exits.get(w.home) || 0), places.get(w.place), w.st === 'work' || w.st === 'out' ? 1 : 0, +w.out.toFixed(3), +w.back.toFixed(3), +Math.max(0, w.due - city.time).toFixed(1)]),
       };
@@ -987,13 +1134,16 @@
 
     // ================================================================ start
     if (saved) {
-      for (const k of ['time', 'plan', 'bounds', 'exits', 'granted', 'tax', 'trips', 'loads', 'meter', 'alarm', 'peak', 'nextId', 'nextPop', 'popNo', 'places', 'homes']) city[k] = saved[k];
+      for (const k of ['time', 'plan', 'bounds', 'exits', 'granted', 'tax', 'trips', 'loads', 'meter', 'alarm', 'peak', 'nextId', 'nextPop', 'popNo', 'places', 'homes', 'goal', 'stalled']) if (saved[k] !== undefined) city[k] = saved[k];
       city.value = TP.planCost(city.plan, env);
       city.sim = TP.createSim(city.plan, { arrive, lost }, rand);
       for (const [h, p, at, out, back, due] of saved.workers) {
         const home = h >= 0 ? city.homes[h] : city.exits[-1 - h];
-        if (home && city.places[p]) city.workers.push({ home, place: city.places[p], st: at ? 'work' : 'home', out, back, due: city.time + due + rand() * 3, held: 0 });
+        const place = city.places[p];
+        if (home && place) city.workers.push({ home, place, st: at ? 'work' : 'home', out, back, due: city.time + due + rand() * 3, held: 0, in: 0, bay: at ? park.take(place) : -1, paint: home.seed == null ? Math.floor(rand() * 1e6) : home.seed });
       }
+      for (const h of city.homes) h.errands = 0;
+      for (const e of city.exits) if (!e.name) Object.assign(e, { name: townName(), wait: 0, paid: true });
       relink();
     } else {
       city.time = DAY * 0.2; // mid-morning

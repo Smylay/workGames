@@ -2,7 +2,9 @@
 //
 // Files, in the order they load:
 //   net.js     the road plan the player draws, prices, and the lane network built from it
+//   land.js    rivers, hills and seas, and the areas an endless town adds
 //   sim.js     the traffic
+//   parking.js drives and car parks: where cars go when they aren't on the road
 //   city.js    places, homes, money, seasons, the gridlock meter, saving
 //   models.js  buildings, trees and vehicles; view.js draws the town
 //   tools.js   camera and building tools; panels.js the junction, road and building cards
@@ -13,7 +15,7 @@ WorkGames.registerGame('throughput', {
     const { h } = WorkGames;
     const at = 'games/throughput/';
     await Promise.all([kit.css(at + 'font.css'), kit.css(at + 'style.css'), kit.script('games/_shared/vendor/three.min.js')]);
-    for (const f of ['net', 'sim', 'city', 'models', 'view', 'tools', 'panels']) await kit.script(`${at}${f}.js`);
+    for (const f of ['net', 'land', 'sim', 'parking', 'city', 'models', 'view', 'tools', 'panels']) await kit.script(`${at}${f}.js`);
     if (document.fonts) await document.fonts.load('600 20px Fredoka').catch(() => {});
     if (signal.aborted) return null;
     const TP = WorkGames.throughput;
@@ -61,6 +63,8 @@ WorkGames.registerGame('throughput', {
       farm: '<path d="M4 21V11l5-5 5 5v10zM14 21h6V9a3 3 0 0 0-6 0M7 21v-5h4v5"/>',
       lake: '<path d="M12 3v11M12 4c4 2 5 5 5 8h-5M5 16h14l-2 4H7zM2 21c2 1 4-1 6 0s4 1 6 0 5 1 8 0"/>',
       green: '<path d="M12 21v-7M12 14c-9 1-8-6-4-7 0-5 8-5 8 0 4 1 5 8-4 7M8 21h8"/>',
+      sign: '<path d="M7 21V4M17 21V4"/><rect x="3" y="4" width="18" height="9" rx="1.500"/><path d="M7 8.500h9M13.500 6 16 8.500 13.500 11"/>',
+      land: '<path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/>',
       car: '<path d="M4 16v-3l2-5h12l2 5v3zM4 16v2.500M20 16v2.500M7.500 13h.01M16.500 13h.01"/>',
     };
     /** A road type as a small picture seen from above: lanes, reservation, and which way it runs. */
@@ -94,10 +98,12 @@ WorkGames.registerGame('throughput', {
     }
 
     // ================================================================ the running game
-    const prefs = Object.assign({ quality: 'high', pace: 'standard', map: 'river' }, storage.get('prefs', {}));
+    const prefs = Object.assign({ quality: 'high', pace: 'standard', map: 'river', mode: 'town' }, storage.get('prefs', {}));
     const savePrefs = () => storage.set('prefs', prefs);
     storage.remove('save'); // towns from the old goods-hauling version can't be carried over
-    const SAVE = 'town';
+    // One saved town of each kind.
+    const slotOf = (city) => (city.endless ? 'endless' : 'town');
+    const SAVE = ['town', 'endless'];
 
     const stage = kit.screen(root);
     stage.classList.add('tp');
@@ -161,6 +167,7 @@ WorkGames.registerGame('throughput', {
       G.view.layer = 'all';
       G.view.setCity(city);
       clearPins();
+      G.stopChoosing();
       news.replaceChildren();
       banner.hidden = true;
       panels.build(true);
@@ -248,13 +255,17 @@ WorkGames.registerGame('throughput', {
     const jam = h('button', { type: 'button', class: 'tp-card tp-jam', title: 'Go to the worst queue (N)', onclick: () => G.worst() }, h('span', { class: 'tp-jam__row' }, h('b', {}, 'Gridlock'), jamText), h('span', { class: 'tp-jam__bar' }, jamFill));
     const cash = h('b', { class: 'tp-cash__sum' });
     const cashNote = h('p', { class: 'tp-soft' });
+    // Endless towns show how far off the next piece of land is, in place of the money.
+    const goalFill = h('b');
+    const goalBar = h('div', { class: 'tp-goal', hidden: true }, goalFill);
+    const goalGo = h('button', { type: 'button', class: 'tp-btn tp-btn--go', hidden: true, onclick: () => chooseLand() }, ico('land'), 'Choose new land');
     const speeds = [
       ['pause', 'Pause (Space)'],
       ['play', 'Normal speed (1)'],
       ['fast', 'Double speed (2)'],
       ['faster', 'Triple speed (3)'],
     ].map(([icon, label], i) => btn('tp-btn tp-btn--icon', label, () => G.setSpeed(i), ico(icon)));
-    const purse = h('section', { class: 'tp-card tp-cash' }, h('div', { class: 'tp-cash__row' }, h('div', {}, cash, cashNote), btn('tp-btn tp-btn--icon', 'Menu (Esc)', () => G.pauseMenu(), ico('menu'))), h('div', { class: 'tp-speed', role: 'group', 'aria-label': 'Speed' }, speeds));
+    const purse = h('section', { class: 'tp-card tp-cash' }, h('div', { class: 'tp-cash__row' }, h('div', {}, cash, cashNote), btn('tp-btn tp-btn--icon', 'Menu (Esc)', () => G.pauseMenu(), ico('menu'))), goalBar, goalGo, h('div', { class: 'tp-speed', role: 'group', 'aria-label': 'Speed' }, speeds));
 
     const toolButtons = new Map();
     const bar = h(
@@ -309,6 +320,7 @@ WorkGames.registerGame('throughput', {
       for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => tools.drop());
     }
     const handleBox = h('div', { class: 'tp-handles', hidden: true }, lines, Object.values(knobs));
+    const chooser = h('section', { class: 'tp-card tp-chooser', 'aria-label': 'New land', hidden: true });
     const coach = h('section', { class: 'tp-card tp-coach', role: 'status', hidden: true });
 
     G.toast = (text) => {
@@ -336,7 +348,7 @@ WorkGames.registerGame('throughput', {
     G.tools = tools;
     const panels = TP.createPanels(G);
     tools.attach(canvas);
-    hud.append(pins, handleBox, town, jam, purse, news, panels.el, layerBox, strip, bar, coach, banner, quote);
+    hud.append(pins, handleBox, town, jam, purse, news, panels.el, layerBox, strip, bar, coach, chooser, banner, quote);
 
     G.toolChanged = function () {
       for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === tools.tool));
@@ -380,7 +392,7 @@ WorkGames.registerGame('throughput', {
       for (const p of pinMap.values()) p.keep = false;
       const c = G.city;
       for (const q of c.places) {
-        if (q.linked) continue;
+        if (q.linked || G.choosing) continue;
         const name = TP.PLACES[q.type].name;
         const p = pin('p' + q.id, () => {
           const ringEl = h('i', { class: 'tp-pin__ring' });
@@ -394,7 +406,20 @@ WorkGames.registerGame('throughput', {
         p.ringEl.style.setProperty('--left', left.toFixed(3));
         p.el.classList.toggle('is-late', left <= 0);
       }
-      for (const e of hotspots().slice(0, 4)) {
+      for (const e of c.exits) {
+        if (e.linked || G.choosing) continue;
+        const end = c.plan.n[`x${e.id}_e`];
+        if (!end) continue;
+        const p = pin('x' + e.id, () => {
+          const n = h('b');
+          const el = btn('tp-pin tp-pin--road', `Road from ${e.name}: not joined up yet`, () => showExit(e), ico('sign'), n);
+          return { el, n, x: end.x, y: end.y, z: 24 };
+        });
+        p.n.textContent = e.wait || '';
+      }
+      if (G.choosing && !G.choosing.spot)
+        for (const q of G.choosing.spots) pin(`n${q.i},${q.j}`, () => ({ el: btn('tp-pin tp-pin--land', 'Build here next', () => chooseKind(q), ico('plus')), x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2, z: 0 }));
+      for (const e of G.choosing ? [] : hotspots().slice(0, 4)) {
         if (e.n < 4) continue;
         const p = pin('q' + e.N.id, () => {
           const n = h('b');
@@ -466,20 +491,152 @@ WorkGames.registerGame('throughput', {
       const nextSeason = (k.season + 1) % 4;
       soonIcon.replaceChildren(ico(SEASON_ICON[showNext ? nextSeason : k.season]));
       soonText.textContent = showNext ? (next.on ? `Next: ${e.name.toLowerCase()}. ${e.note}` : `${TP.SEASONS[nextSeason]} is next`) : `${e.name}. ${e.note}`;
-      cash.textContent = T$(Math.max(0, c.cash()));
-      cashNote.textContent = `+${T$(TP.RULES.grant(k.year))} next spring`;
+      if (c.endless) paintGoal(c);
+      else {
+        cash.textContent = T$(Math.max(0, c.cash()));
+        cashNote.textContent = `+${T$(TP.RULES.grant(k.year))} next spring`;
+      }
       const pc = Math.round(c.meter * 100);
       const left = Math.max(0, TP.RULES.countdown - c.alarm);
-      jamText.textContent = c.alarm ? `${left} s to clear it` : pc < 2 && c.trend <= 0 ? 'Flowing' : `${pc}%${c.trend > 0.0004 ? ', rising' : c.trend < -0.0004 ? ', easing' : ''}`;
+      jamText.textContent = c.stalled ? 'Growth paused' : c.alarm ? `${left} s to clear it` : pc < 2 && c.trend <= 0 ? 'Flowing' : `${pc}%${c.trend > 0.0004 ? ', rising' : c.trend < -0.0004 ? ', easing' : ''}`;
       jamFill.style.clipPath = `inset(0 ${(100 - c.meter * 100).toFixed(1)}% 0 0 round 8px)`;
       flowNow.textContent = `${Math.round(c.flow * 100)}% flowing`;
-      jam.classList.toggle('is-bad', c.meter > 0.7);
+      jam.classList.toggle('is-bad', c.stalled || c.meter > 0.7);
       jam.classList.toggle('is-alarm', c.alarm > 0);
       updatePins();
       panels.tick();
       if (tools.sel && tools.sel.quiet) panels.el.hidden = true;
       coaching();
     }
+    function paintGoal(c) {
+      const n = c.residents();
+      const need = c.target();
+      const { good, ready } = c.goal;
+      const full = !ready && !c.frontier().length;
+      goalGo.hidden = !ready || !!G.choosing;
+      goalBar.hidden = ready || full;
+      const people = `${n.toLocaleString('en-GB')} residents`;
+      if (full) {
+        cash.textContent = people;
+        cashNote.textContent = 'The map is as big as it gets';
+      } else if (ready) {
+        cash.textContent = people;
+        cashNote.textContent = 'You’ve earned more land';
+      } else if (n < need) {
+        cash.textContent = `${n} of ${need}`;
+        cashNote.textContent = 'residents for more land';
+        goalFill.style.transform = `scaleX(${clamp(n / need, 0, 1)})`;
+      } else {
+        const wait = c.meter >= TP.ENDLESS.calm;
+        cash.textContent = people;
+        cashNote.textContent = wait ? 'Clear the queues to earn land' : `${TP.ENDLESS.good - good} s of good traffic to go`;
+        goalFill.style.transform = `scaleX(${clamp(good / TP.ENDLESS.good, 0, 1)})`;
+      }
+    }
+    function showExit(e) {
+      const p = G.city.plan.n[`x${e.id}_e`] || e;
+      tools.fly(p.x, p.y, Math.min(tools.goal.span, 520));
+      G.select({ kind: 'exit', id: e.id });
+    }
+
+    // ---------------------------------------------------------------- choosing new land
+    G.choosing = null; // { spots, spot, was }
+    const plot = (q, k, tint) => {
+      const m = 12;
+      const pts = [[q.x0 + m, q.y0 + m], [q.x1 - m, q.y0 + m], [q.x1 - m, q.y1 - m], [q.x0 + m, q.y1 - m], [q.x0 + m, q.y0 + m]].map(([x, y]) => ({ x, y })); // prettier-ignore
+      G.view.strip('plot' + k, q && { pl: TP.polyline(pts), half: 9, y: 2, tint, solid: 1 });
+    };
+    function chooseLand() {
+      const c = G.city;
+      if (!c.goal.ready || G.choosing) return;
+      const spots = c.frontier();
+      const was = G.speed;
+      G.setSpeed(0);
+      if (tools.tool) tools.pick(tools.tool);
+      if (tools.layer !== 'all') tools.setLayer('all');
+      G.select(null);
+      G.choosing = { spots, spot: null, was };
+      stage.dataset.choosing = '';
+      spotsScreen();
+      paint();
+    }
+    function spotsScreen() {
+      const ch = G.choosing;
+      ch.spot = null;
+      ch.todo = null;
+      ch.spots.forEach((q, k) => plot(q, k, 'move'));
+      const b = G.city.box();
+      const wide = stage.clientWidth / stage.clientHeight;
+      const w = b.x1 - b.x0 + TP.AREA.x * 2;
+      const d = b.y1 - b.y0 + TP.AREA.y * 2;
+      Object.assign(tools.goal, { yaw: -14, pitch: 58 });
+      tools.fly((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + d * 0.13, Math.max(w * 1.12, d * wide * 1.12));
+      chooser.replaceChildren(
+        h('h2', {}, 'Where next?'),
+        h('p', {}, 'Click a side to see what the land there could be.'),
+        h('div', { class: 'tp-chooser__row' }, h('button', { type: 'button', class: 'tp-btn', onclick: () => G.stopChoosing() }, 'Decide later')),
+      ); // prettier-ignore
+      chooser.hidden = false;
+      paint();
+    }
+    function chooseKind(q) {
+      const ch = G.choosing;
+      ch.spot = q;
+      ch.spots.forEach((o, k) => (o === q ? plot(o, k, 'move') : G.view.strip('plot' + k, null)));
+      tools.fly((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2 + TP.AREA.y * 0.4, 2300);
+      const cards = G.city.choices(q.i, q.j).map((kind) => {
+        const pic = h('canvas', { width: 192, height: 132 });
+        const card = h('button', { type: 'button', class: 'tp-map tp-map--tall', disabled: true, onclick: () => takeLand(q, kind) }, pic, h('b', {}, TP.LANDS[kind].name), h('span', {}, TP.LANDS[kind].note));
+        return { kind, pic, card };
+      });
+      ch.todo = cards.slice();
+      chooser.replaceChildren(
+        h('h2', {}, 'What’s out there?'),
+        h('div', { class: 'tp-maps tp-maps--three' }, cards.map((k) => k.card)),
+        h('div', { class: 'tp-chooser__row' }, h('button', { type: 'button', class: 'tp-btn', onclick: spotsScreen }, 'Another side'), h('button', { type: 'button', class: 'tp-btn', onclick: () => G.stopChoosing() }, 'Decide later')),
+      ); // prettier-ignore
+      paint();
+    }
+    /** Working out what land would look like takes a moment, so do one a frame. */
+    function survey() {
+      const ch = G.choosing;
+      if (!ch || !ch.todo || !ch.todo.length || (ch.beat = !ch.beat)) return;
+      const { kind, pic, card } = ch.todo.shift();
+      const a = G.city.look(ch.spot.i, ch.spot.j, kind);
+      const at = (key, x, y) => {
+        const u = clamp((x - a.ox) / 10, 0, a.gw - 1.001); // see CELL in land.js
+        const v = clamp((y - a.oy) / 10, 0, a.gh - 1.001);
+        const [i, j] = [Math.floor(u), Math.floor(v)];
+        const g = a[key];
+        const k = j * a.gw + i;
+        const [p, q] = [u - i, v - j];
+        return (g[k] * (1 - p) + g[k + 1] * p) * (1 - q) + (g[k + a.gw] * (1 - p) + g[k + a.gw + 1] * p) * q;
+      };
+      drawLand(pic, a, (x, y) => at('wat', x, y), (x, y) => at('hil', x, y));
+      card.disabled = false;
+    }
+    function takeLand(q, kind) {
+      if (!G.city.expand(q.i, q.j, kind)) return;
+      const { was } = G.choosing;
+      G.stopChoosing();
+      G.setSpeed(was || 1);
+      tools.fly((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2, 1500);
+      tools.goal.pitch = 46;
+      save();
+    }
+    G.chooseLand = chooseLand;
+    G.stopChoosing = function () {
+      const ch = G.choosing;
+      if (!ch) return;
+      ch.spots.forEach((q, k) => G.view.strip('plot' + k, null));
+      G.choosing = null;
+      delete stage.dataset.choosing;
+      chooser.hidden = true;
+      if (ch.was) G.setSpeed(ch.was);
+      tools.fly(tools.goal.x, tools.goal.y);
+      paint();
+    };
+
     function tell(icon, text, go) {
       const el = h('button', { type: 'button', class: 'tp-card tp-note', onclick: () => go && go() }, ico(icon), h('span', {}, text));
       news.append(el);
@@ -496,6 +653,7 @@ WorkGames.registerGame('throughput', {
     }
 
     // ---------------------------------------------------------------- what the town has to say
+    let lastArea = null;
     const hooks = {
       changed() {
         if (!G.view || !G.city) return;
@@ -525,10 +683,26 @@ WorkGames.registerGame('throughput', {
           announce(SEASON_ICON[data.season], data.season ? TP.SEASONS[data.season] : `Spring, year ${data.year}`, [
             e.on && `${e.name}. ${e.note}`,
             data.grant > 0 && `New budget: ${T$(data.grant)}. The town limits have grown.`,
+            data.road && `A road from ${data.road.name} has reached the map. Join it to yours to let its traffic in, for a ${T$(TP.RULES.welcome)} grant.`,
             data.tax > 0 && `Road tax: ${T$(data.tax)}`,
           ]);
           save();
-        } else if (kind === 'alarm') announce('car', 'Gridlock!', ['The town is seizing up. Clear the worst queues before the time runs out.'], 9000);
+        } else if (kind === 'road') {
+          if (!G.playing) return;
+          const e = data.exit;
+          tell('sign', `The road from ${e.name} isn’t joined up yet.`, () => showExit(e));
+          if (G.city.endless) announce('land', 'The map has grown', [`${TP.LANDS[lastArea.kind].name}. ${TP.LANDS[lastArea.kind].note}`, `A road from ${e.name} has reached it. Join it to yours to let its traffic in.`], 8000);
+        } else if (kind === 'welcome') {
+          if (G.playing) tell('sign', `${data.exit.name} is connected.${data.sum ? ` Grant: ${T$(data.sum)}.` : ''} Expect visitors.`, () => showExit(data.exit));
+        } else if (kind === 'area') {
+          lastArea = data.area;
+          if (G.playing) announce('land', 'The map has grown', [`${TP.LANDS[lastArea.kind].name}. ${TP.LANDS[lastArea.kind].note}`]);
+        } else if (kind === 'ready') {
+          if (G.playing) announce('land', 'More land is yours', ['The town is big enough and the traffic is moving. Choose where it grows next, top right.'], 9000);
+          save();
+        } else if (kind === 'stall') announce('car', 'Gridlock', ['Nobody new will move in, and nothing will open, until the queues ease.'], 9000);
+        else if (kind === 'unstall') announce('car', 'Growing again', ['The roads are clear enough for people to move in.'], 4500);
+        else if (kind === 'alarm') announce('car', 'Gridlock!', ['The town is seizing up. Clear the worst queues before the time runs out.'], 9000);
         else if (kind === 'calm') announce('car', 'Moving again', ['That was close.'], 3500);
         else if (kind === 'over') finish();
       },
@@ -564,7 +738,7 @@ WorkGames.registerGame('throughput', {
       G.view.strip('guide', null);
       if (linked < 2) say(1, 'Now the shops', 'Run a road from there to the shops. Homes appear along your roads by themselves, and the people in them drive to work.');
       else if (!lesson.queue) {
-        say(2, 'Keep it moving', 'New places keep opening and the traffic keeps growing. When cars queue, click the junction: signs, lights, a roundabout or another lane. If the gridlock bar fills up and stays full, the run is over.', true);
+        say(2, 'Keep it moving', 'New places keep opening and the traffic keeps growing. When cars queue, click the junction: signs, lights, a roundabout or another lane. ' + (c.endless ? 'If the gridlock bar fills up, the town stops growing until you clear it. Grow to the target, top right, and you can add land.' : 'If the gridlock bar fills up and stays full, the run is over.'), true);
       }
     }
     function endLesson() {
@@ -578,37 +752,55 @@ WorkGames.registerGame('throughput', {
     // ================================================================ saving
     function save() {
       if (!G.city || G.city.over || !G.playing || G.city.time < 1) return;
-      storage.set(SAVE, G.city.save());
+      storage.set(slotOf(G.city), G.city.save());
+      if (prefs.last !== slotOf(G.city)) {
+        prefs.last = slotOf(G.city);
+        savePrefs();
+      }
+      if (G.city.endless) {
+        const now = { residents: G.city.residents(), areas: G.city.land.areas.length };
+        if (now.residents > storage.get('best:endless', { residents: 0 }).residents) storage.set('best:endless', now);
+      }
     }
     kit.onHide(signal, save);
 
     // ================================================================ menus
     const newSeed = () => Math.floor(Math.random() * 1e6) + 1;
     let seeds = {};
+    let lands = {};
     const bestOf = (map) => storage.get('best:' + map, 0);
-    function thumb(map) {
-      const land = TP.makeLand(map, seeds[map]);
-      const c = h('canvas', { width: 170, height: 115 });
+    /** Paint a picture of the land in rectangle q. */
+    function drawLand(c, q, water, hill) {
+      const { width: W, height: H } = c;
       const g = c.getContext('2d');
-      const im = g.createImageData(170, 115);
-      for (let j = 0; j < 115; j++) {
-        for (let i = 0; i < 170; i++) {
-          const x = (i / 170 - 0.5) * 2 * TP.FULL.x;
-          const y = (j / 115 - 0.5) * 2 * TP.FULL.y;
-          const w = land.water(x, y);
-          const s = land.hill(x, y);
-          const lit = clamp((s - land.hill(x + 14, y + 10)) * 5, -34, 34);
+      const im = g.createImageData(W, H);
+      const sx = (q.x1 - q.x0) / W;
+      const sy = (q.y1 - q.y0) / H;
+      for (let j = 0; j < H; j++) {
+        for (let i = 0; i < W; i++) {
+          const x = q.x0 + (i + 0.5) * sx;
+          const y = q.y0 + (j + 0.5) * sy;
+          const w = water(x, y);
+          const s = hill(x, y);
+          const lit = clamp((s - hill(x + 14, y + 10)) * 5, -34, 34);
           const col = w < 0 ? [84, 160, 168] : w < 7 ? [226, 205, 158] : [152 + s * 0.9 + lit, 184 - s * 0.6 + lit, 98 + s * 0.8 + lit];
-          im.data.set([...col, 255], (j * 170 + i) * 4);
+          im.data.set([...col, 255], (j * W + i) * 4);
         }
       }
       g.putImageData(im, 0, 0);
       return c;
     }
+    /** Endless towns start on the middle of the map, so that's all their picture shows. */
+    function thumb(map, endless) {
+      const land = lands[map] || (lands[map] = TP.makeLand(map, seeds[map]));
+      const { x, y } = endless ? TP.START : TP.FULL;
+      return drawLand(h('canvas', { width: 170, height: 115 }), { x0: -x, y0: -y, x1: x, y1: y }, land.water, land.hill);
+    }
     function enter(city) {
       if (city !== G.city) open(city);
       G.playing = true;
       G.looking = false;
+      stage.dataset.mode = slotOf(city);
       hud.hidden = false;
       started = Object.values(city.plan.s).some((S) => !S.free);
       town.querySelector('h1').textContent = TP.MAPS[city.map].name;
@@ -627,80 +819,117 @@ WorkGames.registerGame('throughput', {
     }
     /** A camera position that takes in everything built so far. */
     function framing(city) {
-      const pts = [...city.places, ...city.homes, ...Object.values(city.plan.n)].filter((p) => Math.abs(p.x) < city.bounds.x - 30 && Math.abs(p.y) < city.bounds.y - 30);
+      const pts = [...city.places, ...city.homes, ...Object.values(city.plan.n)].filter((p) => city.inside(p.x, p.y, 30));
       const xs = pts.map((p) => p.x);
       const ys = pts.map((p) => p.y);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const wide = stage.clientWidth / stage.clientHeight;
       return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 12, span: clamp(Math.max(x1 - x0 + 190, (y1 - y0 + 170) * wide * 0.78), 520, 1300), yaw: -14, pitch: 42 };
     }
-    const fresh = (map, pace) => TP.createCity({ map, seed: seeds[map], pace }, hooks);
+    const fresh = (map, pace, endless) => TP.createCity({ map, seed: seeds[map], pace, endless }, hooks);
 
     function chooseTown() {
       G.playing = false;
       hud.hidden = true;
       seeds = { river: newSeed(), lakes: newSeed(), coast: newSeed(), hills: newSeed() };
+      lands = {};
       let map = TP.MAPS[prefs.map] ? prefs.map : 'river';
+      let mode = prefs.mode === 'endless' ? 'endless' : 'town';
       const show = () => {
-        open(fresh(map, prefs.pace));
+        open(fresh(map, prefs.pace, mode === 'endless'));
         tools.look({ x: -130, y: 40, span: 1380, yaw: -14, pitch: 42 });
       };
-      const cards = Object.entries(TP.MAPS).map(([id, m]) => {
-        const best = bestOf(id);
-        const b = h(
-          'button',
-          {
-            type: 'button',
-            class: 'tp-map',
-            'aria-pressed': String(id === map),
-            onclick: () => {
-              map = id;
-              for (const o of cards) o.setAttribute('aria-pressed', String(o === b));
-              show();
+      const maps = h('div', { class: 'tp-maps' });
+      const drawMaps = () => {
+        const cards = Object.entries(TP.MAPS).map(([id, m]) => {
+          const best = mode === 'town' && bestOf(id);
+          const b = h(
+            'button',
+            {
+              type: 'button',
+              class: 'tp-map',
+              'aria-pressed': String(id === map),
+              onclick: () => {
+                map = id;
+                for (const o of cards) o.setAttribute('aria-pressed', String(o === b));
+                show();
+              },
             },
-          },
-          thumb(id),
-          h('b', {}, m.name),
-          h('span', {}, m.note),
-          best ? h('em', {}, `Best: ${best.toLocaleString('en-GB')} trips`) : null,
-        );
+            thumb(id, mode === 'endless'),
+            h('b', {}, m.name),
+            h('span', {}, m.note),
+            best ? h('em', {}, `Best: ${best.toLocaleString('en-GB')} trips`) : null,
+          );
+          return b;
+        });
+        maps.replaceChildren(...cards);
+      };
+      const top = storage.get('best:endless', null);
+      const modes = [
+        ['town', 'Town', 'A yearly budget on one map. Last as long as you can before the traffic seizes up.', null],
+        ['endless', 'Endless', 'No budget and no game over. Grow, keep traffic moving, and add land in any direction.', top && `Best: ${top.residents.toLocaleString('en-GB')} residents`],
+      ].map(([id, name, note, best]) => {
+        const b = h('button', { type: 'button', class: 'tp-map tp-mode', 'aria-pressed': String(id === mode), onclick: () => {
+          if (mode === id) return;
+          mode = id;
+          for (const o of modes) o.setAttribute('aria-pressed', String(o === b));
+          drawMaps();
+          show();
+        } }, h('b', {}, name), h('span', {}, note), best ? h('em', {}, best) : null); // prettier-ignore
         return b;
       });
+      drawMaps();
       show();
-      overlay.show({
-        title: 'Throughput',
-        text: 'Offices, shops and factories keep opening. Connect them, then stop the traffic seizing up.',
-        content: h('div', { class: 'tp-maps' }, cards),
-        options: [
-          {
-            id: 'pace',
-            label: 'Growth',
-            value: prefs.pace,
-            choices: [
-              { value: 'gentle', label: 'Gentle' },
-              { value: 'standard', label: 'Standard' },
-              { value: 'rush', label: 'Rush' },
-            ],
-          },
-          graphics(),
-        ],
-        buttons: [
-          {
-            label: 'Start building',
-            primary: true,
-            onClick: (v) => {
-              Object.assign(prefs, { map, pace: v.pace });
-              useGraphics(v);
-              savePrefs();
-              storage.remove(SAVE);
-              const city = fresh(map, v.pace);
-              open(city);
-              enter(city);
+      const begin = (v) => {
+        Object.assign(prefs, { map, mode, pace: v.pace });
+        useGraphics(v);
+        savePrefs();
+        storage.remove(mode);
+        const city = fresh(map, v.pace, mode === 'endless');
+        open(city);
+        enter(city);
+      };
+      const ask = () =>
+        overlay.show({
+          title: 'Throughput',
+          text: 'Offices, shops and factories keep opening. Connect them, then stop the traffic seizing up.',
+          content: h('div', {}, h('div', { class: 'tp-maps' }, modes), maps),
+          options: [
+            {
+              id: 'pace',
+              label: 'Growth',
+              value: prefs.pace,
+              choices: [
+                { value: 'gentle', label: 'Gentle' },
+                { value: 'standard', label: 'Standard' },
+                { value: 'rush', label: 'Rush' },
+              ],
             },
-          },
-          storage.get(SAVE, null) ? { label: 'Back', onClick: title } : { label: 'Leave', onClick: exit },
-        ],
-      });
+            graphics(),
+          ],
+          buttons: [
+            {
+              label: 'Start building',
+              primary: true,
+              onClick: (v) => {
+                const old = mode === 'endless' && storage.get('endless', null);
+                if (!old) return begin(v);
+                // An endless town can be hours of work, so it isn't replaced without asking.
+                overlay.show({
+                  title: 'Replace your endless town?',
+                  text: `${TP.MAPS[old.map].name} has ${(old.areas || []).length + 1} area${(old.areas || []).length ? 's' : ''} and will be gone for good. There’s room for one endless town at a time.`,
+                  buttons: [
+                    { label: 'Keep it', primary: true, onClick: () => (Object.assign(prefs, { pace: v.pace }), ask()) },
+                    { label: 'Replace it', onClick: () => begin(v) },
+                  ],
+                });
+                return undefined;
+              },
+            },
+            SAVE.some((k) => storage.get(k, null)) ? { label: 'Back', onClick: title } : { label: 'Leave', onClick: exit },
+          ],
+        });
+      ask();
     }
     const graphics = () => ({
       id: 'quality',
@@ -717,33 +946,50 @@ WorkGames.registerGame('throughput', {
       savePrefs();
       perf.reset(v.quality === 'low' ? 1 : 0);
     }
-    /** The way in: carry on with the saved town, or pick a new one. */
-    function title() {
-      const s = storage.get(SAVE, null);
-      let city = null;
-      if (s && s.v === 2) {
-        try {
-          city = TP.createCity({ save: s }, hooks);
-        } catch (error) {
-          console.warn('[Throughput] The saved town could not be read, so it has been set aside.', error.message);
-          storage.remove(SAVE);
-        }
+    function load(slot) {
+      const s = storage.get(slot, null);
+      if (!s || s.v !== 2) return null;
+      try {
+        return TP.createCity({ save: s }, hooks);
+      } catch (error) {
+        console.warn('[Throughput] The saved town could not be read, so it has been set aside.', error.message);
+        storage.remove(slot);
+        return null;
       }
+    }
+    /** The way in: carry on with a saved town, or pick a new one. */
+    function title() {
+      const first = prefs.last === 'endless' ? 'endless' : 'town';
+      const other = first === 'town' ? 'endless' : 'town';
+      let city = load(first);
+      const two = city ? storage.get(other, null) : null;
+      if (!city) city = load(other);
       if (!city) return chooseTown();
       G.playing = false;
       hud.hidden = true;
       open(city);
-      tools.look({ x: -70, y: 20, span: Math.min(1500, city.bounds.x * 1.9), yaw: -14, pitch: 42 });
+      const b = city.box();
+      tools.look({ x: (b.x0 + b.x1) / 2 - 70, y: (b.y0 + b.y1) / 2 + 20, span: Math.min(1500, (b.x1 - b.x0) * 0.95), yaw: -14, pitch: 42 });
       const k = city.clock();
+      const { name } = TP.MAPS[city.map];
+      const date = `${TP.SEASONS[k.season].toLowerCase()} of year ${k.year}`;
+      const go = (v, c) => {
+        useGraphics(v);
+        if (!c) return title();
+        return enter(c);
+      };
       overlay.show({
         title: 'Throughput',
-        text: `${TP.MAPS[city.map].name} is waiting for you: ${TP.SEASONS[k.season].toLowerCase()} of year ${k.year}, ${city.trips.toLocaleString('en-GB')} trips so far.`,
+        text: city.endless
+          ? `Your endless town, ${name}, is waiting for you: ${date}, ${city.residents().toLocaleString('en-GB')} residents on ${city.land.areas.length} area${city.land.areas.length > 1 ? 's' : ''}.`
+          : `${name} is waiting for you: ${date}, ${city.trips.toLocaleString('en-GB')} trips so far.`,
         options: [graphics()],
         buttons: [
-          { label: 'Carry on', primary: true, onClick: (v) => (useGraphics(v), enter(city)) },
+          { label: 'Carry on', primary: true, onClick: (v) => go(v, city) },
+          two && { label: other === 'endless' ? 'Open the endless town' : `Open ${TP.MAPS[two.map] ? TP.MAPS[two.map].name : 'the other town'}`, onClick: (v) => go(v, load(other)) },
           { label: 'New town', onClick: (v) => (useGraphics(v), chooseTown()) },
           { label: 'Leave', onClick: exit },
-        ],
+        ].filter(Boolean),
       });
       return undefined;
     }
@@ -761,6 +1007,7 @@ WorkGames.registerGame('throughput', {
     ];
     G.pauseMenu = function () {
       if (!G.playing || overlay.visible) return;
+      G.stopChoosing();
       const was = G.speed;
       G.setSpeed(0);
       save();
@@ -790,7 +1037,7 @@ WorkGames.registerGame('throughput', {
     };
     function finish() {
       const c = G.city;
-      storage.remove(SAVE);
+      storage.remove(slotOf(c));
       G.setSpeed(0);
       endLesson();
       banner.hidden = true;
@@ -848,6 +1095,7 @@ WorkGames.registerGame('throughput', {
           save();
         }
       }
+      survey();
       tools.update(dt);
       if (!G.playing && !G.view.pictures) tools.goal.yaw += dt * 1.1;
       G.view.frame(dt);

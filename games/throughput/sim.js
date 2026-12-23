@@ -155,7 +155,7 @@
         if (!link) continue;
         // Nobody turns into a drive across a wide road unless there is no other way.
         if (!loose && road.fwd && road.back && link.road.S.f + link.road.S.r > 2 && (link.dir > 0 ? -1 : 1) !== dest.side) continue;
-        const s = link.dir > 0 ? dest.d - road.trimA : road.len - road.trimB - dest.d;
+        const s = (link.dir > 0 ? dest.d - road.trimA : road.len - road.trimB - dest.d) + (dest.pull || 0);
         out.set(link, Math.max(6, Math.min(link.L - 1, s)));
       }
       return out;
@@ -231,7 +231,8 @@
       return out;
     }
     /**
-     * Send a vehicle on a trip. from / dest: { node } or { seg, d, side }.
+     * Send a vehicle on a trip. from / dest: { node } or { seg, d, side, pull }.
+     * pull: how far past that point (in the direction of travel) its nose goes.
      * Returns the vehicle, 'wait' (no room to pull out yet) or 'noway' (no road leads there).
      */
     sim.send = function (kind, from, dest, extra) {
@@ -252,7 +253,7 @@
         if (!best || r.cost < best.r.cost) best = { r, link, s, k };
       }
       if (!best) return any ? 'wait' : 'noway';
-      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, maxB: Infinity, detours: 0, look: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, maxS: Infinity }, extra);
+      const v = Object.assign({ id: sim.nextId++, kind, p, len: p.len, wid: p.wid, truck: kind !== 'car', link: best.link, lane: best.k, old: best.k, lo: 0, s: best.s, v: 4, acc: 0, mv: null, bs: 0, committed: null, path: best.r.path, pi: 0, way: null, stopS: null, dest, from, lost: false, lostAt: 0, stopT: 0, since: null, stuck: 0, wait: 0, maxB: Infinity, detours: 0, look: 0, think: rand() * 0.4, nextLook: sim.time + 9 + rand() * 8, born: sim.time, hold: 0, maxS: Infinity }, extra);
       setWay(v);
       insert(best.link, v);
       sim.vehicles.add(v);
@@ -282,6 +283,7 @@
     }
     sim.remove = remove;
     function lose(v) {
+      v.at = sim.posOf(v, {});
       remove(v);
       sim.stats.lost++;
       if (hooks.lost) hooks.lost(v);
@@ -860,6 +862,8 @@
       const leave = [];
       const there = [];
       for (const v of sim.vehicles) {
+        // Still backing out of a drive: it blocks the road, but isn't going anywhere yet.
+        if (v.hold > sim.time) v.v = v.acc = v.wait = 0;
         v.v = Math.max(0, v.v + v.acc * dt);
         const ds = v.v * dt;
         if (v.v < 0.5) v.stuck += dt;
@@ -926,6 +930,7 @@
       }
       for (const v of there) {
         if (v.gone) continue;
+        v.at = sim.posOf(v, {}); // whoever parks it needs to know where it was
         remove(v);
         sim.stats.arrived++;
         if (hooks.arrive) hooks.arrive(v);
@@ -1033,6 +1038,7 @@
         }
         if (!place) place = nearestLink(p, 34);
         if (!place) {
+          v.at = p;
           v.gone = true;
           sim.vehicles.delete(v);
           sim.stats.lost++;

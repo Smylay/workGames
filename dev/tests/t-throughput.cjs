@@ -74,7 +74,8 @@ run(
     // ---- Start screen: four maps to choose from, then the first road with the tips up.
     await page.evaluate(() => (location.hash = '/play/throughput'));
     await page.waitForSelector(`${overlay} .tp-map`);
-    check((await page.locator(`${overlay} .tp-map`).count()) === 4, 'there should be four maps to choose from');
+    check((await page.locator(`${overlay} .tp-map:not(.tp-mode)`).count()) === 4, 'there should be four maps to choose from');
+    check((await page.locator(`${overlay} .tp-mode`).count()) === 2, 'there should be two ways to play');
     await sleep(500);
     await shot('start');
     await page.locator(`${overlay} button`, { hasText: 'Start building' }).click();

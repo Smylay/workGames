@@ -168,7 +168,8 @@
     // Local +x faces the road; the front wall is about 6 from the pavement.
     const ones = [1, 1, 1];
     function garden(F, w, d, seed) {
-      for (const q of [-1, 1]) if ((seed + q) % 3) for (let s = -6; s < 8; s += 3.1) F.blob(s, 1.2, q * (w / 2 + 1.9), 1.6, 0.85, KIND.leaf, 0, 0.5 + rnd() * 0.2);
+      // The hedge is on one side; the drive runs up the other.
+      if (seed % 3) for (let s = -6; s < 8; s += 3.1) F.blob(s, 1.2, -(w / 2 + 1.9), 1.6, 0.85, KIND.leaf, 0, 0.5 + rnd() * 0.2);
       if (seed % 2) F.blob(d / 2 + 2.4, 0.9, -w / 3, 1.4, 0.9, KIND.blossom);
       for (let s = d / 2 + 2; s < d / 2 + 6; s += 2.4) F.box(s, 0, (seed % 3) * 3 - 3, 1.8, 0.22, 2.2, STONE, TOP, 0.06);
     }
@@ -253,14 +254,16 @@
         for (let i = 0; i < 3; i++) F.blob(3.4, h + 2, -6 + i * 3.4, 1.4, 0.8, KIND.leaf);
         for (let f = 0; f < 4; f++) {
           for (const a of [-5.4, 0, 5.4]) {
-            if (f || a) F.win('x+', a, 2 + f * 4.7, d / 2, 2.5, 3, WHITE, 1, 0.4);
+            if (f || a < 0) F.win('x+', a, 2 + f * 4.7, d / 2, 2.5, 3, WHITE, 1, 0.4);
             F.win('x-', a, 2 + f * 4.7, -d / 2, 2.5, 3, WHITE, 1, 0.4);
           }
           for (const q of [-1, 1]) for (const a of [-3, 3]) F.win(q > 0 ? 'z+' : 'z-', a, 2 + f * 4.7, q * (w / 2), 2.2, 3, WHITE, 1, 0.4);
           if (f) for (const a of [-5.4, 5.4]) F.box(d / 2 + 0.9, 1 + f * 4.7, a, 1.8, 1.5, 4, ones, ACC, 0.15);
         }
-        F.box(d / 2, 0.5, 0, 0.5, 5, 3.4, DARK, SIDE, 0.1);
-        F.box(d / 2 + 1.4, 5.6, 0, 3, 0.5, 5, ones, ACC, 0.1);
+        // The way into the garage underneath.
+        F.box(d / 2, 0.1, 0, 0.5, 5.4, 6, DARK, SIDE, 0.1);
+        F.box(d / 2 + 0.8, 5.6, 0, 2, 0.5, 7.4, ones, ACC, 0.1);
+        F.box(d / 2, 0.5, 6.4, 0.5, 4.6, 2.2, ones, ACC, 0.1);
         return { smoke: null };
       }),
     ];
@@ -279,15 +282,17 @@
         };
         const h1 = [0, 22, 33, 46][n];
         block(-9, -5, 16, h1, 18, lin('#e9dcc6'));
-        block(7, -11, 13, h1 * 0.66, 12, lin('#d99873'));
+        block(4, -11, 13, h1 * 0.66, 12, lin('#d99873'));
+        F.box(-1, 0.1, 0, 0.5, 5.6, 6.4, DARK, SIDE, 0.1);
+        F.box(0.4, 5.9, 0, 3.4, 0.5, 8, STONE);
         block(-6, 12, 22, 12 + n * 2, 12, lin('#9db7b3'));
-        F.box(9, 0, -4, 4, 5, 0.6, STONE);
         F.box(-9, h1 + 1, -5, 5, 3.6, 5, STONE);
         if (n > 1) F.cyl(-9, h1 + 4, -5, 0.25, 0.15, 8, 5, IRON);
         if (n > 1) F.box(-9, h1 + 11.6, -5, 0.9, 0.9, 0.9, lin('#ff5a40'), [KIND.bulb, 0, 0, 0], 0.1);
         for (let i = 0; i < 3; i++) F.blob(-13 + i * 6.6, 14 + n * 2, 12, 1.9, 0.8, KIND.leaf);
-        F.blob(12, 1.6, 6, 2.2, 0.8, KIND.leaf);
-        F.blob(12, 1.4, 12, 1.9, 0.8, KIND.blossom);
+        F.blob(7.4, 1.6, 17.4, 2.2, 0.8, KIND.leaf);
+        F.blob(11.4, 1.4, 17.8, 1.9, 0.8, KIND.blossom);
+        F.blob(14.8, 1.4, 17.2, 1.7, 0.8, KIND.leaf);
       },
       shop(F, n) {
         const hall = (x, z, w, d, h, wall, roof) => {
@@ -300,6 +305,8 @@
           for (const q of [-1, 1]) F.win(q > 0 ? 'z+' : 'z-', x, h * 0.9, z + (q * w) / 2, 4, 3.4, WHITE);
         };
         hall(-8, 0, 34, 14, 8, lin('#e7c9a0'), lin('#3f7f78'));
+        F.box(-0.8, 0.1, 0, 0.5, 5.4, 6, DARK, SIDE, 0.1);
+        F.box(0.5, 5.7, 0, 3, 0.5, 8, AWN[0], TOP, 0.15);
         if (n > 1) hall(-3, -13, 12, 22, 9, lin('#e58f6b'), lin('#7b4a42'));
         if (n > 2) {
           F.box(-8, 0, 13, 8, 23, 8, lin('#e8dcc3'), SIDE, 0.4);
@@ -327,20 +334,21 @@
         F.box(-10, 0, 0, 9, 22, 9, WHITE, SIDE, 0.4);
         F.cyl(-10, 22, 0, 6.8, 0.1, 7.4, 4, r, [0, 0, 0.6, 0]);
         F.win('x+', 0, 14.6, -5.5, 4, 4, DARK, KIND.window, 0.6);
-        F.box(-5.4, 0.4, 0, 0.5, 5.6, 4, WOOD, SIDE, 0.1);
+        F.box(-5.4, 0.1, 0, 0.5, 6.6, 7, WOOD, SIDE, 0.1);
+        F.box(-5.2, 0.1, 0, 0.5, 5.6, 5.8, DARK, SIDE, 0.1);
         if (n > 1) {
-          F.box(2, 0, -16, 20, 9.5, 11, w, SIDE, 0.4);
-          F.sub([2, 0, -16], Math.PI / 2).gable(0, 9.5, 0, 11, 20, 5, 1.1, r, w);
+          F.box(1, 0, -16, 20, 9.5, 11, w, SIDE, 0.4);
+          F.sub([1, 0, -16], Math.PI / 2).gable(0, 9.5, 0, 11, 20, 5, 1.1, r, w);
           for (let a = -5; a < 11; a += 5) F.win('z+', a, 2, -10.5, 3.2, 4.6, WHITE);
         }
         if (n > 2) {
           F.box(4, 0, 19, 20, 8, 13, lin('#8fb3a5'), SIDE, 0.6);
           F.box(4, 8, 19, 21, 1.4, 14, WHITE, TOP, 0.5);
         } else {
-          F.quad([-4, 0.2, 8], [18, 0.2, 8], [18, 0.2, 22], [-4, 0.2, 22], lin('#cf8a63'));
-          F.quad([6.8, 0.26, 8], [7.2, 0.26, 8], [7.2, 0.26, 22], [6.8, 0.26, 22], WHITE);
+          F.quad([-4, 0.2, 8], [15, 0.2, 8], [15, 0.2, 22], [-4, 0.2, 22], lin('#cf8a63'));
+          F.quad([5.3, 0.26, 8], [5.7, 0.26, 8], [5.7, 0.26, 22], [5.3, 0.26, 22], WHITE);
         }
-        F.blob(16, 2.2, -5, 2.6, 0.9, KIND.leaf, 1);
+        F.blob(4, 2.2, -7, 2.4, 0.9, KIND.leaf, 1);
       },
       factory(F, n) {
         const br = lin('#b8694d');
@@ -364,7 +372,7 @@
           F.cyl(x, h - 5, -21, 2.8, 2.6, 2.2, 12, WHITE, SIDE);
           smoke.push([x, h + 1.6, -21, 2.2]);
         }
-        for (const z of [-8, 0, 8]) F.box(x1 + 0.1, 0.4, z, 0.5, 6.4, 5, lin('#e0a02f'), SIDE, 0.1);
+        for (const z of [-8, 0, 8]) F.box(x1 + 0.1, z ? 0.4 : 0.1, z, 0.5, 6.6, z ? 5 : 6.4, z ? lin('#e0a02f') : DARK, SIDE, 0.1);
         F.box(x1 + 2, 8, 0, 4.6, 0.6, 24, STONE);
         if (n > 2) {
           F.cyl(2, 0, 22, 5, 5, 13, 14, lin('#e6e0d2'));
@@ -375,7 +383,7 @@
       depot(F, n) {
         F.box(-8, 0, 0, 24, 10, 34, lin('#cdd6cf'), SIDE, 0.6);
         F.box(-8, 10, 0, 25, 1.3, 35, lin('#3f7f78'), TOP, 0.4);
-        for (let a = -12; a <= 12; a += 8) F.box(4.1, 0.6, a, 0.5, 6.2, 5.4, lin('#e0a02f'), SIDE, 0.1);
+        for (let a = -12; a <= 12; a += 8) F.box(4.1, a === 4 ? 0.1 : 0.6, a, 0.5, a === 4 ? 6.8 : 6.2, a === 4 ? 6.4 : 5.4, a === 4 ? DARK : lin('#e0a02f'), SIDE, 0.1);
         for (let i = 0; i < 4; i++) F.box(-12, 11.3, -12 + i * 7.6, 6.6, 0.5, 4.8, lin('#3a4f6b'), [0, 0, 0.7, 0], 0.1);
         for (let i = 0; i < 3 + n * 2; i++) {
           const col = i % 4;
@@ -424,7 +432,7 @@
         for (const z of [1.6, 6.4]) F.win('x+', z, 2.6, 6.5, 2.4, 3.4, WOOD);
         F.box(-8, 16, -L * 0.3, 2.3, 7, 2.3, BRICK);
         for (let i = 0; i < 3 + n; i++) {
-          const x = 7 + (i % 3) * 5;
+          const x = 4.4 + (i % 3) * 4.6;
           const z = -8 - Math.floor(i / 3) * 6;
           F.cyl(x, 0, z, 0.2, 0.2, 4.4, 5, WOOD);
           F.cyl(x, 3.8, z, 2.6, 0.1, 1.3, 8, AWN[i % 5]);
@@ -450,7 +458,7 @@
           const r = 21.5 + (i % 3) * 2;
           const x = Math.cos(a) * r;
           const z = Math.sin(a) * r;
-          if (x > 17 && Math.abs(z) < 7) continue;
+          if (x > 12 && Math.abs(z) < 18.5) continue; // the car park
           F.cyl(x, 0, z, 0.7, 0.5, 4.4, 6, lin('#7d5b45'), SIDE, false);
           F.blob(x, 7, z, 3.8, 0.9, KIND.leaf, 1);
         }
@@ -599,6 +607,11 @@
 
     const WALLS = ['#f7ead2', '#f1d3b4', '#e9e6dc', '#d9e0c8', '#f3c9b0', '#cfdde0', '#f6dc9e', '#e6b9a4'].map(lin);
     const ROOFS = ['#b8583f', '#a34a3c', '#7b4a42', '#5c6672', '#8d5a3e', '#c26b45', '#4d6c70', '#96604a'].map(lin);
-    return { KIND, Geo, lin, homes, place, fair, wheel, jetty, trees, vehicles, lamp, bulb, WALLS, ROOFS, AWN, colours: { WHITE, STONE, DARK, WOOD, IRON, BRICK }, SIDE, TOP };
+    /** A road sign on two posts, 1.2 above the ground at its foot. The board's front is the +x side. */
+    const signpost = build((F) => {
+      for (const q of [-1, 1]) F.box(0, -1, q * 5.4, 0.6, 9.6, 0.6, IRON, SIDE, 0.05);
+      F.box(0, 3.4, 0, 0.5, 5.4, 13.6, lin('#3b4d48'), SIDE, 0.1);
+    });
+    return { KIND, Geo, lin, signpost, homes, place, fair, wheel, jetty, trees, vehicles, lamp, bulb, WALLS, ROOFS, AWN, colours: { WHITE, STONE, DARK, WOOD, IRON, BRICK }, SIDE, TOP };
   };
 })(window.WorkGames);

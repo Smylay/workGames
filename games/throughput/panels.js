@@ -317,7 +317,7 @@
         dir('r', mid + Math.PI, 'the other way'),
         S.free === 'county' ? h('p', { class: 'tp-soft tp-tip' }, 'The county looks after this road. You can widen it but not move it.') : h('p', { class: 'tp-soft tp-tip' }, slip ? 'Traffic merges here without stopping. Drag the round handles to bend it.' : S.mw ? 'Fast, with no homes along it. Drag the round handles to bend it.' : 'Drag the round handles to bend it.'),
         !slip && button([ico('road'), S.mw ? 'Turn into a street' : 'Turn into a motorway'], change({ mw: S.mw ? null : 1 }), 'tp-btn--wide', S.mw || S.lv ? {} : { title: 'Homes along it will have to go' }),
-        !S.free && button([ico('demolish'), `Demolish, ${money(back)} back`], () => G.edit(TP.removeRoad(P, id)), 'tp-btn--wide'),
+        !S.free && button([ico('demolish'), city().endless ? 'Demolish' : `Demolish, ${money(back)} back`], () => G.edit(TP.removeRoad(P, id)), 'tp-btn--wide'),
       ];
     }
 
@@ -340,6 +340,19 @@
       ];
     }
 
+    /** A road out of town. */
+    function exitCard(e) {
+      const wait = h('dd', {});
+      live.push(() => (wait.textContent = String(e.wait)));
+      return [
+        head(`Road from ${e.name}`, h('p', { class: 'tp-soft' }, e.linked ? 'Joined to your town' : 'Not joined up yet')),
+        e.linked ? null : h('p', { class: 'tp-cause' }, 'Run one of your roads to its loose end. The cars waiting will come in at once.'),
+        h('p', {}, 'It brings in people who work, shop or visit here, and cars and lorries passing through to another road out. Your own lorries can leave by it too.'),
+        !e.linked && !e.paid && !city().endless ? h('p', {}, `Joining it earns a ${money(TP.RULES.welcome)} grant.`) : null,
+        e.linked ? null : h('dl', { class: 'tp-facts' }, h('div', {}, h('dt', {}, 'Cars waiting'), wait)),
+      ];
+    }
+
     // ================================================================ putting it on screen
     function build(force) {
       const sel = G.tools.sel;
@@ -351,7 +364,8 @@
           const p = c.places.find((q) => q.id === sel.id);
           if (p) key += p.size + ':' + p.linked;
           else return G.select(null);
-        } else key += Math.round(G.view.eye.yaw / 6);
+        } else if (sel.kind === 'exit') key += c.exits.some((e) => e.id === sel.id && e.linked);
+        else key += Math.round(G.view.eye.yaw / 6);
       }
       if (!force && key === shape && c.plan === built) return undefined;
       const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') || document.activeElement.textContent : null;
@@ -364,6 +378,7 @@
         const N = c.sim.net.nodes.get(sel.id);
         if (N && N.arms.length > 2) parts = junction(N);
       } else if (sel && sel.kind === 'road' && c.plan.s[sel.id]) parts = road(sel.id);
+      else if (sel && sel.kind === 'exit') parts = exitCard(c.exits.find((e) => e.id === sel.id));
       else if (sel && sel.kind === 'place') parts = place(c.places.find((q) => q.id === sel.id));
       el.hidden = !parts;
       el.replaceChildren(...(parts || []).filter((p) => p instanceof Node));
