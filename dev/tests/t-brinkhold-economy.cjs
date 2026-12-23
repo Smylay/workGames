@@ -462,4 +462,60 @@ function consumers(F, n) {
   check(aimed(['battery', 'lab']) === 'lab', 'and a Lab to a Battery Bank');
 }
 
+// ---- power rooms get their crew: rooms that run without crew count as a draw, a sleeper is not given the post, and a tap
+// nobody can walk to is not relied on
+{
+  /** The hall with two taps, a foundry, a mine and four bunkhouses, the bunkhouses on the upper row where they fit, and `n` crew fit for work. */
+  const works = (n, bunks = 4) => {
+    const { M, F, g } = hall(3);
+    M.ceasefire = 600; // no fighting
+    const put = (type) => {
+      const floor = g + 2 - B.ROOMS[type].h;
+      for (const r of type === 'quarters' ? [g, floor] : [floor]) for (let c = 0; c < F.shaft; c++) if (B.checkPlace(F, type, c, r).ok) return built(B.addRoom(F, type, c, r));
+      return check(false, `setup: no place for the ${type}`);
+    };
+    const taps = [put('geo'), put('geo')];
+    put('foundry');
+    put('mine');
+    for (let i = 0; i < bunks; i++) put('quarters');
+    F.byId.get(F.coreId).inv.ore = 600;
+    const mate = B.createMatch({ seed: 3, diff: 'normal', ai: [], ceasefire: 0 }).sides[0].crew[0];
+    F.crew = Array.from({ length: n }, () => ({ ...mate, id: F.nextId++, at: idx(F.shaft - 1, g + 1), job: null, post: 0, path: null, carry: null, water: 1, food: 1, rest: 1 }));
+    return { M, F, taps };
+  };
+  {
+    // the core makes 8. A foundry and a mine want 5 and four bunkhouses 4 more: 9 in all
+    const { M, F, taps } = works(16);
+    run(M, 40);
+    check(F.power.demand >= 9, `setup: the hold should want 9 power (${F.power.demand})`);
+    check(F.power.supply >= F.power.demand, `bunkhouses draw power, so a tap should be crewed for them (${F.power.supply} made, ${F.power.demand} wanted)`);
+    check(taps.filter((r) => r.staff > 0).length === 2, 'and with hands to spare, a second one to cover its breaks');
+    // everyone the posts could go to is asleep but one: that one gets a tap, and no sleeper does
+    F.crew.forEach((cr, i) => {
+      cr.post = 0;
+      cr.job = i ? { k: 'rest', room: 0 } : null;
+      cr.act = i ? 'work' : 'idle';
+      cr.rest = i ? 0.1 : 1;
+    });
+    F.taskT = 0;
+    B.step(M, 1 / 30);
+    check(!F.crew.some((cr) => cr.post && cr.job && cr.job.k === 'rest'), 'a sleeper should not be given a post, which would stand empty until they wake');
+  }
+  {
+    // without the bunkhouses the core is enough, so the taps rest
+    const { M, F, taps } = works(16, 0);
+    run(M, 40);
+    check(F.power.demand <= 8 && taps.every((r) => r.staff === 0 && r.postless === 'rest'), `a hold the core can power should leave its taps on standby (${F.power.demand} wanted)`);
+  }
+  {
+    // the better tap is out of reach: the other must do the work
+    const { M, taps } = works(16);
+    const real = Object.getOwnPropertyDescriptor(taps[0], 'cut');
+    Object.defineProperty(taps[0], 'cut', { configurable: true, get: () => true, set: () => {} });
+    run(M, 40);
+    check(taps[0].staff === 0 && taps[1].staff > 0, `a tap nobody can walk to should not count towards the power (${taps.map((r) => r.staff)})`);
+    if (real) Object.defineProperty(taps[0], 'cut', real);
+  }
+}
+
 console.log('[brinkhold-economy] ok');

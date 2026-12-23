@@ -29,11 +29,22 @@
     g.putImageData(I, 0, 0); return cv;
   }
 
+  /**
+   * How bright the finished pictures are: 1 is as painted, lower is brighter. Dark parts gain the most and lamps hardly change,
+   * so the art keeps its colours and its highlights. As painted, the rock was too dark on an office monitor.
+   */
+  const LIFT = 0.72;
+  function lift(cv) {
+    const g = cv.getContext('2d'); const I = g.getImageData(0, 0, cv.width, cv.height), D = I.data;
+    for (let i = 0; i < D.length; i += 4) { const top = Math.max(D[i], D[i + 1], D[i + 2]); if (!top || !D[i + 3]) continue; const k = (top / 255) ** (LIFT - 1); for (let q = 0; q < 3; q++) D[i + q] = Math.round(D[i + q] * k); }
+    g.putImageData(I, 0, 0);
+  }
+
   const out = [];
   /** One sprite. (ax, ay) is where the drawing's (0, 0) sits in the box; s is pixels per unit. */
   function add(id, box, s, draw, o = {}) {
     const [x0, y0, x1, y1] = box; const S = new A.Surface(x1 - x0, y1 - y0, s); draw(S, -x0, -y0); const push = (n, cv) => out.push({ id: n, cv, ax: -x0 * s, ay: -y0 * s, s, pins: o.pins });
     if (o.both) { const keep = { lights: S.lights, em: S.em, glows: S.glows }; push(id, shoot(S, o)); S.lights = keep.lights.map((l) => ({ ...l, k: l.k * 0.05 })); S.em = keep.em.map((v) => v * 0.07); S.glows = []; push(id + '.off', shoot(S, { ...o, glow: 0, bloom: 0 })); } else push(id, shoot(S, o));
   }
-  window.SPRITES = { add, shoot, out, LIGHT, INSIDE, ABOVE, sets: {}, run(names) { out.length = 0; for (const n of names) this.sets[n](); return out; } };
+  window.SPRITES = { add, shoot, out, LIGHT, INSIDE, ABOVE, sets: {}, run(names) { out.length = 0; for (const n of names) this.sets[n](); for (const cv of new Set(out.map((q) => q.cv))) lift(cv); return out; } };
 })();

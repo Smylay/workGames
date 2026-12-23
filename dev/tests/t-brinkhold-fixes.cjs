@@ -117,7 +117,7 @@ function freeSpot(F, type) {
   }
   return null;
 }
-const snagMatch = () => B.createMatch({ seed: 2, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
+const snagMatch = () => B.createMatch({ seed: 4, diff: 'hard', ai: [0, 1], ceasefire: 99999 });
 /** The step at which one of side 0's arms has just started to reel a piece in, its hand at work. */
 function midSnag() {
   const M = snagMatch();

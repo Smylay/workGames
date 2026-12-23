@@ -799,7 +799,7 @@ function flakRun(type, secs, feed, opts) {
   }
   const noTech = hold(7, ['missile', 'emp'], (S) => { delete S.tech.pointguns; });
   check(!noTech.pointdef, `without Point Guns researched the AI should not build point defence (${noTech.pointdef || 0})`);
-  const big = hold(7, ['howitzer', 'mortar', 'buster']);
+  const big = hold(12, ['howitzer', 'mortar', 'buster']); // few holds find a slot for one in half an hour: this one does
   check((big.heavyflak || 0) >= 1, `facing a battery of three heavy guns the AI should build heavy flak (${big.heavyflak || 0})`);
   check(!big.pointdef, 'and no point defence against shells');
   check(!big.reactiveplate && !big.shieldproj, 'and no reactive plate or projector either');

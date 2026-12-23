@@ -338,10 +338,10 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     const t = c.getContext('2d');
     t.drawImage(rockHalf, 0, 0);
     t.globalCompositeOperation = 'multiply';
-    t.fillStyle = '#6f6a72';
+    t.fillStyle = '#94898a';
     t.fillRect(0, 0, c.width, c.height);
     t.globalCompositeOperation = 'source-over';
-    t.fillStyle = 'rgba(10,9,11,0.42)';
+    t.fillStyle = 'rgba(14,12,13,0.16)';
     t.fillRect(0, 0, c.width, c.height);
     return c;
   })();
@@ -509,7 +509,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
           t.save();
           t.clip(open);
           const gr = t.createLinearGradient(x + C, 0, x - C * 0.6, 0);
-          gr.addColorStop(0, 'rgba(214,190,160,0.17)');
+          gr.addColorStop(0, 'rgba(214,190,160,0.2)');
           gr.addColorStop(1, 'rgba(214,190,160,0)');
           t.fillStyle = gr;
           t.fillRect(x - C, y, C * 2, C);
