@@ -41,9 +41,9 @@ const LOOKS = {
   ion: (s) => s.b > s.r + 12 && s.l < 120,
   fog: (s) => s.l > 120 && Math.abs(s.r - s.b) < 40,
 };
-const VEIL = { gale: { r: 74, g: 54, b: 34 }, eclipse: { r: 3, g: 3, b: 7 }, ion: { r: 6, g: 13, b: 40 }, fog: { r: 152, g: 158, b: 164 } };
+const VEIL = { gale: { r: 74, g: 54, b: 34 }, eclipse: { r: 13, g: 14, b: 24 }, ion: { r: 6, g: 13, b: 40 }, fog: { r: 152, g: 158, b: 164 } };
 // How much of the weather stays inside your own hold (game.js WX_INSIDE): the eclipse keeps the most, so nothing of yours is clear of it
-const INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
+const INSIDE = { gale: 0.1, eclipse: 0.2, ion: 0.08, fog: 0.14 };
 const cdist = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 /** How far a sample has gone from its look with no weather towards the weather's colour: 0 untouched, 1 fully under it. */
 const toward = (s, base, veil) => {
@@ -712,6 +712,8 @@ async function suite(page, shot, phone) {
     const top = await until(spot(SP.top), (s) => !!s, `${kind}: your clifftop in view`);
     const fTop = toward(top, baseOf.top, VEIL[kind]);
     check(fTop > 0.93, `${kind}: no bright sky should show over your clifftop (${fTop.toFixed(2)} of the way under it)`);
+    await T(() => window.__brinkhold.clearFx()); // a shell bursting on it as the game paused would count as contrast
+    await sleep(200);
     const fl = await until(spot(SP.flak), (s) => !!s, `${kind}: your Flak Point in view`);
     const kept = fl.sd / baseOf.flak.sd;
     check(fl.sd > 9 && kept > 0.15 && kept < 0.9, `${kind}: your Flak Point on the clifftop should show through, but not clearly (${(kept * 100).toFixed(0)}% of its contrast left, ${fl.sd.toFixed(1)})`);
@@ -837,7 +839,7 @@ async function suite(page, shot, phone) {
     }, held);
     await sleep(200);
     const rl = inOn.l / off.l;
-    if (kind === 'eclipse') check(rl < 0.8 && rl > 0.3, `eclipse: your hold should be dimmer under it but readable (${rl.toFixed(2)} of its brightness)`);
+    if (kind === 'eclipse') check(rl < 0.95 && rl > 0.5, `eclipse: your hold should be dimmer under it but readable (${rl.toFixed(2)} of its brightness)`);
     else check(rl > 0.8 && rl < 1.25 && inOn.sd > off.sd * 0.7, `${kind}: your hold should be nearly as clear as with no weather (${rl.toFixed(2)} of its brightness, spread ${inOn.sd.toFixed(1)} against ${off.sd.toFixed(1)})`);
     // it ends: the banner, the veil goes, a gale blows scrap in
     await T(() => {

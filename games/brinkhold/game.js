@@ -4751,6 +4751,10 @@ WorkGames.registerGame('brinkhold', {
           wxClock = v;
         },
         rodOf: look.rodOf,
+        /** Takes away every burst, spark and puff of smoke in the air: they freeze while the game is paused. */
+        clearFx() {
+          for (const k in fx) if (Array.isArray(fx[k])) fx[k].length = 0;
+        },
         set photo(v) {
           photo = !!v;
         },

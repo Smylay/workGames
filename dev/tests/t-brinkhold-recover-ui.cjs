@@ -168,6 +168,7 @@ async function body(page, { shot: rawShot }, tap) {
   // ---- the "Lay ladders" button on a cut-off room's panel
   const ladderPlans = () => T(() => window.__brinkhold.M.sides[0].plans.filter((p) => p.type === 'ladder').map((p) => ({ i: p.r * 30 + p.c, bridge: p.bridge })));
   const bridgeBtn = page.locator('.bh-ctx .bh-bridge button');
+  await T(() => window.__brinkhold.qLive(false)); // on a slow machine its "Frame rate is low" toast would take the place of the ones read here
   const clearToasts = () => T(() => document.querySelectorAll('.kit-toast').forEach((e) => e.remove()));
   // The ladder comes out again: the condenser is cut off again, and the panel offers to lay it.
   await T(
