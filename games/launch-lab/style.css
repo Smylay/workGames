@@ -1,14 +1,100 @@
-/* Launch Lab shop. Everything is scoped under ll- classes. */
+/* Launch Lab panels and shop, in the game's pixel-sunset look: square corners, hard borders and the
+   palette from pixels.js. Everything is scoped under ll- classes. */
+.ll-root {
+  --ll-mono: Consolas, 'Courier New', monospace;
+}
+
+/* A flat tint instead of the usual blur: blurred pixels look like a mistake, and it costs less. */
+.ll-root .kit-overlay {
+  background: rgba(18, 9, 24, 0.66);
+  backdrop-filter: none;
+}
+
+.ll-root .kit-panel {
+  border: 3px solid #ff9a3c;
+  border-radius: 0;
+  background: #2a1520;
+  box-shadow: 0 0 0 3px #1e0f1f, 9px 9px 0 3px rgba(5, 6, 15, 0.6);
+}
+
+.ll-root .kit-panel:has(.ll-shop) {
+  width: min(860px, 100%);
+  padding: 1.5rem;
+}
+
+.ll-root .kit-panel:has(.ll-shop) .kit-content {
+  max-height: 56vh;
+}
+
+.ll-root .kit-kicker {
+  color: #ff9a3c;
+  font-family: var(--ll-mono);
+}
+
+.ll-root .kit-title {
+  color: #fff6dc;
+  font-family: var(--ll-mono);
+  letter-spacing: 0.02em;
+  text-shadow: 3px 3px 0 #c8323c;
+}
+
+.ll-root .kit-text {
+  max-width: 62ch;
+  margin-inline: auto;
+  color: #cdb8a2;
+}
+
+.ll-root .kit-stats {
+  margin-bottom: 0.9rem;
+}
+
+.ll-root .kit-stat dt {
+  color: #cdb8a2;
+}
+
+.ll-root .kit-stat dd {
+  color: #fff6dc;
+  font-family: var(--ll-mono);
+}
+
+.ll-root .kit-panel .btn {
+  border-radius: 0;
+  font-family: var(--ll-mono);
+  text-transform: uppercase;
+}
+
+.ll-root .kit-panel .btn--primary {
+  background: #ffd23f;
+  box-shadow: inset 0 -4px 0 #e0a018;
+  color: #1e0f1f;
+}
+
+.ll-root .kit-panel .btn--primary:hover {
+  background: #ffe9b0;
+}
+
+.ll-root .kit-panel .btn--secondary {
+  background: #4a2f6b;
+  box-shadow: inset 0 -4px 0 #3d1d3d;
+}
+
+.ll-root .kit-panel .btn--secondary:hover {
+  background: #6a3fb0;
+}
+
 .ll-cash {
   margin: 0 0 0.6rem;
-  color: #ffd166;
+  color: #ffd23f;
+  font-family: var(--ll-mono);
   font-size: 1.1rem;
   font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .ll-shop {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
   margin-bottom: 1rem;
   text-align: left;
@@ -24,16 +110,23 @@
     "dots dots";
   gap: 3px 8px;
   padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid #4a2f6b;
+  border-radius: 0;
+  background: #1e0f1f;
+  box-shadow: inset 0 2px 0 #3d1d3d;
+  color: #fff6dc;
   text-align: left;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition: border-color 0.1s, background-color 0.1s;
 }
 
 .ll-item:hover:not(:disabled):not(.is-poor) {
-  border-color: #ffd166;
-  background: rgba(255, 209, 102, 0.1);
+  border-color: #ffd23f;
+  background: #3d1d3d;
+}
+
+.ll-item:active:not(:disabled):not(.is-poor) {
+  transform: translateY(2px);
+  box-shadow: none;
 }
 
 .ll-item.is-poor {
@@ -41,68 +134,62 @@
 }
 
 .ll-item.is-max {
-  border-color: rgba(70, 211, 105, 0.5);
+  border-color: #2e9e5b;
   cursor: default;
 }
 
 .ll-item__name {
   grid-area: name;
+  color: #fff6dc;
+  font-family: var(--ll-mono);
   font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .ll-item__info {
   grid-area: info;
-  color: var(--text-muted);
+  color: #c9b8a2;
   font-size: 0.75rem;
 }
 
 .ll-item__value {
   grid-area: value;
-  color: #9fd8ff;
-  font-size: 0.8rem;
+  color: #9ff0ff;
+  font-family: var(--ll-mono);
+  font-size: 0.7rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
 .ll-item__cost {
   grid-area: cost;
-  color: #ffd166;
+  color: #ffd23f;
+  font-family: var(--ll-mono);
   font-size: 0.85rem;
   font-weight: 800;
+  text-transform: uppercase;
 }
 
-.ll-item.is-max .ll-item__value {
-  grid-area: value;
-  color: #9fd8ff;
-  font-size: 0.8rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.ll-item__cost {
-  color: var(--positive);
+.ll-item.is-max .ll-item__cost {
+  color: #6dff96;
 }
 
 .ll-dots {
   grid-area: dots;
   display: flex;
-  gap: 4px;
+  gap: 3px;
   margin-top: 3px;
 }
 
 .ll-dots span {
-  width: 18px;
-  height: 5px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.15);
+  width: 14px;
+  height: 6px;
+  border-radius: 0;
+  background: #3d1d3d;
 }
 
 .ll-dots span.is-on {
-  background: #ffd166;
-}
-
-@media (max-width: 520px) {
-  .ll-shop {
-    grid-template-columns: 1fr;
-  }
+  background: #ff9a3c;
+  box-shadow: inset 0 -2px 0 #c8323c;
 }

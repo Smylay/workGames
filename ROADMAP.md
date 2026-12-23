@@ -447,6 +447,7 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
 - [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
 - [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
+- [x] Launch Lab: taken from the game's own pixel buffer and scaled up with whole pixels (`dev/covers/launch-lab.cjs`)
 - [ ] The other 24 covers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
@@ -454,6 +455,8 @@ Games:
 - [x] Apex Circuit and Fast Lane: one shared comic-book look (inked outlines, flat anime colour, motion blur and speed lines), with a different drawing style for each place, exaggerated cars, full interiors for the cockpit view, and matching menus and HUDs. Manga is an art style for custom roads in Fast Lane.
 - [x] Apex Circuit: pick from five settings for the circuit (Island, Greenwood, Red Rock, Snowfield, Neon Night)
 - [x] Throughput: rebuilt as a city traffic game in a warm miniature look
+- [x] Launch Lab: Pixel Sunset look, picked from five mockups (`dev/mockups/launch-lab-looks.html`). The world is drawn into a 320 × 180 buffer in a fixed palette (`pixels.js`) and scaled up sharp: a dithered sunset that turns to space, mesas and a test range, new art for every object, layered explosions that grow through a short hit-stop, shock rings, smoke and a light glow, plus a matching HUD, shop and menus. Reduced motion turns off the shake and the white flash. Physics, prices and earnings are unchanged; near the ground the dummy is drawn (and clicked) a little higher so it doesn't sink in. `t-launch-lab-look.cjs` covers it.
+- [ ] Try Launch Lab on a slow office PC. In headless Chromium with the GPU off, the game's own code went from 0.4 to 1.3 ms a frame in a normal flight and takes about 4 ms in the busiest staged scene, still at 60 fps. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
 ## Housekeeping
