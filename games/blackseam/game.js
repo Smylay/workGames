@@ -1,40 +1,60 @@
 // Blackseam: a first-person shooter in a haunted deep mine. Fight down through the pits, find the coloured keys, work
 // out the secrets and put an end to whatever is breeding at the bottom of the seam.
 //
-// Everything on screen (walls, monsters, weapons, the status bar) is drawn in code into a 320 x 200 buffer by a small
-// software raycaster (render.js) and scaled up crisp. The rules run at 35 tics a second in sim.js / ai.js and can be
-// driven without a browser. Open the page with ?debug to get window.__blackseam for tests.
+// This file is the shell: menus, controls, settings and the loop. The rules run at 35 tics a second in sim.js / ai.js and
+// can be driven without a browser. render.js draws the world with WebGL, from the light and faces worked out in world.js,
+// the guns, monsters and scenery in models.js and the sparks and smoke in fx.js; hud.js paints the numbers over the top.
+// Everything is made in code. Open the page with ?debug to get window.__blackseam for tests.
 WorkGames.registerGame('blackseam', {
   async mount(root, { game, signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
     const base = 'games/blackseam/';
     await kit.css(`${base}style.css`);
+    await kit.script('games/_shared/vendor/three.min.js');
     await kit.script(`${base}art.js`);
     await kit.script(`${base}sprites.js`);
-    await Promise.all(['items', 'weapons', 'levels', 'sim', 'ai', 'render', 'sound'].map((name) => kit.script(`${base}${name}.js`)));
+    await kit.script(`${base}levels.js`); // maps.js adds the levels to it
+    await kit.script(`${base}sim.js`); // ai.js reads its numbers as it loads
+    await Promise.all(['maps', 'machines', 'machine-art', 'ai', 'world', 'models', 'fx', 'render', 'hud', 'sound'].map((name) => kit.script(`${base}${name}.js`)));
     if (signal.aborted) return null;
+    const THREE = window.THREE;
     const BS = WorkGames.blackseam;
     const DEBUG = /[?&]debug\b/.test(location.search);
 
     // ================================================================ set-up
     const TIC = 1 / BS.TICRATE;
-    const { R, c } = BS.art;
-    const W = 320;
-    const VH = 168;
     const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    const renderer = BS.makeRenderer();
-    const S = BS.sprites.build();
-    const audio = BS.makeAudio();
-    const MON = BS.ai.MON;
     const LEVELS = BS.levels;
 
     root.classList.add('bs');
-    const view = kit.viewport(root, signal, { width: 320, height: 240, insetTop: 40, padding: 6, background: '#000' });
-    const canvas = view.canvas;
+    const canvas = h('canvas', { class: 'bs-view' });
+    const hudCanvas = h('canvas', { class: 'bs-hud' });
+    root.append(canvas, hudCanvas);
     const overlay = kit.overlay(root);
+    let view;
+    try {
+      // Ask on a spare canvas first: Three.js fills the console with errors if there is no WebGL.
+      const spare = document.createElement('canvas');
+      const gl = spare.getContext('webgl2');
+      if (!gl) throw new Error('no WebGL 2 context');
+      const lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      view = BS.makeRenderer(THREE, canvas);
+    } catch (error) {
+      console.info('[blackseam] WebGL unavailable', error);
+      overlay.show({
+        kicker: 'Blackseam',
+        title: '3D graphics are turned off',
+        text: 'Blackseam needs WebGL, which this browser or PC has disabled. The other games still work.',
+        buttons: [{ label: 'Back to menu', primary: true, onClick: exit }],
+      });
+      return undefined;
+    }
+    const hud = BS.makeHud(hudCanvas);
+    const audio = BS.makeAudio();
 
-    const settings = Object.assign({ skill: 1, crosshair: true, alwaysRun: false, sens: 1 }, storage.get('settings', null) || {});
+    const settings = Object.assign({ skill: 1, crosshair: true, alwaysRun: true, sens: 1, look: 'lamp', invert: false }, storage.get('settings', null) || {});
     let state = 'menu'; // menu | playing | paused | over | done
     let sim = null;
     let levelIndex = 0;
@@ -42,14 +62,17 @@ WorkGames.registerGame('blackseam', {
     let acc = 0;
     let lastAlpha = 0; // how far between two tics the last playing frame was drawn, so a pause freezes that frame
     let showMap = false;
+    let note = ''; // the last notice read in this level, shown with the map
     let msg = { text: '', lines: [], t: 0 };
     let lockLostAt = -1e9;
     let faceLook = { mode: 'calm', t: 0 };
     let pendingSlot = -1;
     let clock = 0;
-    const mouse = { dx: 0, fire: false, use: false };
-    const latch = { fire: false, use: false }; // a tap shorter than a tic still counts
-    const debug = { cmd: null };
+    let keyAim = true; // aimed with the keys last, not the mouse: the rules then help with up and down
+    const mouse = { dx: 0, dy: 0, fire: false, use: false };
+    const latch = { fire: false, use: false, jump: false }; // a tap shorter than a tic still counts
+    const sway = { x: 0, y: 0 }; // how fast the view is turning, for the gun to lag behind
+    const debug = { cmd: null, hold: false };
 
     // ================================================================ levels, progress
     const unlockedLevels = () => clamp(storage.get('unlocked', 1) | 0, 1, LEVELS.length);
@@ -59,12 +82,13 @@ WorkGames.registerGame('blackseam', {
       settings.skill = skill;
       entryCarry = carry ? { ...carry, ammo: { ...carry.ammo }, maxAmmo: { ...carry.maxAmmo }, owned: carry.owned.slice() } : null;
       sim = BS.makeSim(LEVELS[index], { skill, seed: seed == null ? (Math.random() * 1e9) | 0 : seed, carry });
-      prepareWorld();
+      view.setLevel(sim);
       acc = 0;
       showMap = false;
-      mouse.dx = 0;
+      note = '';
+      mouse.dx = mouse.dy = 0;
       pendingSlot = -1;
-      latch.fire = latch.use = false;
+      latch.fire = latch.use = latch.jump = false;
       msg = { text: '', lines: [], t: 0 };
       state = 'playing';
       root.classList.add('bs--play');
@@ -73,28 +97,9 @@ WorkGames.registerGame('blackseam', {
       audio.music(index);
     }
 
-    // ================================================================ the world as the renderer wants it
-    let world = null;
-    let liveDark = null;
-    let flickCells = [];
-    function prepareWorld() {
-      const L = sim.L;
-      liveDark = Uint8Array.from(L.dark);
-      flickCells = [];
-      for (let i = 0; i < L.flick.length; i++) if (L.flick[i]) flickCells.push(i);
-      world = { w: L.w, h: L.h, solid: L.solid, wall: L.wall, floor: L.floor, ceil: L.ceil, dark: liveDark, doorAt: L.doorAt, doors: L.doors, time: 0 };
-    }
-    function updateFlicker() {
-      const L = sim.L;
-      for (const i of flickCells) {
-        const ph = (Math.imul((sim.tics >> 2) + 7, 2654435761) ^ Math.imul(i + 1, 40503)) >>> 13;
-        liveDark[i] = Math.min(31, L.dark[i] + (ph % 5 < 2 ? L.flick[i] : 0));
-      }
-    }
-
     // ================================================================ messages, face
     function addMsg(text, tics = 105) {
-      msg = { text, lines: wrapMessage(text), t: tics };
+      msg = { text, lines: hud.wrap(text), t: tics };
     }
     function faceKey() {
       const p = sim.player;
@@ -150,7 +155,8 @@ WorkGames.registerGame('blackseam', {
       if (state === 'playing') {
         const m = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
         if (e.code === 'KeyF') latch.fire = true;
-        else if (e.code === 'KeyE' || e.code === 'Space') latch.use = true;
+        else if (e.code === 'KeyE') latch.use = true;
+        else if (e.code === 'Space') latch.jump = true;
         if (m) pendingSlot = +m[1] - 1;
         else if (e.code === 'Tab') {
           e.preventDefault();
@@ -201,6 +207,7 @@ WorkGames.registerGame('blackseam', {
         if (state !== 'playing' || !pointerLocked()) return;
         e.stopPropagation(); // keep the player's top bar from waking on every mouse movement
         mouse.dx += clamp(e.movementX || 0, -250, 250);
+        mouse.dy += clamp(e.movementY || 0, -250, 250);
       },
       { signal },
     );
@@ -247,11 +254,13 @@ WorkGames.registerGame('blackseam', {
     // ================================================================ screens
     function controlsList() {
       const rows = [
-        ['W A S D', 'Move and strafe (↑ ↓ also move)'],
-        ['Mouse or ← →', 'Turn (click the view to capture the mouse)'],
+        ['W A S D', 'Move (↑ ↓ also walk, ← → turn)'],
+        ['Mouse', 'Look (click the view to capture the mouse)'],
+        ['Space', 'Jump; hold it to pull yourself up a ledge'],
         ['Click or F', 'Fire'],
-        ['E, Space or right click', 'Open doors, press switches'],
-        ['Shift', 'Run'],
+        ['E or right click', 'Open doors, press switches'],
+        ['Shift', settings.alwaysRun ? 'Walk' : 'Run'],
+        ['Page Up / Down', 'Look up and down without a mouse'],
         ['1 - 6 or wheel', 'Choose weapon (Q: last used)'],
         ['Tab', 'Automap'],
         ['M', 'Sound on / off'],
@@ -275,11 +284,6 @@ WorkGames.registerGame('blackseam', {
         { id: 'skill', label: 'Skill', value: settings.skill, choices: BS.SKILLS.map((s, i) => ({ value: i, label: s.name })) },
       ];
       if (unlocked > 1) options.push({ id: 'level', label: 'Level', value: Math.min(unlocked - 1, storage.get('lastLevel', 0) | 0), choices: LEVELS.slice(0, unlocked).map((l, i) => ({ value: i, label: `${i + 1}. ${l.name}` })) });
-      options.push(
-        { id: 'cross', label: 'Crosshair', value: settings.crosshair, choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] },
-        { id: 'run', label: 'Always run', value: settings.alwaysRun, choices: [{ value: false, label: 'Off' }, { value: true, label: 'On' }] },
-        { id: 'sens', label: 'Mouse', value: settings.sens, choices: [{ value: 0.6, label: 'Slow' }, { value: 1, label: 'Medium' }, { value: 1.7, label: 'Fast' }] },
-      );
       overlay.show({
         kicker: 'WorkGames presents',
         title: 'Blackseam',
@@ -287,16 +291,41 @@ WorkGames.registerGame('blackseam', {
         options,
         buttons: [
           { label: 'Descend', primary: true, onClick: (v) => begin(v) },
-          { label: 'Controls', onClick: () => showControls(showTitle) },
+          { label: 'Settings', onClick: (v) => { keepChoice(v); showSettings(showTitle); } },
+          { label: 'Controls', onClick: (v) => { keepChoice(v); showControls(showTitle); } },
           { label: 'Menu', onClick: exit },
         ],
       });
     }
+    /** The skill and level picked on the title survive a visit to another screen. */
+    function keepChoice(v) {
+      settings.skill = v.skill;
+      storage.set('settings', settings);
+      if (v.level !== undefined) storage.set('lastLevel', v.level);
+    }
+    function showSettings(back) {
+      const options = [
+        { id: 'look', label: 'Look', value: settings.look, choices: [{ value: 'lamp', label: 'Lamplight' }, { value: 'crunch', label: 'Crunch (faster)' }] },
+        { id: 'sens', label: 'Mouse', value: settings.sens, choices: [{ value: 0.6, label: 'Slow' }, { value: 1, label: 'Medium' }, { value: 1.7, label: 'Fast' }] },
+        { id: 'invert', label: 'Invert mouse', value: settings.invert, choices: [{ value: false, label: 'Off' }, { value: true, label: 'On' }] },
+        { id: 'run', label: 'Always run', value: settings.alwaysRun, choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] },
+        { id: 'cross', label: 'Crosshair', value: settings.crosshair, choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] },
+      ];
+      overlay.show({
+        kicker: 'Blackseam',
+        title: 'Settings',
+        options,
+        buttons: [{ label: 'Done', primary: true, onClick: (v) => { applySettings(v); back(); } }],
+      });
+    }
+    function applySettings(v) {
+      const relook = settings.look !== v.look;
+      Object.assign(settings, { look: v.look, sens: v.sens, invert: v.invert, alwaysRun: v.run, crosshair: v.cross });
+      storage.set('settings', settings);
+      if (relook) view.setLook(v.look);
+    }
     function begin(v) {
       settings.skill = v.skill;
-      settings.crosshair = v.cross;
-      settings.alwaysRun = v.run;
-      settings.sens = v.sens;
       storage.set('settings', settings);
       const index = v.level || 0;
       storage.set('lastLevel', index);
@@ -317,6 +346,7 @@ WorkGames.registerGame('blackseam', {
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart level', onClick: () => restart() },
+          { label: 'Settings', onClick: () => showSettings(pause2) },
           { label: 'Controls', onClick: () => showControls(pause2) },
           { label: 'Menu', onClick: exit },
         ],
@@ -364,7 +394,7 @@ WorkGames.registerGame('blackseam', {
       const st = sim.stats;
       const L = sim.L;
       const t = sim.timeSeconds();
-      const record = kit.best(storage, `best-${L.id}`, t, { lowerIsBetter: true });
+      const record = kit.best(storage, `best-${L.id}${LEVELS[levelIndex].rev ? `-${LEVELS[levelIndex].rev}` : ''}`, t, { lowerIsBetter: true });
       const last = levelIndex >= LEVELS.length - 1;
       if (!last) storage.set('unlocked', Math.max(unlockedLevels(), levelIndex + 2));
       else storage.set('cleared', true);
@@ -397,12 +427,18 @@ WorkGames.registerGame('blackseam', {
         turn: (k.isDown('ArrowRight') ? 1 : 0) - (k.isDown('ArrowLeft') ? 1 : 0),
         run: k.isDown('ShiftLeft', 'ShiftRight') !== settings.alwaysRun,
         fire: latch.fire || mouse.fire || k.isDown('KeyF'),
-        use: latch.use || mouse.use || k.isDown('KeyE', 'Space'),
+        use: latch.use || mouse.use || k.isDown('KeyE'),
+        jump: latch.jump || k.isDown('Space'),
+        look: (k.isDown('PageUp') ? 1 : 0) - (k.isDown('PageDown') ? 1 : 0),
+        assist: false,
         slot: pendingSlot,
       };
+      if (cmd.turn || cmd.look) keyAim = true;
+      cmd.assist = keyAim;
       pendingSlot = -1;
-      latch.fire = latch.use = false;
-      return debug.cmd ? { ...debug.cmd, slot: cmd.slot } : cmd;
+      latch.fire = latch.use = latch.jump = false;
+      if (!debug.cmd) return cmd;
+      return { ...debug.cmd, slot: cmd.slot >= 0 || debug.cmd.slot === undefined ? cmd.slot : debug.cmd.slot };
     }
     function stepSim() {
       sim.tic(buildCmd());
@@ -412,7 +448,11 @@ WorkGames.registerGame('blackseam', {
         trackedWeapon = p.weapon;
       }
       for (const e of sim.events) {
-        if (e.n === 'msg') addMsg(e.text);
+        if (e.n === 'msg') {
+          addMsg(e.text, e.tics);
+          if (e.note) note = e.text;
+        }
+        else if (e.n === 'fx') view.event(e);
         else audio.play(e.n, e.x, e.y, e.v);
       }
       sim.events.length = 0;
@@ -420,268 +460,91 @@ WorkGames.registerGame('blackseam', {
       if (sim.state === 'done') levelDone();
       else if (p.dead && p.deathT > 52 && state === 'playing') died();
     }
-    function applyMouse() {
-      if (!mouse.dx) return;
+    function applyMouse(dt) {
       const p = sim.player;
-      if (!p.dead && sim.state === 'play') {
-        const turn = mouse.dx * 0.0031 * settings.sens;
+      const turn = mouse.dx * 0.0026 * settings.sens;
+      const tilt = mouse.dy * 0.0026 * settings.sens * (settings.invert ? 1 : -1);
+      if ((mouse.dx || mouse.dy) && !p.dead && sim.state === 'play') {
+        keyAim = false;
         p.angle = BS.normAngle(p.angle + turn);
         p.pAngle += turn;
+        const to = clamp(p.pitch + tilt, -1.5, 1.5);
+        p.pPitch += to - p.pitch;
+        p.pitch = to;
       }
-      mouse.dx = 0;
+      mouse.dx = mouse.dy = 0;
+      sway.x = dt > 0 ? turn / dt / 6 : 0;
+      sway.y = dt > 0 ? tilt / dt / 6 : 0;
     }
 
-    // ================================================================ drawing the world
-    const list = [];
-    const cam = { x: 0, y: 0, angle: 0, bob: 0, tint: 0, flash: 0, eye: 0.5 };
-    const SIZES = {
-      tonic: [0.42, 0.42], medkit: [0.46, 0.46], vest: [0.5, 0.5], plate: [0.55, 0.55], bullets: [0.42, 0.42], clip: [0.3, 0.3], shells: [0.42, 0.42], charges: [0.44, 0.44], cells: [0.42, 0.42], satchel: [0.5, 0.5],
-      keyCrimson: [0.34, 0.4], keyCobalt: [0.34, 0.4], keyBrass: [0.34, 0.4],
-      scattergun: [0.66, 0.33], spinner: [0.66, 0.33], thumper: [0.66, 0.33], sunlamp: [0.66, 0.33],
-    };
-    function monsterSprite(m, sp) {
-      switch (m.state) {
-        case 'dead': {
-          const frames = m.xdeath ? sp.xdeath : sp.death;
-          return frames[Math.min(frames.length - 1, (m.deathT / 4) | 0)];
-        }
-        case 'pain':
-          return sp.pain[0];
-        case 'wind':
-          return sp.attack[0];
-        case 'release':
-          return sp.attack[1];
-        case 'chase':
-          return sp.walk[((m.age / 5) | 0) & 3];
-        default:
-          return sp.stand;
-      }
-    }
-    function buildList(alpha) {
-      list.length = 0;
-      const lerp = (a, b) => a + (b - a) * alpha;
-      for (const m of sim.monsters) {
-        const sp = S.monsters[m.type] || S.monsters.rockjaw;
-        const d = m.def;
-        list.push({ x: lerp(m.px, m.x), y: lerp(m.py, m.y), z: -0.047 * d.sh + (d.hover || 0), sw: d.sw, sh: d.sh, s: monsterSprite(m, sp), flip: (m.id & 1) === 1, full: false });
-      }
-      for (const it of sim.items) {
-        const sz = SIZES[it.type] || [0.4, 0.4];
-        const s = S.items[it.type === 'clip' ? 'bullets' : it.type];
-        if (s) list.push({ x: it.x, y: it.y, z: 0, sw: sz[0], sh: sz[1], s, flip: false, full: false });
-      }
-      for (const d of sim.decor) {
-        if (d.gone) continue;
-        let s;
-        let sz;
-        let z = 0;
-        switch (d.type) {
-          case 'barrel':
-            s = S.decor.barrel;
-            sz = [0.42, 0.62];
-            break;
-          case 'fireBarrel':
-            s = S.decor.fireBarrel[((sim.tics >> 3) + d.seed) & 1];
-            sz = [0.42, 0.84];
-            break;
-          case 'lamp':
-            s = S.decor.lamp;
-            sz = [0.3, 0.8];
-            break;
-          case 'post':
-            s = S.decor.post;
-            sz = [0.34, 0.92];
-            break;
-          case 'crate':
-            s = S.decor.crate;
-            sz = [0.62, 0.56];
-            break;
-          case 'corpse':
-            s = S.decor.corpse;
-            sz = [0.8, 0.8];
-            z = -0.04;
-            break;
-          default:
-            s = S.decor.gibs;
-            sz = [0.85, 0.85];
-            z = -0.04;
-        }
-        list.push({ x: d.x, y: d.y, z, sw: sz[0], sh: sz[1], s, flip: (d.seed & 1) === 1, full: d.type === 'lamp' });
-      }
-      const pl = sim.player;
-      for (const pr of sim.projectiles) {
-        // a charge you just fired starts at your face and would fill the screen; the muzzle flash covers for it
-        if (pr.def.fromPlayer && Math.hypot(pr.x - pl.x, pr.y - pl.y) < 1.1) continue;
-        const frames = S.fx[pr.def.fx];
-        const size = pr.kind === 'boulder' ? 0.6 : pr.kind === 'charge' ? 0.36 : 0.3;
-        list.push({ x: lerp(pr.px, pr.x), y: lerp(pr.py, pr.y), z: 0.45 - size / 2, sw: size, sh: size, s: frames[(pr.age >> 2) % frames.length], flip: false, full: true });
-      }
-      for (const f of sim.fx) {
-        const frames = S.fx[f.kind];
-        const fi = Math.min(frames.length - 1, (f.t / f.tpf) | 0);
-        list.push({ x: f.x, y: f.y, z: f.z - f.size / 2, sw: f.size, sh: f.size, s: frames[fi], flip: false, full: f.kind === 'boom' });
-      }
-    }
-    function tintLevel(p) {
-      if (p.dead) return 4;
-      if (p.damageCount > 0) return Math.min(5, (p.damageCount + 7) >> 3);
-      if (p.bonusCount > 0) return 5 + Math.min(3, (p.bonusCount + 7) >> 3);
-      return 0;
-    }
-    function drawWeapon(p, alpha) {
-      const ws = p.ws;
-      if (ws.y >= 1 && p.dead) return;
-      const frames = S.weapons[BS.WEAPONS[p.weapon].id];
-      const f = frames[ws.frame] || frames[0];
-      const bobX = Math.sin(p.bobPhase) * p.bobAmp * 6;
-      const bobY = Math.abs(Math.cos(p.bobPhase)) * p.bobAmp * 4;
-      const x = Math.round(W / 2 - f.ax + bobX);
-      const y = Math.round(VH - f.ay + ws.y * (f.h + 6) + bobY);
-      const L = sim.L;
-      const cell = clamp(Math.floor(p.y), 0, L.h - 1) * L.w + clamp(Math.floor(p.x), 0, L.w - 1);
-      const light = clamp(Math.round(liveDark[cell] * 0.6 - p.flash * 3), 0, 31);
-      renderer.blit(f, x, y, light);
-    }
-    function drawCrosshair() {
-      const col = c(R.bone, 14);
-      const cx = W >> 1;
-      const cy = VH >> 1;
-      for (const [dx, dy] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -2], [0, 2], [0, -3], [0, 3]]) renderer.plot(cx + dx, cy + dy, col);
-    }
-    // The message line wraps at the screen edge (at most three lines) instead of running off it.
-    function wrapMessage(text) {
-      const room = Math.floor((W - 8 + 1) / 6);
-      const lines = [];
-      let line = '';
-      for (const word of text.split(' ')) {
-        const next = line ? `${line} ${word}` : word;
-        if (next.length <= room || !line) line = next;
-        else {
-          lines.push(line);
-          line = word;
-        }
-      }
-      if (line) lines.push(line);
-      return lines.slice(0, 3).map((l) => l.slice(0, room));
-    }
-    function drawMessage() {
-      if (msg.t <= 0 || !msg.text) return;
-      msg.lines.forEach((line, i) => renderer.text(line, 4, (showMap ? 16 : 4) + i * 9, c(R.gold, 13), 1));
-    }
-    function drawMap() {
-      const L = sim.L;
+    // ================================================================ drawing
+    /** dt: seconds since the last picture; 0 redraws the same moment (a pause). */
+    function draw(alpha, dt = 0) {
       const p = sim.player;
-      renderer.fill(0, 0, W, VH, c(R.stone, 1));
-      const sc = Math.max(2, Math.min(Math.floor((W - 8) / L.w), Math.floor((VH - 20) / L.h)));
-      const ox = ((W - L.w * sc) / 2) | 0;
-      const oy = (((VH - L.h * sc) / 2) | 0) + 6;
-      for (let y = 0; y < L.h; y++) {
-        for (let x = 0; x < L.w; x++) {
-          const i = y * L.w + x;
-          if (!sim.seen[i]) continue;
-          let col;
-          const s = L.solid[i];
-          if (s === 1) col = L.wall[i] === 14 || L.wall[i] === 15 ? c(R.acid, 12) : c(R.stone, 9);
-          else if (s === 2) {
-            const d = L.doors[L.doorAt[i] - 1];
-            col = d.key === 'crimson' ? c(R.blood, 12) : d.key === 'cobalt' ? c(R.ice, 12) : d.key === 'brass' ? c(R.gold, 12) : d.kind === 'secret' ? c(R.stone, 9) : c(R.gold, 8);
-          } else col = L.hazard[i] ? c(R.fire, 7) : c(R.stone, 4);
-          renderer.fill(ox + x * sc, oy + y * sc, sc, sc, col);
-        }
-      }
-      const px = ox + p.x * sc;
-      const py = oy + p.y * sc;
-      renderer.line(px, py, px + Math.cos(p.angle) * sc * 2.2, py + Math.sin(p.angle) * sc * 2.2, c(R.white, 15));
-      renderer.fill(Math.round(px) - 1, Math.round(py) - 1, 3, 3, c(R.white, 15));
-      renderer.text(`${L.name} - automap`, 4, 4, c(R.gold, 13), 1);
+      const menu = state === 'menu';
+      view.frame(sim, { alpha, dt, gun: !menu, sway, still: menu });
+      hud.clear();
+      if (menu) return;
+      if (showMap && state === 'playing') hud.map(sim, note);
+      else if (settings.crosshair && state === 'playing' && !p.dead) hud.crosshair(false);
+      if (msg.t > 0 && !(showMap && msg.text === note)) hud.messages(msg.lines, 22);
+      hud.status(p, faceKey());
     }
-    function drawStatusBar() {
-      const p = sim.player;
-      renderer.blit(S.hudBar, 0, VH, 0);
-      renderer.blit(S.faces[faceKey()] || S.faces['0calm'], 4, VH + 3, 0);
-      const hpCol = p.health >= 50 ? c(R.gold, 13) : p.health >= 25 ? c(R.fire, 11) : c(R.blood, 13);
-      renderer.text(String(Math.max(0, p.health)), 36, VH + 15, hpCol, 2);
-      renderer.text('%', 36 + String(Math.max(0, p.health)).length * 12 + 1, VH + 15 + 7, hpCol, 1);
-      const arCol = p.armorType === 2 ? c(R.ice, 13) : p.armorType === 1 ? c(R.moss, 13) : c(R.stone, 8);
-      renderer.text(String(p.armor), 92, VH + 15, arCol, 2);
-      renderer.text('%', 92 + String(p.armor).length * 12 + 1, VH + 15 + 7, arCol, 1);
-      let k = 0;
-      for (const name of ['crimson', 'cobalt', 'brass']) {
-        if (p.keys[name]) renderer.blit(S.keyIcons[name], 142 + k * 9, VH + 14, 0);
-        k++;
-      }
-      for (let i = 0; i < 6; i++) {
-        const x = 175 + i * 10;
-        if (i === p.weapon) renderer.fill(x, VH + 12, 9, 11, c(R.gold, 8));
-        const col = p.owned[i] ? (i === p.weapon ? c(R.stone, 1) : c(R.gold, 13)) : c(R.stone, 5);
-        renderer.text(String(i + 1), x + 2, VH + 14, col, 1, false);
-      }
-      const wp = BS.WEAPONS[p.weapon];
-      const ammoNow = wp.ammo ? p.ammo[wp.ammo] : null;
-      renderer.text(ammoNow === null ? '--' : String(ammoNow), 243, VH + 15, ammoNow !== null && ammoNow <= 5 ? c(R.blood, 13) : c(R.gold, 13), 2);
-      const barCols = { bullets: c(R.gold, 12), shells: c(R.blood, 12), charges: c(R.fire, 11), cells: c(R.ice, 13) };
-      BS.AMMO_TYPES.forEach((a, i) => {
-        const y = VH + 6 + i * 6;
-        renderer.fill(283, y, 32, 4, c(R.stone, 2));
-        renderer.fill(284, y + 1, Math.round((30 * p.ammo[a]) / p.maxAmmo[a]), 2, a === wp.ammo ? c(R.white, 15) : barCols[a]);
-      });
+    function fit() {
+      if (root.clientWidth < 2 || root.clientHeight < 2) return;
+      view.resize();
+      hud.resize();
+      if (msg.t > 0) msg.lines = hud.wrap(msg.text);
     }
-    function draw(alpha) {
-      const p = sim.player;
-      cam.x = p.px + (p.x - p.px) * alpha;
-      cam.y = p.py + (p.y - p.py) * alpha;
-      cam.angle = p.pAngle + BS.normAngle(p.angle - p.pAngle) * alpha;
-      cam.bob = p.dead ? 0 : Math.round(Math.sin(p.bobPhase) * p.bobAmp * 2.4);
-      cam.eye = p.eye;
-      cam.tint = tintLevel(p);
-      cam.flash = p.flash * 1.4;
-      world.time = (sim.tics + alpha) * TIC;
-      updateFlicker();
-      buildList(alpha);
-      renderer.render(world, cam, list);
-      if (state !== 'menu') drawWeapon(p, alpha);
-      if (settings.crosshair && state === 'playing' && !showMap && !p.dead) drawCrosshair();
-      if (showMap && state === 'playing') drawMap();
-      if (state !== 'menu') drawMessage();
-      drawStatusBar();
-      view.begin();
-      renderer.present(view.ctx, 0, 0, 320, 240);
+    // When the PC cannot keep up, Lamplight draws fewer rows. If that is not enough, say what else would help, once.
+    let poor = 0;
+    let advised = false;
+    function watchSpeed(dt) {
+      poor = Math.max(0, poor + (dt > 1 / 40 ? dt : -dt * 1.5));
+      if (poor < 2.5) return;
+      poor = 0;
+      if (view.ease() || advised || settings.look === 'crunch') return;
+      advised = true;
+      kit.toast(root, 'Running slowly? Pause and try the Crunch look in Settings.', 4000);
     }
 
     // ================================================================ the loop
     sim = BS.makeSim(LEVELS[0], { skill: 1, seed: 11 });
-    prepareWorld();
-    const attract = { x: sim.player.x, y: sim.player.y, angle: sim.player.angle };
-    loopStart();
-    function loopStart() {
-      kit
-        .loop(signal, (dt) => {
-          clock += dt;
-          if (state === 'menu') {
-            const p = sim.player;
-            p.angle = p.pAngle = attract.angle + Math.sin(clock * 0.25) * 0.55;
-            draw(0);
-            return;
+    view.setLook(settings.look);
+    hud.resize();
+    view.setLevel(sim);
+    window.addEventListener('resize', fit, { signal });
+    const ATTRACT = { angle: -1.12, pitch: 0.16 }; // the title looks up at the winding tower and the moon
+    kit
+      .loop(signal, (dt) => {
+        if (debug.hold) return;
+        clock += dt;
+        const p = sim.player;
+        if (state === 'menu') {
+          p.angle = p.pAngle = ATTRACT.angle + Math.sin(clock * 0.2) * 0.3;
+          p.pitch = p.pPitch = ATTRACT.pitch + Math.sin(clock * 0.13) * 0.06;
+          draw(0, dt);
+          return;
+        }
+        if (state === 'playing') {
+          applyMouse(dt);
+          acc += dt;
+          let n = 0;
+          while (acc >= TIC && n < 6) {
+            stepSim();
+            acc -= TIC;
+            n++;
+            if (state !== 'playing') break;
           }
-          if (state === 'playing') {
-            applyMouse();
-            acc += dt;
-            let n = 0;
-            while (acc >= TIC && n < 6) {
-              stepSim();
-              acc -= TIC;
-              n++;
-              if (state !== 'playing') break;
-            }
-            if (n >= 6) acc = 0;
-            const p = sim.player;
-            audio.setListener(p.x, p.y, p.angle);
-          }
-          if (state === 'playing') lastAlpha = acc / TIC;
-          draw(state === 'playing' || state === 'paused' ? lastAlpha : 0);
-        })
-        .start();
-    }
+          if (n >= 6) acc = 0;
+          audio.setListener(p.x, p.y, p.angle);
+          watchSpeed(dt);
+        }
+        const live = state === 'playing';
+        if (live) lastAlpha = acc / TIC;
+        draw(live || state === 'paused' ? lastAlpha : 0, state === 'paused' ? 0 : dt);
+      })
+      .start();
 
     // ================================================================ test hooks (only with ?debug)
     if (DEBUG) {
@@ -698,12 +561,16 @@ WorkGames.registerGame('blackseam', {
         levels: LEVELS,
         BS,
         audio,
-        renderer,
+        view,
+        hud,
         get showMap() {
           return showMap;
         },
         get message() {
           return msg.t > 0 ? msg.text : '';
+        },
+        get note() {
+          return note;
         },
         get messageLines() {
           return msg.t > 0 ? msg.lines : [];
@@ -711,18 +578,23 @@ WorkGames.registerGame('blackseam', {
         start(index = 0, skill = 1, seed = 1, carry = null) {
           startLevel(index, skill, carry, seed);
         },
-        // run n tics right now with this command (null: the keyboard), then draw
+        // run n tics right now with this command (null: the keyboard; a function: a command for each tic), then draw
         advance(n, cmd) {
           if (state !== 'playing') return;
-          debug.cmd = cmd || null;
-          for (let i = 0; i < n && state === 'playing'; i++) stepSim();
+          for (let i = 0; i < n && state === 'playing'; i++) {
+            debug.cmd = typeof cmd === 'function' ? cmd(i) : cmd || null;
+            stepSim();
+          }
           debug.cmd = null;
-          draw(0);
+          draw(1, n * TIC);
         },
+        // stop the clock, so a test can look at one exact moment
+        hold: (on = true) => (debug.hold = on),
         setCmd(cmd) {
           debug.cmd = cmd;
         },
-        draw: () => draw(0),
+        draw: (dt = 0) => draw(1, dt),
+        setLook: (name) => view.setLook(name),
         toggleMap: () => (showMap = !showMap),
         canvasWheel: (deltaY) => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true, bubbles: true })),
       };
@@ -732,6 +604,7 @@ WorkGames.registerGame('blackseam', {
     return () => {
       audio.close();
       releaseMouse();
+      view.dispose();
       if (DEBUG) delete window.__blackseam;
     };
   },

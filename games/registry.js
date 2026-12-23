@@ -48,13 +48,13 @@ WorkGames.games = [
     id: 'blackseam',
     title: 'Blackseam',
     description:
-      'The lift down into the Blackseam mine has gone silent. Fight through the Hollowed, miners the deep has emptied out, with a pick, a rivet pistol, a scattergun, a spinner, a charge thumper and a sunlamp. Brass, crimson and cobalt keys, secret rooms and a boss wait across four levels.',
+      'The lift down into the Blackseam mine has gone silent. Fight through the Hollowed, miners the deep has emptied out, with a pick, a rivet pistol, a scattergun, a spinner, a charge thumper and a sunlamp. Jump, climb and blast your way up to ledges and galleries. Ring the shift bells, drain the basins, time the stamps and crack the vault: eight levels of keys, machines and hidden rooms, with a boss at the bottom.',
     genre: 'arcade',
     tags: ['Shooter', 'Retro', 'First-person'],
     players: '1 Player',
-    playtime: '20–40 min',
+    playtime: '30–60 min',
     controls:
-      'W A S D move, mouse or ← → turn (click the view to capture the mouse), click or F fire, E or Space open doors, Shift run, 1–6 or wheel switch weapon, Tab map, M sound, Esc pause',
+      'W A S D move, mouse to look around (click the view to capture it) or ← → and Page Up / Down, Space jump (hold to climb a ledge), click or F fire, E or right click open doors and work buttons, Shift walk, 1–6 or wheel switch weapon, Tab map, M sound, Esc pause',
     isNew: true,
     trending: true,
   },
