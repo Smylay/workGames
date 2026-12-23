@@ -1,6 +1,6 @@
 // Paints the menu cover for Launch Lab from the game itself: a real mine blast under the dummy
-// over the test range at sunset, with coins, a balloon and a boost ring ahead. The game draws
-// into a 320 × 180 buffer; this copies that buffer and scales it up with whole pixels.
+// over the test range at sunset, with the wrecking ball, the coils, coins and a balloon ahead. The
+// game draws into a 480 × 270 buffer; this copies that buffer and scales it up with whole pixels.
 // Development only; needs Python with Pillow for the scaling.
 //
 //   node dev/covers/launch-lab.cjs        writes games/launch-lab/cover.png (960 × 540)
@@ -28,15 +28,19 @@ const OUT = path.join(ROOT, 'games/launch-lab/cover.png');
       lead: 0.5,
       dummy: { x: 1480, y: 30, vx: 300, vy: -200, angle: 0.7 },
       objects: [
-        { kind: 'mine', x: 1495 }, { kind: 'trampoline', x: 1250 }, { kind: 'spikes', x: 1880 }, { kind: 'mud', x: 2010 },
-        { kind: 'balloon', x: 1500, y: 400, r: 26 }, { kind: 'rocket', x: 1760, y: 290, r: 44, phase: 0.5 },
-        ...[0, 1, 2, 3].map((i) => ({ kind: 'coin', x: 1600 + i * 34, y: 260 + i * 22, r: 11 })),
+        { kind: 'mine', x: 1495 }, { kind: 'trampoline', x: 1130 }, { kind: 'wrecker', x: 1240 }, { kind: 'tesla', x: 1720 }, { kind: 'fireworks', x: 1880 },
+        { kind: 'balloon', x: 1330, y: 400 }, { kind: 'hotair', x: 1800, y: 330 },
+        ...[0, 1, 2, 3].map((i) => ({ kind: 'coin', x: 1580 + i * 34, y: 190 + i * 22 })),
       ],
     });
     L.stage(null); // let it fly into the mine
   });
-  await page.waitForTimeout(300);
-  const url = await page.evaluate(() => window.__launchLab.buffer.toDataURL('image/png'));
+  // A quarter of a second on: the blast is at its biggest and the dummy has just left it.
+  const url = await page.evaluate(async () => {
+    const start = performance.now();
+    while (performance.now() - start < 230) await new Promise((r) => requestAnimationFrame(r));
+    return window.__launchLab.buffer.toDataURL('image/png');
+  });
   await browser.close();
   const raw = path.join(os.tmpdir(), 'launch-lab-cover-raw.png');
   fs.writeFileSync(raw, Buffer.from(url.split(',')[1], 'base64'));

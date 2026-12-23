@@ -29,7 +29,7 @@ node dev/tests/t-atom-works-puzzles.cjs # one test
 - **A test file** runs that test.
 - **`games/registry.js` or a cover** runs the smoke tests.
 - **A shared helper other than the kit** (such as `games/_shared/gif.js`) runs the tests of the games that load it.
-- **Docs, the generators in `dev/covers/` and `dev/models/`, and the design pages in `dev/mockups/`** run nothing.
+- **Docs, the generators in `dev/art/`, `dev/covers/` and `dev/models/`, and the design pages in `dev/mockups/`** run nothing.
 - **Anything shared by every game** runs the whole suite: `src/`, `index.html`, `kit.js`, `vendor/` or `harness.cjs`.
 
 Games live in their own folders and only one is mounted at a time, so a change to one game can't break another.

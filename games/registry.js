@@ -298,7 +298,7 @@ WorkGames.games = [
     title: 'Launch Lab',
     cover: 'games/launch-lab/cover.png',
     description:
-      'Fire a crash-test dummy from a cannon and see how far it flies. Hit trampolines and boost pads, dodge the mud, and spend your cash on bigger cannons and jetpacks.',
+      'Fire a crash-test dummy from a cannon and see how far it flies. Ride twisters, time the wrecking ball, skim black holes, and spend your cash on bigger cannons and jetpacks.',
     genre: 'arcade',
     tags: ['Launch', 'Upgrades'],
     players: '1 Player',

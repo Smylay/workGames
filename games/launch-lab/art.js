@@ -63,30 +63,51 @@
     const stand = (name, f, x, y) => spr(name, f, x, Math.round(y) - frames[name][f][6]);
     const put = (c, x, y) => b.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height / 2));
     function text(str, x, y, fill, opt = {}) {
-      const t = textImage(str, fill, opt);
       const e = opt.edge ?? 1;
-      b.drawImage(t, Math.round(opt.align === 'right' ? x - t.width + e : opt.align === 'center' ? x - t.width / 2 : x - e), Math.round(y - e));
+      const w = textWidth(str, opt.scale);
+      x = Math.round(opt.align === 'right' ? x - w : opt.align === 'center' ? x - w / 2 : x) - e;
+      y = Math.round(y - e);
+      if (!/\d/.test(str)) return b.drawImage(textImage(str, fill, opt), x, y);
+      // Numbers change all the time, so they are set from single letters, which stay cached.
+      for (const ch of str) {
+        if (ch !== ' ') b.drawImage(textImage(ch, fill, opt), x, y);
+        x += textWidth(ch, opt.scale) + (opt.scale || 1);
+      }
     }
 
     // ---------------------------------------------------------------- light pools
-    const pools = new Map();
+    // Firework colours: core, rim, ember.
+    const SHELLS = [['#ffffff', '#ff7cc0', '#e0307c'], ['#ffffff', '#a8f4ff', '#2ca8ee'], ['#fffbe0', '#ffd23c', '#ff7a28'], ['#ffffff', '#c8ffb0', '#34d070'], ['#ffffff', '#ecd8ff', '#a060ff']];
+    const masks = new Map(); // the stepped falloff for each radius, painted once
+    const pools = new Map(); // a mask in a colour
+    function poolOf(r, color) {
+      const key = r + color;
+      let c = pools.get(key);
+      if (c) return c;
+      if (!masks.has(r)) masks.set(r, paint(r * 2, r * 2, (px, py) => {
+        const k = 1 - Math.hypot(px - r + 0.5, py - r + 0.5) / r;
+        const step = Math.floor(clamp(k + (bayer(px, py) - 0.5) * 0.12, 0, 1) * 5);
+        return step > 0 ? [255, 255, 255, step * step * 7] : null;
+      }));
+      c = canvasOf(r * 2, r * 2);
+      const pg = c.getContext('2d');
+      pg.drawImage(masks.get(r), 0, 0);
+      pg.globalCompositeOperation = 'source-in';
+      pg.fillStyle = color;
+      pg.fillRect(0, 0, r * 2, r * 2);
+      if (pools.size > 240) pools.delete(pools.keys().next().value);
+      pools.set(key, c);
+      return c;
+    }
+    // The big ones up front, so the first explosion doesn't stop to paint its own light.
+    for (const [r, ...cols] of [[136, ...SHELLS.map((q) => q[2])], [112, '#ff9a48', '#ffb060'], [120, '#c8d8ff', '#7cd8ff', '#ff9a5c'], [96, '#ffc890'], [104, '#a8b0ff', '#b060ff'], [80, '#ff5cc0', '#a040c8', '#ff9a48']]) for (const c of cols) poolOf(r, c);
     /** A stepped pool of light, added on top of the picture. */
     function pool(x, y, r, color, power = 1) {
       r = r > 40 ? Math.round(r / 8) * 8 : Math.max(2, Math.round(r / 2) * 2);
-      const key = r + color;
-      if (!pools.has(key)) {
-        const c = rgb(color);
-        if (pools.size > 160) pools.delete(pools.keys().next().value);
-        pools.set(key, paint(r * 2, r * 2, (px, py) => {
-          const k = 1 - Math.hypot(px - r + 0.5, py - r + 0.5) / r;
-          const step = Math.floor(clamp(k + (bayer(px, py) - 0.5) * 0.12, 0, 1) * 5);
-          return step > 0 ? [...c, step * step * 7] : null;
-        }));
-      }
-      if (!b) return;
+      if (x + r < 0 || x - r > BW || y + r < 0 || y - r > BH) return;
       b.globalCompositeOperation = 'lighter';
       b.globalAlpha = clamp(power, 0, 1);
-      put(pools.get(key), x, y);
+      put(poolOf(r, color), x, y);
       b.globalAlpha = 1;
       b.globalCompositeOperation = 'source-over';
     }
@@ -137,7 +158,6 @@
       }
     }
     /** One firework shell bursting: a round or a palm-shaped spray that droops as it fades. */
-    const SHELLS = [['#ffffff', '#ff7cc0', '#e0307c'], ['#ffffff', '#a8f4ff', '#2ca8ee'], ['#fffbe0', '#ffd23c', '#ff7a28'], ['#ffffff', '#c8ffb0', '#34d070'], ['#ffffff', '#ecd8ff', '#a060ff']];
     function shell(x, y, k = Math.floor(rnd(0, SHELLS.length))) {
       const cols = SHELLS[k];
       const palm = Math.random() < 0.4;
@@ -531,7 +551,7 @@
       // Distances last, so no cactus stands on them; not under the speed gauge either.
       const gr = by(0);
       const room = S.state === 'aim' || S.state === 'power' ? BW : BW - 190;
-      if (gr < BH) for (let x = 60 + Math.ceil(S.camX / 400) * 400; bx(x) < room; x += 400) if (x > 60) text(`${(x - 60) / 8}`, bx(x) + 6, gr + 18, '#ffd8a4', { ink: '#2c1834' });
+      if (gr < BH && !S.clean) for (let x = 60 + Math.ceil(S.camX / 400) * 400; bx(x) < room; x += 400) if (x > 60) text(`${(x - 60) / 8}`, bx(x) + 6, gr + 18, '#ffd8a4', { ink: '#2c1834' });
     }
     function drawGate(m, gr) {
       const x = bx(60 + m * 8);
@@ -972,11 +992,12 @@ case 'wrecker': drawWrecker(o, x, gr); break;
         dx *= m / q;
         dy *= m / q;
         let ty = ay + dy;
-        if (ty > groundGap - 2) ty = groundGap - 2;
+        // A hand or boot is four pixels deep with its outline, and a boot also points away from the ankle.
+        ty = Math.min(ty, groundGap - 4 - (l.arm ? 0 : Math.max(0, -s * 1.8)));
         p[0] = ax + dx;
         p[1] = ty;
         const h = Math.sqrt(Math.max(0, (l.len / 2) ** 2 - (m / 2) ** 2));
-        return { ax, ay, ex: ax + dx / 2 + (-dy / m) * h * l.bend, ey: Math.min(groundGap - 2, ay + (ty - ay) / 2 + (dx / m) * h * l.bend), tx: p[0], ty, arm: l.arm };
+        return { ax, ay, ex: ax + dx / 2 + (-dy / m) * h * l.bend, ey: Math.min(groundGap - 4, ay + (ty - ay) / 2 + (dx / m) * h * l.bend), tx: p[0], ty, arm: l.arm };
       });
     }
     /** Shade the dummy pixel by pixel in screen space, so the sun stays put however it tumbles. */
@@ -1416,7 +1437,7 @@ case 'wrecker': drawWrecker(o, x, gr); break;
         for (let j = 0; j < 8; j++) { const w = j < 5 ? 7 : 7 - (j - 4) * 1.8; rect(Math.round(hx + 4 - w / 2), hy - 5 + j, Math.max(1, Math.round(w)), 1, on ? (j < 2 ? '#e0fbff' : '#5cd0ff') : '#4c3c64'); }
         hx += 11;
       }
-      if (S.tip && S.state === 'flying') text(S.small ? 'TAP THE DUMMY TO BOOST IT' : 'WASD STEER    SHIFT JETPACK    CLICK THE DUMMY TO SLING A BOOST', BW / 2, 26, '#fff4dc', { align: 'center', scale: size });
+      if (S.tip && S.state === 'flying' && d.y < 1200) text(S.small ? 'TAP THE DUMMY TO BOOST IT' : 'WASD STEER    SHIFT JETPACK    CLICK THE DUMMY TO SLING A BOOST', BW / 2, 26, '#fff4dc', { align: 'center', scale: size });
       drawWarnings();
       // The next rare booster, once it is close.
       if (d.y < 1000) {
@@ -1469,19 +1490,35 @@ case 'wrecker': drawWrecker(o, x, gr); break;
 
     /**
      * Copy the picture onto a canvas context, filling (0, 0, w, h). `scale` is how many real pixels
-     * one unit of w covers. Goes through a whole-pixel enlargement first, so no pixel looks fatter
-     * than its neighbours at odd window sizes.
+     * one unit of w covers. Normally it goes through a whole-pixel enlargement first, so no pixel
+     * looks fatter than its neighbours at odd window sizes. That costs a second big copy, so on a
+     * PC that can't keep up (no graphics card, say) it switches to a plain enlargement for good.
      */
+    let plain = false;
+    let lateness = 0;
+    let blitAt = 0;
     function blit(g, w, h, scale, shake = 0) {
-      const n = clamp(Math.ceil((w * scale) / BW - 0.02), 1, 4);
-      if (big.width !== BW * n) (big.width = BW * n), (big.height = BH * n), (bigG.imageSmoothingEnabled = false);
+      const now = performance.now();
+      const gap = now - blitAt;
+      blitAt = now;
+      if (gap < 100) lateness = clamp(lateness + (gap > 20 ? 4 : -1), 0, 120); // over a fifth of frames late, for a second or so
+      if (lateness >= 120) plain = true;
       const amp = reducedMotion ? 0 : shake * 9;
-      const ox = Math.round((Math.random() - 0.5) * amp) * n;
-      const oy = Math.round((Math.random() - 0.5) * amp) * n;
-      if (ox || oy) bigG.drawImage(buf, 0, 0, BW * n, BH * n); // fill the edge the shake uncovers
-      bigG.drawImage(buf, ox, oy, BW * n, BH * n);
+      const ox = Math.round((Math.random() - 0.5) * amp);
+      const oy = Math.round((Math.random() - 0.5) * amp);
+      const n = Math.ceil((w * scale) / BW - 0.02);
+      if (plain || n < 2 || Math.abs((w * scale) / BW - n) < 0.02) {
+        g.imageSmoothingEnabled = n < 2; // smaller than life: blend, or pixels go missing
+        if (ox || oy) g.drawImage(buf, 0, 0, w, h); // fill the edge the shake uncovers
+        g.drawImage(buf, (ox * w) / BW, (oy * h) / BH, w, h);
+        return;
+      }
+      const k = Math.min(n, 3);
+      if (big.width !== BW * k) (big.width = BW * k), (big.height = BH * k), (bigG.imageSmoothingEnabled = false);
+      if (ox || oy) bigG.drawImage(buf, 0, 0, BW * k, BH * k);
+      bigG.drawImage(buf, ox * k, oy * k, BW * k, BH * k);
       g.imageSmoothingEnabled = true;
-      g.imageSmoothingQuality = 'medium';
+      g.imageSmoothingQuality = 'low';
       g.drawImage(big, 0, 0, w, h);
     }
 

@@ -1,5 +1,6 @@
 // Launch Lab: fire a crash-test dummy out of a cannon and see how far it goes. Boosters,
-// trampolines and a jetpack help; mud and spikes don't. The sky has four altitude bands, each
+// trampolines and a jetpack help; mud, spikes and missiles don't, and some things (the wrecking
+// ball, black holes) do either, depending on how you meet them. The sky has four altitude bands, each
 // with its own boosts and hazards, and both get stronger (and nastier) the higher you fly.
 // Spend the cash on upgrades: every level is a big jump, and priced to match.
 WorkGames.registerGame('launch-lab', {
@@ -583,7 +584,7 @@ WorkGames.registerGame('launch-lab', {
               o.y += MOVER.comet.vy * dt;
             } else {
               // Steers a little towards you until it has gone by: move and it misses.
-              o.tilt = dx > 0 ? clamp((cy - o.y) * 1.5, -MOVER.turn, MOVER.turn) : 0;
+              o.tilt = dx > 0 ? clamp((cy - o.y) * 4, -MOVER.turn, MOVER.turn) : 0;
               o.x += MOVER.missile * dt;
               o.y = Math.max(40, o.y + o.tilt * dt);
             }
@@ -1147,7 +1148,7 @@ WorkGames.registerGame('launch-lab', {
             stepFlight(dt);
             time += dt;
           }
-          const out = { hits: objects.filter((o) => tally[o.kind]).map((o) => o.kind), callouts: floaters.map((f) => f.text), endReason, x: Math.round(dummy.x), y: Math.round(dummy.y), vx: Math.round(dummy.vx), vy: Math.round(dummy.vy) };
+          const out = { hits: objects.filter((o) => tally[o.kind]).map((o) => o.kind), callouts: floaters.map((f) => f.text), rows: floaters.filter((f) => !f.band).map((f) => f.row), at: objects.map((o) => [Math.round(o.x), Math.round(o.y)]), endReason, x: Math.round(dummy.x), y: Math.round(dummy.y), vx: Math.round(dummy.vx), vy: Math.round(dummy.vy) };
           botSteer = null;
           resetRun();
           muted = false;
