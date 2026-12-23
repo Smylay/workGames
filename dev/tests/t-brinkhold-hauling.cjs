@@ -21,8 +21,8 @@ const run = (M, secs, on) => {
   }
 };
 
-// An AI-built hold 22 minutes in (seed 1 has an autocannon and a Shell Works by then), handed over: neither AI builds or aims any more.
-const M = B.createMatch({ seed: 1, diff: 'normal', ai: [0, 1], events: false });
+// An AI-built hold 22 minutes in (seed 2 has an autocannon and a Shell Works by then), handed over: neither AI builds or aims any more.
+const M = B.createMatch({ seed: 2, diff: 'normal', ai: [0, 1], events: false });
 run(M, 22 * 60);
 const F = M.sides[0];
 F.ai = null;

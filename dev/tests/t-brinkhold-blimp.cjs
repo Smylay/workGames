@@ -335,7 +335,7 @@ function armed(M, F, n) {
 // ---- a raided AI with no Barracks builds one, ahead of the rest of its growth
 // Not every seed: on seed 2 the Barracks (its second wish, after a howitzer) has no slot, and the digs already under way do not
 // open one within six minutes. Seed 3 failed this check before the cut-off-room changes.
-for (const seed of [1, 4]) {
+for (const seed of [1, 8]) {
   const M = B.createMatch({ seed, diff: 'normal', ai: [0, 1], ceasefire: 0 });
   run(M, 25 * 60);
   const F = M.sides[1];
@@ -418,12 +418,11 @@ for (const seed of [1, 4]) {
   const kept = feed(16);
   check(kept.low >= 16 && kept.got === 4, `with a floor of 16 the guns should take only the 4 shells above it (${JSON.stringify(kept)})`);
 }
-// A raid dropped on seed 6's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
-// and the raiders kill no more than four. (Few AI holds have soldiers this early, 2 of the 20 in seeds 1-10, and which ones moves
-// with any change to the economy or the war: it was seed 1's side 1 until a gun's refills stopped being one shell at a time, and
-// seed 4's side 1 until guns fell with their rock.)
+// A raid dropped on seed 12's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
+// and the raiders kill no more than four. (Which AI holds have soldiers this early moves with any change to the economy or the war:
+// 2 of the 20 in seeds 1-10 until power rooms got their crew in time, 13 of the 32 in seeds 1-16 since.)
 {
-  const M = B.createMatch({ seed: 6, diff: 'normal', ai: [0, 1] });
+  const M = B.createMatch({ seed: 12, diff: 'normal', ai: [0, 1] });
   // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
   while (!M.over && M.time < 39 * 60) {
     B.step(M, 0.05);
@@ -431,7 +430,7 @@ for (const seed of [1, 4]) {
   }
   const F = M.sides[1];
   const site = B.raidSite(F);
-  check(site && B.soldierCount(F) >= 1, `setup: seed 6's side 1 should have a way in from the top and a soldier at 39 minutes (${site && site.c}, ${B.soldierCount(F)})`);
+  check(site && B.soldierCount(F) >= 1, `setup: seed 12's side 1 should have a way in from the top and a soldier at 39 minutes (${site && site.c}, ${B.soldierCount(F)})`);
   for (let k = 0; k < 4; k++) {
     const rd = B.spawnRaider(M, F, 0, idx(site.c, SKY - 1));
     rd.mode = 'dig';

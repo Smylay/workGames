@@ -87,18 +87,18 @@ WorkGames.registerGame('brinkhold', {
     const WX_PASSED = { gale: 'The gale has passed', eclipse: 'The eclipse has passed', ion: 'The ion storm has passed', fog: 'The fog has lifted' };
     const WX_EXTRA = { fog: 'Condensers make triple water while it lasts.', ion: 'Sentry guns and shields are down too.' };
     // The weather over the world: [r, g, b, alpha at full cover]. Near opaque, so nothing shows through but what is cleared of it.
-    const WX_VEIL = { gale: [74, 54, 34, 1], eclipse: [3, 3, 7, 1], ion: [6, 13, 40, 1], fog: [152, 158, 164, 1] };
+    const WX_VEIL = { gale: [74, 54, 34, 1], eclipse: [13, 14, 24, 1], ion: [6, 13, 40, 1], fog: [152, 158, 164, 1] };
     // The clouds that drift over the weather: patches a little lighter and a little darker than the kind's colour (the weather stays fully opaque far from your hold; only its colour varies).
     const WX_CLOUD = {
       gale: { light: [112, 84, 52], dark: [34, 24, 14], aL: 0.55, aD: 0.55, v: 70 },
-      eclipse: { light: [16, 17, 30], dark: [0, 0, 2], aL: 0.6, aD: 0.5, v: 8 },
+      eclipse: { light: [32, 35, 56], dark: [5, 5, 10], aL: 0.6, aD: 0.5, v: 8 },
       ion: { light: [20, 40, 100], dark: [2, 6, 20], aL: 0.5, aD: 0.5, v: 26 },
       fog: { light: [198, 204, 210], dark: [118, 124, 132], aL: 0.55, aD: 0.55, v: 14 },
     };
     const WX_CLEAR = 1; // cells around your hold that the weather lifts off completely
     const WX_FADE = 6; // cells from your hold where it is back at full weather
     // How much of the weather stays inside your own dug-out hold: a light touch, the eclipse darkest (your lamps light it).
-    const WX_INSIDE = { gale: 0.1, eclipse: 0.42, ion: 0.08, fog: 0.14 };
+    const WX_INSIDE = { gale: 0.1, eclipse: 0.2, ion: 0.08, fog: 0.14 };
     const WX_TOP = 0.3; // how much of the weather lifts off your clifftop, so the surface shows faintly
     const WX_BUILT = 0.62; // and how much more off your own rooms and blueprints up there
     const STATUS_TEXT = {
@@ -371,7 +371,7 @@ WorkGames.registerGame('brinkhold', {
       canvas.height = Math.round(ch * dpr);
       const vi = Math.round(Math.min(cw, ch) * 0.35);
       const vo = Math.round(Math.max(cw, ch) * 0.75);
-      vignette.style.background = `radial-gradient(circle ${vo}px at 50% 50%, rgba(0,0,0,0) ${vi}px, rgba(0,0,0,0.5) ${vo}px)`;
+      vignette.style.background = `radial-gradient(circle ${vo}px at 50% 50%, rgba(0,0,0,0) ${vi}px, rgba(0,0,0,0.28) ${vo}px)`;
       clampCam();
     }
     const ro = new ResizeObserver(resize);
@@ -548,9 +548,9 @@ WorkGames.registerGame('brinkhold', {
       c.width = c.height = 96;
       const t = c.getContext('2d');
       const gr = t.createRadialGradient(48, 48, 2, 48, 48, 46);
-      gr.addColorStop(0, 'rgba(6,4,4,0.7)');
-      gr.addColorStop(0.45, 'rgba(10,7,6,0.4)');
-      gr.addColorStop(1, 'rgba(10,7,6,0)');
+      gr.addColorStop(0, 'rgba(16,11,9,0.7)');
+      gr.addColorStop(0.45, 'rgba(18,12,10,0.4)');
+      gr.addColorStop(1, 'rgba(18,12,10,0)');
       t.fillStyle = gr;
       t.fillRect(0, 0, 96, 96);
       t.strokeStyle = 'rgba(6,4,4,0.5)';
@@ -569,6 +569,7 @@ WorkGames.registerGame('brinkhold', {
     // cliff edge never hangs out over the drop. The layer fades a little every few seconds.
     const decalLayers = [null, null];
     let decalFade = 0;
+    const DECAL_MOST = 0.5; // how dark marks can get, however many land on one spot: the rock under them still shows
     function scorch(side, x, y, r) {
       fx.decals.push({ x, y, r, life: 0.9, max: 0.9 });
       if (fx.decals.length > 60) fx.decals.shift();
@@ -583,7 +584,7 @@ WorkGames.registerGame('brinkhold', {
       }
       const lx = side === 0 ? x : WORLD_W - x;
       const t = L.t;
-      t.globalAlpha = 0.5;
+      t.globalAlpha = 0.5 / DECAL_MOST; // one mark alone looks the same as ever
       t.drawImage(scorchSprite, lx - r, y - r, r * 2, r * 2);
       t.globalAlpha = 1;
       t.save();
@@ -1113,7 +1114,12 @@ WorkGames.registerGame('brinkhold', {
         trimDecals(F.side);
       }
       if (fv.x1 > 0 && fv.x0 < GW * C) g.drawImage(bk.cv, 0, 0, GW * C, GH * C);
-      if (decalLayers[F.side]) g.drawImage(decalLayers[F.side].cv, 0, 0);
+      if (decalLayers[F.side]) {
+        const a = g.globalAlpha;
+        g.globalAlpha = a * DECAL_MOST;
+        g.drawImage(decalLayers[F.side].cv, 0, 0);
+        g.globalAlpha = a;
+      }
       const now = performance.now() / 1000;
       for (const l of bk.lamps) {
         if (!seen(l.x, l.y, 0, 0, 30)) continue;
@@ -2419,6 +2425,19 @@ WorkGames.registerGame('brinkhold', {
       if (!selected || selected.plan || selected.fix != null || !M) return null;
       return M.sides[selected.side].byId.get(selected.id) || null;
     }
+    /** What to do about a power shortage: a power room standing idle comes before building another. */
+    function powerFix(F) {
+      const idle = F.rooms.filter((r) => ROOMS[r.type].gen && ROOMS[r.type].crew && r.build === 0 && !r.staffed);
+      const some = (list) => (list.length === 1 ? `Your ${ROOMS[list[0].type].name} is` : `${list.length} of your power rooms are`);
+      const off = idle.filter((r) => !r.enabled);
+      const cut = idle.filter((r) => r.enabled && r.cut);
+      const short = idle.filter((r) => r.enabled && !r.cut && r.postless === 'short');
+      if (off.length) return `${some(off)} switched off.`;
+      if (cut.length) return `${some(cut)} cut off: the crew need a way to walk there.`;
+      if (short.length) return `${some(short)} short of crew. Build a Bunkhouse.`;
+      if (idle.length) return `Crew are on their way to ${idle.length === 1 ? `your ${ROOMS[idle[0].type].name}` : `${idle.length} power rooms`}.`;
+      return 'Build a Geotherm Tap: deeper ones make more.';
+    }
     function roomState(F, room) {
       const s = ROOMS[room.type];
       if (F.idle == null) derive(F);
@@ -2434,7 +2453,14 @@ WorkGames.registerGame('brinkhold', {
         if (room.type === 'grapple') return { text: `Reeled in until ${WX_THE[M.wx.kind]} passes`, lvl: 'ok' };
         return { text: `${statusText(room)}${room.staffed ? '' : '. The crew are on other work until it clears'}`, lvl: 'ok' };
       }
-      if (!room.staffed && s.crew) return { text: `No crew at it yet: posts go to the most needed rooms first`, lvl: 'bad', icon: 'crew' };
+      if (!room.staffed && s.crew) {
+        const resting = room.postless === 'rest';
+        if (resting && s.gen) return { text: 'On standby: the hold has all the power it needs. Crew come when it wants more', lvl: 'ok' };
+        if (resting && s.research) return { text: 'Nothing left to research', lvl: 'ok' };
+        if (resting && (s.cat === 'weapons' || s.intercept)) return { text: 'Its crew are on other work until the ceasefire is nearly over', lvl: 'ok' };
+        if (room.postless === undefined || F.crew.some((cr) => cr.post === room.id)) return { text: 'Its crew are on their way', lvl: 'warn', icon: 'crew' };
+        if (!resting) return { text: 'No crew free for it: posts go to the most needed rooms first, and some hands stay free to carry and build', lvl: 'bad', icon: 'crew' };
+      }
       if (s.mount === 'face' && !B.canSee(F, room)) return { text: 'Blocked: needs open air on the chasm side', lvl: 'bad', icon: 'blocked' };
       if (s.cat === 'weapons' && room.status === 'no ammo') return { text: `Out of ${Object.keys(s.ammo).join(' and ')}`, lvl: 'bad', icon: 'ammo' };
       if (s.power && F.power.ratio < 0.9) return { text: `Short of power: working at ${Math.round(F.power.ratio * 100)}%`, lvl: 'warn', icon: 'power' };
@@ -2610,7 +2636,7 @@ WorkGames.registerGame('brinkhold', {
       if (B.repairFree(F) < 1 && F.rooms.some((r) => r.built && r.type !== 'core' && r.hp < ROOMS[r.type].hp * 0.85)) out.push({ lvl: 'info', text: `Repairs are waiting: they leave ${B.REPAIR_KEEP} alloy in the stores for building. The core is always mended.` });
       if (F.power.demand > F.power.supply + 0.01 && F.power.flow < -0.05 && F.power.ratio >= 0.999) {
         out.push({ lvl: 'warn', text: `Running on batteries: ${Math.round(F.power.stored)} left, about ${Math.ceil(F.power.stored / -F.power.flow)} s at this draw. Build more power.` });
-      } else if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). Build a Geotherm Tap: deeper ones make more.` });
+      } else if (F.power.demand > F.power.supply + 0.01) out.push({ lvl: 'bad', text: `Power short (${fmt1(F.power.supply)} made, ${fmt1(F.power.demand)} wanted). ${powerFix(F)}` });
       if (Object.keys(B.TECH).some((id) => !F.tech[id])) {
         const node = F.project && B.TECH[F.project];
         if (!n('lab') && !n('institute')) out.push({ lvl: 'info', text: 'Build a Research Lab (Industry) to unlock new rooms and guns. R shows the research tree.' });
@@ -2620,7 +2646,7 @@ WorkGames.registerGame('brinkhold', {
       if (F.marks.some((i) => F.unsafe && F.unsafe[i])) out.push({ lvl: 'warn', text: 'Some marked rock is too wide to dig safely. Add Support Beams: rock ceilings only hold two cells from a beam or wall.' });
       if (!n('foundry')) out.push({ lvl: 'warn', text: 'Build a Foundry (Industry). It turns ore into alloy, and alloy builds everything.' });
       if (!n('mine') && !n('grapple')) out.push({ lvl: 'warn', text: 'No steady ore: build a Mine Shaft in the rock, or a Grapple Arm on the cliff face.' });
-      const idle = F.rooms.filter((r) => r.build === 0 && r.enabled && !r.staffed && ROOMS[r.type].crew).length;
+      const idle = F.rooms.filter((r) => r.build === 0 && r.enabled && !r.staffed && r.postless === 'short').length;
       if (idle && F.crew.length >= F.beds) out.push({ lvl: 'warn', text: `${idle} room${idle > 1 ? 's have' : ' has'} no crew. Build a Bunkhouse: new crew arrive while there are spare bunks.` });
       if (!guns.length) out.push({ lvl: M.ceasefire > 0 && M.ceasefire < 90 ? 'bad' : 'info', text: 'No guns yet. Autocannons are cheap and fire shells, which a Shell Works makes.' });
       else if (guns.some((r) => r.status === 'no ammo')) out.push({ lvl: 'bad', text: 'Guns are out of ammo. Shell Works make shells; a Missile Fab makes missiles.' });

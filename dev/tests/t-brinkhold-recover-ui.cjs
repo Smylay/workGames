@@ -113,7 +113,7 @@ async function body(page, { shot: rawShot }, tap) {
   await clickCell(page, T, w.end, w.r, tap);
   const st = await stateText(page);
   check(/Cut off/.test(st) && /ladders/.test(st) && /walkway/.test(st), `the condenser panel should say it is cut off and to lay a Ladder: ${st}`);
-  check(!/No crew at it yet/.test(st), 'a cut-off room must not say "No crew at it yet"');
+  check(!/No crew free for it|crew are on their way/.test(st), 'a cut-off room must not say that its crew are busy or on their way');
   check((await page.locator('.bh-ctx .bh-state').getAttribute('data-lvl')) === 'bad', 'the cut-off state is a bad one');
   await shot('cut-panel');
   // The advice list, with nothing selected.
