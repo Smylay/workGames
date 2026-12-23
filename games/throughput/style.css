@@ -372,6 +372,38 @@
 .tp-hint b {
   color: var(--ink);
 }
+/* Shape, angle snapping and height, under the road types. */
+.tp-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.tp-how .tp-ico {
+  width: 19px;
+  height: 19px;
+}
+.tp-height {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tp-height b {
+  min-width: 68px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  text-align: center;
+}
+.tp-height b[data-level='up'] {
+  color: #fff;
+  background: #1c72c9;
+}
+.tp-height b[data-level='down'] {
+  color: #fff;
+  background: #6b4a86;
+}
 .tp-flowkey {
   display: flex;
   flex-wrap: wrap;
@@ -476,6 +508,60 @@
 }
 .tp-knob--end {
   pointer-events: none;
+}
+/* ---------- raising and lowering one end of a road */
+.tp-lift {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  min-width: 42px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 2px 8px rgba(40, 20, 10, 0.35);
+  font-size: 13.5px;
+  pointer-events: auto;
+}
+.tp-lift[hidden] {
+  display: none;
+}
+.tp-lift__btn {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.tp-lift__btn:hover {
+  background: var(--fill);
+}
+.tp-posts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tp-post {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 8px;
+  border-radius: 9px;
+  color: #fff;
+  background: #1c72c9;
+  font-size: 14px;
+}
+.tp-post[data-level='down'] {
+  background: #6b4a86;
+}
+.tp-post[hidden] {
+  display: none;
 }
 .tp-knob--end::before {
   width: 13px;
@@ -902,6 +988,10 @@
 .tp-dir b {
   font-weight: 600;
 }
+.tp-heightrow {
+  grid-template-columns: 58px 40px 1fr 40px;
+  margin-top: 10px;
+}
 .tp-dir > .tp-ico {
   color: var(--on);
 }
@@ -1120,7 +1210,7 @@
 @media (max-width: 1420px) {
   /* No room beside the road options, so the tips go above them. */
   .tp-coach {
-    bottom: 212px;
+    bottom: 262px;
   }
 }
 @media (max-width: 1200px) {

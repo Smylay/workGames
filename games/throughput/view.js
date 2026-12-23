@@ -559,6 +559,7 @@
     }
     const cellOf = (x, y) => clamp(Math.floor((y - board.y0) / K), 0, H - 1) * W + clamp(Math.floor((x - board.x0) / K), 0, W - 1);
     const kerbAt = (x, y) => roadF[cellOf(x, y)];
+    const cutAt = (x, y) => cutF[cellOf(x, y)];
     const overAt = (x, y) => airF[cellOf(x, y)];
 
     // ================================================================ the kerb map
@@ -573,8 +574,8 @@
       const h = y1 - y0 + 1;
       if (w < 1 || h < 1) return;
       const N = w * h;
-      if (tmp.size < N) for (const k of ['hard', 'round', 'one', 'cut', 'air', 'mix', 'near', 'gx', 'gy', 'ox', 'oy']) tmp[k] = new Float32Array((tmp.size = N));
-      const { hard, round, one, cut, air, mix, near, gx, gy, ox, oy } = tmp;
+      if (tmp.size < N) for (const k of ['hard', 'round', 'one', 'hole', 'cut', 'air', 'mix', 'near', 'gx', 'gy', 'ox', 'oy']) tmp[k] = new Float32Array((tmp.size = N));
+      const { hard, round, one, hole, cut, air, mix, near, gx, gy, ox, oy } = tmp;
       hard.fill(FAR, 0, N);
       round.fill(FAR, 0, N);
       cut.fill(FAR, 0, N);
@@ -617,6 +618,7 @@
           const k = (y - y0) * w - x0;
           near.fill(1e9, k + X0, k + X1 + 1);
           one.fill(FAR, k + X0, k + X1 + 1);
+          hole.fill(FAR, k + X0, k + X1 + 1);
         }
         const pf = R.fwd && R.fwd.pocket ? R.len - R.trimB - R.fwd.pocket : Infinity;
         const pb = R.back && R.back.pocket ? R.trimA + R.back.pocket : -Infinity;
@@ -652,12 +654,17 @@
               if (!right && u > pf - 16) hw += LW * ss(pf - 16, pf, u) * ss(R.len - R.trimB * 0.3, R.len - R.trimB * 0.9, u);
               if (right && u < pb + 16) hw += LW * ss(pb + 16, pb, u) * ss(R.trimA * 0.3, R.trimA * 0.9, u);
               const d = l - hw;
-              if (R.lv) {
+              if (!R.flat) {
                 const z = R.z(u);
                 if (z > 0.3) air[k] = Math.min(air[k], d);
+                hole[k] = FAR; // only the nearest part of the road counts
                 if (z < 0) {
-                  if (z < -0.25 && z > -13.2) cut[k] = Math.min(cut[k], d - 1.5);
-                  else if (z <= -13.2) cut[k] = Math.min(cut[k], Math.max(d - 1.5, (z + 13.2) * -2.5));
+                  if (z < -0.25 && z > -13.2) hole[k] = d - 1.5;
+                  else if (z < -13 && z > -16) {
+                    // The hole ends at the portal, however gently the road goes down.
+                    const steep = Math.max(0.01, Math.abs(R.z(Math.min(R.len, u + 3)) - R.z(Math.max(0, u - 3))) / 6);
+                    hole[k] = Math.max(d - 1.5, (-13.2 - z) / steep);
+                  }
                 }
                 // Ramps keep a kerb round them while they are near the ground.
                 one[k] = z < BANK && z > -13.2 ? Math.min(FAR, d) : FAR;
@@ -669,6 +676,7 @@
           const k0 = (y - y0) * w - x0;
           for (let x = X0; x <= X1; x++) {
             const k = k0 + x;
+            if (hole[k] < cut[k]) cut[k] = hole[k];
             const d = one[k];
             if (d >= FAR) continue;
             if (d < hard[k]) hard[k] = d;
@@ -684,7 +692,7 @@
           for (let x = Math.max(x0, Math.floor(cx - R)); x <= Math.min(x1, cx + R); x++) fn((y - y0) * w + x - x0, (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) || 1e-3) * K, (x + 0.5 - cx) * K, (y + 0.5 - cy) * K);
       };
       for (const J of net.nodes.values()) {
-        if (J.lv > 0 && J.arms.length > 2) {
+        if (J.z > 0.3 && J.arms.length > 2) {
           // Keep trees out from under a raised junction's deck.
           const r = J.type === 'round' ? TP.RB[J.ringLanes].outer : J.R;
           disc(J, r + FAR, (k, d) => {
@@ -777,12 +785,20 @@
       const above = { P: new Geo(), S: new Geo() };
       let P = ground.P; // paint
       let S = ground.S; // structures
-      const onto = (lv) => ({ P, S } = lv > 0 ? above : ground);
+      const onto = (up) => ({ P, S } = up ? above : ground);
+      const up = (R, d) => !R.flat && R.z(d) > 0.12;
       const q = {};
       signals = [];
       lampsAt = [];
       avenue = [];
       const rr = TP.mulberry32(4);
+      // Roads in the air, with the box round each, for finding room for pillars.
+      const high = [...net.roads.values()].filter((R) => !R.flat);
+      for (const R of high) {
+        const [xs, ys] = [R.pl.pts.map((p) => p.x), R.pl.pts.map((p) => p.y)];
+        const m = R.half + 4;
+        R.box = [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
+      }
       /** World point at distance d along a road, lat to the right, y above its surface. */
       const pt = (R, d, lat, y) => {
         along(R.pl, d, q);
@@ -790,8 +806,8 @@
         const z = q.y + Math.cos(q.ang) * lat;
         return [x, TP.surface(R, d, x, z) + y, z];
       };
-      const dash = (R, d0, d1, lat, w, col = PAINT) => P.quad(pt(R, d0, lat + w / 2, 0.14), pt(R, d1, lat + w / 2, 0.14), pt(R, d1, lat - w / 2, 0.14), pt(R, d0, lat - w / 2, 0.14), col, SIDE);
-      const hidden = (R, d) => R.lv < 0 && R.z(d) < -14;
+      const dash = (R, d0, d1, lat, w, col = PAINT) => onto(up(R, (d0 + d1) / 2)).P.quad(pt(R, d0, lat + w / 2, 0.14), pt(R, d1, lat + w / 2, 0.14), pt(R, d1, lat - w / 2, 0.14), pt(R, d0, lat - w / 2, 0.14), col, SIDE);
+      const hidden = (R, d) => !R.flat && R.z(d) < -14;
       // Roads that share a slip-road junction, so each knows where the other has joined it.
       const beside = new Map();
       for (const N of net.nodes.values()) {
@@ -815,7 +831,7 @@
 
       for (const R of net.roads.values()) {
         const { S: road, half: hw } = R;
-        onto(R.lv);
+        onto(false);
         const armA = net.nodes.get(road.a).arms.find((o) => o.road === R && o.atA);
         const armB = net.nodes.get(road.b).arms.find((o) => o.road === R && !o.atA);
         // Paint runs straight on through a slip-road junction, and stops short of any other.
@@ -864,6 +880,7 @@
             // Poles stand by the kerb on the driver's side.
             const e = linkPos(L, L.L - 1.5, outer - 2.1, {});
             const y = TP.surface(R, end, e.x, e.y);
+            onto(up(R, end));
             if (sign === 'lights') {
               const F = S.at(e.x, y, e.y, e.ang + Math.PI);
               F.cyl(0, 0, 0, 0.42, 0.35, 9, 6, colours.IRON, SIDE);
@@ -877,7 +894,7 @@
             }
           }
         }
-        if (R.lv) R.lv > 0 ? flyover(R) : tunnel(R);
+        if (!R.flat) offGround(R);
         else if (road.mw) rivers(R);
         else if (!R.drive) {
           rivers(R);
@@ -913,6 +930,7 @@
         const grass = lin('#8fae4c');
         for (let d = a, k = 0; d < b - 0.5; d += 6, k++) {
           if (hidden(R, d)) continue;
+          onto(up(R, d));
           const e = Math.min(b, d + 6);
           along(R.pl, d, q);
           const bare = Math.abs(R.z(d)) > 0.6 || city.land.water(q.x, q.y) < 9;
@@ -934,6 +952,7 @@
         }
       }
       function arrow(R, d, lat, dir, turns, k) {
+        onto(up(R, d));
         // Drawn pointing along the road; f(along, across) keeps left and right right.
         const f = (u, v) => pt(R, d + u * dir * k, lat + v * dir * k, 0.15);
         const tri = (p0, p1, p2) => P.tri(f(...p0), f(...p1), f(...p2), PAINT, SIDE);
@@ -1035,9 +1054,10 @@
         const v = (p, y, o = 0) => [p.x + (p.nx || 0) * o, TP.floorOf(N, p.x, p.y) + y, p.y + (p.ny || 0) * o];
         const sides = outline(N);
         const mid = { x: N.x, y: N.y };
+        const under = N.z < BANK ? -N.z - 1.2 : -2.2; // near the ground it's a solid bank
         const fan = (a, b) => {
           S.tri(v(mid, 0.05), v(b, 0.05), v(a, 0.05), TAR, [KIND.road, 0, 0.12, 0]);
-          S.tri(v(mid, -2.2), v(a, -2.2), v(b, -2.2), CONC, SIDE);
+          if (under === -2.2) S.tri(v(mid, -2.2), v(a, -2.2), v(b, -2.2), CONC, SIDE);
         };
         sides.forEach((line, i) => {
           line.forEach((p, k) => {
@@ -1052,8 +1072,8 @@
             fan(a, b);
             S.quad(v(b, 0), v(b, 2.2), v(a, 2.2), v(a, 0), CONC, SIDE);
             S.quad(v(b, 2.2), v(b, 2.2, 1.2), v(a, 2.2, 1.2), v(a, 2.2), RIM, FLUSH);
-            S.quad(v(a, 2.2, 1.2), v(b, 2.2, 1.2), v(b, -2.2, 1.2), v(a, -2.2, 1.2), CONC, SIDE);
-            S.quad(v(a, -2.2, 1.2), v(b, -2.2, 1.2), v(b, -2.2), v(a, -2.2), CONC, SIDE);
+            S.quad(v(a, 2.2, 1.2), v(b, 2.2, 1.2), v(b, under, 1.2), v(a, under, 1.2), CONC, SIDE);
+            if (under === -2.2) S.quad(v(a, -2.2, 1.2), v(b, -2.2, 1.2), v(b, -2.2), v(a, -2.2), CONC, SIDE);
           }
           const next = sides[(i + 1) % sides.length][0];
           fan(line[line.length - 1], next); // across the end of the next road
@@ -1063,10 +1083,17 @@
         });
         if (N.type !== 'round') pillar(N.x, N.y, N.y0);
       }
-      /** A column up to a deck at height y, where there is room for one. Returns whether there was. */
+      /** A column up to a deck at height `top`, where there is room for one. Returns whether there was. */
       function pillar(x, y, top) {
         const g = hill(x, y);
-        if (top - g < 9 || kerbAt(x, y) < 3.4 || city.land.water(x, y) < -30) return false;
+        if (top - g < 9 || kerbAt(x, y) < 3.4 || cutAt(x, y) < 4 || city.land.water(x, y) < -30) return false;
+        // Not through another road on the way down.
+        for (const R of high) {
+          if (x < R.box[0] || x > R.box[2] || y < R.box[1] || y > R.box[3]) continue;
+          const hit = TP.nearest(R.pl, x, y);
+          if (hit.d < R.half + 3.6 && R.z(hit.u) > 0 && R.y(hit.u) < top - 5) return false;
+        }
+        for (const N of net.nodes.values()) if (N.z > 1 && N.y0 < top - 5 && N.arms.length > 2 && Math.hypot(N.x - x, N.y - y) < (N.type === 'round' ? TP.RB[N.ringLanes].outer : N.R) + 4) return false;
         S.at(x, g - 6, y).cyl(0, 0, 0, 2.1, 2.1, top - g + 4, 10, CONC, SIDE);
         return true;
       }
@@ -1090,13 +1117,31 @@
           wall(e, -thick, () => 0, -thick, CONC);
         }
       }
-      function flyover(R) {
+      /** Everything a road needs where it isn't on the ground: decks above it, cuttings and portals below. */
+      function offGround(R) {
+        const step = 1;
+        const side = (d) => (R.z(d) > 0.12 ? 1 : R.z(d) < -0.1 ? -1 : 0);
+        let from = 0;
+        let now = side(0);
+        for (let d = step; ; d += step) {
+          const e = Math.min(d, R.len);
+          const next = e < R.len ? side(e) : 2;
+          if (next !== now) {
+            if (now > 0) flyover(R, from, e);
+            if (now < 0) sunken(R, from, e);
+            from = e;
+            now = next;
+          }
+          if (e >= R.len) break;
+        }
+      }
+      function flyover(R, d0, d1) {
+        onto(true);
         const N = [R.S.a, R.S.b].map((id) => net.nodes.get(id));
-        const own = N.map((n) => n.lv > 0 && n.arms.length > 1 && n.type !== 'slip' && n.type !== 'split'); // has a deck of its own
-        let d0 = own[0] ? R.trimA : 0;
-        let d1 = R.len - (own[1] ? R.trimB : 0);
-        while (d0 < d1 && R.z(d0) < 0.12) d0 += 1;
-        while (d1 > d0 && R.z(d1) < 0.12) d1 -= 1;
+        const own = N.map((n) => n.z > 0.12 && n.arms.length > 1 && n.type !== 'slip' && n.type !== 'split'); // has a deck of its own
+        if (own[0]) d0 = Math.max(d0, R.trimA);
+        if (own[1]) d1 = Math.min(d1, R.len - R.trimB);
+        if (d1 <= d0) return;
         let up = d0;
         let down = d1;
         while (up < d1 && R.z(up) < BANK) up += 0.5;
@@ -1105,7 +1150,8 @@
           const n = Math.max(1, Math.ceil((to - from) / 6));
           for (let i = 0; i < n; i++) {
             const [a, b] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 1)) / n];
-            const t = thick || Math.max(R.z(a), R.z(b)) + 1.2;
+            along(R.pl, (a + b) / 2, q);
+            const t = thick || Math.max(R.z(a), R.z(b)) + (city.land.water(q.x, q.y) < 6 ? 9 : 1.2);
             deck(R, a, b, t);
           }
         };
@@ -1119,24 +1165,29 @@
         }
         const n = Math.round((down - up) / 46);
         for (let i = own[0] || up > d0 ? 0 : 1; i < n; i++) {
-          const d = up + ((down - up) * (i + 0.5)) / n;
-          along(R.pl, d, q);
-          const [x, y, ang] = [q.x, q.y, q.ang];
-          const top = R.y(d);
-          if (pillar(x, y, top)) S.at(x, top - 4.6, y, ang).box(0, 0.01, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
-        }
-        // Where a bridge has been left unfinished, close it off.
-        N.forEach((n, i) => {
-          if (n.lv > 0 && n.type === 'end') {
-            const d = i ? R.len : 0;
-            const f = R.half + 1.8;
+          // Move a little along if something is in the way.
+          for (const off of [0, 6, -6, 12, -12, 18, -18]) {
+            const d = up + ((down - up) * (i + 0.5)) / n + off;
+            if (d < up || d > down) continue;
             along(R.pl, d, q);
-            const F = S.at(q.x, R.y(d), q.y, q.ang);
-            F.box(i ? -0.6 : 0.6, -2.2, 0, 1.2, 5, f * 2, RED, SIDE, 0.2);
+            const [x, y, ang] = [q.x, q.y, q.ang];
+            const top = R.y(d);
+            if (!pillar(x, y, top)) continue;
+            S.at(x, top - 4.6, y, ang).box(0, 0.01, 0, 3.2, 2.6, R.half * 1.7, CONC, SIDE, 0.6);
+            break;
           }
+        }
+        // Where a road has been left unfinished in the air, close it off.
+        N.forEach((n, i) => {
+          if (n.z < 0.5 || n.type !== 'end') return;
+          const f = R.half + 1.8;
+          along(R.pl, i ? R.len : 0, q);
+          S.at(q.x, R.y(i ? R.len : 0), q.y, q.ang).box(i ? -0.6 : 0.6, -2.2, 0, 1.2, 5, f * 2, RED, SIDE, 0.2);
         });
       }
-      function tunnel(R) {
+      /** Below ground: an open cutting as far as the roof, and a stone portal there. */
+      function sunken(R, d0, d1) {
+        onto(false);
         const p = (d, lat, y) => pt(R, d, lat, y);
         /** Ground level beside the road. */
         const rim = (d, lat, y) => {
@@ -1150,42 +1201,51 @@
         const wide = (d) => R.half + 1.5 * sunk(d);
         const dark = lin('#231d22');
         const st = lin('#cdbfa8');
-        for (const [end, dir, open] of [[0, 1, !R.la], [R.len, -1, !R.lb]]) {
-          if (!open) continue;
-          const at = (u) => end + dir * u;
-          let from = 0;
-          while (from < R.len && R.z(at(from)) > -0.1) from += 1;
-          for (let d = from; d < R.len - 4 && R.z(at(d)) > -16; d += 4) {
-            const shade = R.z(at(d)) < -14.5;
-            const a = at(d);
-            const b = at(d + 4);
-            const [f, j] = [wide(a) * dir, wide(b) * dir];
-            S.quad(p(a, f, 0.03), p(b, j, 0.03), p(b, -j, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
-            const y = (u) => (shade ? -3 : 0.08 + 0.42 * sunk(u));
-            const out = (u) => R.half + 1.6 + 1.3 * sunk(u);
-            for (const s of [-1, 1]) {
-              const [e, g] = dir * s > 0 ? [b, a] : [a, b]; // so that every face points outwards
-              S.quad(p(e, wide(e) * s, 0), p(g, wide(g) * s, 0), rim(g, wide(g) * s, y(g)), rim(e, wide(e) * s, y(e)), shade ? dark : st, SIDE);
-              if (!shade) S.quad(rim(e, wide(e) * s, y(e)), rim(g, wide(g) * s, y(g)), rim(g, out(g) * s, y(g)), rim(e, out(e) * s, y(e)), RIM, FLUSH);
-            }
+        for (let a = d0; a < d1 - 0.01; a += 4) {
+          const b = Math.min(d1, a + 4);
+          if (Math.max(R.z(a), R.z(b)) < -16) continue;
+          const shade = Math.max(R.z(a), R.z(b)) < -14.5;
+          const [f, j] = [wide(a), wide(b)];
+          S.quad(p(a, f, 0.03), p(b, j, 0.03), p(b, -j, 0.03), p(a, -f, 0.03), shade ? dark : TAR, shade ? SIDE : [KIND.road, 0, 0.1, 0]);
+          const y = (u) => (shade ? -3 : 0.08 + 0.42 * sunk(u));
+          const out = (u) => R.half + 1.6 + 1.3 * sunk(u);
+          for (const s of [-1, 1]) {
+            if (mouth(R, (a + b) / 2, s)) continue;
+            const [e, g] = s > 0 ? [b, a] : [a, b]; // so that every face points outwards
+            S.quad(p(e, wide(e) * s, 0), p(g, wide(g) * s, 0), rim(g, wide(g) * s, y(g)), rim(e, wide(e) * s, y(e)), shade ? dark : st, SIDE);
+            if (!shade) S.quad(rim(e, wide(e) * s, y(e)), rim(g, wide(g) * s, y(g)), rim(g, out(g) * s, y(g)), rim(e, out(e) * s, y(e)), RIM, FLUSH);
           }
-          // The mouth: a stone arch where the cutting ends.
-          let m = from;
-          while (m < R.len && R.z(at(m)) > -13.2) m += 0.5;
-          along(R.pl, at(m), q);
-          const F = S.at(q.x, hill(q.x, q.y), q.y, q.ang + (dir > 0 ? Math.PI : 0));
-          const z = R.z(at(m));
-          const n = 12;
-          const arch = (i) => [-Math.cos((i / n) * Math.PI) * w, z + 4.6 + Math.sin((i / n) * Math.PI) * 5.6];
-          for (let i = 0; i < n; i++) {
-            const a = arch(i);
-            const b = arch(i + 1);
-            F.quad([0, a[1], a[0]], [0, 1.4, a[0]], [0, 1.4, b[0]], [0, b[1], b[0]], st, SIDE);
-            F.quad([0.3, a[1], a[0]], [0.3, a[1] + 1.2, a[0] * 1.02], [0.3, b[1] + 1.2, b[0] * 1.02], [0.3, b[1], b[0]], KERB, SIDE);
-          }
-          F.box(-0.6, 0.6, 0, 2.6, 1.6, w * 2 + 4, KERB, TOP, 0.3);
-          F.quad([-9, z, -w], [-9, 0, -w], [-9, 0, w], [-9, z, w], dark, SIDE);
         }
+        for (let d = d0 + 0.5; d < d1; d += 0.5) {
+          const [was, now] = [R.z(d - 0.5) > -13.2, R.z(d) > -13.2];
+          if (was !== now) portal(R, d, was ? 1 : -1, w, st, dark);
+        }
+        // Left unfinished in the open: a wall across the end.
+        [R.S.a, R.S.b].forEach((id, i) => {
+          const n = net.nodes.get(id);
+          const d = i ? R.len : 0;
+          if (n.type !== 'end' || R.z(d) > -1 || R.z(d) < -13.2 || (i ? d1 < R.len : d0 > 0)) return;
+          along(R.pl, d, q);
+          const F = S.at(q.x, R.y(d), q.y, q.ang);
+          F.box(0, 0, 0, 1.6, -R.z(d) + 0.5, w * 2, st, SIDE, 0.1);
+          F.box(i ? -2 : 2, 0, 0, 1, 2.2, R.half * 1.6, RED, SIDE, 0.2);
+        });
+      }
+      /** A stone arch where a cutting goes underground at distance d. dir is 1 if the road goes down with d. */
+      function portal(R, d, dir, w, st, dark) {
+        along(R.pl, d, q);
+        const F = S.at(q.x, hill(q.x, q.y), q.y, q.ang + (dir > 0 ? Math.PI : 0));
+        const z = R.z(d);
+        const n = 12;
+        const arch = (i) => [-Math.cos((i / n) * Math.PI) * w, z + 4.6 + Math.sin((i / n) * Math.PI) * 5.6];
+        for (let i = 0; i < n; i++) {
+          const a = arch(i);
+          const b = arch(i + 1);
+          F.quad([0, a[1], a[0]], [0, 1.4, a[0]], [0, 1.4, b[0]], [0, b[1], b[0]], st, SIDE);
+          F.quad([0.3, a[1], a[0]], [0.3, a[1] + 1.2, a[0] * 1.02], [0.3, b[1] + 1.2, b[0] * 1.02], [0.3, b[1], b[0]], KERB, SIDE);
+        }
+        F.box(-0.6, 0.6, 0, 2.6, 1.6, w * 2 + 4, KERB, TOP, 0.3);
+        F.quad([-9, z, -w], [-9, -2, -w], [-9, -2, w], [-9, z, w], dark, SIDE);
       }
       /** A road over water stands on a low stone bridge. */
       function rivers(R) {
@@ -1208,16 +1268,16 @@
         }
       }
       for (const N of net.nodes.values()) {
-        onto(N.lv);
+        onto(N.z > 0.12);
         // A junction out over the water needs something to stand on.
         if (!N.lv && N.arms.length > 1 && !N.flow && city.land.water(N.x, N.y) < N.R * 0.7) {
           const w = N.type === 'round' ? TP.RB[N.ringLanes].outer + 1 : N.R + 2;
           S.at(N.x, 0, N.y).cyl(0, -1.8, 0, w, w, 1.82, 32, TAR, [KIND.road, 0, 0.12, 0]);
           S.at(N.x, 0, N.y).cyl(0, -10, 0, w * 0.4, w * 0.5, 9, 16, colours.STONE, SIDE);
         }
-        if (N.type === 'round' && N.lv >= 0) {
+        if (N.type === 'round' && N.z > -1) {
           const g = TP.RB[N.ringLanes];
-          if (N.lv) plate(N);
+          if (N.z > 0.12) plate(N);
           const grass = lin('#8fb14e');
           if (N.ringLanes > 1) {
             const line = (i, d) => onLand(N, 60)(i, g.ring + LW / 2 + d, 0.14);
@@ -1244,7 +1304,7 @@
             const y = N.y + Math.sin(a) * d;
             avenue.push({ x, y, z: hill(x, y) + 0.6, kind: 0, s: 0.6 + ri() * 0.25, q: ri() * 0.75, yaw: ri() * 6 });
           }
-        } else if (N.lv > 0 && N.arms.length > 1 && N.type !== 'slip' && N.type !== 'split') plate(N);
+        } else if (N.z > 0.12 && N.arms.length > 1 && N.type !== 'slip' && N.type !== 'split') plate(N);
       }
       swap(marks, ground.P.done());
       swap(built, ground.S.done());
@@ -1289,7 +1349,7 @@
       const idx = [];
       const before = new Map(flowGeo.links.filter((e) => !e.way).map((e) => [e.L.key, e]));
       flowGeo.links = [];
-      for (const L of [...net.links].sort((p, o) => p.road.lv - o.road.lv)) {
+      for (const L of [...net.links].sort((p, o) => p.road.z(p.road.len / 2) - o.road.z(o.road.len / 2))) {
         const n = Math.max(2, Math.ceil(L.L / 7));
         const lat = laneLat(L, (L.n - 1) / 2);
         const hw = (L.n * LW) / 2 - 0.6;
@@ -1327,7 +1387,7 @@
             for (const k of [-1, 1]) {
               const x = q.x - Math.sin(q.ang) * hw * k;
               const z = q.y + Math.cos(q.ang) * hw * k;
-              pos.push(x, TP.floorOf(N, x, z) + 0.24, z);
+              pos.push(x, TP.passing(p, (s / line.len) * p.len, x, z) + 0.24, z);
               att.push(0, s + 8, k, line.len + 16);
             }
             const b = base + i * 2;
@@ -1921,6 +1981,8 @@
     }
     const sunCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, 3000);
     const depthMat = keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false }));
+    // The ground lets the sun into the holes dug in it.
+    const dugMat = mat(`varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`, COMMON + `varying vec3 vW; void main(){ if(texture(uRoad,bv(vW)).g<0.) discard; gl_FragColor=vec4(0.); }`, { side: THREE.DoubleSide, colorWrite: false });
     // An endless town can outgrow one shadow map, so there the map follows the camera about.
     const cast = { x: 0, y: 0, hx: 1, hy: 1, whole: true };
     function shadowWindow() {
@@ -1961,12 +2023,18 @@
       U.uShadowK.value.set(clamp(((SH / (rx * 2)) * 960) / 4096, 0.42, 1.6), 2990 / (far * 2));
       U.uShadowM.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse);
       const shown = scene.children.map((o) => o.visible);
-      scene.children.forEach((o) => (o.visible = o.visible && casters.has(o)));
-      scene.overrideMaterial = depthMat;
+      const land = new Set(chunks.map((c) => c.ground));
+      const clears = renderer.autoClear;
+      renderer.autoClear = false;
       U.uShadow.value = null;
       renderer.setRenderTarget(shadowRT);
       renderer.clear();
-      renderer.render(scene, sunCam);
+      for (const dug of [false, true]) {
+        scene.children.forEach((o, i) => (o.visible = shown[i] && casters.has(o) && land.has(o) === dug));
+        scene.overrideMaterial = dug ? dugMat : depthMat;
+        renderer.render(scene, sunCam);
+      }
+      renderer.autoClear = clears;
       renderer.setRenderTarget(null);
       scene.overrideMaterial = null;
       scene.children.forEach((o, i) => (o.visible = shown[i]));
@@ -2273,7 +2341,7 @@
       const roads = new Map();
       for (const R of city.sim.net.roads.values()) {
         const S = R.S;
-        const key = [S.c1.x, S.c1.y, S.c2.x, S.c2.y, R.pl.pts[0].x, R.pl.pts[0].y, R.len, S.f, S.r, S.lv, R.la, R.lb, S.pa || 0, S.pb || 0, S.mw || 0, S.ha || 0, S.hb || 0, R.trimA.toFixed(1), R.trimB.toFixed(1)].join();
+        const key = [S.c1.x, S.c1.y, S.c2.x, S.c2.y, R.pl.pts[0].x, R.pl.pts[0].y, R.len, S.f, S.r, S.lv, R.la, R.lb, ...(R.flat ? [] : [0.2, 0.4, 0.6, 0.8].map((t) => R.z(R.len * t).toFixed(1))), S.pa || 0, S.pb || 0, S.mw || 0, S.ha || 0, S.hb || 0, R.trimA.toFixed(1), R.trimB.toFixed(1)].join();
         roads.set(R.id, { key, pts: R.pl.pts, reach: R.half + LW + FAR });
       }
       const nodes = new Map();

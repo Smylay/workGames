@@ -182,9 +182,12 @@
       if (!plan) return 'Nothing to undo';
       for (const id in plan.s) {
         const S = plan.s[id];
-        if (S.free || S.lv < 0) continue;
+        if (S.free) continue;
         const pl = curveOf(plan, S);
-        for (const p of city.places) if (nearest(pl, p.x, p.y).d < TP.PLACES[p.type].r + halfOf(S)) return "Can't undo: something has been built there since";
+        for (const p of city.places) {
+          const hit = nearest(pl, p.x, p.y);
+          if (hit.d < TP.PLACES[p.type].r + halfOf(S) && TP.heightOf(plan, S, hit.u) > -13) return "Can't undo: something has been built there since";
+        }
       }
       if (!endless && TP.planCost(plan, env) > city.granted) return "Can't undo: not enough money to put that back";
       city.undo.pop();
@@ -449,7 +452,7 @@
         const far = d + 20;
         if (bx > far || by > far || bx * bx + by * by > far * far) continue;
         const hit = nearest(R.pl, x, y);
-        if (R.S.lv < 0 && TP.heightOf(city.plan, R.S, hit.u) < -13) continue; // deep enough to build over
+        if (TP.heightOf(city.plan, R.S, hit.u) < -13) continue; // deep enough to build over
         d = Math.min(d, hit.d - R.half);
         if (d < enough) return d;
       }
@@ -515,7 +518,7 @@
       const p = {};
       for (const id in city.plan.s) {
         const S = city.plan.s[id];
-        if (S.lv) continue;
+        if (!TP.grounded(city.plan, S)) continue;
         const pl = curveOf(city.plan, S);
         const hit = nearest(pl, x, y);
         if (hit.d < d) {
@@ -683,7 +686,7 @@
       const out = [];
       for (const id in city.plan.s) {
         const S = city.plan.s[id];
-        if (S.lv || S.mw || S.free === 'drive') continue;
+        if (!TP.grounded(city.plan, S) || S.mw || S.free === 'drive') continue;
         const len = curveOf(city.plan, S).len;
         if (len > 70) out.push({ id, len });
       }
@@ -734,7 +737,7 @@
       const f = TP.follow(was, plan, h.at.seg, h.at.d);
       const tryRoad = (seg) => {
         const S = plan.s[seg];
-        if (!S || S.lv || S.mw || S.free === 'drive') return null;
+        if (!S || !TP.grounded(plan, S) || S.mw || S.free === 'drive') return null;
         const pl = curveOf(plan, S);
         const hit = nearest(pl, h.x, h.y);
         const gap = hit.d - halfOf(S);
@@ -1135,6 +1138,7 @@
     // ================================================================ start
     if (saved) {
       for (const k of ['time', 'plan', 'bounds', 'exits', 'granted', 'tax', 'trips', 'loads', 'meter', 'alarm', 'peak', 'nextId', 'nextPop', 'popNo', 'places', 'homes', 'goal', 'stalled']) if (saved[k] !== undefined) city[k] = saved[k];
+      TP.modernise(city.plan);
       city.value = TP.planCost(city.plan, env);
       city.sim = TP.createSim(city.plan, { arrive, lost }, rand);
       for (const [h, p, at, out, back, due] of saved.workers) {
