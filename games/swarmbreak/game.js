@@ -873,12 +873,12 @@ WorkGames.registerGame('swarmbreak', {
         game.shake = Math.max(game.shake, 12);
         game.blast = 0.7;
         flashAt(m.x, m.y, 160, '#d8ff8a', 0.5);
-        ring(m.x, m.y, 10, 160, 0.6, '#c0eb75');
+        ring(m.x, m.y, 10, 160, 0.6, '#c3d48a');
         spray(m.x, m.y, 24, 'chunk', M.plate, 220, 1.1, 5);
         smoke(m.x, m.y, 12, 20, 'dust', 2.6);
         blastAt(m.x, m.y, 74, 1);
         for (let i = 0; i < 4; i++) stain(splats.titan[i % 3], m.x + rand(-30, 30), m.y + rand(-30, 30), 70, 0.9);
-        floatText('Hive Titan destroyed', '#c0eb75');
+        floatText('Hive Titan destroyed', '#c3d48a');
       }
       mobGone(m);
     }
@@ -897,7 +897,7 @@ WorkGames.registerGame('swarmbreak', {
       game.hurt = Math.min(1, game.hurt + 0.15 + m.M.leak * 0.02);
       game.shake = Math.max(game.shake, Math.min(8, 1.5 + m.M.leak * 0.3));
       burst(m.x, m.y, 6, '#ff8787', 60, 0.4, 2);
-      flashAt(m.x, m.y, 26 + m.M.leak * 3, '#46e8ff', 0.2);
+      flashAt(m.x, m.y, 26 + m.M.leak * 3, '#86d6d4', 0.2);
       spray(m.x, m.y, 5, 'streak', '#bff8ff', 160, 0.25, 1);
       mobGone(m);
       if (game.hp <= 0) {
@@ -1930,11 +1930,11 @@ WorkGames.registerGame('swarmbreak', {
         g.fillStyle = '#2a1430';
         g.fillRect(x, y, w, 10);
         const k = clamp(m.hp / m.maxHp, 0, 1);
-        g.fillStyle = '#8fd63a';
+        g.fillStyle = '#a9c652';
         g.fillRect(x, y, w * k, 10);
         g.fillStyle = 'rgba(255,255,255,0.25)';
         g.fillRect(x, y, w * k, 3);
-        glow(g, x + w * k, y + 5, 14, '#8fd63a', 0.6);
+        glow(g, x + w * k, y + 5, 14, '#a9c652', 0.6);
         g.fillStyle = '#f8f9fa';
         g.font = '700 10px system-ui, sans-serif';
         g.textAlign = 'center';
@@ -1964,7 +1964,7 @@ WorkGames.registerGame('swarmbreak', {
           g.lineWidth = 6;
           g.strokeStyle = 'rgba(0,0,0,0.6)';
           g.strokeText(b.text, W / 2, H * 0.32);
-          g.fillStyle = b.boss ? '#c0eb75' : '#f8f9fa';
+          g.fillStyle = b.boss ? '#c3d48a' : '#f8f9fa';
           g.fillText(b.text, W / 2, H * 0.32);
           if (b.sub) {
             g.font = '600 16px system-ui, sans-serif';

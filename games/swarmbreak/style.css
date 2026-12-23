@@ -693,6 +693,10 @@
 }
 
 @media (max-width: 640px) {
+  /* below the game's title, which fills the top left on a phone */
+  .sb .kit-hud {
+    top: 64px;
+  }
   .sb-bar {
     gap: 6px;
   }

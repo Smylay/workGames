@@ -412,6 +412,15 @@ WorkGames.swarmLook = ({ pen, W, H, PATH_HALF, TILE, rng, hashStr, glow, clamp, 
     }
     pool(c, out, map.base.x, map.base.y + 8, 104, 0.8);
     if (deep !== 'mist') for (const p of pits) glow(c, p.x + Math.cos(p.a) * 26, p.y + Math.sin(p.a) * 26, 60, D.glow, 0.13);
+    // A very wide or tall window shows past the painted ground: it falls off into the dark there, not to a cut edge.
+    for (const [x0, y0, x1, y1] of [[-MX, 0, -MX + 110, 0], [W + MX, 0, W + MX - 110, 0], [0, -MY, 0, -MY + 110], [0, H + MY, 0, H + MY - 110]]) {
+      const gr = c.createLinearGradient(x0, y0, x1, y1);
+      gr.addColorStop(0, 'rgba(5,4,7,1)');
+      gr.addColorStop(0.5, 'rgba(5,4,7,0.5)');
+      gr.addColorStop(1, 'rgba(5,4,7,0)');
+      c.fillStyle = gr;
+      c.fillRect(-MX, -MY, FW, FH);
+    }
     pen.z = z;
     return out;
   }
