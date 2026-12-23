@@ -864,6 +864,7 @@ WorkGames.registerGame('brinkhold', {
     const wxClouds = {}; // per kind: the light and dark cloud canvases
     const wxPuffs = {}; // per kind: a soft tinted puff
     let wxStreak = null;
+    let photo = false; // ?debug: leaves out the health bars and status icons, for the menu cover (dev/covers/brinkhold.cjs)
     let wxNoClouds = false; // ?debug: a test can switch the clouds, wisps and gale streaks off to measure against the plain weather colour
     let wxDisc = null;
     let wxTopMask = null; // your clifftop, feathered at its ends and above and below: where the weather thins
@@ -1858,13 +1859,13 @@ WorkGames.registerGame('brinkhold', {
     const WX_MASK_K = 0.25; // pixels per world pixel for the clifftop and silhouette masks: they are only ever soft
     const WX_FPX = 4; // pixels per cell in the fade field
     const WX_LIP = 2; // cells above the ground line that your hold's clearing carries up into, thinning to nothing
-    const WX_PAD = WX_FADE + 1; // cells of fade field past the left and bottom of the map, so the fade does not stop dead at its edge (the right is the cliff face: a real edge)
+    const WX_PAD = WX_FADE + 1; // cells of fade field past the left, right and bottom of the map, so the fade does not stop dead at its edge
     /**
      * Where the weather lifts off your hold, in your hold's frame at WX_FPX pixels per cell, as alpha: 1 over every dug cell, every
      * room below the lip and every cell marked to dig (a blueprint in rock marks its cells), and about a cell around them; then
      * a smooth fall (a smoothstep of the distance to the nearest of those cells, so no rings or diamonds) to nothing WX_FADE cells
-     * out. The field runs WX_PAD cells past the map's left and bottom edges (its pixel 0 is column -WX_PAD), so a hold dug to the
-     * map's edge fades on past it instead of ending in a straight line. It stops at the cliff face, where the chasm stays weathered. Remade only when the hold or the marks change (marking does
+     * out. The field runs WX_PAD cells past the map's left, right and bottom edges (its pixel 0 is column -WX_PAD), so a hold dug to
+     * the map's edge, or a gun hung out over the drop, fades on past it instead of ending in a straight line. Remade only when the hold or the marks change (marking does
      * not bump F.ver).
      */
     function wxClearMask(F) {
@@ -1873,7 +1874,7 @@ WorkGames.registerGame('brinkhold', {
       const key = `${F.ver}:${F.rooms.length}:${(F.marks || []).length}:${mk}`;
       if (wxMask && wxMaskKey === key) return wxMask;
       if (!wxMask) wxMask = document.createElement('canvas');
-      const W = (GW + WX_PAD) * WX_FPX;
+      const W = (GW + WX_PAD * 2) * WX_FPX;
       const H = (GH + WX_PAD) * WX_FPX;
       wxMask.width = W;
       wxMask.height = H;
@@ -1918,9 +1919,9 @@ WorkGames.registerGame('brinkhold', {
         for (let px = 0; px < W; px++) {
           const cx = (px + 0.5) / WX_FPX - WX_PAD;
           const c0 = Math.floor(cx);
-          const inside = c0 >= 0 && r0 < GH;
+          const inside = c0 >= 0 && c0 < GW && r0 < GH;
           // past the map's edge: weathered, unless the nearest cell on the map is near your hold
-          const i0 = inside ? r0 * GW + c0 : Math.min(GH - 1, r0) * GW + Math.max(0, c0);
+          const i0 = inside ? r0 * GW + c0 : Math.min(GH - 1, r0) * GW + clamp(c0, 0, GW - 1);
           let a = 0;
           if (inside && clear[i0]) a = 1;
           else if (near[i0]) {
@@ -2197,15 +2198,20 @@ WorkGames.registerGame('brinkhold', {
       L.globalAlpha = WX_TOP;
       const tm = wxTopSprite();
       L.drawImage(tm, WX_TOP_X0, WX_TOP_Y0, tm.width / WX_MASK_K, tm.height / WX_MASK_K);
-      L.globalAlpha = WX_BUILT;
+      // four boxes one inside the other, WX_BUILT of it gone where all four lie: a soft edge, not a window cut in the weather
+      L.globalAlpha = 1 - (1 - WX_BUILT) ** 0.25;
       L.fillStyle = '#000';
       const up = (c, r, w, h) => {
-        if (r < SKY) L.fillRect(c * C - 6, r * C - 6, w * C + 12, Math.min(h, SKY - r) * C + 12);
+        if (r >= SKY) return;
+        for (const m of [2, 9, 17, 26]) {
+          rr(L, c * C - m, r * C - m, w * C + m * 2, Math.min(h, SKY - r) * C + m * 2, m + 4);
+          L.fill();
+        }
       };
       for (const room of F.rooms) up(room.c, room.r, room.w, room.h);
       for (const p of F.plans) if (ROOMS[p.type]) up(p.c, p.r, ROOMS[p.type].w, ROOMS[p.type].h);
       L.globalAlpha = 1 - WX_INSIDE[kind];
-      L.drawImage(wxClearMask(F), -WX_PAD * C, 0, (GW + WX_PAD) * C, (GH + WX_PAD) * C);
+      L.drawImage(wxClearMask(F), -WX_PAD * C, 0, (GW + WX_PAD * 2) * C, (GH + WX_PAD) * C);
       // your own veins show through wherever they lie in your rock
       L.globalAlpha = 0.8;
       L.drawImage(wxVeinMask, 0, 0, GW * C, GH * C);
@@ -2331,7 +2337,7 @@ WorkGames.registerGame('brinkhold', {
       if (wreckOver) drawWreck();
       look.fog(g, true, v, M, air);
       look.depth(g, v, M, air);
-      drawMarkers();
+      if (!photo) drawMarkers();
       drawScreenFx();
     }
 
@@ -4719,6 +4725,9 @@ WorkGames.registerGame('brinkhold', {
           wxClock = v;
         },
         rodOf: look.rodOf,
+        set photo(v) {
+          photo = !!v;
+        },
         wxFlash,
         wxGlimpse,
         get wxNoClouds() {

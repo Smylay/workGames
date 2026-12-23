@@ -482,7 +482,8 @@ WorkGames.swarmLook = ({ pen, W, H, PATH_HALF, TILE, rng, hashStr, glow, clamp, 
 
   // ---------------------------------------------------------------- goo and scorch marks
   /**
-   * A splat worked out as a wet lump: overlapping blobs give each pixel a height, the heights give it a lit side and a dark rim.
+   * A splat: a thin dark film thrown out in streaks and drops, in one flat colour with no rim or shading,
+   * because hundreds of them pile up on the road and any edge would show through the next. The game lights the edge of the whole puddle.
    * kind 'scorch' gives a burnt patch with torn edges instead.
    */
   function splat(color, seed, kind) {
@@ -494,12 +495,13 @@ WorkGames.swarmLook = ({ pen, W, H, PATH_HALF, TILE, rng, hashStr, glow, clamp, 
     const blobs = [];
     if (kind === 'scorch') blobs.push([N / 2, N / 2, 25, 1]);
     else {
-      for (let i = 0; i < 6; i++) blobs.push([N / 2 + (R() - 0.5) * 20, N / 2 + (R() - 0.5) * 20, 7 + R() * 8, 1]);
-      // A few round drops thrown clear.
-      for (let i = 0; i < 7; i++) {
-        const a = R() * TAU;
-        const d = 22 + R() * 11;
-        blobs.push([N / 2 + Math.cos(a) * d, N / 2 + Math.sin(a) * d, 1.4 + R() * R() * 3.4, 0.8]);
+      for (let i = 0; i < 5; i++) blobs.push([N / 2 + (R() - 0.5) * 13, N / 2 + (R() - 0.5) * 13, 6 + R() * 6, 1]);
+      // Streaks thrown out from the middle, thinning as they go, each ending in a drop.
+      for (let i = 0; i < 6; i++) {
+        const a = ((i + R() * 0.9) / 6) * TAU;
+        const far = 13 + R() * R() * 19;
+        for (let d = 8; d < far; d += 1.6) blobs.push([N / 2 + Math.cos(a) * d, N / 2 + Math.sin(a) * d, lerp(5.4, 1.5, d / far), 0.7]);
+        blobs.push([N / 2 + Math.cos(a) * far, N / 2 + Math.sin(a) * far, 1.6 + R() * 2.2, 1]);
       }
     }
     const grid = Array.from({ length: 19 * 19 }, () => R());
@@ -536,20 +538,22 @@ WorkGames.swarmLook = ({ pen, W, H, PATH_HALF, TILE, rng, hashStr, glow, clamp, 
           img.data[o + 3] = clamp(v * 1.5, 0, 0.86) * 255;
           continue;
         }
-        const a = clamp((v - 0.06) / 0.4, 0, 1);
+        const a = clamp((v - 0.12) / 0.34, 0, 1);
         if (!a) continue;
-        const wet = clamp((v - 0.2) * 1.1, 0, 1);
-        const lit = clamp((hgt[i + 1] - hgt[i - 1]) * -1.1 + (hgt[i + N] - hgt[i - N]) * 1.3, -1, 1);
-        // Dark and thin at its edge like a stain, thick and wet in the middle.
-        const k = 0.2 + wet * 0.34 + lit * 0.16;
-        const shine = Math.max(0, lit - 0.2) ** 2 * wet * 320;
-        img.data[o] = cr * k + shine + 8;
-        img.data[o + 1] = cg * k + shine;
-        img.data[o + 2] = cb * k + shine * 0.7;
-        img.data[o + 3] = a * (0.5 + wet * 0.34) * 255;
+        img.data[o] = cr * 0.42;
+        img.data[o + 1] = cg * 0.36;
+        img.data[o + 2] = cb * 0.34;
+        img.data[o + 3] = a * a * (3 - 2 * a) * 0.66 * 255;
       }
     }
     c.putImageData(img, 0, 0);
+    if (kind !== 'scorch') {
+      // One wet glint on the thick part.
+      c.fillStyle = `rgba(${cr + 40},${Math.min(255, cg + 40)},${cb + 50},0.34)`;
+      c.beginPath();
+      c.ellipse(N / 2 - 3 + R() * 6, N / 2 - 3 + R() * 6, 1.7, 0.9, R() * TAU, 0, TAU);
+      c.fill();
+    }
     return cv;
   }
 

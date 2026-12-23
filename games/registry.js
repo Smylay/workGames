@@ -78,6 +78,7 @@ WorkGames.games = [
     title: 'Brinkhold',
     description:
       'Your hold clings to the lip of a bottomless chasm, and theirs glares back from the far wall. Dig down into the cliff, power and crew it, mine ore from the rock and fish scrap from the void, then hang guns on the cliff face and shell their Command Core into the dark.',
+    cover: 'games/brinkhold/cover.webp',
     genre: 'arcade',
     tags: ['Strategy', 'Base building', 'Artillery'],
     players: '1 Player vs AI',

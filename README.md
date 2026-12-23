@@ -122,6 +122,18 @@ Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js g
 
 `node dev/covers/racers.cjs` photographs both games' menu covers.
 
+## The painted look
+
+Brinkhold and Swarmbreak share one world and one set of painted pictures. `node dev/art/brink.cjs` paints them ahead of time (the painters are in `dev/art/brink/`) and packs them into plain scripts, so the games only place, tint and light them.
+
+| File | What it does |
+| --- | --- |
+| `games/_shared/brink-atlas.js`, `games/<id>/atlas.js` | The pictures. Generated: don't edit them by hand. |
+| `games/_shared/brink.js` | Unpacks the pictures and draws them, smoke, flames and blasts included. |
+| `games/<id>/look.js` | How each game puts them together: rock, chasm, rooms, guns, bugs. |
+
+`node dev/covers/brinkhold.cjs` and `node dev/covers/swarmbreak.cjs` photograph the menu covers.
+
 ## Third-party code
 
 `games/_shared/vendor/three.min.js` is [three.js](https://threejs.org) r149 (MIT licence, see `three.LICENSE.txt`), used by the 3D games. It is the last release with a plain-script build, so it loads from `file://`. It's only loaded when a 3D game starts.

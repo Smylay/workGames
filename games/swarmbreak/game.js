@@ -550,17 +550,37 @@ WorkGames.registerGame('swarmbreak', {
     gooCanvas.width = W * GOO_SCALE;
     gooCanvas.height = H * GOO_SCALE;
     const gooCtx = gooCanvas.getContext('2d');
+    // The same splats in a pale colour: a sliver of this shows past the goo on the lit side, so a whole puddle has one wet edge.
+    const sheenCanvas = document.createElement('canvas');
+    sheenCanvas.width = gooCanvas.width;
+    sheenCanvas.height = gooCanvas.height;
+    const sheenCtx = sheenCanvas.getContext('2d');
+    const pale = new Map();
+    for (const img of Object.values(splats).flat()) {
+      const cv = document.createElement('canvas');
+      cv.width = img.width;
+      cv.height = img.height;
+      const t = cv.getContext('2d');
+      t.drawImage(img, 0, 0);
+      t.globalCompositeOperation = 'source-in';
+      t.fillStyle = '#c3cc8c';
+      t.fillRect(0, 0, cv.width, cv.height);
+      pale.set(img, cv);
+    }
     // Ash and embers drifting over the rim.
     const ash = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * H, v: 0.4 + Math.random(), s: 0.8 + Math.random() * 1.4, a: 0.15 + Math.random() * 0.3, ember: Math.random() < 0.15 }));
 
     function stain(img, x, y, size, alpha) {
       const a = Math.random() * Math.PI * 2;
       const s = GOO_SCALE;
-      gooCtx.setTransform(Math.cos(a) * s, Math.sin(a) * s, -Math.sin(a) * s, Math.cos(a) * s, x * s, y * s);
-      gooCtx.globalAlpha = alpha;
-      gooCtx.drawImage(img, -size / 2, -size / 2, size, size);
-      gooCtx.setTransform(1, 0, 0, 1, 0, 0);
-      gooCtx.globalAlpha = 1;
+      for (const [c, pic] of [[gooCtx, img], [sheenCtx, pale.get(img)]]) {
+        if (!pic) continue; // a scorch mark is dry
+        c.setTransform(Math.cos(a) * s, Math.sin(a) * s, -Math.sin(a) * s, Math.cos(a) * s, x * s, y * s);
+        c.globalAlpha = alpha;
+        c.drawImage(pic, -size / 2, -size / 2, size, size);
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.globalAlpha = 1;
+      }
     }
 
     // ================================================================ battle state
@@ -640,16 +660,19 @@ WorkGames.registerGame('swarmbreak', {
       gooCtx.globalAlpha = 1;
       gooCtx.globalCompositeOperation = 'source-over';
       gooCtx.clearRect(0, 0, gooCanvas.width, gooCanvas.height);
+      sheenCtx.clearRect(0, 0, sheenCanvas.width, sheenCanvas.height);
     }
 
     /** Old goo slowly dries out: a little after every wave. */
     function fadeGoo(amount) {
-      gooCtx.setTransform(1, 0, 0, 1, 0, 0);
-      gooCtx.globalCompositeOperation = 'destination-out';
-      gooCtx.globalAlpha = amount;
-      gooCtx.fillRect(0, 0, gooCanvas.width, gooCanvas.height);
-      gooCtx.globalCompositeOperation = 'source-over';
-      gooCtx.globalAlpha = 1;
+      for (const c of [gooCtx, sheenCtx]) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.globalCompositeOperation = 'destination-out';
+        c.globalAlpha = amount;
+        c.fillRect(0, 0, gooCanvas.width, gooCanvas.height);
+        c.globalCompositeOperation = 'source-over';
+        c.globalAlpha = 1;
+      }
     }
 
     // ================================================================ waves
@@ -1586,7 +1609,12 @@ WorkGames.registerGame('swarmbreak', {
       g.clip();
       pen.z = baseS;
       look.ground(g, game.ground);
+      const wasA = g.globalAlpha;
+      g.globalAlpha = wasA * 0.5;
+      g.drawImage(sheenCanvas, -0.7, -0.9, W, H);
+      g.globalAlpha = wasA * 0.88;
       g.drawImage(gooCanvas, 0, 0, W, H);
+      g.globalAlpha = wasA;
       look.depths(g, game.ground, game.time);
       // The sky goes from pale dust to a red dusk as the assault wears on.
       const dusk = clamp(game.cleared / (Number.isFinite(game.totalWaves) ? game.totalWaves : 24), 0, 1);
