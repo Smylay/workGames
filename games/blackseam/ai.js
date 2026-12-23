@@ -36,7 +36,7 @@
     motherlode: {
       name: 'the Mother Lode', hp: 2600, r: 0.75, tall: 2, spd: 2.2, pain: 8, react: 4, how: 'walk', boss: true,
       melee: { range: 1.35, wind: 14, rel: 10, dmg: (n) => 12 * n(1, 8) },
-      ranged: { kind: 'volley', proj: 'boulder', wind: 18, rel: 12, count: 3 },
+      ranged: { kind: 'volley', proj: 'boulder', wind: 26, rel: 16, count: 3 },
     },
   };
   BS.ai = { MON };

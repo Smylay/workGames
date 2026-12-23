@@ -62,7 +62,7 @@
   const PROJ = {
     slag: { speed: 6.5, r: 0.12, dmg: (rnd) => 3 * rnd(1, 8), fx: 'slag', hit: 'puff', grav: 7 },
     gloam: { speed: 5.5, r: 0.14, dmg: (rnd) => 5 * rnd(1, 8), fx: 'gloam', hit: 'puff' },
-    boulder: { speed: 7, r: 0.18, dmg: (rnd) => 6 * rnd(1, 8), fx: 'boulder', hit: 'boom', splash: 38, radius: 1.2, grav: 6 },
+    boulder: { speed: 7, r: 0.18, dmg: (rnd) => 6 * rnd(1, 8), fx: 'boulder', hit: 'boom', splash: 28, radius: 1.2, grav: 6 },
     charge: { speed: 11, r: 0.1, dmg: (rnd) => 20 * rnd(1, 8), fx: 'charge', hit: 'boom', splash: 128, radius: 2, fromPlayer: true },
     sun: { speed: 13.7, r: 0.1, dmg: (rnd) => 5 * rnd(1, 8), fx: 'sun', hit: 'puff', fromPlayer: true },
   };

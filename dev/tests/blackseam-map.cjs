@@ -56,7 +56,7 @@ function makeMap(BS, def) {
     if (L.solid[i] === 1) return true;
     if (L.solid[i] !== 2) return false;
     const gate = gateAt.get(i);
-    if (gate) return !(gate.open || st.sig.has(gate.on)); // a gate that starts open only shuts for a fight
+    if (gate) return !st.sig.has(gate.on);
     const crack = crackAt.get(i);
     if (crack) return !(crack.on ? st.sig.has(crack.on) : st.secrets);
     const d = L.doors[L.doorAt[i] - 1];

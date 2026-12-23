@@ -125,7 +125,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     if (s === 2) {
       const d = L.doors[L.doorAt[i] - 1];
       if (d.kind === 'secret') return false;
-      if (d.kind === 'gate') return d.open >= 0.8 || (allowLocked && !!(gateAt.get(i).on || gateAt.get(i).open) && !barred.has(gateAt.get(i).on));
+      if (d.kind === 'gate') return d.open >= 0.8 || (allowLocked && !barred.has(gateAt.get(i).on));
       if (d.kind === 'crack') return d.open >= 1 || (allowLocked && !!crackAt.get(i).on && !barred.has(crackAt.get(i).on));
       if (d.key && !p.keys[d.key] && !allowLocked) return false;
     }
@@ -153,8 +153,35 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     }
     return true;
   }
+  // The search below runs many times a second of play, so what does not change is worked out once: how high each place
+  // reaches, and its neighbours as [place, across, down, diagonal?, the two cells beside a diagonal].
+  const HI = Float64Array.from({ length: N * 2 }, (_, n) => (n < N || L.slab[n - N] ? hi(n) : 0));
+  const nearTo = new Array(N * 2);
+  const near = (c) => nearTo[c] || (nearTo[c] = [...around(c)].filter(([n]) => L.solid[n % N] !== 1).map(([n, ox, oy]) => [n, !!(ox && oy), yOf(c) * w + xOf(c) + ox, (yOf(c) + oy) * w + xOf(c)]));
+  const flat = (a, b) => Math.abs(a - b) <= 0.3001;
   /** Cost to reach `goal` from every place (Infinity where it cannot be reached). Slag and drops cost extra. */
   function field(goal, allowLocked) {
+    // heights and what is open, as they are for this search (and lo now, for the cost of a climb)
+    const now = new Float64Array(N * 2);
+    const low = allowLocked ? new Float64Array(N * 2) : now;
+    const off = new Float64Array(N * 2);
+    const free = new Uint8Array(N * 2);
+    for (let n = 0; n < N * 2; n++) {
+      if (L.solid[n % N] === 1 || (n >= N && !L.slab[n - N])) continue;
+      now[n] = lo(n);
+      if (allowLocked) low[n] = lo(n, true);
+      off[n] = leave(n, allowLocked);
+      free[n] = passable(n, allowLocked) ? 1 : 0;
+    }
+    /** cornerFree(), from those */
+    const corner = (c, n, i, j) => {
+      if (off[c] !== low[c] || ventAt.has(n % N)) return false;
+      for (const k of [i, j]) {
+        const level = L.slab[k] && now[c] >= L.sLo[k] ? k + N : k;
+        if (!free[level] || ventAt.has(k) || !flat(low[level], low[c]) || !flat(low[level], low[n])) return false;
+      }
+      return true;
+    };
     const D = new Float32Array(N * 2).fill(Infinity);
     const heap = new Heap();
     D[goal] = 0;
@@ -162,10 +189,10 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
     while (heap.size) {
       const [cost, c] = heap.pop();
       if (cost > D[c]) continue;
-      for (const [n, ox, oy] of around(c)) {
-        if (!passable(n, allowLocked) || !joins(n, c, allowLocked)) continue;
-        if (ox && oy && !cornerFree(c, n, ox, oy, allowLocked)) continue;
-        const step = (ox && oy ? 1.42 : 1) + (n < N && L.hazard[n] && !(allowLocked && (L.poolAt[n] || liftAt.has(n))) ? 6 : 0) + (lo(n) - lo(c) > 0.3001 ? 2 : 0) + (crushAt.has(n) ? 4 : 0);
+      for (const [n, diagonal, i, j] of near(c)) {
+        if (!free[n] || low[c] - off[n] > 0.3001 || Math.min(HI[n], HI[c]) - Math.max(off[n], low[c]) < 0.62) continue;
+        if (diagonal && !corner(c, n, i, j)) continue;
+        const step = (diagonal ? 1.42 : 1) + (n < N && L.hazard[n] && !(allowLocked && (L.poolAt[n] || liftAt.has(n))) ? 6 : 0) + (now[n] - now[c] > 0.3001 ? 2 : 0) + (crushAt.has(n) ? 4 : 0);
         if (cost + step < D[n]) {
           D[n] = cost + step;
           heap.push(D[n], n);
@@ -437,11 +464,13 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
   let stuckFor = 0;
   let wiggle = 0;
   let wiggleDir = 1;
+  let dodge = 1;
   let rs = (seed * 2654435761) >>> 0; // a tiny seeded generator, so a run is the same every time
   const rng = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   let foeTime = 0;
   let lastFoe = null;
   const ignore = new Set();
+  const chased = new Map(); // tics spent walking to each pickup
   const maxTics = maxSeconds * BS.TICRATE;
   let why = '';
 
@@ -514,7 +543,7 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
       let id = 1e9;
       for (const it of sim.items) {
         const d = Math.hypot(it.x - p.x, it.y - p.y);
-        if (d > 5 || d >= id || Math.abs(it.z - p.z) > 1.3 || !sim.sees(p.x, p.y, p.z + p.eye, it.x, it.y, it.z + 0.2)) continue;
+        if (d > 5 || d >= id || chased.get(it) > 300 || Math.abs(it.z - p.z) > 1.3 || !sim.sees(p.x, p.y, p.z + p.eye, it.x, it.y, it.z + 0.2)) continue;
         const useful = wants(it);
         const hz = L.hazard[cellOf(it.x, it.y)];
         if (useful && !hz && !decorBlock[cellOf(it.x, it.y)] && straight(it.x, it.y)) {
@@ -523,6 +552,8 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
         }
       }
       if (item) {
+        // one we cannot get to after all is not worth walking up and down for
+        chased.set(item, (chased.get(item) || 0) + 1);
         tx = item.x;
         ty = item.y;
       } else {
@@ -612,6 +643,14 @@ function playLevel(BS, index, { skill = 1, seed = 1, god = true, carry = null, m
 
     // chasing a foe we cannot walk to (it is up on a gallery, or across a pit): shoot from here, or carry on with the route
     if (foe && cmd.fwd > 0 && !straight(foe.x, foe.y)) cmd.fwd = 0;
+
+    // nobody stands toe to toe with the boss: keep off, and sidestep
+    if (foe && foe.def.boss && fd < 11) {
+      if (t % 45 === 0) dodge = rng() < 0.5 ? -1 : 1;
+      cmd.fwd = fd < 7 ? -1 : 0;
+      cmd.side = dodge;
+      cmd.run = true;
+    }
 
     // stuck? wiggle for a while
     if (t % 60 === 0) {

@@ -1,7 +1,7 @@
 // Blackseam in the browser: the title, settings and menus, the real keyboard path (walking, jumping, looking up and down),
 // weapons, doors, pause, the map, monsters breaking apart, both looks, death and retry, finishing a level, and leaving and
 // re-entering the game, plus what you see when 3D graphics are turned off. (The level layouts and the movement rules are
-// checked by t-blackseam-levels.cjs, which needs no browser.)
+// checked by t-blackseam-levels.cjs, which needs no browser, and the look of the puzzle machines by t-blackseam-puzzles.cjs.)
 const { run, sleep } = require('./harness.cjs');
 
 /** Wait for fn to return something true, and pass that back. */
@@ -303,7 +303,7 @@ const game = run(
     await shot('end');
 
     // ---- every level's opening line fits on the screen (it wraps instead of running off the edge)
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const fit = await page.evaluate((i) => {
         const B = __blackseam;
         B.start(i, 1, 1);
@@ -315,7 +315,8 @@ const game = run(
     // ---- the last level: the Mother Lode is there, it throws boulders, it dies to gunfire, and the game ends on "Out alive"
     await page.evaluate(() => {
       const B = __blackseam;
-      B.start(3, 1, 1, B.BS.startKit(3));
+      const last = B.levels.length - 1;
+      B.start(last, 1, 1, B.BS.startKit(last));
     });
     await until(page, () => __blackseam.state === 'playing' && __blackseam.sim.L.id === 'deepest-shaft');
     const boss = await page.evaluate(() => {
@@ -326,13 +327,14 @@ const game = run(
       const p = sim.player;
       p.x = p.px = m.x + 5;
       p.y = p.py = m.y;
+      p.z = p.pz = m.z; // it lives at the bottom of the lift
       p.angle = p.pAngle = Math.PI;
       m.alerted = true;
       m.state = 'chase';
       m.reaction = 0;
       return { hp: m.hp, boss: !!m.def.boss, tall: m.tall, bosses: sim.monsters.filter((q) => q.def.boss).length };
     });
-    ok(boss.bosses === 1 && boss.hp === 1800 && boss.boss, 'Deepest Shaft has one Mother Lode with 1800 hit points');
+    ok(boss.bosses === 1 && boss.hp === 2600 && boss.boss, 'Deepest Shaft has one Mother Lode with 2600 hit points');
     ok(boss.tall > 1.3, `the Mother Lode towers over you (${boss.tall} blocks tall)`);
     await page.evaluate(() => {
       const B = __blackseam;
@@ -351,7 +353,7 @@ const game = run(
       const B = __blackseam;
       const sim = B.sim;
       const m = sim.monsters.find((m) => m.type === 'motherlode');
-      m.hp = 12; // two pistol hits; the 1800 are not what is being tested here
+      m.hp = 12; // two pistol hits; the 2600 are not what is being tested here
       for (let i = 0; i < 400 && !m.dead; i++) {
         const p = sim.player;
         p.angle = p.pAngle = Math.atan2(m.y - p.y, m.x - p.x);

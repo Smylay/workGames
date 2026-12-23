@@ -452,6 +452,9 @@
       get ready() {
         return !!ac;
       },
+      /** Is there a sound by this name? For the tests. */
+      has: (name) => name in FX,
+      tracks: TRACKS.length,
       get context() {
         return ac;
       },

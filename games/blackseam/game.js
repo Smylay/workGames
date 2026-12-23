@@ -569,6 +569,9 @@ WorkGames.registerGame('blackseam', {
         get message() {
           return msg.t > 0 ? msg.text : '';
         },
+        get note() {
+          return note;
+        },
         get messageLines() {
           return msg.t > 0 ? msg.lines : [];
         },

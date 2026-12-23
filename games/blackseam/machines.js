@@ -9,7 +9,8 @@
 //   set: { id: value }   dials at the right face, levers up (1) or down (0)
 //   wires: { lever: [signals] }   each lever flips those signals; solved when every one of them is on (start: ones already on)
 //   enter: [x0, y0, x1, y1]       the player walks in (z: and stands at least this high)
-//   clear: [x0, y0, x1, y1]       nothing is left alive in there, once `after` is on
+//   clear: [x0, y0, x1, y1]       nothing is left alive in there, once `after` is on (at any height, so keep it off
+//                                 rooms the player cannot get back to)
 //   taken: 'crimson'     the key is picked up         boss: 0.5   the boss is down to this share of its health
 // A solved puzzle stays solved and its buttons lock, so nothing the player does can undo it. A button with a `time` turns
 // itself off again, but a gate it holds open stays open for good once the player has been through.
