@@ -809,7 +809,7 @@
     }
     const ring = around(c, r, s.w, s.h);
     if (s.mount === 'face' && !ring.some(([x, y, side]) => side === 'out' && isAir(F, x, y))) return { ok: false, why: 'Needs open air on the chasm side' };
-    if ((s.mount === 'face' || s.mount === 'clad') && !ring.some(([x, y]) => solidAt(F, x, y) || kAt(F, x, y) === OPEN)) return { ok: false, why: 'Must be fixed to rock or a room' };
+    if (hangs(type) && !held(F, { id: 0, type, c, r, w: s.w, h: s.h })) return { ok: false, why: 'Must be fixed to rock or a room' };
     if (s.mount === 'clad' || s.mount === 'inside') {
       // Don't wall in a gun, condenser or grapple that needs to see the chasm.
       for (const [x, y, side] of ring) {
@@ -820,6 +820,46 @@
     }
     if (s.mount === 'inside' && airCells && r + s.h - 1 >= SKY) return { ok: false, why: 'Needs solid ground underneath' };
     return { ok: true, why: '' };
+  }
+  /** Guns, arms and armour are bolted to the cliff: they stand only while something holds them. */
+  const hangs = (type) => ROOMS[type].mount === 'face' || ROOMS[type].mount === 'clad';
+  /**
+   * Is a gun, arm or plate still held? By rock or a dug-in room touching it, by the floor of a tunnel that ends at it, or by
+   * another gun or plate that is itself held.
+   */
+  function held(F, room, seen = new Set()) {
+    if (!hangs(room.type)) return true;
+    seen.add(room.id);
+    for (const [x, y, side] of around(room.c, room.r, room.w, room.h)) {
+      if (rockAt(F, x, y)) return true;
+      const o = F.byId.get(roomOn(F, x, y));
+      if (o) {
+        if (!seen.has(o.id) && held(F, o, seen)) return true;
+      } else if ((side === 'in' || side === 'out') && kAt(F, x, y) === OPEN && rockAt(F, x, y + 1)) return true;
+    }
+    return false;
+  }
+  /** How many blocks of rock touch a gun, arm or plate: the fewer, the sooner a barrage drops it. */
+  function footing(F, room) {
+    let n = 0;
+    for (const [x, y] of around(room.c, room.r, room.w, room.h)) if (rockAt(F, x, y)) n++;
+    return n;
+  }
+  /** What a hit took away may have been all that held a gun: whatever stood before it and hangs on nothing now goes down the chasm. */
+  function dropLoose(M, F, change) {
+    const stood = F.rooms.filter((room) => hangs(room.type) && held(F, room));
+    change();
+    for (const room of stood) if (F.byId.get(room.id) === room && !held(F, room)) destroyRoom(M, F, room, 'fell');
+  }
+  /** Has the rock in front of a dug-in room been shot away, so it stands open to the drop? */
+  function breached(F, room) {
+    for (let y = room.r; y < room.r + room.h; y++) {
+      for (let x = room.c + room.w; x < room.c + room.w + 3; x++) {
+        if (isAir(F, x, y)) return x > room.c + room.w || kAt(F, x, y) === VOID;
+        if (kAt(F, x, y) !== OPEN || roomOn(F, x, y)) break;
+      }
+    }
+    return false;
   }
   function exposedCount(F, room) {
     let n = 0;
@@ -4307,7 +4347,7 @@
         touch(foe);
       }
       foe.rockHp[i] -= d;
-      if (foe.rockHp[i] <= 0) breakRock(M, foe, i, 'shot');
+      if (foe.rockHp[i] <= 0) dropLoose(M, foe, () => breakRock(M, foe, i, 'shot'));
       return true;
     }
     if (k === OPEN || k === AIR) {
@@ -5761,6 +5801,6 @@
     createMatch, step, spend, addRoom, addCrew, checkPlace, checkFix, checkPlan, placePlan, cancelPlan, aiShore, AI_TECH, AI_SCRIPT, AI_LATE, aiWant, aiRaid, DOCTRINES, DOCTRINE_MIX, doctrineHash, doctrineOf, gunsWanted, bonusOf, ARRIVE, DECOY_FADE, DECOY_FLOOR, targetWeight, digMul, raiderTarget, sentryCount, damageCell, hitCell, shieldFor, gunType, counterDefence, blimpFlak, stunRoom, igniteRoom, conditions, firstSolid, planById, planNeeds, demolish, removeFix, setMark,
     snagWreck, AUTO_REACH, CLICK_REACH, aiSlot, cellX, cellAt, roomRect, roomCentre, muzzle, crewPos, canSee, exposedRoom, breachCell, reachSet, resolveTarget,
     fixType, fixHolds, crewOnLadder, movePlan, planQueue, setFix,
-    autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd, farBehind, coreShare, waterLeft, waterSource, bridgeCells, BRIDGE_MAX, repairFree, REPAIR_KEEP, EASE_FIRE, THIRST, HUNGER,
+    hangs, held, footing, breached, autopilot, serialise, restore, spawnRaider, launchBlimp, whyNoRaid, raidSite, boarders, blimpEta, BLIMP, RAIDER_DIG, setGarrison, garrisonMax, workerCount, soldierCount, barracksFor, SOLDIER_HP, maxHp, VET_HP, yardFor, roomDist, EV_FIRST, EV_EVERY, EV_KINDS, BASE_WARN, QUAKE_TIME, QUAKE_MUL, STORM_TIME, STORM_EVERY, sensorFor, WARD_BELOW, REPAIR_RATE, REPAIR_COST, SOLDIER_HIT, RAIDER_HP, RAIDER_HIT, DRILL_TIME, KIT, DRAFT_MIN, veinsTouching, structure, digSafe, planStands, homeField, field, pathTo, walkGraph, reinfMax, reinfArmour, invTotal, genOf, galRow, galEnd, farBehind, coreShare, waterLeft, waterSource, bridgeCells, BRIDGE_MAX, repairFree, REPAIR_KEEP, EASE_FIRE, THIRST, HUNGER,
   };
 })(typeof window !== 'undefined' ? (window.WorkGames = window.WorkGames || {}) : (globalThis.WorkGames = globalThis.WorkGames || {}));

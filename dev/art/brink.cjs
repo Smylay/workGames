@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const SRC = ['paint', 'world', 'cast', 'works', 'boards', 'sprites', 'rooms', 'cliff', 'crew', 'chasm', 'above', 'smoke'].map((f) => path.join(__dirname, 'brink', `${f}.js`));
 const ATLASES = {
   shared: { file: 'games/_shared/brink-atlas.js', sets: ['rock', 'smoke'] },
-  brinkhold: { file: 'games/brinkhold/atlas.js', sets: ['roomsA', 'roomsB', 'roomsC', 'guns', 'face', 'rods', 'crewA', 'crewB', 'climbers', 'veins', 'sky', 'spires', 'spiresCamp', 'spiresTown', 'deep'] },
+  brinkhold: { file: 'games/brinkhold/atlas.js', sets: ['roomsA', 'roomsB', 'roomsC', 'guns', 'face', 'rods', 'crewA', 'crewB', 'climbers', 'veins', 'sky', 'spires', 'spiresCamp', 'spiresTown', 'deep', 'drift'] },
   swarmbreak: { file: 'games/swarmbreak/atlas.js', sets: ['bugsA', 'bugsB', 'gunsTopA', 'gunsTopB', 'yard', 'rim'] },
 };
 const WORKERS = 4;
