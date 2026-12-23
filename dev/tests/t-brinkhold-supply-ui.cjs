@@ -205,8 +205,8 @@ await run(
         let n = 0;
         for (let k = 0; k < d.length; k += 4) {
           const amber = d[k] > 215 && d[k + 1] > 150 && d[k + 1] < 215 && d[k + 2] < 130;
-          const lime = d[k] > 130 && d[k] < 215 && d[k + 1] > 215 && d[k + 2] < 160;
-          if (kind === 'lime' ? lime : amber) n++;
+          const lit = d[k] + d[k + 1] + d[k + 2] > 330;
+          if (kind === 'lit' ? lit : amber) n++;
         }
         return n;
       }, [buf.toString('base64'), kind]);
@@ -261,7 +261,7 @@ await run(
       W.fast(0.3);
     });
     await shot('yard-working');
-    const chevronsOn = await accent(ids.yard, 'lime');
+    const lampsOn = await accent(ids.yard, 'lit');
     await T((id) => {
       const W = window.__brinkhold;
       W.M.sides[0].byId.get(id).enabled = false;
@@ -283,8 +283,8 @@ await run(
     await sleep(250);
     st = await state();
     check(/^Switched off$/.test(st), `a switched-off yard should say so: ${JSON.stringify(st)}`);
-    const chevronsOff = await accent(ids.yard, 'lime');
-    check(chevronsOn > chevronsOff + 15, `a working yard's chevrons should be brighter than a switched-off one's (${chevronsOn} lime pixels, off ${chevronsOff})`);
+    const lampsOff = await accent(ids.yard, 'lit');
+    check(lampsOn > lampsOff * 2 + 60, `a working yard should be lit and a switched-off one dark (${lampsOn} bright pixels, off ${lampsOff})`);
     await T((id) => {
       const W = window.__brinkhold;
       W.M.sides[0].byId.get(id).enabled = true;

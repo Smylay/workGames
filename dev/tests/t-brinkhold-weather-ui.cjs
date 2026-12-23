@@ -707,13 +707,15 @@ async function suite(page, shot, phone) {
     const dN = cdist(near, baseOf.near);
     const dF = cdist(far, baseOf.far);
     check(dN < dF * 0.7, `${kind}: rock beside your dug cells should be only partly under it, a soft edge (moved ${dN.toFixed(1)} against ${dF.toFixed(1)} far off)`);
-    // your clifftop is thinned, and your Flak Point up there shows through more
+    // the open air over your clifftop is under the weather like the rest of the sky (no pale patch where the veil thins), and your Flak Point up there shows through it.
+    // The painted gun is close to the dust's own colour, so what shows is measured by how much of its light and shade is left.
     const top = await until(spot(SP.top), (s) => !!s, `${kind}: your clifftop in view`);
     const fTop = toward(top, baseOf.top, VEIL[kind]);
-    check(fTop > 0.45 && fTop < 0.9, `${kind}: your clifftop should show faintly (${fTop.toFixed(2)} of the way under it)`);
+    check(fTop > 0.93, `${kind}: no bright sky should show over your clifftop (${fTop.toFixed(2)} of the way under it)`);
     const fl = await until(spot(SP.flak), (s) => !!s, `${kind}: your Flak Point in view`);
-    const fFl = toward(fl, baseOf.flak, VEIL[kind]);
-    check(fFl < fTop - 0.15 && fFl > 0.05, `${kind}: your Flak Point on the clifftop should show through (${fFl.toFixed(2)} of the way under it, the clifftop ${fTop.toFixed(2)})`);
+    const kept = fl.sd / baseOf.flak.sd;
+    check(fl.sd > 9 && kept > 0.15 && kept < 0.9, `${kind}: your Flak Point on the clifftop should show through, but not clearly (${(kept * 100).toFixed(0)}% of its contrast left, ${fl.sd.toFixed(1)})`);
+    console.log(`[weather] ${kind}: flak point keeps ${(kept * 100).toFixed(0)}% of its contrast (${fl.sd.toFixed(1)})`);
     await T(() => {
       window.__brinkhold.wxNoClouds = false;
     });
