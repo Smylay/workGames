@@ -1061,7 +1061,7 @@ WorkGames.registerGame('brinkhold', {
       if (wxVis > 0.003 && wxKind) {
         // The weather is over the far side of the sky too, so nothing bright shows where the veil thins.
         const v = WX_VEIL[wxKind];
-        g.fillStyle = `rgba(${v[0]},${v[1]},${v[2]},${0.82 * wxVis})`;
+        g.fillStyle = `rgba(${v[0]},${v[1]},${v[2]},${0.96 * wxVis})`;
         g.fillRect(0, 0, cw, ch);
       }
     }
@@ -1220,7 +1220,7 @@ WorkGames.registerGame('brinkhold', {
           const x1 = Math.min(GW, room.c + room.w + reach) * C;
           const y1 = Math.min(GH, room.r + room.h + reach) * C;
           g.save();
-          g.fillStyle = hexA(ACCENT[room.type], 0.08);
+          g.fillStyle = hexA(ACCENT[room.type], 0.15);
           g.fillRect(x0, y0, x1 - x0, y1 - y0);
           g.strokeStyle = hexA(ACCENT[room.type], 0.6);
           g.lineWidth = 1.5;
@@ -4657,6 +4657,13 @@ WorkGames.registerGame('brinkhold', {
       const k = Math.min(92 / (s.w * C + extra), 62 / (s.h * C + (type === 'grapple' ? 10 : 0)));
       t.setTransform(k, 0, 0, k, (104 - (s.w * C + extra) * k) / 2 + 2, (72 - s.h * C * k) / 2 + (type === 'grapple' ? 4 : 0));
       art(t, type, 0, 0, s.w * C, s.h * C, { ...STILL, t: 0.4, ang: -0.35, charge: 0.7, loaded: true, z: k });
+      // On a dark card the picture needs more light than it has down in the hold.
+      t.setTransform(1, 0, 0, 1, 0, 0);
+      t.globalCompositeOperation = 'lighter';
+      t.globalAlpha = 0.6;
+      t.drawImage(icon, 0, 0);
+      t.globalAlpha = 1;
+      t.globalCompositeOperation = 'source-over';
       const b = h('button', { type: 'button', class: 'bh-pal', 'aria-pressed': 'false', 'data-type': type, onclick: () => chooseBuild(type) }, icon, h('span', { class: 'bh-pal__name' }, s.name), h('span', { class: 'bh-pal__cost' }, costNodes(s.cost)));
       if (B.TECH_OF[type]) b.dataset.tech = B.TECH_OF[type];
       b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && showTip(b, type), { signal });
@@ -4711,6 +4718,7 @@ WorkGames.registerGame('brinkhold', {
         set wxClock(v) {
           wxClock = v;
         },
+        rodOf: look.rodOf,
         wxFlash,
         wxGlimpse,
         get wxNoClouds() {

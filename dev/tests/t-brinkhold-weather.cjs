@@ -387,6 +387,8 @@ if (base.ev) base.ev.at = 1e9;
   check(O.sentry.eff > 0 && O.proj.eff > 0 && O.proj.shield > 0, `an eclipse leaves them alone (${O.sentry.eff}, ${O.proj.eff})`);
   // gale: scrap when it blows over
   const G = clone(base);
+  G.wreckT = [99, 99]; // no ordinary piece may drift up while it blows and be counted with the gale's own
+  G.rareT = [99, 99];
   B.startLull(G, 'gale', 10, 0);
   const rose = [[], []];
   run(G, 11, (e) => {

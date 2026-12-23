@@ -174,10 +174,12 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     },
     magazine(t, x, y, w, hh, o, p) {
       for (let i = 0; i < 7; i++) {
-        t.fillStyle = hexA('#ffcf7a', (0.2 + 0.7 * o.feed) * p);
-        t.fillRect(x + 6 + ((i * ((w - 14) / 7) + o.t * 55 * o.feed) % (w - 14)), y + 32, 3, 3);
+        // Rounds on the belt: dull while it stands still, bright and moving while it feeds a gun.
+        t.fillStyle = hexA('#f6b85e', (0.18 + 0.82 * Math.min(1, o.feed * 1.7)) * p);
+        t.fillRect(x + 5 + ((i * ((w - 14) / 7) + o.t * 55 * o.feed) % (w - 14)), y + 31, 6, 4);
       }
-      glow(t, x + w - 12, y + 33, 12, '#ffcf7a', 0.4 * o.feed * p);
+      glow(t, x + w * 0.5, y + 33, w * 0.5, '#ffb45a', 0.4 * o.feed * p);
+      glow(t, x + w - 10, y + 33, 14, '#ffcf7a', 0.6 * o.feed * p);
     },
     mess(t, x, y, w, hh, o, p) {
       for (let i = 0; i < 3; i++) {
@@ -851,12 +853,13 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
       if (x + 520 > v.x0 && x - 560 < v.x1 && v.y1 > BOTTOM_Y + 60) {
         const near = 0.5 + 0.5 * Math.sin(now * 0.9);
         put(g, 'lure', x, y, 0.72, k);
-        // the dark takes its legs
-        const under = g.createLinearGradient(0, y - 230, 0, y + 30);
+        // the dark takes its legs: right across the view, so it has no edges
+        const top = BOTTOM_Y + 360;
+        const under = g.createLinearGradient(0, top, 0, top + 260);
         under.addColorStop(0, css(c, 0));
         under.addColorStop(1, css(c, 0.95));
         g.fillStyle = under;
-        g.fillRect(x - 560, y - 230, 1060, 262);
+        if (v.y1 > top) g.fillRect(v.x0, top, v.x1 - v.x0, v.y1 - top);
         const f = lureBob;
         const bx = x + f[0] * k;
         const by = y + f[1] * k;
