@@ -299,7 +299,7 @@
         const cx = (Math.cos(out.ang) * v.len) / 2;
         const cy = (Math.sin(out.ang) * v.len) / 2;
         lean(out, v, TP.surface(road, roadD(v.link, v.s), out.x + cx, out.y + cy), TP.surface(road, roadD(v.link, v.s - v.len), out.x - cx, out.y - cy));
-        if (road.lv) out.z = road.z(roadD(v.link, v.s - v.len / 2));
+        if (!road.flat) out.z = road.z(roadD(v.link, v.s - v.len / 2));
       } else if (v.mv) {
         along(v.mv.pl, v.bs - v.len / 2, out);
         if (v.bs < v.len / 2) {
@@ -314,7 +314,8 @@
         out.z = v.mv.N.z;
         const cx = (Math.cos(out.ang) * v.len) / 2;
         const cy = (Math.sin(out.ang) * v.len) / 2;
-        lean(out, v, TP.floorOf(v.mv.N, out.x + cx, out.y + cy), TP.floorOf(v.mv.N, out.x - cx, out.y - cy));
+        lean(out, v, TP.passing(v.mv, v.bs, out.x + cx, out.y + cy), TP.passing(v.mv, v.bs - v.len, out.x - cx, out.y - cy));
+        if (v.mv.N.tilt) out.z = out.h - TP.levelAt(0, out.x, out.y);
       }
       return out;
     };

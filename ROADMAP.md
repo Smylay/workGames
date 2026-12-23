@@ -194,11 +194,13 @@ Done:
 - [x] Roads from other towns are announced, marked and signposted. Cars queue on them until they're joined up, and joining one pays a grant. Commuters, shoppers and day trippers then drive in, and some cars and lorries pass straight through
 - [x] Cars reverse out of drives, park in bays outside each place and drive off the edge of the map, instead of appearing and vanishing. The black line in front of them is gone
 - [x] Endless towns: no budget and no game over. Enough residents and a season of good traffic earn another piece of land: pick a side and one of three landscapes, up to 25 pieces. A jam pauses growth instead of ending the run. One endless town is saved beside the normal one
+- [x] Build anything: every point of a road has its own height, from three levels down to five up. A road can climb off the ground and stop in the air, join others up there, dive under them or spiral. Page Up and Page Down set the next point's height, arrows at each end of a road and in the junction card change it later. Four ways to draw (smooth, straight, true arcs, perfect circles) with angles snapped to 15 degrees. The building rules still apply to all of it. `t-throughput-junctions.cjs` builds a motorway roundabout, a cloverleaf, a four-level stack, a ring of roundabouts and a corkscrew, and drives every way through
 
 To do:
 
 - [ ] **Human balance pass.** Growth and money were tuned with a scripted player that fixes the worst queues. It lasts 22 to 38 minutes, usually about 26, against a target of 30 to 45.
 - [ ] Endless targets (55 more residents for each piece of land) come from the same scripted player, which earns 4 to 7 pieces in half an hour.
+- [ ] Homes only open along roads on the ground, so a big raised interchange earns no residents of its own. See whether that feels right in play.
 - [ ] Performance check on a real office PC with an endless town of 10 pieces or more. Normal towns ran smoothly.
 - [ ] Sound.
 

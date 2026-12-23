@@ -96,7 +96,7 @@ WorkGames.games = [
     tags: ['City building', 'Traffic', 'Strategy'],
     players: '1 Player',
     playtime: '25–45 min',
-    controls: 'Pick a tool and drag to build. Click junctions and roads to change them. WASD, arrows or drag to move, wheel to zoom, right-drag or Q and E to turn. F traffic view, U layers, N worst queue, Z undo, Space pause, 1–3 speed, Esc cancel',
+    controls: 'Pick a tool and drag to build. Click junctions and roads to change them. WASD, arrows or drag to move, wheel to zoom, right-drag or Q and E to turn. Page Up and Page Down raise or lower the road, H changes its shape, J snaps angles. F traffic view, U layers, N worst queue, Z undo, Space pause, 1–3 speed, Esc cancel',
     isNew: true,
   },
   {

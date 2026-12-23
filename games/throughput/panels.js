@@ -274,7 +274,21 @@
         h('p', { class: 'tp-soft tp-tip' }, tip),
         type === 'lights' && phaseRows(N),
         laneRows(N),
+        heightRow([N.id], N.lv),
       ];
+    }
+
+    /** Buttons to raise or lower some points of the roads. */
+    function heightRow(nodes, lv) {
+      const T = G.tools;
+      return h(
+        'div',
+        { class: 'tp-dir tp-heightrow' },
+        h('span', {}, 'Height'),
+        button(ico('down'), () => T.raise(-1), 'tp-btn--icon', { 'aria-label': 'Lower', title: 'Lower (Page Down)', disabled: lv <= TP.LEVELS.min }),
+        h('b', {}, T.levelName(lv)),
+        button(ico('up'), () => T.raise(1), 'tp-btn--icon', { 'aria-label': 'Higher', title: 'Higher (Page Up)', disabled: lv >= TP.LEVELS.max }),
+      );
     }
 
     // ================================================================ roads
@@ -282,7 +296,7 @@
       const P = city().plan;
       const S = P.s[id];
       const pl = TP.curveOf(P, S);
-      const back = city().priceOf(TP.removeRoad(P, id));
+      const back = -city().priceOf(TP.removeRoad(P, id));
       const count = h('p', { class: 'tp-soft' });
       live.push(() => {
         const R = city().sim.net.roads.get(id);
@@ -310,13 +324,16 @@
         );
       };
       const slip = !!(S.sa || S.sb) && !(S.f && S.r);
-      const kind = S.free === 'county' ? 'County road' : slip ? 'Slip road' : S.mw ? 'Motorway' : S.lv > 0 ? 'Bridge' : S.lv < 0 ? 'Tunnel' : S.f && S.r ? 'Street' : 'One-way street';
+      const [la, lb] = [TP.nodeLevel(P, S.a), TP.nodeLevel(P, S.b)];
+      const shaped = `Drag the round handles to bend it. The arrows at each end raise or lower that end.`;
+      const kind = S.free === 'county' ? 'County road' : slip ? 'Slip road' : S.mw ? 'Motorway' : S.lv > 0 || (la > 0 && la === lb) ? 'Bridge' : S.lv < 0 || (la < 0 && la === lb) ? 'Tunnel' : la !== lb ? 'Ramp' : S.f && S.r ? 'Street' : 'One-way street';
       return [
         head(kind, count),
         dir('f', mid, 'this way'),
         dir('r', mid + Math.PI, 'the other way'),
-        S.free === 'county' ? h('p', { class: 'tp-soft tp-tip' }, 'The county looks after this road. You can widen it but not move it.') : h('p', { class: 'tp-soft tp-tip' }, slip ? 'Traffic merges here without stopping. Drag the round handles to bend it.' : S.mw ? 'Fast, with no homes along it. Drag the round handles to bend it.' : 'Drag the round handles to bend it.'),
-        !slip && button([ico('road'), S.mw ? 'Turn into a street' : 'Turn into a motorway'], change({ mw: S.mw ? null : 1 }), 'tp-btn--wide', S.mw || S.lv ? {} : { title: 'Homes along it will have to go' }),
+        S.free === 'county' ? h('p', { class: 'tp-soft tp-tip' }, 'The county looks after this road. You can widen it but not move it.') : h('p', { class: 'tp-soft tp-tip' }, slip ? `Traffic merges here without stopping. ${shaped}` : S.mw ? `Fast, with no homes along it. ${shaped}` : shaped),
+        S.lv ? heightRow(null, S.lv) : null,
+        !slip && button([ico('road'), S.mw ? 'Turn into a street' : 'Turn into a motorway'], change({ mw: S.mw ? null : 1 }), 'tp-btn--wide', S.mw || !TP.grounded(P, S) ? {} : { title: 'Homes along it will have to go' }),
         !S.free && button([ico('demolish'), city().endless ? 'Demolish' : `Demolish, ${money(back)} back`], () => G.edit(TP.removeRoad(P, id)), 'tp-btn--wide'),
       ];
     }

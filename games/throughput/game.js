@@ -2,6 +2,7 @@
 //
 // Files, in the order they load:
 //   net.js     the road plan the player draws, prices, and the lane network built from it
+//   shapes.js  ways to draw a road: straight, smooth, arcs, circles, angle snapping
 //   land.js    rivers, hills and seas, and the areas an endless town adds
 //   sim.js     the traffic
 //   parking.js drives and car parks: where cars go when they aren't on the road
@@ -15,7 +16,7 @@ WorkGames.registerGame('throughput', {
     const { h } = WorkGames;
     const at = 'games/throughput/';
     await Promise.all([kit.css(at + 'font.css'), kit.css(at + 'style.css'), kit.script('games/_shared/vendor/three.min.js')]);
-    for (const f of ['net', 'land', 'sim', 'parking', 'city', 'models', 'view', 'tools', 'panels']) await kit.script(`${at}${f}.js`);
+    for (const f of ['net', 'shapes', 'land', 'sim', 'parking', 'city', 'models', 'view', 'tools', 'panels']) await kit.script(`${at}${f}.js`);
     if (document.fonts) await document.fonts.load('600 20px Fredoka').catch(() => {});
     if (signal.aborted) return null;
     const TP = WorkGames.throughput;
@@ -66,6 +67,13 @@ WorkGames.registerGame('throughput', {
       sign: '<path d="M7 21V4M17 21V4"/><rect x="3" y="4" width="18" height="9" rx="1.500"/><path d="M7 8.500h9M13.500 6 16 8.500 13.500 11"/>',
       land: '<path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/>',
       car: '<path d="M4 16v-3l2-5h12l2 5v3zM4 16v2.500M20 16v2.500M7.500 13h.01M16.500 13h.01"/>',
+      smooth: '<path d="M4 20C16 20 8 4 20 4"/><circle cx="4" cy="20" r="1.500"/><circle cx="20" cy="4" r="1.500"/>',
+      straight: '<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.500"/><circle cx="20" cy="4" r="1.500"/>',
+      arc: '<path d="M4 20A16 16 0 0 1 20 4"/><circle cx="4" cy="20" r="1.500"/><circle cx="20" cy="4" r="1.500"/>',
+      circle: '<circle cx="12" cy="12" r="8.500"/><path d="M12 12h.01" stroke-width="3"/>',
+      angle: '<path d="M4 20h17M4 20 16 5M12 20a8 8 0 0 0-3-6.200"/>',
+      up: '<path d="M6 15l6-6 6 6"/>',
+      down: '<path d="M6 9l6 6 6-6"/>',
     };
     /** A road type as a small picture seen from above: lanes, reservation, and which way it runs. */
     function roadPicture({ f, r, mw }) {
@@ -319,7 +327,20 @@ WorkGames.registerGame('throughput', {
       });
       for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => tools.drop());
     }
-    const handleBox = h('div', { class: 'tp-handles', hidden: true }, lines, Object.values(knobs));
+    // Buttons at each end of the chosen road, to raise or lower that end.
+    const lifts = {};
+    for (const k of ['a', 'b']) {
+      const at = () => [tools.handles().S[k]];
+      const now = h('b');
+      const el = h('span', { class: 'tp-lift' }, btn('tp-lift__btn', 'Raise this end', () => tools.lift(at(), 1), ico('up')), now, btn('tp-lift__btn', 'Lower this end', () => tools.lift(at(), -1), ico('down')));
+      lifts[k] = { el, now };
+    }
+    const handleBox = h('div', { class: 'tp-handles', hidden: true }, lines, Object.values(knobs), lifts.a.el, lifts.b.el);
+    // A post from the ground up (or down) to each end of the road being drawn, so its height can be seen.
+    const postBox = h('div', { class: 'tp-posts' });
+    postBox.innerHTML = '<svg class="tp-lines"><line/><line/></svg><b class="tp-post"></b><b class="tp-post"></b>';
+    const postLines = postBox.querySelectorAll('line');
+    const postTags = postBox.querySelectorAll('b');
     const chooser = h('section', { class: 'tp-card tp-chooser', 'aria-label': 'New land', hidden: true });
     const coach = h('section', { class: 'tp-card tp-coach', role: 'status', hidden: true });
 
@@ -348,7 +369,7 @@ WorkGames.registerGame('throughput', {
     G.tools = tools;
     const panels = TP.createPanels(G);
     tools.attach(canvas);
-    hud.append(pins, handleBox, town, jam, purse, news, panels.el, layerBox, strip, bar, coach, chooser, banner, quote);
+    hud.append(pins, postBox, handleBox, town, jam, purse, news, panels.el, layerBox, strip, bar, coach, chooser, banner, quote);
 
     G.toolChanged = function () {
       for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === tools.tool));
@@ -360,13 +381,27 @@ WorkGames.registerGame('throughput', {
       if (!t) return;
       const laying = ['road', 'bridge', 'tunnel'].includes(t.id);
       const type = TP.LANES[tools.lanes];
-      tip.replaceChildren(...(laying ? [h('b', {}, `${type.name}. `), ((t.id === 'road' || (type.mw && !type.r)) && type.tip) || t.tip] : [t.tip]));
+      const shape = TP.SHAPES.find((q) => q.id === tools.shape);
+      const plainTip = shape.id === 'smooth' ? ((t.id === 'road' || (type.mw && !type.r)) && type.tip) || t.tip : shape.tip;
+      tip.replaceChildren(...(laying ? [h('b', {}, `${type.name}. `), plainTip] : [t.tip]));
       const seg = (list, now, pick) => h('div', { class: 'tp-seg' }, list.map(([id, name]) => h('button', { type: 'button', class: 'tp-btn', 'aria-pressed': String(id === now), onclick: () => (pick(id), tools.refresh(), G.toolChanged()) }, name)));
       const parts = [];
       if (laying) {
         const pic = (l, i) => h('button', { type: 'button', class: 'tp-lanebtn', title: l.name, 'aria-label': l.name, 'aria-pressed': String(i === tools.lanes), onclick: () => ((tools.lanes = i), tools.refresh(), G.toolChanged()) }, roadPicture(l));
         const all = TP.LANES.map(pic);
         parts.push(h('div', { class: 'tp-lanepick' }, all.slice(0, 5), h('hr'), all.slice(5)));
+        const pick = (q) => h('button', { type: 'button', class: 'tp-btn', title: `${q.name} (H for the next)`, 'aria-pressed': String(q === shape), onclick: () => tools.setShape(q.id) }, ico(q.id), h('span', {}, q.name));
+        const l = tools.level();
+        const lift = (step, name, icon) => h('button', { type: 'button', class: 'tp-btn tp-btn--icon', title: `${name} (${step > 0 ? 'Page Up' : 'Page Down'}, with Shift for half steps)`, 'aria-label': name, onclick: (e) => tools.raise(e.shiftKey ? step / 2 : step) }, ico(icon));
+        parts.push(
+          h(
+            'div',
+            { class: 'tp-how' },
+            h('div', { class: 'tp-seg', role: 'group', 'aria-label': 'Shape' }, TP.SHAPES.map(pick)),
+            h('button', { type: 'button', class: 'tp-btn', title: 'Round off angles to 15° and lengths to 5 m (J)', 'aria-label': 'Snap angles', 'aria-pressed': String(tools.snaps[shape.id]), onclick: () => tools.setSnap(!tools.snaps[shape.id]) }, ico('angle'), h('span', {}, 'Snap')),
+            h('div', { class: 'tp-height', role: 'group', 'aria-label': 'Height' }, lift(-1, 'Lower', 'down'), h('b', { 'aria-live': 'polite', 'data-level': l > 0 ? 'up' : l < 0 ? 'down' : 'ground' }, tools.levelName(l)), lift(1, 'Higher', 'up')),
+          ),
+        );
       }
       if (t.id === 'lane') parts.push(seg([[true, 'Both directions'], [false, 'Just the side I click']], tools.laneBoth, (v) => (tools.laneBoth = v))); // prettier-ignore
       extras.replaceChildren(...parts);
@@ -457,6 +492,18 @@ WorkGames.registerGame('throughput', {
       handleBox.hidden = !hs;
       if (hs) {
         const s = {};
+        for (const k in lifts) {
+          const { el, now } = lifts[k];
+          el.hidden = !!hs[k].stuck;
+          const q = G.view.project(hs[k].x, hs[k].y, hs[k].z);
+          // Beyond the end of the road, out of the way of the handles that bend it.
+          const o = hs[k === 'a' ? 'c1' : 'c2'];
+          const e = G.view.project(o.x, o.y, o.z);
+          const far = Math.hypot(q.x - e.x, q.y - e.y) || 1;
+          el.style.transform = `translate(${(q.x + ((q.x - e.x) / far) * 46).toFixed(1)}px,${(q.y + ((q.y - e.y) / far) * 58).toFixed(1)}px) translate(-50%,-50%)`;
+          const name = tools.levelName(hs[k].lv);
+          if (now.textContent !== name) now.textContent = name;
+        }
         for (const k in knobs) {
           s[k] = G.view.project(hs[k].x, hs[k].y, hs[k].z);
           knobs[k].style.transform = `translate(${s[k].x.toFixed(1)}px,${s[k].y.toFixed(1)}px)`;
@@ -469,6 +516,19 @@ WorkGames.registerGame('throughput', {
           l.setAttribute('y2', q.y);
         }); // prettier-ignore
       }
+      const posts = tools.posts();
+      postLines.forEach((l, i) => {
+        const p = posts[i];
+        postTags[i].hidden = !p;
+        l.style.display = p ? '' : 'none';
+        if (!p) return;
+        const [a, b] = [G.view.project(p.x, p.y, 0), G.view.project(p.x, p.y, p.z)];
+        for (const [k, v] of [['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y]]) l.setAttribute(k, v);
+        const name = tools.levelName(p.lv);
+        if (postTags[i].textContent !== name) postTags[i].textContent = name;
+        postTags[i].dataset.level = p.lv < 0 ? 'down' : 'up';
+        postTags[i].style.transform = `translate(${(b.x + 12).toFixed(1)}px,${(b.y - 13).toFixed(1)}px)`;
+      }); // prettier-ignore
       if (!quote.hidden && pointer) {
         const half = quote.offsetWidth / 2 + 8;
         const y = pointer.y < 90 ? pointer.y + 26 : pointer.y - 22 - quote.offsetHeight;
@@ -999,6 +1059,8 @@ WorkGames.registerGame('throughput', {
       ['Zoom', 'Wheel, or + and −'],
       ['Pause, speed', 'Space, 1, 2, 3'],
       ['Motorway, slip road', 'M'],
+      ['Higher, lower', 'Page Up, Page Down'],
+      ['Shape, snapping', 'H, J'],
       ['Undo', 'Z'],
       ['Worst queue', 'N'],
       ['Traffic view', 'F'],
