@@ -1,60 +1,100 @@
-/* Launch Lab panels and shop, in the game's pixel-sunset look: square corners, hard borders and the
-   palette from pixels.js. Everything is scoped under ll- classes. */
+/* Launch Lab's panels and shop, dressed like the game: runway stripes, square corners, the sunset's
+   colours and the game's own pixel lettering. Everything is scoped under ll- classes. */
 .ll-root {
   --ll-mono: Consolas, 'Courier New', monospace;
+  --ll-night: #1c0c2a;
+  --ll-plum: #2c1540;
+  --ll-violet: #5c3484;
+  --ll-cream: #fff4dc;
+  --ll-dusty: #d9bccb;
+  --ll-gold: #ffcc3c;
+  --ll-orange: #ff8a3c;
 }
 
 /* A flat tint instead of the usual blur: blurred pixels look like a mistake, and it costs less. */
 .ll-root .kit-overlay {
-  background: rgba(18, 9, 24, 0.66);
+  background: rgba(24, 8, 40, 0.5);
   backdrop-filter: none;
 }
 
 .ll-root .kit-panel {
-  border: 3px solid #ff9a3c;
+  position: relative;
+  border: 4px solid var(--ll-orange);
   border-radius: 0;
-  background: #2a1520;
-  box-shadow: 0 0 0 3px #1e0f1f, 9px 9px 0 3px rgba(5, 6, 15, 0.6);
+  background: linear-gradient(#3a1a50, var(--ll-night) 45%);
+  box-shadow: 0 0 0 4px var(--ll-night), 0 0 0 8px rgba(255, 204, 60, 0.35), 12px 12px 0 4px rgba(12, 4, 24, 0.55);
+}
+
+/* The runway's hazard stripe along the top edge. */
+.ll-root .kit-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 10px;
+  background: repeating-linear-gradient(135deg, var(--ll-gold) 0 12px, #24102e 12px 24px);
+  box-shadow: 0 2px 0 #24102e;
 }
 
 .ll-root .kit-panel:has(.ll-shop) {
-  width: min(860px, 100%);
-  padding: 1.5rem;
+  width: min(900px, 100%);
+  padding: 1.9rem 1.5rem 1.4rem;
 }
 
 .ll-root .kit-panel:has(.ll-shop) .kit-content {
-  max-height: 56vh;
+  max-height: 60vh;
 }
 
 .ll-root .kit-kicker {
-  color: #ff9a3c;
+  color: var(--ll-gold);
   font-family: var(--ll-mono);
 }
 
 .ll-root .kit-title {
-  color: #fff6dc;
-  font-family: var(--ll-mono);
-  letter-spacing: 0.02em;
-  text-shadow: 3px 3px 0 #c8323c;
+  margin-bottom: 0.6rem;
+  line-height: 0;
 }
 
 .ll-root .kit-text {
-  max-width: 62ch;
-  margin-inline: auto;
-  color: #cdb8a2;
+  max-width: 66ch;
+  margin: 0 auto 1rem;
+  color: var(--ll-dusty);
+  font-size: 0.92rem;
+}
+
+/* Pixel lettering: the picture is enlarged by whole steps, the text behind it is for screen readers. */
+.ll-px {
+  display: inline-block;
+  position: relative;
+}
+
+.ll-px canvas {
+  width: calc(var(--w) * 3px);
+  max-width: 100%;
+  image-rendering: pixelated;
+  vertical-align: top;
+}
+
+.ll-px__text {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .ll-root .kit-stats {
-  margin-bottom: 0.9rem;
+  gap: 2.4rem;
+  margin-bottom: 1rem;
 }
 
 .ll-root .kit-stat dt {
-  color: #cdb8a2;
+  margin-bottom: 0.3rem;
+  color: var(--ll-dusty);
 }
 
 .ll-root .kit-stat dd {
-  color: #fff6dc;
-  font-family: var(--ll-mono);
+  line-height: 0;
 }
 
 .ll-root .kit-panel .btn {
@@ -64,132 +104,197 @@
 }
 
 .ll-root .kit-panel .btn--primary {
-  background: #ffd23f;
-  box-shadow: inset 0 -4px 0 #e0a018;
-  color: #1e0f1f;
+  background: var(--ll-gold);
+  box-shadow: inset 0 4px 0 #fff0b0, inset 0 -5px 0 #e8842c;
+  color: #24102e;
 }
 
 .ll-root .kit-panel .btn--primary:hover {
-  background: #ffe9b0;
+  background: #ffe08a;
 }
 
 .ll-root .kit-panel .btn--secondary {
-  background: #4a2f6b;
-  box-shadow: inset 0 -4px 0 #3d1d3d;
+  background: var(--ll-violet);
+  box-shadow: inset 0 4px 0 #8a58b8, inset 0 -5px 0 #3a1c58;
 }
 
 .ll-root .kit-panel .btn--secondary:hover {
-  background: #6a3fb0;
-}
-
-.ll-cash {
-  margin: 0 0 0.6rem;
-  color: #ffd23f;
-  font-family: var(--ll-mono);
-  font-size: 1.1rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  background: #7a48a8;
 }
 
 .ll-shop {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
   margin-bottom: 1rem;
   text-align: left;
 }
 
+.ll-cash {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 3px dashed var(--ll-violet);
+}
+
+.ll-cash__label {
+  color: var(--ll-dusty);
+  font-family: var(--ll-mono);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
 .ll-item {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 56px 1fr auto;
   grid-template-areas:
-    "name cost"
-    "info info"
-    "value value"
-    "dots dots";
-  gap: 3px 8px;
+    "icon name name"
+    "icon info info"
+    "value value value"
+    "dots dots cost";
+  gap: 4px 10px;
+  align-items: center;
   padding: 10px;
-  border: 2px solid #4a2f6b;
+  border: 3px solid var(--ll-violet);
   border-radius: 0;
-  background: #1e0f1f;
-  box-shadow: inset 0 2px 0 #3d1d3d;
-  color: #fff6dc;
+  background: var(--ll-plum);
+  box-shadow: inset 0 3px 0 rgba(255, 176, 140, 0.16), inset 0 -3px 0 rgba(12, 4, 24, 0.4);
+  color: var(--ll-cream);
   text-align: left;
   transition: border-color 0.1s, background-color 0.1s;
 }
 
 .ll-item:hover:not(:disabled):not(.is-poor) {
-  border-color: #ffd23f;
-  background: #3d1d3d;
+  border-color: var(--ll-gold);
+  background: #45205e;
+}
+
+.ll-item:hover:not(:disabled):not(.is-poor) .ll-item__icon {
+  transform: translateY(-4px);
 }
 
 .ll-item:active:not(:disabled):not(.is-poor) {
   transform: translateY(2px);
-  box-shadow: none;
 }
 
-.ll-item.is-poor {
-  opacity: 0.55;
+.ll-item.is-poor > :not(.ll-item__icon) {
+  opacity: 0.62;
+}
+
+.ll-item.is-poor .ll-item__icon {
+  filter: saturate(0.45) brightness(0.7);
 }
 
 .ll-item.is-max {
-  border-color: #2e9e5b;
+  border-color: #3cc878;
   cursor: default;
+}
+
+.ll-item.is-bought {
+  animation: ll-bought 0.45s steps(5);
+}
+
+.ll-item.is-bought .ll-item__icon {
+  animation: ll-hop 0.45s steps(8);
+}
+
+@keyframes ll-bought {
+  from { border-color: #ffffff; background: #ffcc3c; }
+}
+
+@keyframes ll-hop {
+  30% { transform: translateY(-14px) scale(1.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ll-item.is-bought,
+  .ll-item.is-bought .ll-item__icon {
+    animation: none;
+  }
+}
+
+.ll-item__icon {
+  grid-area: icon;
+  line-height: 0;
+  transition: transform 0.12s steps(2);
+}
+
+.ll-item__icon canvas {
+  width: 56px;
+  height: 56px;
+  image-rendering: pixelated;
 }
 
 .ll-item__name {
   grid-area: name;
-  color: #fff6dc;
   font-family: var(--ll-mono);
-  font-size: 0.85rem; /* the longest name has to fit beside a five-figure price */
+  font-size: 0.88rem;
   font-weight: 800;
   text-transform: uppercase;
 }
 
 .ll-item__info {
   grid-area: info;
-  color: #c9b8a2;
-  font-size: 0.75rem;
+  min-height: 2.4em; /* two lines on every card, so the rows line up */
+  color: var(--ll-dusty);
+  font-size: 0.72rem;
+  line-height: 1.2;
 }
 
 .ll-item__value {
   grid-area: value;
-  color: #9ff0ff;
+  color: #8ce8ff;
   font-family: var(--ll-mono);
   font-size: 0.7rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ll-item__cost {
   grid-area: cost;
-  color: #ffd23f;
+  color: var(--ll-gold);
   font-family: var(--ll-mono);
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 800;
   text-transform: uppercase;
 }
 
 .ll-item.is-max .ll-item__cost {
-  color: #6dff96;
+  color: #6cf08c;
 }
 
 .ll-dots {
   grid-area: dots;
   display: flex;
   gap: 3px;
-  margin-top: 3px;
 }
 
 .ll-dots span {
-  width: 14px;
-  height: 6px;
-  border-radius: 0;
-  background: #3d1d3d;
+  width: 13px;
+  height: 8px;
+  background: var(--ll-night);
 }
 
 .ll-dots span.is-on {
-  background: #ff9a3c;
-  box-shadow: inset 0 -2px 0 #c8323c;
+  background: var(--ll-orange);
+  box-shadow: inset 0 2px 0 var(--ll-gold), inset 0 -2px 0 #c8344c;
+}
+
+@media (max-width: 520px) {
+  .ll-px canvas {
+    width: calc(var(--w) * 2px);
+  }
+
+  .ll-root .kit-panel:has(.ll-shop) .kit-content {
+    max-height: 48vh;
+  }
+
+  .ll-root .kit-stats {
+    gap: 1.2rem;
+  }
 }

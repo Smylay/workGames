@@ -1,222 +1,137 @@
-// Launch Lab pixel kit: the fixed palette, a 5-row bitmap font and raster helpers for drawing
-// into the game's 320 × 180 buffer. Everything here writes whole pixels in palette colours only,
-// so the picture stays crisp when the buffer is scaled up without smoothing.
-(function () {
-  const PAL = {
-    // Sky, from the horizon up to space.
-    peach: '#ffc977', coral: '#f2785c', mauve: '#9a4a74', purple: '#4a2f6b', blue: '#1c2550', navy2: '#121a3e', deep: '#0a0d26', night: '#05060f',
-    // Backdrop layers.
-    rose: '#b05f72', haze: '#e8a07a', sil: '#5b2b4c', dusk: '#3d1d3d', glow: '#ffd27a', cream: '#ffe9b0',
-    // Clouds by height: warm, dusky, cold.
-    cloudA: '#ffb38a', cloudB: '#c0607a', cloudC: '#e0a0b8', cloudD: '#7a4a7a', cloudE: '#8a8ab8', cloudF: '#3a3a6a',
-    // Ground.
-    light: '#fff0dc', concrete: '#cdb8a2', joint: '#a8927e', hazard: '#ffcc33', black: '#1e1a1a', dirt: '#6a3b2c', dirt2: '#4a2232', dirt3: '#2a1520', clay: '#8a5a3a', mud: '#7a4a2a', mudlight: '#b07a4a',
-    // Objects and effects.
-    ink: '#1e0f1f', plum: '#4a2240', snow: '#fff6dc', mist: '#c9ccd6', slate: '#6b6f80', navy: '#26344f', wine: '#c8323c', pink: '#ff6fa5', orange: '#ff9a3c', sand: '#ffd23f', amber: '#e0a018',
-    lime: '#6dff96', leaf: '#2e9e5b', sky: '#38a8d8', ice: '#9ff0ff', violet: '#b07cff', grape: '#6a3fb0',
-  };
-  const COLORS = [...new Set(Object.values(PAL))];
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const nearCache = new Map();
-  /** The palette colour closest to any #rrggbb colour (so old effect colours map into the palette). */
-  function nearest(hex) {
-    if (nearCache.has(hex)) return nearCache.get(hex);
-    let best = PAL.snow;
-    if (/^#[0-9a-f]{6}$/i.test(hex)) {
-      const [r, g, b] = rgb(hex);
-      let bestD = Infinity;
-      for (const c of COLORS) {
-        const [r2, g2, b2] = rgb(c);
-        const d = (r - r2) ** 2 * 0.3 + (g - g2) ** 2 * 0.59 + (b - b2) ** 2 * 0.11;
-        if (d < bestD) (bestD = d), (best = c);
-      }
+// The drawing toolkit behind Launch Lab's look: seeded noise, dithering, one light per altitude
+// band, materials in five tones, and a 5 × 7 pixel font. art.js draws with it while you play, and
+// dev/art/launch-lab-paint.js uses the same rules to paint the picture atlas (atlas.js), so
+// sprites and live drawing always match. No page code beyond offscreen canvases.
+(function (WG) {
+  'use strict';
+  // ================================================================ small helpers
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (t) => ((t = clamp(t, 0, 1)), t * t * (3 - 2 * t));
+  const mod = (a, n) => ((a % n) + n) % n;
+  const TAU = Math.PI * 2;
+  const seeded = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0), s / 4294967296);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const hex = (c) => '#' + c.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const mul = (a, b) => [(a[0] * b[0]) / 255, (a[1] * b[1]) / 255, (a[2] * b[2]) / 255];
+  const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+  /** Value noise; `px` makes it repeat every px cells sideways. */
+  function noise(x, y, seed = 0, px = 0) {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const h = (i, j) => {
+      if (px) i = mod(i, px);
+      let n = Math.imul(i + 137, 374761393) ^ Math.imul(j + 911, 668265263) ^ Math.imul(seed + 7, 1274126177);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    const fx = smooth(x - xi);
+    const fy = smooth(y - yi);
+    return lerp(lerp(h(xi, yi), h(xi + 1, yi), fx), lerp(h(xi, yi + 1), h(xi + 1, yi + 1), fx), fy);
+  }
+  const fbm = (x, y, s = 0) => noise(x, y, s) * 0.6 + noise(x * 2.1, y * 2.1, s + 1) * 0.28 + noise(x * 4.3, y * 4.3, s + 2) * 0.12;
+
+  function paint(w, h, fn) {
+    const c = canvasOf(w, h);
+    const g = c.getContext('2d');
+    const img = g.createImageData(w, h);
+    const d = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const col = fn(x, y);
+      if (!col) continue;
+      const i = (y * w + x) * 4;
+      d[i] = col[0];
+      d[i + 1] = col[1];
+      d[i + 2] = col[2];
+      d[i + 3] = col.length > 3 ? col[3] : 255;
     }
-    nearCache.set(hex, best);
-    return best;
+    g.putImageData(img, 0, 0);
+    return c;
   }
 
-  // 4 × 4 ordered dither: a pixel takes the next colour when its share passes the threshold.
-  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  const threshold = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+  // ================================================================ light
+  // One light per altitude band. Materials are plain base colours; each light turns them into five
+  // tones (deep shadow, shadow, base, lit, rim), so a mine in the desert and a satellite in orbit
+  // are shaded by the same rules with different suns.
+  const LIGHTS = [
+    { L: unit(0.78, -0.3, 0.42), deep: '#54286a', shade: '#b07a9c', mid: '#fff2e4', key: '#ffd08a', rim: '#fff4c8', ink: '#24102e' }, // golden hour
+    { L: unit(0.62, 0.36, 0.5), deep: '#4c3288', shade: '#a488c0', mid: '#fff0f4', key: '#ffb8b0', rim: '#fff0dc', ink: '#241440' }, // cloud sea
+    { L: unit(-0.3, -0.78, 0.44), deep: '#26346c', shade: '#7c94bc', mid: '#e4f4ff', key: '#a0ffd8', rim: '#e4fff0', ink: '#0c1030' }, // aurora
+    { L: unit(0.86, -0.22, 0.34), deep: '#1c2450', shade: '#6a80b4', mid: '#f4f8ff', key: '#f4fbff', rim: '#ffffff', ink: '#050818' }, // orbit
+  ].map((l) => ({ ...l, deep: rgb(l.deep), shade: rgb(l.shade), mid: rgb(l.mid), key: rgb(l.key), rim: rgb(l.rim), ink: rgb(l.ink) }));
+  const BAND_Y = [480, 1440, 3200]; // world height where each next band starts
+  const bandOf = (y) => (y < BAND_Y[0] ? 0 : y < BAND_Y[1] ? 1 : y < BAND_Y[2] ? 2 : 3);
 
-  // ------------------------------------------------------------------ font (caps only)
-  // Each glyph is five rows; # is ink. Three cells wide, except M, N and W, which need more room to
-  // read as capitals.
-  const GLYPHS = {
-    A: '.#.|#.#|###|#.#|#.#',
-    B: '##.|#.#|##.|#.#|##.',
-    C: '.##|#..|#..|#..|.##',
-    D: '##.|#.#|#.#|#.#|##.',
-    E: '###|#..|##.|#..|###',
-    F: '###|#..|##.|#..|#..',
-    G: '.##|#..|#.#|#.#|.##',
-    H: '#.#|#.#|###|#.#|#.#',
-    I: '###|.#.|.#.|.#.|###',
-    J: '..#|..#|..#|#.#|.#.',
-    K: '#.#|#.#|##.|#.#|#.#',
-    L: '#..|#..|#..|#..|###',
-    M: '#...#|##.##|#.#.#|#...#|#...#',
-    N: '#..#|##.#|#.##|#..#|#..#',
-    O: '.#.|#.#|#.#|#.#|.#.',
-    P: '##.|#.#|##.|#..|#..',
-    Q: '.#.|#.#|#.#|##.|.##',
-    R: '##.|#.#|##.|#.#|#.#',
-    S: '.##|#..|.#.|..#|##.',
-    T: '###|.#.|.#.|.#.|.#.',
-    U: '#.#|#.#|#.#|#.#|###',
-    V: '#.#|#.#|#.#|#.#|.#.',
-    W: '#...#|#...#|#.#.#|##.##|#...#',
-    X: '#.#|#.#|.#.|#.#|#.#',
-    Y: '#.#|#.#|.#.|.#.|.#.',
-    Z: '###|..#|.#.|#..|###',
-    0: '###|#.#|#.#|#.#|###',
-    1: '.#.|##.|.#.|.#.|###',
-    2: '##.|..#|.#.|#..|###',
-    3: '##.|..#|.#.|..#|##.',
-    4: '#.#|#.#|###|..#|..#',
-    5: '###|#..|##.|..#|##.',
-    6: '.##|#..|###|#.#|###',
-    7: '###|..#|.#.|.#.|.#.',
-    8: '###|#.#|###|#.#|###',
-    9: '###|#.#|###|..#|##.',
-    '!': '.#.|.#.|.#.|...|.#.',
-    '.': '...|...|...|...|.#.',
-    ',': '...|...|...|.#.|#..',
-    ':': '...|.#.|...|.#.|...',
-    '/': '..#|..#|.#.|#..|#..',
-    '$': '.##|##.|.#.|.##|##.',
-    '%': '#.#|..#|.#.|#..|#.#',
-    '-': '...|...|###|...|...',
-    '+': '...|.#.|###|.#.|...',
-    '×': '...|#.#|.#.|#.#|...',
-    '°': '##.|##.|...|...|...',
-    '?': '##.|..#|.#.|...|.#.',
-    '(': '.#.|#..|#..|#..|.#.',
-    ')': '.#.|..#|..#|..#|.#.',
-    "'": '.#.|.#.|...|...|...',
-    '→': '...|..#|###|..#|...',
-    '↑': '.#.|###|.#.|.#.|.#.',
+  const MAT = {};
+  for (const [k, v] of Object.entries({
+    suit: '#ffc824', limb: '#f59a1c', glove: '#e0402c', joint: '#4a3a56', white: '#f6eee2', ink: '#241c30', steel: '#a4aec4', dark: '#4a4662', red: '#e8402e', yellow: '#ffcc2c', blue: '#2ca8ee',
+    green: '#34d070', wood: '#a86c3c', rock: '#8c6c7c', pink: '#ff5c9a', gold: '#ffc42c', violet: '#a060ff', navy: '#2c4c94', mud: '#7c4a2c', orange: '#ff7c28', cream: '#ffe8c0',
+  })) MAT[k] = rgb(v);
+  /** Colours that shine by themselves, unshaded. */
+  const GLOW = {};
+  for (const [k, v] of Object.entries({ gRed: '#ff4a3a', gAmber: '#ffb63a', gGreen: '#7dffa8', gIce: '#a8f4ff', gWhite: '#fffbe8', gPink: '#ff7cc0' })) GLOW[k] = rgb(v);
+
+  const toneCache = new Map();
+  function tones(m, li) {
+    const key = m + li;
+    let t = toneCache.get(key);
+    if (!t) toneCache.set(key, (t = tonesFor(MAT[m], LIGHTS[li])));
+    return t;
+  }
+  function tonesFor(base, l) {
+    return [mul(base, l.deep), mul(base, l.shade), mul(base, l.mid), mix(mul(base, l.mid), l.key, 0.42), mix(base, l.rim, 0.82)];
+  }
+  const toneIndex = (l, d) => ((l += (d - 0.5) * 0.14), l < -0.12 ? 0 : l < 0.3 ? 1 : l < 0.7 ? 2 : l < 0.9 ? 3 : 4);
+
+  // ================================================================ text (generic 5 × 7 dot-matrix)
+  const FONT = {
+    '!': '5f', $: '242a7f2a12', '%': '2313086462', "'": '0503', '(': '1c2241', ')': '41221c', '+': '08083e0808', ',': '4030', '-': '080808', '.': '40', '/': '2010080402',
+    0: '3e5149453e', 1: '427f40', 2: '7249494946', 3: '21414d4d33', 4: '1814127f10', 5: '2745454539', 6: '3c4a494931', 7: '4121110907', 8: '3649494936', 9: '464949291e', ':': '14', '?': '0201590906',
+    A: '7c1211127c', B: '7f49494936', C: '3e41414122', D: '7f4141413e', E: '7f49494941', F: '7f09090901', G: '3e41415173', H: '7f0808087f', I: '417f41', J: '2040413f01', K: '7f08142241', L: '7f40404040', M: '7f021c027f',
+    N: '7f0408107f', O: '3e4141413e', P: '7f09090906', Q: '3e4151215e', R: '7f09192946', S: '2649494932', T: '03017f0103', U: '3f4040403f', V: '1f2040201f', W: '3f4038403f', X: '6314081463', Y: '0304780403', Z: '6159494d43',
+    '×': '140814', '°': '06090906', '→': '08082a1c08',
   };
-  for (const k of Object.keys(GLYPHS)) GLYPHS[k] = GLYPHS[k].split('|');
-  const glyphWidth = (ch) => (GLYPHS[ch] ? GLYPHS[ch][0].length : 3);
-
-  const textWidth = (str, scale = 1) => {
-    let w = -1;
-    for (const ch of String(str).toUpperCase()) w += glyphWidth(ch) + 1;
-    return Math.max(0, w) * scale;
-  };
-
-  /** Draw text; returns its width. align: left | center | right. outline draws a 1-px ring first. */
-  function text(b, str, x, y, color, { scale = 1, align = 'left', outline = null } = {}) {
-    str = String(str).toUpperCase();
-    const w = textWidth(str, scale);
-    let x0 = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x);
-    const y0 = Math.round(y);
-    const pass = (col, ox, oy) => {
-      b.fillStyle = col;
-      let gx = x0 + ox;
-      for (const ch of str) {
-        const rows = GLYPHS[ch];
-        if (rows) for (let j = 0; j < 5; j++) for (let i = 0; i < rows[j].length; i++) if (rows[j][i] === '#') b.fillRect(gx + i * scale, y0 + j * scale + oy, scale, scale);
-        gx += (glyphWidth(ch) + 1) * scale;
+  const glyph = (ch) => (FONT[ch] ? FONT[ch].match(/../g).map((c) => parseInt(c, 16)) : [0, 0, 0]);
+  const textWidth = (s, k = 1) => ([...String(s).toUpperCase()].reduce((w, ch) => w + glyph(ch).length + 1, 0) - 1) * k;
+  const textCache = new Map();
+  /** A baked line of text. fill: one colour, or a list of row colours from top to bottom. */
+  function textImage(str, fill, { scale = 1, ink = '#24102e', edge = 1 } = {}) {
+    const key = [str, fill, scale, ink, edge].join('|');
+    if (textCache.has(key)) return textCache.get(key);
+    if (textCache.size > 400) textCache.clear();
+    const s = String(str).toUpperCase();
+    const c = canvasOf(textWidth(s, scale) + edge * 2, 7 * scale + edge * 2 + (scale > 1 ? 1 : 0));
+    const g = c.getContext('2d');
+    const pass = (ox, oy, col) => {
+      let x = edge + ox;
+      for (const ch of s) {
+        const cols = glyph(ch);
+        cols.forEach((bits, i) => {
+          for (let r = 0; r < 7; r++) if ((bits >> r) & 1) for (let k = 0; k < scale; k++) {
+            g.fillStyle = col || (Array.isArray(fill) ? fill[Math.floor(((r * scale + k) / (7 * scale)) * fill.length)] : fill);
+            g.fillRect(x + i * scale, edge + r * scale + k + oy, scale, 1);
+          }
+        });
+        x += (cols.length + 1) * scale;
       }
     };
-    if (outline) for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) pass(outline, ox, oy);
-    pass(color, 0, 0);
-    return w;
+    if (ink) {
+      for (let oy = -edge; oy <= edge; oy++) for (let ox = -edge; ox <= edge; ox++) if (ox || oy) pass(ox, oy, ink);
+      if (scale > 1) pass(0, edge + 1, ink);
+    }
+    pass(0, 0, null);
+    textCache.set(key, c);
+    return c;
   }
 
-  // ------------------------------------------------------------------ shapes
-  function rect(b, x, y, w, h, col) {
-    b.fillStyle = col;
-    b.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-  }
-  function ellipse(b, cx, cy, rx, ry, col) {
-    b.fillStyle = col;
-    cx = Math.round(cx);
-    cy = Math.round(cy);
-    if (rx < 0.5 || ry < 0.5) return b.fillRect(cx, cy, 1, 1);
-    for (let y = -Math.floor(ry); y <= Math.floor(ry); y++) {
-      const w = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry))));
-      b.fillRect(cx - w, cy + y, w * 2 + 1, 1);
-    }
-  }
-  const disc = (b, cx, cy, r, col) => ellipse(b, cx, cy, r, r, col);
-  /** Ellipse outline, one pixel thick. `skip(i)` can leave gaps for dashes. */
-  function ring(b, cx, cy, rx, ry, col, skip = null) {
-    b.fillStyle = col;
-    const n = Math.max(12, Math.round((rx + ry) * 3));
-    let lx = null;
-    let ly = null;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const x = Math.round(cx + Math.cos(a) * rx);
-      const y = Math.round(cy + Math.sin(a) * ry);
-      if ((x === lx && y === ly) || (skip && skip(i, n))) continue;
-      b.fillRect(x, y, 1, 1);
-      lx = x;
-      ly = y;
-    }
-  }
-  /** Straight line; with `every` > 1 only every n-th pixel is drawn (dotted). */
-  function line(b, x0, y0, x1, y1, col, every = 1, phase = 0) {
-    b.fillStyle = col;
-    x0 = Math.round(x0);
-    y0 = Math.round(y0);
-    x1 = Math.round(x1);
-    y1 = Math.round(y1);
-    const dx = Math.abs(x1 - x0);
-    const dy = -Math.abs(y1 - y0);
-    const sx = x0 < x1 ? 1 : -1;
-    const sy = y0 < y1 ? 1 : -1;
-    let err = dx + dy;
-    for (let i = 0; i < 2000; i++) {
-      if ((i + phase) % every === 0) b.fillRect(x0, y0, 1, 1);
-      if (x0 === x1 && y0 === y1) break;
-      const e2 = 2 * err;
-      if (e2 >= dy) (err += dy), (x0 += sx);
-      if (e2 <= dx) (err += dx), (y0 += sy);
-    }
-  }
-
-  /**
-   * Draw a shape turned by `angle` (radians, anticlockwise on screen) about (cx, cy). `shape(u, v)`
-   * is asked for every pixel within `r` with u, v in the shape's own upright frame (v down) and
-   * returns a colour or nothing. This keeps rotated pixel art clean at any angle.
-   */
-  function rasterRot(b, cx, cy, r, angle, shape) {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const x0 = Math.round(cx);
-    const y0 = Math.round(cy);
-    let last = null;
-    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
-      const u = x * cos - y * sin;
-      const v = x * sin + y * cos;
-      const col = shape(u, v);
-      if (!col) continue;
-      if (col !== last) b.fillStyle = last = col;
-      b.fillRect(x0 + x, y0 + y, 1, 1);
-    }
-  }
-  /** Disc where only part of the pixels are set (ordered dither): `amount` 1 is solid, 0 is empty. */
-  function ditherDisc(b, cx, cy, r, col, amount) {
-    b.fillStyle = col;
-    cx = Math.round(cx);
-    cy = Math.round(cy);
-    const rr = Math.max(0.5, r);
-    for (let y = -Math.floor(rr); y <= Math.floor(rr); y++) {
-      const w = Math.round(Math.sqrt(Math.max(0, rr * rr - y * y)));
-      for (let x = -w; x <= w; x++) if (threshold(cx + x, cy + y) < amount) b.fillRect(cx + x, cy + y, 1, 1);
-    }
-  }
-  /** Distance from point (px, py) to the segment (ax, ay)–(bx, by). */
-  function segDist(px, py, ax, ay, bx, by) {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-    return Math.hypot(px - ax - dx * t, py - ay - dy * t);
-  }
-
-  WorkGames.launchLabPixels = { PAL, COLORS, nearest, threshold, text, textWidth, rect, ellipse, disc, ring, line, rasterRot, ditherDisc, segDist };
-})();
+  WG.launchLabPixels = {
+    clamp, lerp, smooth, mod, TAU, seeded, canvasOf, rgb, hex, mix, mul, unit, bayer, noise, fbm, paint,
+    LIGHTS, BAND_Y, bandOf, GLOW, tones, toneIndex, textWidth, textImage,
+  };
+})(window.WorkGames);
