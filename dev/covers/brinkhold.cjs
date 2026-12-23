@@ -1,5 +1,5 @@
 // Photographs the menu cover for Brinkhold inside the real game: two AIs play a Normal war for 26 minutes, the panels are hidden,
-// a few grapple arms are hung over the drop, and the picture takes in the hold, its guns and the far cliffs. Development only.
+// a few grapple arms are hung over the drop, and the picture takes in the hold, its guns, the moon and the far cliffs. Development only.
 //
 //   node dev/covers/brinkhold.cjs out/ [x y zoom]        writes out/brinkhold.png
 //
@@ -8,7 +8,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const [out = '.', x = '905', y = '505', z = '2.4'] = process.argv.slice(2);
+const [out = '.', x = '1040', y = '425', z = '1.18'] = process.argv.slice(2);
 
 (async () => {
   const browser = await chromium.launch();

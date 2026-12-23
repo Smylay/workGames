@@ -248,6 +248,7 @@ const SPOTS = (flakId) => {
     chasm: { x: B.WORLD_W / 2, y: B.GROUND_Y + 8 * C },
     top: { x: rc0.x + rc0.w / 2, y: B.GROUND_Y - 1.6 * C },
     flak: rf && { x: rf.x + rf.w / 2, y: rf.y + rf.h / 2 },
+    stand: rf && { x: rf.x + 19.7, y: rf.y + 31 }, // the middle of its stand: solid metal, no sky in a sample 5 units round it
     lamp,
     mine: { x: rc0.x + rc0.w / 2, y: rc0.y + rc0.h / 2 },
     foe: { x: rc1.x + rc1.w / 2, y: rc1.y + rc1.h / 2 },
@@ -493,6 +494,7 @@ async function suite(page, shot, phone) {
   };
   const baseOf = {};
   for (const k of ['near', 'fade1', 'mid', 'far', 'vein', 'foeVein', 'foeRock', 'chasm', 'top', 'flak', 'skyRef', 'foeRef']) baseOf[k] = await until(spot(SP[k]), (s) => !!s, `setup: ${k} in view`);
+  baseOf.stand = await until(spot(SP.stand, 5), (s) => !!s, 'setup: the stand of your Flak Point in view');
   check(!LOOKS.fog(baseOf.chasm) && cdist(baseOf.chasm, VEIL.gale) > 20, `setup: the chasm is plain with no weather: ${JSON.stringify(baseOf.chasm)}`);
   const miniB = phone ? null : { chasm: await T(MINI, [SP.chasm.x, SP.chasm.y]), mine: await T(MINI, [SP.mine.x, SP.mine.y]) };
 
@@ -708,16 +710,17 @@ async function suite(page, shot, phone) {
     const dF = cdist(far, baseOf.far);
     check(dN < dF * 0.7, `${kind}: rock beside your dug cells should be only partly under it, a soft edge (moved ${dN.toFixed(1)} against ${dF.toFixed(1)} far off)`);
     // the open air over your clifftop is under the weather like the rest of the sky (no pale patch where the veil thins), and your Flak Point up there shows through it.
-    // The painted gun is close to the dust's own colour, so what shows is measured by how much of its light and shade is left.
+    // How far under it the gun is, is measured on its stand alone: the sky behind the rest of it changes far more than the gun does.
     const top = await until(spot(SP.top), (s) => !!s, `${kind}: your clifftop in view`);
     const fTop = toward(top, baseOf.top, VEIL[kind]);
     check(fTop > 0.93, `${kind}: no bright sky should show over your clifftop (${fTop.toFixed(2)} of the way under it)`);
     await T(() => window.__brinkhold.clearFx()); // a shell bursting on it as the game paused would count as contrast
     await sleep(200);
     const fl = await until(spot(SP.flak), (s) => !!s, `${kind}: your Flak Point in view`);
-    const kept = fl.sd / baseOf.flak.sd;
-    check(fl.sd > 9 && kept > 0.15 && kept < 0.9, `${kind}: your Flak Point on the clifftop should show through, but not clearly (${(kept * 100).toFixed(0)}% of its contrast left, ${fl.sd.toFixed(1)})`);
-    console.log(`[weather] ${kind}: flak point keeps ${(kept * 100).toFixed(0)}% of its contrast (${fl.sd.toFixed(1)})`);
+    const stand = await until(spot(SP.stand, 5), (s) => !!s, `${kind}: its stand in view`);
+    const under = toward(stand, baseOf.stand, VEIL[kind]);
+    console.log(`[weather] ${kind}: the Flak Point is ${(under * 100).toFixed(0)}% under it (contrast ${fl.sd.toFixed(1)})`);
+    check(fl.sd > 9 && under > 0.05 && under < 0.6, `${kind}: your Flak Point on the clifftop should show through, but not clearly (${(under * 100).toFixed(0)}% under the weather, contrast ${fl.sd.toFixed(1)}; ${JSON.stringify(stand)} against ${JSON.stringify(baseOf.stand)})`);
     await T(() => {
       window.__brinkhold.wxNoClouds = false;
     });
@@ -825,7 +828,20 @@ async function suite(page, shot, phone) {
 
     // the touch it leaves inside your hold, against the same moment with the weather faded out (the sim stays paused, so no crew move)
     await core(0);
-    const inOn = await until(mine1, (s) => !!s, `${kind}: your core in view`);
+    // (a wisp drifting across the core dulls it for a moment, so take the middle of seven moments well apart)
+    const moments = [];
+    for (let n = 0; n < 7; n++) {
+      await T((t) => {
+        window.__brinkhold.wxClock = t;
+      }, 20 + n * 37.3);
+      await sleep(120);
+      moments.push(await until(mine1, (s) => !!s, `${kind}: your core in view`));
+    }
+    await T(() => {
+      window.__brinkhold.wxClock = null;
+    });
+    const inOn = moments.sort((p, q) => p.sd - q.sd)[3];
+    console.log(`[weather] ${kind}: your core keeps a spread of ${moments.map((m) => m.sd.toFixed(0)).join(', ')}`);
     const held = await T(() => {
       const w = window.__brinkhold.M.wx;
       const h = { phase: w.phase };

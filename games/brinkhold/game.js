@@ -6,7 +6,7 @@ WorkGames.registerGame('brinkhold', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js'), kit.script('games/brinkhold/look.js'), kit.script('games/_shared/brink.js')]);
+    await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js'), kit.script('games/brinkhold/look.js'), kit.script('games/brinkhold/canyon.js'), kit.script('games/_shared/brink.js')]);
     const pen = await WorkGames.brink.load({ shared: 'games/_shared/brink-atlas.js', brinkhold: 'games/brinkhold/atlas.js' });
     if (signal.aborted) {
       pen.free();
@@ -251,7 +251,7 @@ WorkGames.registerGame('brinkhold', {
     };
     let qLevel = 0;
     let qToast = false;
-    let qLive = true; // debug: a test switches the live feed off and feeds frame gaps itself
+    let qLive = !DEBUG; // off in ?debug: on a slow machine it would blur a test's picture and put its toast over others. A test can switch it on
     // cap: the gap a failed trial found drawing less could not beat (a 30 fps cap), or 0 while none is known.
     const qs = { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false, cap: 0 };
     /** A fresh match starts sharp and adapts again from scratch: nothing learned in the last one carries over. */
@@ -1037,7 +1037,7 @@ WorkGames.registerGame('brinkhold', {
       look.backdrop(t, M, { cam, cw, ch, dpr });
     }
     function drawBackdrop() {
-      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}|${M ? `${M.diff}${Math.round(look.war(M) * 12)}` : ''}`;
+      const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.z.toFixed(4)}|${cw}|${ch}|${dpr}|${M ? M.diff : ''}`;
       if (key !== bdKey) {
         bdKey = key;
         bdStill = 0;
@@ -2265,7 +2265,7 @@ WorkGames.registerGame('brinkhold', {
           const r = 110 + (i % 3) * 40;
           const span = GW * C + r * 3;
           const x = ((((i * 263 + now * (12 + i * 4)) % span) + span) % span) - r * 1.6;
-          L.drawImage(look.skyFor(M).wisps[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
+          L.drawImage(look.fogWisps()[i % 4], x, GROUND_Y - r * 0.2 + (i % 3) * C * 0.7, r * 3.2, r);
         }
       } else if (kind === 'gale') {
         L.globalAlpha = 0.5;

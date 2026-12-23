@@ -16,10 +16,10 @@ const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const SRC = ['paint', 'world', 'cast', 'works', 'boards', 'sprites', 'rooms', 'cliff', 'crew', 'chasm', 'above', 'smoke'].map((f) => path.join(__dirname, 'brink', `${f}.js`));
+const SRC = ['paint', 'world', 'cast', 'works', 'boards', 'sprites', 'rooms', 'cliff', 'crew', 'chasm', 'canyon', 'above', 'smoke'].map((f) => path.join(__dirname, 'brink', `${f}.js`));
 const ATLASES = {
   shared: { file: 'games/_shared/brink-atlas.js', sets: ['rock', 'smoke'] },
-  brinkhold: { file: 'games/brinkhold/atlas.js', sets: ['roomsA', 'roomsB', 'roomsC', 'guns', 'face', 'rods', 'crewA', 'crewB', 'climbers', 'veins', 'sky', 'spires', 'spiresCamp', 'spiresTown', 'deep', 'drift'] },
+  brinkhold: { file: 'games/brinkhold/atlas.js', sets: ['roomsA', 'roomsB', 'roomsC', 'guns', 'face', 'rods', 'crewA', 'crewB', 'climbers', 'veins', 'deep', 'drift', 'canyonWallA', 'canyonWallB', 'canyonMoon', 'canyonSky'] },
   swarmbreak: { file: 'games/swarmbreak/atlas.js', sets: ['bugsA', 'bugsB', 'gunsTopA', 'gunsTopB', 'yard', 'rim'] },
 };
 const WORKERS = 4;
