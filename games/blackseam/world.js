@@ -6,7 +6,8 @@
 //   W.light       the light map, 5 x 5 samples a face: rgb from the lamps, a from the slag (kept apart because it pulses)
 //   W.lightAt     the light at any point, for monsters, pickups and the gun in your hands
 //
-// Group 0 is the part of the level that never moves; W.groups lists the doors and lifts, which the renderer slides about.
+// Group 0 is the part of the level that never moves; W.groups lists the doors, lifts, pools, stamps and plates, which the
+// renderer slides about. W.panels and W.belts say which faces are the buttons and the belts, so their pictures can change.
 (function (WG) {
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
@@ -32,6 +33,13 @@
     const L = sim.L;
     const { w, h, solid, flo, cei, slab, sLo, sHi, hazard } = L;
     const cast = sim.cast;
+    // floors that move are left out of the fixed part: it shows the shaft under a lift and the bed under a pool
+    const moving = [...L.lifts.flatMap((q) => q.cells.map((i) => [i, q.lo])), ...L.pools.flatMap((q) => q.cells.map((i) => [i, L.bed[i]]))];
+    const kept = moving.map(([i]) => [i, flo[i], hazard[i]]);
+    for (const [i, z] of moving) {
+      flo[i] = z;
+      if (L.poolAt[i]) hazard[i] = 0;
+    }
     const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
 
     // ================================================================ lights
@@ -170,6 +178,15 @@
       const u = ox === 1 ? [0, 1, 0] : ox === -1 ? [0, -1, 0] : oy === 1 ? [-1, 0, 0] : [1, 0, 0];
       return faces.push({ p, u, v: [0, 0, hi - lo], n: [-ox, -oy, 0], tex, uv: [0, 1 - (lo - from), 1, 1 - (hi - from)], g });
     }
+    const floorOf = {}; // floors that are part of a machine
+    const beltAt = {};
+    for (const q of L.vents) for (const i of q.cells) floorOf[i] = 'vent';
+    for (const q of L.belts) {
+      for (const i of q.cells) {
+        floorOf[i] = 'belt';
+        beltAt[i] = q;
+      }
+    }
     const liftCell = new Uint8Array(w * h);
     for (const lf of L.lifts) for (const i of lf.cells) liftCell[i] = 1;
     /** What a piece of wall at height z is made of. i: the cell it faces, ni: the cell it belongs to. */
@@ -188,7 +205,7 @@
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         if (solid[i] === 1) continue;
-        if (!liftCell[i]) flatFace(x, y, flo[i], 1, flatTex(L.floor[i]));
+        if (!liftCell[i]) flatFace(x, y, flo[i], 1, floorOf[i] || flatTex(L.floor[i]));
         if (L.ceil[i] !== 11) flatFace(x, y, cei[i], -1, flatTex(L.ceil[i]));
         if (slab[i]) {
           flatFace(x, y, sHi[i], 1, flatTex(slab[i]));
@@ -198,7 +215,7 @@
         for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const ni = inside(x + ox, y + oy) ? (y + oy) * w + x + ox : -1;
           const other = ni < 0 ? [] : openings(ni);
-          const special = ni >= 0 && solid[ni] === 1 && L.wall[ni] >= 14 ? L.wall[ni] : 0; // a lamp panel or the switch
+          const special = ni >= 0 && solid[ni] === 1 && L.wall[ni] >= 14 && L.wall[ni] < 20 ? L.wall[ni] : 0; // a lamp panel or the switch
           for (const s of mine) {
             // what is left of this opening once the neighbour's openings are taken away is wall
             let bits = [[s[0], s[1]]];
@@ -226,7 +243,36 @@
         }
       }
     }
-    // doors and lifts, each its own group
+    // belts run along the way they carry, so their picture is turned to match
+    const belts = [];
+    faces.forEach((f, k) => {
+      if (f.tex !== 'belt') return;
+      const q = beltAt[f.p[1] * w + f.p[0]];
+      if (q.dy) f.uv = [0, 0, 1, 1, true];
+      belts.push({ belt: q, face: k });
+    });
+    /** An upright box standing off a wall: a front, and a rim round it. */
+    const panels = [];
+    const SIZE = { button: 0.52, dial: 0.62, lever: 0.6, target: 0.74, sign: 0.56, note: 0.52, plunger: 0.62 };
+    for (const q of L.panels) {
+      const x = q.front % w;
+      const y = (q.front / w) | 0;
+      const ox = q.x - x;
+      const oy = q.y - y;
+      const s = q.size || SIZE[q.kind];
+      const deep = q.kind === 'note' ? 0.02 : q.kind === 'target' ? 0.1 : 0.06;
+      const u = ox ? [0, ox, 0] : [-oy, 0, 0]; // left to right, for someone looking at it
+      const m = [x + 0.5 + ox * 0.5, y + 0.5 + oy * 0.5, q.z + (q.kind === 'target' || q.kind === 'sign' ? 0.5 : 0.52)];
+      const at = (a, b, d) => [m[0] + (u[0] * a * s) / 2 - ox * d, m[1] + (u[1] * a * s) / 2 - oy * d, m[2] + (b * s) / 2];
+      const along = u.map((v) => v * s);
+      const out = [ox * deep, oy * deep, 0];
+      panels.push({ panel: q, face: faces.length });
+      faces.push({ p: at(-1, -1, deep), u: along, v: [0, 0, s], n: [-ox, -oy, 0], tex: `button00`, uv: [0, 1, 1, 0], g: 0 });
+      const rim = q.kind === 'sign' || q.kind === 'note' ? 'w3' : 'w4';
+      faces.push({ p: at(-1, 1, deep), u: along, v: out, n: [0, 0, 1], tex: rim, uv: [0.1, 0.1, 0.1 + s, 0.1 + deep], g: 0 }, { p: at(-1, -1, deep), u: along, v: out, n: [0, 0, -1], tex: rim, uv: [0.1, 0.1, 0.1 + s, 0.1 + deep], g: 0 });
+      for (const e of [-1, 1]) faces.push({ p: at(e, -1, deep), u: out, v: [0, 0, s], n: [u[0] * e, u[1] * e, 0], tex: rim, uv: [0.1, 0.1 + s, 0.1 + deep, 0.1], g: 0 });
+    }
+    // doors and lifts and the rest, each its own group
     const groups = [];
     for (const d of L.doors) {
       const g = groups.length + 1;
@@ -242,12 +288,12 @@
             const turn = L.upT[room] && lo < L.upZ[room] - 1e-4 ? L.upZ[room] : 99; // where the wall beside it changes
             const hi = Math.min(f + 1, Math.floor(lo + 1e-4) + 1, turn);
             const tex = !d.plain ? d.tex : turn === 99 && L.upT[room] ? L.upT[room] : L.base[room] || 1;
-            wallFace(d.x + ox, d.y + oy, -ox, -oy, lo, hi, `w${tex}`, Math.max(from, Math.floor(lo + 1e-4)), g, -0.012);
+            wallFace(d.x + ox, d.y + oy, -ox, -oy, lo, hi, `${d.kind === 'crack' ? 'crack' : 'w'}${tex}`, Math.max(from, Math.floor(lo + 1e-4)), g, -0.012);
             lo = hi;
           }
         } else {
           const p = d.axis === 0 ? [d.x, d.y + 0.5 + oy * 0.06, f] : [d.x + 0.5 + ox * 0.06, d.y, f];
-          faces.push({ p, u: d.axis === 0 ? [1, 0, 0] : [0, 1, 0], v: [0, 0, 1], n: [ox, oy, 0], tex: `w${d.tex}`, uv: [0, 1, 1, 0], g });
+          faces.push({ p, u: d.axis === 0 ? [1, 0, 0] : [0, 1, 0], v: [0, 0, 1], n: [ox, oy, 0], tex: d.kind === 'gate' ? 'gate' : `w${d.tex}`, uv: [0, 1, 1, 0], g });
         }
       }
       if (!d.secret) {
@@ -269,6 +315,34 @@
         }
       }
     }
+    const rectGroup = (kind, q, z) => groups.push({ kind, [kind]: q, x: (q.x0 + q.x1 + 1) / 2, y: (q.y0 + q.y1 + 1) / 2, z });
+    for (const q of L.pools) {
+      rectGroup('pool', q, q.hi);
+      for (const i of q.cells) flatFace(i % w, (i / w) | 0, q.hi, 1, q.kind, groups.length);
+    }
+    for (const q of L.crushers) {
+      // a block as tall as its drop, waiting in the roof
+      rectGroup('crusher', q, q.top);
+      const g = groups.length;
+      const deep = q.top - q.bottom;
+      for (const i of q.cells) {
+        const x = i % w;
+        const y = (i / w) | 0;
+        flatFace(x, y, q.top - 0.012, -1, 'press', g);
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (x + ox >= q.x0 && x + ox <= q.x1 && y + oy >= q.y0 && y + oy <= q.y1) continue;
+          for (let lo = 0; lo < deep - 1e-4; lo++) wallFace(x + ox, y + oy, -ox, -oy, q.top - 0.012 + lo, q.top - 0.012 + Math.min(deep, lo + 1), lo ? 'w4' : 'w9', q.top - 0.012 + lo, g, -0.012);
+        }
+      }
+    }
+    for (const q of L.plates) {
+      const [x, y] = q.at;
+      const z = flo[q.cell] + 0.05;
+      groups.push({ kind: 'plate', plate: q, x: x + 0.5, y: y + 0.5, z });
+      const g = groups.length;
+      faces.push({ p: [x + 0.06, y + 0.06, z], u: [0.88, 0, 0], v: [0, 0.88, 0], n: [0, 0, 1], tex: 'pad0', uv: [0, 0, 1, 1], g });
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) wallFace(x + ox, y + oy, -ox, -oy, z - 0.06, z, 'w4', z - 0.06, g, 0.06);
+    }
 
     // ================================================================ the light map: a small tile of light for every face
     const LW = PER_ROW * TILE;
@@ -280,7 +354,7 @@
       const ty = Math.floor(k / PER_ROW) * TILE;
       f.lm = [(tx + 0.5) / LW, (ty + 0.5) / LH, (tx + TILE - 0.5) / LW, (ty + TILE - 0.5) / LH];
       if (baked) return;
-      const lift = f.g && groups[f.g - 1].kind === 'lift';
+      const kind = f.g && groups[f.g - 1].kind;
       for (let j = 0; j < TILE; j++) {
         for (let q = 0; q < TILE; q++) {
           // sample right at the edges, so that two faces side by side agree about the light where they meet
@@ -289,7 +363,9 @@
           const x = f.p[0] + f.u[0] * a + f.v[0] * b + f.n[0] * 0.014;
           const y = f.p[1] + f.u[1] * a + f.v[1] * b + f.n[1] * 0.014;
           let z = f.p[2] + f.u[2] * a + f.v[2] * b + f.n[2] * 0.014;
-          if (lift && f.n[2] === 0) z += groups[f.g - 1].lift.hi - groups[f.g - 1].lift.lo; // a lift's sides show when it is up
+          // light these where they are seen: a lift's sides when it is up, a stamp's when it is down
+          if (kind === 'lift' && (f.n[2] === 0 || groups[f.g - 1].lift.on)) z += groups[f.g - 1].lift.hi - groups[f.g - 1].lift.lo;
+          else if (kind === 'crusher') z -= (groups[f.g - 1].crusher.top - groups[f.g - 1].crusher.bottom) * (f.n[2] ? 0.5 : 1);
           lightAt(x, y, z, f.n[0], f.n[1], f.n[2], out, true);
           const o = ((ty + j) * LW + tx + q) * 4;
           light[o] = out[0];
@@ -322,6 +398,12 @@
       }
       return list;
     }
-    return { faces, groups, switches, light, LW, LH, lightAt, lamps, pools: patches((i) => hazard[i] > 0), skies: patches((i) => L.ceil[i] === 11), hazard };
+    const pits = patches((i) => hazard[i] > 0);
+    const skies = patches((i) => L.ceil[i] === 11);
+    for (const [i, z, hz] of kept) {
+      flo[i] = z;
+      hazard[i] = hz;
+    }
+    return { faces, groups, switches, panels, belts, light, LW, LH, lightAt, lamps, pools: pits, skies };
   };
 })(typeof window !== 'undefined' ? window.WorkGames : (globalThis.WorkGames = globalThis.WorkGames || {}));

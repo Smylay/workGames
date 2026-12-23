@@ -14,8 +14,9 @@ WorkGames.registerGame('blackseam', {
     await kit.script('games/_shared/vendor/three.min.js');
     await kit.script(`${base}art.js`);
     await kit.script(`${base}sprites.js`);
+    await kit.script(`${base}levels.js`); // maps.js adds the levels to it
     await kit.script(`${base}sim.js`); // ai.js reads its numbers as it loads
-    await Promise.all(['levels', 'ai', 'world', 'models', 'fx', 'render', 'hud', 'sound'].map((name) => kit.script(`${base}${name}.js`)));
+    await Promise.all(['maps', 'machines', 'machine-art', 'ai', 'world', 'models', 'fx', 'render', 'hud', 'sound'].map((name) => kit.script(`${base}${name}.js`)));
     if (signal.aborted) return null;
     const THREE = window.THREE;
     const BS = WorkGames.blackseam;
@@ -61,6 +62,7 @@ WorkGames.registerGame('blackseam', {
     let acc = 0;
     let lastAlpha = 0; // how far between two tics the last playing frame was drawn, so a pause freezes that frame
     let showMap = false;
+    let note = ''; // the last notice read in this level, shown with the map
     let msg = { text: '', lines: [], t: 0 };
     let lockLostAt = -1e9;
     let faceLook = { mode: 'calm', t: 0 };
@@ -83,6 +85,7 @@ WorkGames.registerGame('blackseam', {
       view.setLevel(sim);
       acc = 0;
       showMap = false;
+      note = '';
       mouse.dx = mouse.dy = 0;
       pendingSlot = -1;
       latch.fire = latch.use = latch.jump = false;
@@ -445,7 +448,10 @@ WorkGames.registerGame('blackseam', {
         trackedWeapon = p.weapon;
       }
       for (const e of sim.events) {
-        if (e.n === 'msg') addMsg(e.text);
+        if (e.n === 'msg') {
+          addMsg(e.text, e.tics);
+          if (e.note) note = e.text;
+        }
         else if (e.n === 'fx') view.event(e);
         else audio.play(e.n, e.x, e.y, e.v);
       }
@@ -479,9 +485,9 @@ WorkGames.registerGame('blackseam', {
       view.frame(sim, { alpha, dt, gun: !menu, sway, still: menu });
       hud.clear();
       if (menu) return;
-      if (showMap && state === 'playing') hud.map(sim);
+      if (showMap && state === 'playing') hud.map(sim, note);
       else if (settings.crosshair && state === 'playing' && !p.dead) hud.crosshair(false);
-      if (msg.t > 0) hud.messages(msg.lines, showMap ? 30 : 22);
+      if (msg.t > 0 && !(showMap && msg.text === note)) hud.messages(msg.lines, 22);
       hud.status(p, faceKey());
     }
     function fit() {

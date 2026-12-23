@@ -635,5 +635,5 @@
     return built;
   }
 
-  BS.art = { R, c, PAL, EMISSIVE_FROM, Paint, M, hash, fbm, vnoise, ridge, shade, FONT_5X7, build, tex, BAYER };
+  BS.art = { R, c, PAL, EMISSIVE_FROM, Paint, M, hash, fbm, vnoise, ridge, shade, FONT_5X7, drawText, build, tex, BAYER };
 })(window.WorkGames);

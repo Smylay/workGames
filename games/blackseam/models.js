@@ -826,6 +826,24 @@
       crate(g) {
         g.at(0, 0, 0, 0, 0.12, 0, (q) => q.box('crate', 0, 0, 0, 0.52, 0.52, 0.52));
       },
+      tub(g) {
+        // an ore tub on four wheels, heaped; it runs along z
+        for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) g.tube('dark', 'x', x - 0.02, 0.1, z, 0.09, 0.09, 0.045, 10);
+        g.box('iron', 0, 0.12, 0, 0.36, 0.06, 0.62);
+        g.box('rust', 0, 0.18, 0, 0.42, 0.34, 0.56, 0.58, 0.74);
+        for (const y of [0.2, 0.47]) g.box('iron', 0, y, 0, y < 0.3 ? 0.45 : 0.6, 0.04, y < 0.3 ? 0.59 : 0.76);
+        for (let k = 0; k < 7; k++) g.at(Math.cos(k * 2.4) * 0.15, 0.48, Math.sin(k * 2.4) * 0.22, k * 0.7, k, 0, (q) => q.box(k % 3 ? 'crack' : 'dark', 0, 0, 0, 0.17, 0.13, 0.17, 0.09, 0.1));
+      },
+      skip(g) {
+        // a great iron bucket of rock, hung from a bail
+        g.box('rust', 0, 0, 0, 0.62, 0.5, 0.62, 0.92, 0.92);
+        for (const y of [0.02, 0.24, 0.45]) g.box('iron', 0, y, 0, 0.66 + y * 0.6, 0.05, 0.66 + y * 0.6);
+        for (let k = 0; k < 9; k++) g.at(Math.cos(k * 2.4) * 0.26, 0.42, Math.sin(k * 2.4) * 0.26, k * 0.8, k, 0, (q) => q.box(k % 4 ? 'dark' : 'crack', 0, 0, 0, 0.26, 0.2, 0.24, 0.14, 0.14));
+        for (const e of [-1, 1]) g.at(0.44 * e, 0.44, 0, 0, 0, 0.95 * e, (q) => q.box('iron', 0, 0, 0, 0.05, 0.54, 0.08));
+      },
+      skipChain(g, len) {
+        for (let y = 0, k = 0; y < len; y += 0.11, k++) g.box('iron', 0, y, 0, k & 1 ? 0.07 : 0.024, 0.1, k & 1 ? 0.024 : 0.07);
+      },
       corpse(g) {
         // a miner who did not get out
         g.at(0, 0.05, 0, 0, 0.6, 0, (q) => {
@@ -885,6 +903,14 @@
           g.at(0, 0, 0, 0, 0, 0.6, (q) => q.box('iron', 0.01, -0.06, 0, 0.03, 0.1, 0.035));
           g.box('iron', -0.03, -0.07, 0, 0.1, 0.03, 0.035);
         });
+      },
+      rails: (add, [x0, y0, x1, y1, z]) => {
+        const len = Math.hypot(x1 - x0, y1 - y0) + 1.2;
+        const across = Math.abs(x1 - x0) > 0.1;
+        add((x0 + x1) / 2, (y0 + y1) / 2, z, (g) => g.at(0, 0, 0, 0, across ? Math.PI / 2 : 0, 0, (q) => {
+          for (let d = -len / 2 + 0.2; d < len / 2; d += 0.5) q.box('wood', 0, 0, d, 0.66, 0.025, 0.14);
+          for (const e of [-1, 1]) for (let d = 0; d < len; d += 1) q.box('iron', 0.2 * e, 0.02, -len / 2 + d + Math.min(1, len - d) / 2, 0.045, 0.045, Math.min(1, len - d));
+        }));
       },
       pipe: (add, [x0, x1, y, z]) => {
         for (let x = x0; x < x1; x++) add(x, y, z, (g) => {

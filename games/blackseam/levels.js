@@ -23,14 +23,14 @@
 //   lamp: [colour, strength, reach, spacing]   a grid of hanging lamps
 //   secret  true, or { z, how }: counts as found when the player stands in it (above height z). how: 'open' if anyone can
 //           walk or jump there and it is only out of sight
-// above lists things that stand on a slab, lamps the lamps ([x, y, z, colour, strength, reach, kind]) and deco the scenery
-// (see models.js). A def with no lamps at all gets a grid of them.
+// above lists things that stand on a slab, lamps the lamps ([x, y, z, colour, strength, reach, kind, on]; one with `on` is
+// dark until that signal comes) and deco the scenery (see models.js). A def with no lamps at all gets a grid of them.
 //
 // The machines (machines.js has the rules, and explains signals):
-//   panels    [x, y, kind, id, { glyph, dots, text, time, n, start, z, up, face, lit }]   kind: button lever dial target sign note plunger
+//   panels    [x, y, kind, id, { glyph, dots, text, time, n, start, z, up, face, lit, size }]   kind: button lever dial target sign note plunger
 //   puzzles   { out, order | all | set | wires | enter | clear | taken | boss, say, wrong, quiet }
-//   gates     { at, on, shut, open, hidden, say }          cracks  { at, on }
-//   lifts     { r, lo, hi, on, down, wet, speed }          no `on`: it rises when you step on it
+//   gates     { at, on, hidden, say }                      cracks  { at, on }
+//   lifts     { r, lo, hi, on, down, speed }               no `on`: it rises when you step on it
 //   pools     { r, hi, lo, kind, on, fills, speed }        a pool that drains (or fills) over whatever floor lies below it
 //   crushers  { r, gap, wait, phase, stop }    belts { r, dx, dy, speed, stop }    vents { r, up, on }
 //   tubs      { at, to }  on rails between the two         plates { at, id }           skips { at, z, on }
@@ -71,7 +71,7 @@
       solid: new Uint8Array(n), wall: new Uint8Array(n), floor: new Uint8Array(n), ceil: new Uint8Array(n), dark: new Uint8Array(n), flick: new Uint8Array(n), hazard: new Uint8Array(n),
       flo: new Float32Array(n), cei: new Float32Array(n), slab: new Uint8Array(n), sLo: new Float32Array(n), sHi: new Float32Array(n),
       plain: new Uint8Array(n), base: new Uint8Array(n), side: new Uint8Array(n), upZ: new Float32Array(n).fill(99), upT: new Uint8Array(n),
-      doorAt: new Int16Array(n), doors: [], things: [], switches: [], secretZones: [], lifts: [], lamps: [], deco: def.deco || [], start: null,
+      doorAt: new Int16Array(n), doors: [], things: [], switches: [], secretZones: [], lifts: [], lamps: [], powered: [], deco: def.deco || [], start: null,
       panels: [], panelAt: new Int16Array(n), puzzles: def.puzzles || [], gates: [], cracks: [], crushers: [], belts: [], vents: [], tubs: [], plates: [], skips: [],
       pools: [], poolAt: new Int16Array(n), bed: null, // bed: the floor under a pool that can drain
     };
@@ -174,7 +174,7 @@
     for (const g of def.gates || []) {
       const d = door(g.at[0], g.at[1], { kind: 'gate', tex: 17 });
       d.secret = !!g.hidden;
-      d.open = g.open ? 1 : 0;
+      d.open = 0;
       L.gates.push({ ...g, door: d, kept: false });
     }
     for (const c of def.cracks || []) {
@@ -203,14 +203,8 @@
       const cells = [];
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells.push(y * w + x);
       const z = lf.down ? lf.hi : lf.lo;
-      for (const i of cells) {
-        L.flo[i] = z;
-        if (lf.wet) {
-          L.hazard[i] = lf.wet === 'slag' ? 1 : 2;
-          L.floor[i] = FLAT_ID[lf.wet];
-        }
-      }
-      L.lifts.push({ speed: 1.3, on: null, down: false, wet: null, ...lf, x0, y0, x1, y1, cells, z, pz: z, dir: 0, timer: 0 });
+      for (const i of cells) L.flo[i] = z;
+      L.lifts.push({ speed: 1.3, on: null, down: false, ...lf, x0, y0, x1, y1, cells, z, pz: z, dir: 0, timer: 0 });
     }
     const cellsOf = (r) => {
       const [x0, y0, x1, y1] = r.length === 2 ? [r[0], r[1], r[0], r[1]] : r;
@@ -282,7 +276,10 @@
   function lights(L, def) {
     const { w, h } = L;
     const add = (kind, x, y, z, col, k, r, flick) => L.lamps.push({ kind, x, y, z, col: COLOURS[col], k, r, flick: flick || 0 });
-    for (const [x, y, z, col, k, r, kind] of def.lamps || []) add(kind || 'hang', x, y, z, col, k || 2, r || 7);
+    for (const [x, y, z, col, k, r, kind, on] of def.lamps || []) {
+      if (on) L.powered.push({ x, y, z, col: COLOURS[col], k, r, on });
+      else add(kind || 'hang', x, y, z, col, k || 2, r || 7);
+    }
     for (const z of def.zones || []) {
       if (!z.lamp) continue;
       const [col, k, r = 7, every = 6] = z.lamp;

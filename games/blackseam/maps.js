@@ -200,13 +200,13 @@
       s: '29,14 11,14 45,17 42,34', S: '41,13', r: '37,9', R: '27,32', g: '43,12', G: '41,22',
       a: '21,28 8,18 46,9 34,36', e: '21,36 33,17 42,24 46,29', '+': '4,31 6,7 40,24 32,31', '!': '10,36 28,16 45,20 46,39', v: '18,11 46,22', K: '43,3', i: '39,34',
       '*': '6,9 7,7', p: '2,8', c: '2,10 45,22', q: '2,18', l: '1,20',
-      o: '16,8 17,8 44,32 45,32 45,33', O: '30,7 40,18 34,33', x: '11,31 11,32 12,31 20,33 41,19', P: '14,32 18,32', d: '8,9 44,10', '|': '2,34 25,36',
+      o: '16,8 17,8 44,32 45,32 45,33', O: '30,7 40,18 34,33', x: '10,32 10,33 11,33 20,33 41,19', P: '14,32 18,32', d: '8,9 44,10', '|': '2,34 25,36',
     },
     above: { f: '12,5 26,6 32,34', F: '31,5 32,38', a: '33,5', e: '8,5', '!': '6,6', '+': '31,39' },
     lamps: [
       [16.14, 24.5, 1.9, 'fire', 1, 4, 'wall'], [18.86, 22.5, 2.4, 'fire', 1, 4, 'wall'],
       [9.5, 4.14, 3.2, 'warm', 2.6, 8, 'wall'], [16.5, 4.14, 3.2, 'warm', 2.6, 8, 'wall'], [23.5, 4.14, 3.2, 'warm', 2.6, 8, 'wall'], [30.5, 4.14, 3.2, 'warm', 2.6, 8, 'wall'],
-      [8.5, 4.14, 1, 'green', 1.2, 5, 'wall'], [24.5, 4.14, 1, 'green', 1.2, 5, 'wall'], [6.14, 14.5, 2.4, 'fire', 1.6, 6, 'wall'], [33.86, 15.5, 1.1, 'red', 1.5, 6, 'wall'],
+      [12, 12, 4.4, 'warm', 2.4, 9], [28, 14, 4.4, 'warm', 2.4, 9], [20, 18.5, 4.4, 'warm', 2, 8], [12.5, 28.4, 1.6, 'warm', 1.6, 4], [8.5, 4.14, 1, 'green', 1.2, 5, 'wall'], [24.5, 4.14, 1, 'green', 1.2, 5, 'wall'], [6.14, 14.5, 2.4, 'fire', 1.6, 6, 'wall'], [33.86, 15.5, 1.1, 'red', 1.5, 6, 'wall'],
       [10.5, 20.86, 2.7, 'warm', 2, 7, 'wall'], [22.5, 20.86, 2.7, 'warm', 2, 7, 'wall'], [30.5, 20.86, 2.7, 'warm', 2, 7, 'wall'], [33.86, 16.8, 2.8, 'green', 1.2, 4, 'wall'],
       [37.5, 17.14, 1.6, 'fire', 1.1, 5, 'wall'], [41.2, 5.86, 2, 'red', 2, 6], [44.8, 5.86, 2, 'red', 2, 6], [46.86, 14.5, 1.6, 'ice', 1.6, 6, 'wall'], [40.14, 21.5, 1.5, 'fire', 1.4, 5, 'wall'], [45.5, 23.5, 3, 'green', 1.3, 5],
       [42.14, 26.5, 0.8, 'fire', 1.2, 5, 'wall'], [36.5, 30.5, 1.4, 'warm', 2, 7], [43.5, 30.5, 1.4, 'warm', 2, 7], [43.5, 36.5, 1.4, 'warm', 2, 7], [38.5, 34.5, 1.4, 'ice', 2.2, 6], [31.14, 36.5, -0.2, 'green', 1.2, 5, 'wall'], [31.14, 31.5, -0.2, 'green', 1.2, 5, 'wall'],
@@ -273,7 +273,7 @@
       [2, 32, 'lever', 'fanTwo'],
       [14, 25, 'lever', 'dampA', { face: 'n' }], [16, 25, 'lever', 'dampB', { face: 'n' }], [21, 25, 'lever', 'dampC', { face: 'n' }], [23, 25, 'lever', 'dampD', { face: 'n' }],
       [18, 13, 'note', '', { text: 'DAMPERS: SET THEM AS THE FOUR LAMPS ON THE FAR WALL OF THE SHAFT. LIT IS UP, DARK IS DOWN. STAND ON THE LEDGE OUTSIDE AND LOOK ACROSS.' }],
-      [18, 42, 'sign', '', { glyph: 1, z: 5, face: 'n', lit: true }], [20, 42, 'sign', '', { glyph: 1, z: 5, face: 'n', lit: false }], [22, 42, 'sign', '', { glyph: 1, z: 5, face: 'n', lit: true }], [24, 42, 'sign', '', { glyph: 1, z: 5, face: 'n', lit: true }],
+      [18, 42, 'sign', '', { glyph: 1, z: 5, size: 1.5, face: 'n', lit: true }], [20, 42, 'sign', '', { glyph: 1, z: 5, size: 1.5, face: 'n', lit: false }], [22, 42, 'sign', '', { glyph: 1, z: 5, size: 1.5, face: 'n', lit: true }], [24, 42, 'sign', '', { glyph: 1, z: 5, size: 1.5, face: 'n', lit: true }],
       [27, 25, 'target', 'bull', { z: 8.4, face: 's' }],
     ],
     puzzles: [
@@ -355,7 +355,7 @@
     ],
     panels: [
       [9, 33, 'note', '', { face: 'w', text: 'THREE VALVES. EACH WORKS MORE THAN ONE BASIN, SO MIND WHAT YOU FILL. ALL THREE DRY AND THE CULVERT GRATE DROPS.' }],
-      [16, 19, 'sign', '', { face: 's', glyph: 2, lit: 'dryA' }], [22, 19, 'sign', '', { face: 's', glyph: 2, lit: 'dryB' }], [33, 19, 'sign', '', { face: 's', glyph: 2, lit: 'dryC' }],
+      [16, 19, 'sign', '', { face: 's', glyph: 2, size: 0.85, lit: 'dryA' }], [22, 19, 'sign', '', { face: 's', glyph: 2, size: 0.85, lit: 'dryB' }], [33, 19, 'sign', '', { face: 's', glyph: 2, size: 0.85, lit: 'dryC' }],
       [28, 19, 'lever', 'valveOne', { face: 's' }],
       [18, 26, 'lever', 'valveTwo', { face: 'w' }], [36, 26, 'lever', 'valveThree', { face: 'w' }],
       [14, 19, 'button', 'short', { glyph: 3, face: 'n' }],
@@ -562,6 +562,8 @@
       [13, 25.6, 1.4, 'red', 0.8, 4], [11.5, 21.14, 1.4, 'red', 0.8, 3, 'wall'], [2.5, 26.5, 1.4, 'cool', 2, 6],
       [42.5, 9.14, 2.4, 'cool', 1.8, 6, 'wall'], [7.5, 14, 4.6, 'ice', 2.4, 8], [11.5, 17.5, 3.2, 'warm', 1.8, 7], [3, 9.14, 3.4, 'warm', 1.8, 6, 'wall'], [3.5, 17, 3.2, 'warm', 1.6, 6], [12, 10.5, 3.2, 'warm', 1.6, 6], [46.5, 16, 3.5, 'green', 1.2, 4],
       [23.5, 9, 1.8, 'ice', 2, 6],
+      // the lamp room's own, once the breaker is thrown
+      [5.5, 26.5, 1.7, 'warm', 2, 6.5, 'hang', 'breaker'], [8.5, 22.6, 1.7, 'warm', 2, 6, 'hang', 'breaker'], [8.5, 30.6, 1.7, 'warm', 2, 6, 'hang', 'breaker'], [11.6, 26.5, 1.7, 'warm', 1.8, 5, 'hang', 'breaker'],
     ],
     deco: [
       ['column', 16.9, 20.1, 0, 1.65], ['column', 31.1, 20.1, 0, 1.65], ['column', 21, 19.9, 0, 1.65], ['column', 27, 19.9, 0, 1.65], ['column', 16.9, 25, 0, 1.65], ['column', 31.1, 25, 0, 1.65], ['column', 16.9, 30.5, 0, 1.65], ['column', 31.1, 30.5, 0, 1.65],

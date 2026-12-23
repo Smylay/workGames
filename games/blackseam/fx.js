@@ -427,7 +427,7 @@
         return list;
       }), hazeMat);
       embers = [];
-      for (let i = 0; i < L.hazard.length; i++) if (L.hazard[i] === 1 && !L.solid[i]) embers.push([i % L.w, (i / L.w) | 0, L.flo[i]]);
+      for (let i = 0; i < L.hazard.length; i++) if (!L.solid[i] && (L.hazard[i] === 1 || (L.poolAt[i] && L.pools[L.poolAt[i] - 1].kind === 'slag'))) embers.push([i % L.w, (i / L.w) | 0, i]);
       fires = sim.decor.filter((d) => d.type === 'fireBarrel');
     }
 
@@ -438,7 +438,7 @@
       while (owed > 0.016) {
         owed -= 0.016;
         const e = embers.length ? embers[Math.floor(rnd() * embers.length)] : null;
-        if (e && Math.hypot(e[0] - eye.x, e[1] - eye.z) < 15) glow.add({ x: e[0] + rnd(), y: e[2] + 0.05, z: e[1] + rnd(), vx: mid(-0.15, 0.15), vy: mid(0.5, 1.6), vz: mid(-0.15, 0.15), r: 3.2, g: 1, b: 0.16, s: mid(0.012, 0.028), life: mid(1.6, 4), wave: 1 + rnd() * 6 });
+        if (e && sim.L.hazard[e[2]] && Math.hypot(e[0] - eye.x, e[1] - eye.z) < 15) glow.add({ x: e[0] + rnd(), y: sim.L.flo[e[2]] + 0.05, z: e[1] + rnd(), vx: mid(-0.15, 0.15), vy: mid(0.5, 1.6), vz: mid(-0.15, 0.15), r: 3.2, g: 1, b: 0.16, s: mid(0.012, 0.028), life: mid(1.6, 4), wave: 1 + rnd() * 6 });
         if (rnd() < 0.35) {
           const b = beams.length && rnd() < 0.6 ? beams[Math.floor(rnd() * beams.length)] : null;
           if (b && Math.hypot(b.x - eye.x, b.z - eye.z) < 16) glow.add({ x: b.x + mid(-1, 1) * b.r, y: mid(b.y0, b.y1 * 0.8), z: b.z + mid(-1, 1) * b.r, vx: mid(-0.05, 0.05), vy: mid(-0.09, -0.02), vz: mid(-0.05, 0.05), r: 0.27, g: 0.33, b: 0.44, s: mid(0.008, 0.016), life: mid(5, 10), soft: true });

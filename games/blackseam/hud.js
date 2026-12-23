@@ -58,7 +58,7 @@
         }
       }
     }
-    /** Lines that fit across the screen (at most three), so a message never runs off the edge. */
+    /** Lines that fit across the screen (at most five), so a message never runs off the edge. */
     function wrap(str) {
       const room = Math.floor((W - 12 + 1) / 6);
       const lines = [];
@@ -72,7 +72,7 @@
         }
       }
       if (line) lines.push(line);
-      return lines.slice(0, 3).map((l) => l.slice(0, room));
+      return lines.slice(0, 5).map((l) => l.slice(0, room));
     }
 
     const AMMO_COL = { bullets: c(R.gold, 13), shells: c(R.bone, 14), charges: c(R.fire, 12), cells: c(R.ice, 13) };
@@ -126,12 +126,13 @@
     function messages(lines, y) {
       lines.forEach((line, i) => text(line, 6, y + i * 9, c(R.gold, 13), 1));
     }
-    /** The parts of the level you have seen, lighter where the floor is higher. */
-    function map(sim) {
+    /** The parts of the level you have seen, lighter where the floor is higher. note: the last notice you read, kept here. */
+    function map(sim, note) {
       const L = sim.L;
       const p = sim.player;
       fill(0, 0, W, H, 'rgba(6,5,4,0.86)');
-      const top = 30;
+      const jotted = note ? wrap(note) : [];
+      const top = 32 + jotted.length * 9;
       const room = H - 44 - top;
       const sc = Math.max(2, Math.min(Math.floor((W - 12) / L.w), Math.floor(room / L.h)));
       const ox = Math.round((W - L.w * sc) / 2);
@@ -149,10 +150,12 @@
           if (!sim.seen[i]) continue;
           let col;
           const s = L.solid[i];
-          if (s === 1) col = L.wall[i] === 14 || L.wall[i] === 15 ? c(R.acid, 13) : c(R.gold, 6);
+          const q = L.panelAt[i] && L.panels[L.panelAt[i] - 1];
+          if (q && q.id) col = q.locked ? c(R.violet, 6) : c(R.violet, 13);
+          else if (s === 1) col = L.wall[i] === 14 || L.wall[i] === 15 ? c(R.acid, 13) : c(R.gold, 6);
           else if (s === 2) {
             const d = L.doors[L.doorAt[i] - 1];
-            col = d.key === 'crimson' ? c(R.blood, 12) : d.key === 'cobalt' ? c(R.ice, 12) : d.key === 'brass' ? c(R.gold, 14) : d.secret && d.open < 0.5 ? c(R.gold, 6) : c(R.fire, 8);
+            col = d.key === 'crimson' ? c(R.blood, 12) : d.key === 'cobalt' ? c(R.ice, 12) : d.key === 'brass' ? c(R.gold, 14) : d.secret && d.open < 0.5 ? c(R.gold, 6) : d.kind === 'gate' ? c(R.steel, d.open < 0.5 ? 14 : 7) : c(R.fire, 8);
           } else if (L.hazard[i]) col = L.hazard[i] === 1 ? c(R.fire, 7) : c(R.acid, 5);
           else col = c(R.stone, 3 + Math.round((5 * ((L.slab[i] ? L.sHi[i] : L.flo[i]) - lo)) / Math.max(0.5, hi - lo)));
           fill(ox + x * sc, oy + y * sc, sc, sc, col);
@@ -163,6 +166,7 @@
       for (let k = 0; k < sc * 2.2; k++) fill(px + Math.cos(p.angle) * k, py + Math.sin(p.angle) * k, 1, 1, c(R.white, 15));
       fill(px - 1, py - 1, 3, 3, c(R.white, 15));
       text(`${L.name} - automap`, 6, 20, c(R.gold, 13), 1);
+      jotted.forEach((line, i) => text(line, 6, 30 + i * 9, c(R.bone, 13), 1));
     }
     return {
       resize, status, crosshair, messages, map, wrap, text, fill, widthOf,

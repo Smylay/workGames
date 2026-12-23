@@ -41,6 +41,11 @@
     for (let i = 0; i < 4; i++) addLayer(`slag${i}`, built.flatFrames[6][i]);
     for (let i = 0; i < 4; i++) addLayer(`sludge${i}`, built.flatFrames[7][i]);
     for (const [name, px] of Object.entries(BS.paintSkins())) addLayer(name, px);
+    const glows = {}; // machines say pixel by pixel what shines
+    for (const [name, m] of Object.entries(BS.paintMachines())) {
+      glows[layers.length] = m.glow;
+      addLayer(name, m.px);
+    }
     const texData = new Uint8Array(layers.length * 4096 * 4);
     layers.forEach((px, l) => {
       for (let i = 0; i < 4096; i++) {
@@ -49,7 +54,7 @@
         texData[o] = PAL[p * 3];
         texData[o + 1] = PAL[p * 3 + 1];
         texData[o + 2] = PAL[p * 3 + 2];
-        texData[o + 3] = p >= EMISSIVE_FROM ? (l === layerOf.w6 ? 60 : l >= layerOf.slag0 && l <= layerOf.sludge3 ? 190 : 255) : 0; // these colours shine by themselves, ore only a little
+        texData[o + 3] = glows[l] ? glows[l][i] : p >= EMISSIVE_FROM ? (l === layerOf.w6 ? 60 : l >= layerOf.slag0 && l <= layerOf.sludge3 ? 190 : 255) : 0; // these colours shine by themselves, ore only a little
       }
     });
     const texArray = new THREE.DataArrayTexture(texData, 64, 64, layers.length);
@@ -62,7 +67,7 @@
 
     // ================================================================ the surface shader
     const G = {
-      tex: { value: texArray }, lmap: { value: null }, time: { value: 0 }, px: { value: 300 },
+      tex: { value: texArray }, beltLay: { value: layerOf.belt }, lmap: { value: null }, time: { value: 0 }, px: { value: 300 },
       slagCol: { value: new THREE.Vector3(1, 0.36, 0.07) }, slagFrame: { value: 0 }, sludgeFrame: { value: 0 }, slagPulse: { value: 1 },
       dlPos: { value: Array.from({ length: DL }, () => new THREE.Vector4(0, -99, 0, 1)) }, dlCol: { value: Array.from({ length: DL }, () => new THREE.Vector3()) },
       lampPos: { value: new THREE.Vector3() }, lampDir: { value: new THREE.Vector3(0, 0, 1) }, bump: { value: 1 },
@@ -91,7 +96,7 @@
       }`;
     const FS = /* glsl */ `
       precision highp float; precision highp sampler2DArray;
-      uniform sampler2DArray tex; uniform float time, slagFrame, sludgeFrame, slagPulse, bump, fogK;
+      uniform sampler2DArray tex; uniform float time, beltLay, slagFrame, sludgeFrame, slagPulse, bump, fogK;
       uniform vec3 slagCol, fogCol, lampPos, lampDir; uniform vec4 dlPos[${DL}]; uniform vec3 dlCol[${DL}];
       uniform vec4 objLight; uniform vec3 glow; uniform float shine;
       #ifdef LM
@@ -106,7 +111,9 @@
       void main() {
         float lay = vLay; vec2 uv = vUv;
         // slag and sludge creep along in whole texels, so they stay pixel art
-        if (lay < -1.5) { lay = sludgeFrame; uv = vPos.xz * 0.5 + floor(vec2(sin(time * 0.3) * 9.0, time * 1.5)) / 64.0; }
+        // a running belt says how fast in its layer number: -3 is standing still
+        if (lay < -2.5) { uv.x -= floor((-3.0 - lay) * time * 64.0) / 64.0; lay = beltLay; }
+        else if (lay < -1.5) { lay = sludgeFrame; uv = vPos.xz * 0.5 + floor(vec2(sin(time * 0.3) * 9.0, time * 1.5)) / 64.0; }
         else if (lay < 0.0) { lay = slagFrame; uv = vPos.xz * 0.5 + floor(vec2(time * 3.0, sin(time * 0.35) * 14.0)) / 64.0; }
         vec4 t = texture(tex, vec3(uv, lay));
         vec3 alb = pow(t.rgb, vec3(2.2));
@@ -290,7 +297,8 @@
         for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
           g.pos.push(f.p[0] + f.u[0] * a + f.v[0] * b, f.p[2] + f.u[2] * a + f.v[2] * b, f.p[1] + f.u[1] * a + f.v[1] * b);
           g.nor.push(f.n[0], f.n[2], f.n[1]);
-          g.uv.push(f.uv[0] + (f.uv[2] - f.uv[0]) * a, f.uv[1] + (f.uv[3] - f.uv[1]) * b);
+          const [ua, ub] = f.uv[4] ? [b, a] : [a, b]; // turned a quarter
+          g.uv.push(f.uv[0] + (f.uv[2] - f.uv[0]) * ua, f.uv[1] + (f.uv[3] - f.uv[1]) * ub);
           g.lay.push(lay);
           g.luv.push(a ? f.lm[2] : f.lm[0], b ? f.lm[3] : f.lm[1]);
         }
@@ -311,7 +319,7 @@
       const s = new models.Shape();
       const turn = (d) => (d.seed || 0) * 1.7;
       for (const d of sim.decor) {
-        if (d.type === 'barrel' || !models.PROPS[d.type]) continue;
+        if (d.type === 'barrel' || d.rail || !models.PROPS[d.type]) continue;
         const cell = Math.floor(d.y) * L.w + Math.floor(d.x);
         s.at(d.x, d.z, d.y, 0, d.type === 'post' ? 0 : turn(d), 0, (g) => models.PROPS[d.type](g, L.cei[cell] - d.z));
       }
@@ -330,8 +338,10 @@
           });
         }
       }
+      for (const q of L.powered) s.at(q.x, q.z, q.y, 0, 0, 0, (g) => models.PROPS.hang(g, 'bone', Math.max(0.1, L.cei[Math.floor(q.y) * L.w + Math.floor(q.x)] - q.z)));
       const add = (x, y, z, build) => s.at(x, z, y, 0, 0, 0, build);
       for (const [type, ...args] of L.deco) models.DECO[type](add, args);
+      for (const q of L.tubs) models.DECO.rails(add, [q.x, q.y, q.tx, q.ty, sim.floorAt(q.x, q.y, 99)]);
       const n = s.pos.length / 3;
       const lit = saved || new Float32Array(n * 4);
       if (!saved) {
@@ -365,7 +375,7 @@
       lmap.magFilter = lmap.minFilter = THREE.LinearFilter;
       lmap.needsUpdate = true;
       G.lmap.value = lmap;
-      cur = { sim, W, lmap, geos: [], mats: [], groups: [], monsters: new Map(), items: new Map(), decor: new Map(), shots: new Map(), debris: [], later: [], switchOn: false };
+      cur = { sim, W, lmap, geos: [], mats: [], groups: [], monsters: new Map(), items: new Map(), decor: new Map(), shots: new Map(), debris: [], later: [], switchOn: false, owed: 0 };
       const mesh = (geo, mat) => {
         cur.geos.push(geo);
         const m = new THREE.Mesh(geo, mat);
@@ -375,7 +385,24 @@
       const all = mesh(faceGeometry(W.faces.filter((f) => !f.g)), worldMat);
       all.frustumCulled = false;
       cur.solid = all;
-      cur.switchVerts = W.switches.map((s) => W.faces.filter((f, k) => !f.g && k < s.face).length * 4);
+      let still0 = 0;
+      const vertOf = W.faces.map((f) => (f.g ? -1 : still0++ * 4)); // where each face starts in the fixed mesh
+      cur.switchVerts = W.switches.map((s) => vertOf[s.face]);
+      cur.panels = W.panels.map((q) => ({ panel: q.panel, vert: vertOf[q.face], shows: '' }));
+      cur.belts = W.belts.map((q) => ({ belt: q.belt, vert: vertOf[q.face], runs: null }));
+      cur.skips = sim.L.skips.map((q) => {
+        const mat = objMat();
+        cur.mats.push(mat);
+        const P = {};
+        const o = new THREE.Group();
+        models.part(o, P, 'machine', 'skip', 0, 0, 0, 1, models.PROPS.skip, mat);
+        const c = q.y * sim.L.w + q.x;
+        const chain = models.part(o, P, 'machine', `chain${(sim.L.cei[c] - q.z).toFixed(1)}`, 0, 0.72, 0, 1, (g) => models.PROPS.skipChain(g, sim.L.cei[c] - q.z - 0.72), mat);
+        o.position.set(q.x + 0.5, q.z, q.y + 0.5);
+        level.add(o);
+        lightObject(mat, q.x + 0.5, q.z + 0.4, q.y + 0.5);
+        return { q, o, mat, chain };
+      });
       W.groups.forEach((g, k) => cur.groups.push({ ...g, mesh: mesh(faceGeometry(W.faces.filter((f) => f.g === k + 1)), worldMat) }));
       const still = stillGeometry(sim, W, was && was.still);
       mesh(still.g, stillMat).frustumCulled = false;
@@ -516,6 +543,24 @@
           break;
         case 'barrel':
           for (let k = 0; k < 12; k++) fx.chunk(x, y + 0.3, z, { size: 0.05 + rnd() * 0.08, speed: 5, col: k % 3 ? [0.55, 0.24, 0.1] : [0.35, 0.35, 0.38], ny: 0.9 });
+          break;
+        case 'gong':
+          fx.sparks(x, y, z, 22, { speed: 2.6, col: [3.4, 2.4, 0.9], life: 0.7, size: 0.016 });
+          fx.flash(x, y, z, [1.4, 2.4, 0.7], 4, 0.5);
+          break;
+        case 'rubble':
+          for (let k = 0; k < 20; k++) fx.chunk(x + (rnd() - 0.5) * 0.8, y + (rnd() - 0.4) * 0.8, z + (rnd() - 0.5) * 0.8, { size: 0.05 + rnd() * 0.13, speed: 2.6, col: k % 3 ? [0.3, 0.28, 0.27] : [0.36, 0.28, 0.2], ny: 0.6 });
+          fx.smoke(x, y, z, 12, { size: 0.24, grow: 0.7, life: 1.6, speed: 0.9, up: 0.25, a: 0.45, shade: 0.6 });
+          fx.addShake(0.4 * clamp(1 - Math.hypot(x - camera.position.x, z - camera.position.z) / 14, 0, 1));
+          break;
+        case 'stamp': {
+          const near = clamp(1 - Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z) / 9, 0, 1);
+          for (let k = 0; k < 8; k++) fx.smoke(x + Math.cos(k * 0.785) * e.r, y - 0.05, z + Math.sin(k * 0.785) * e.r, 1, { size: 0.1, grow: 0.5, life: 0.7, speed: 0.5, up: 0.1, a: 0.3, shade: 0.7 });
+          fx.addShake(0.3 * near);
+          break;
+        }
+        case 'gust':
+          fx.smoke(x, y + 0.1, z, 5, { size: 0.12, grow: 0.5, life: 0.7, speed: 0.5, up: 2.4, a: 0.16 });
           break;
         case 'flash':
           fx.flash(x, y, z, [2.6, 1.7, 0.7], 4, 0.1);
@@ -704,21 +749,28 @@
         }
       }
     }
-    function syncDecor(sim) {
+    function syncDecor(sim, dt) {
       for (const d of sim.decor) {
-        if (d.type !== 'barrel') continue;
+        if (d.type !== 'barrel' && !d.rail) continue;
         let q = cur.decor.get(d);
         if (!q) {
           const mat = objMat();
           cur.mats.push(mat);
           const P = {};
           const o = new THREE.Group();
-          models.part(o, P, 'prop', 'barrel', 0, 0, 0, 1, models.PROPS.barrel, mat);
+          const kind = d.rail ? 'tub' : 'barrel';
+          models.part(o, P, 'prop', kind, 0, 0, 0, 1, models.PROPS[kind], mat);
           o.position.set(d.x, d.z, d.y);
-          o.rotation.y = d.seed * 1.3;
+          o.rotation.y = d.rail ? (d.rail.ux ? Math.PI / 2 : 0) : d.seed * 1.3;
           lightObject(mat, d.x, d.z + 0.4, d.y);
           level.add(o);
-          cur.decor.set(d, (q = { o }));
+          cur.decor.set(d, (q = { o, mat }));
+        }
+        if (d.rail && (Math.abs(q.o.position.x - d.x) > 1e-3 || Math.abs(q.o.position.z - d.y) > 1e-3)) {
+          // the rules move it a tic at a time; here it rolls
+          q.o.position.x += (d.x - q.o.position.x) * Math.min(1, dt * 18);
+          q.o.position.z += (d.y - q.o.position.z) * Math.min(1, dt * 18);
+          lightObject(q.mat, d.x, d.z + 0.4, d.y);
         }
         q.o.visible = !d.gone;
         if (!d.gone) shadow(sim, d.x, d.y, d.z, 0.62, 0.6);
@@ -788,9 +840,40 @@
     }
     function syncGroups(sim, alpha, t) {
       for (const g of cur.groups) {
-        if (g.kind === 'door') g.mesh.position.y = g.door.open * 0.995;
-        else g.mesh.position.y = lerp(g.lift.pz, g.lift.z, alpha) - g.lift.lo;
+        if (g.kind === 'door') {
+          g.mesh.position.y = g.door.open * 0.995;
+          if (g.door.kind === 'crack') g.mesh.visible = g.door.open < 1;
+        } else if (g.kind === 'lift') g.mesh.position.y = lerp(g.lift.pz, g.lift.z, alpha) - g.lift.lo;
+        else if (g.kind === 'pool') g.mesh.position.y = lerp(g.pool.pz, g.pool.z, alpha) - g.pool.hi;
+        else if (g.kind === 'crusher') g.mesh.position.y = -lerp(g.crusher.pk, g.crusher.k, alpha) * (g.crusher.top - g.crusher.bottom);
+        else if (g.kind === 'plate') {
+          g.mesh.position.y += ((g.plate.down ? -0.042 : 0) - g.mesh.position.y) * 0.3;
+          setLay(g.mesh, 0, g.plate.down ? layerOf.pad1 : layerOf.pad0);
+        }
       }
+      // buttons, dials and lamps show what the rules say
+      const on = sim.machines.on;
+      for (const q of cur.panels) {
+        const { kind, glyph, state, dots, lit } = q.panel;
+        const shows = kind === 'dial' ? `dial${state}` : kind === 'button' ? `button${glyph}${state ? 1 : 0}` : kind === 'note' ? 'note' : kind === 'sign' ? (lit === undefined ? `sign${glyph}${dots}` : `light${glyph}${lit === true || (lit && on(lit)) ? 1 : 0}`) : `${kind}${state ? 1 : 0}`;
+        if (shows === q.shows) continue;
+        q.shows = shows;
+        setLay(cur.solid, q.vert, layerOf[shows]);
+      }
+      for (const q of cur.belts) {
+        const runs = !(q.belt.stop && on(q.belt.stop));
+        if (runs === q.runs) continue;
+        q.runs = runs;
+        setLay(cur.solid, q.vert, runs ? -3 - q.belt.speed : -3);
+      }
+      for (const { q, o, mat, chain } of cur.skips) {
+        o.position.y = q.z;
+        chain.visible = !q.fallen;
+        if (q.fallen) o.rotation.z = Math.min(0.16, o.rotation.z + 0.02);
+        else o.rotation.y = Math.sin(t * 0.5 + q.x) * 0.16;
+        if (q.fallen && frameNo % 4 === 0) lightObject(mat, q.x + 0.5, q.z + 0.4, q.y + 0.5);
+      }
+      airOf(sim, t);
       if (cur.cage) {
         const { m, mat, x, y, z } = cur.cage;
         m.position.y = z + Math.sin(t * 0.4) * 0.22;
@@ -805,6 +888,44 @@
         lay.needsUpdate = true;
       }
     }
+    /** Give one face of a mesh another picture. */
+    function setLay(mesh, vert, to) {
+      const lay = mesh.geometry.attributes.lay;
+      if (lay.getX(vert) === Math.fround(to)) return;
+      for (let k = 0; k < 4; k++) lay.setX(vert + k, to);
+      lay.needsUpdate = true;
+    }
+    /** What the machines do to the air: wind over the running fans, and the light of slag that is on the rise. */
+    function airOf(sim, t) {
+      const eye = camera.position;
+      const { L, machines } = sim;
+      cur.owed = Math.min(4, cur.owed + stepT);
+      while (cur.owed > 0) {
+        cur.owed -= 0.03;
+        for (const q of L.vents) {
+          if (q.on && !machines.on(q.on)) continue;
+          const x = q.x0 + rnd() * (q.x1 + 1 - q.x0);
+          const z = q.y0 + rnd() * (q.y1 + 1 - q.y0);
+          if (Math.hypot(x - eye.x, z - eye.z) > 18) continue;
+          const y = L.flo[q.cells[0]];
+          fx.glow.add({ x, y: y + 0.03, z, vx: (rnd() - 0.5) * 0.3, vy: 2.6 + rnd() * 2.2, vz: (rnd() - 0.5) * 0.3, r: 0.3, g: 0.4, b: 0.52, s: 0.012 + rnd() * 0.02, life: q.up / 3.4, soft: true });
+          if (rnd() < 0.3) fx.smoke(x, y + 0.1, z, 1, { size: 0.1, grow: 0.3, life: 0.9, speed: 0.15, up: 2.6, a: 0.07 });
+        }
+      }
+      for (const q of L.vents) if (!q.on || machines.on(q.on)) addLight((q.x0 + q.x1 + 1) / 2, L.flo[q.cells[0]] + 0.25, (q.y0 + q.y1 + 1) / 2, 2.4, 0.25, 0.5, 0.7);
+      for (const q of L.powered) {
+        if (!machines.on(q.on) || Math.hypot(q.x - eye.x, q.y - eye.z) > 16) continue;
+        addLight(q.x, q.z, q.y, q.r, q.col[0] * q.k, q.col[1] * q.k, q.col[2] * q.k);
+        halo(q.x, q.z, q.y, 0.5, q.col[0] * 0.9, q.col[1] * 0.9, q.col[2] * 0.9);
+      }
+      for (const q of L.pools) {
+        if (q.kind !== 'slag' || q.z < q.lo + 0.05) continue;
+        const k = 1.6 * Math.min(1, (q.z - q.lo) * 1.5) * (1 + Math.sin(t * 2.3) * 0.12);
+        addLight(clamp(eye.x, q.x0 + 1, q.x1), q.z + 0.7, clamp(eye.z, q.y0 + 1, q.y1), 7, k, k * 0.36, k * 0.07);
+        addLight((q.x0 + q.x1 + 1) / 2, q.z + 1.2, (q.y0 + q.y1 + 1) / 2, 11, k, k * 0.36, k * 0.07);
+      }
+    }
+    let stepT = 0;
     function lampLight(sim, t) {
       cur.W.lamps.forEach((q, i) => {
         const near = Math.hypot(q.x - camera.position.x, q.y - camera.position.z);
@@ -913,6 +1034,7 @@
       const { alpha, dt } = view;
       const p = sim.player;
       time += dt;
+      stepT = dt;
       frameNo++;
       G.time.value = time;
       G.slagFrame.value = layerOf.slag0 + (Math.floor(time * 3) & 3);
@@ -947,7 +1069,7 @@
       syncMonsters(sim, alpha, dt, time);
       stepDebris(sim, dt);
       syncItems(sim, time, camera.rotation.y, pitch);
-      syncDecor(sim);
+      syncDecor(sim, dt);
 
       // the gun
       const showGun = view.gun && !(p.dead && p.ws.y >= 1);
@@ -1028,7 +1150,8 @@
       if (view.still) u.tint.value.set(0, 0, 0, 0);
       else if (p.dead) u.tint.value.set(0.8, 0.03, 0.02, 0.55);
       else if (dmg > 0.02) u.tint.value.set(1, 0.05, 0.03, 0.5 * dmg);
-      else if (p.wet === 1) u.tint.value.set(1, 0.4, 0.08, 0.4);
+      else if (p.wet === 1) u.tint.value.set(1, 0.4, 0.08, 0.4); // in the slag
+      else if (p.wet) u.tint.value.set(0.35, 0.9, 0.12, 0.25);
       else u.tint.value.set(1, 0.8, 0.3, 0.22 * got);
 
       gl.setRenderTarget(rt);

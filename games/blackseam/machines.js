@@ -166,7 +166,7 @@
     function tickGates() {
       for (const g of L.gates) {
         const d = g.door;
-        const wants = (g.on && on(g.on)) || (g.open && !(g.shut && on(g.shut)));
+        const wants = on(g.on);
         const x = d.x + 0.5;
         const y = d.y + 0.5;
         if (wants && d.open < 1) {
@@ -182,7 +182,7 @@
           if (d.open === 0) snd('doorshut', x, y);
         }
         // made it through in time: it stays open
-        if (d.open >= 0.8 && g.on && !kept[g.on] && on(g.on) && p.cellIndex === d.cell) {
+        if (d.open >= 0.8 && !kept[g.on] && on(g.on) && p.cellIndex === d.cell) {
           kept[g.on] = true;
           msg('It locks open behind you.');
         }
@@ -259,7 +259,6 @@
         }
         for (const i of lf.cells) {
           flo[i] = lf.z;
-          if (lf.wet) hazard[i] = lf.z > lf.lo + 0.08 ? 0 : lf.wet === 'slag' ? 1 : 2;
         }
       }
     }

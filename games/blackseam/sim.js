@@ -563,9 +563,9 @@
       const ci = cellOf(p.x, p.y);
       p.cellIndex = ci;
       const hz = L.hazard[ci];
-      const wet = hz && p.z < flo[ci] + 0.06;
+      const wet = hz > 0 && p.z < flo[ci] + 0.06;
       if (wet && !p.wet) fx('splash', p.x, p.y, flo[ci], { hz });
-      p.wet = !!wet;
+      p.wet = wet ? hz : 0;
       if (wet && !p.dead && sim.tics % 32 === 0) {
         hurtPlayer(hz === 1 ? 10 : 5, null, null, hz === 1 ? 'the slag' : 'the sludge');
         snd('burn');
