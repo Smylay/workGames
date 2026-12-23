@@ -1,39 +1,42 @@
 // Blackseam monsters: what each Hollowed creature is, and how it sleeps, wakes, chases, attacks, flinches and dies.
+// They use height: Foremen hold a gallery and shoot down from it, Slaggers lob slag in an arc, Hollowed and Rockjaws jump
+// down after you, and Gloamers fly over whatever is in the way.
 // Like the simulation this is plain JS with no DOM. Timings are in tics (35 a second).
 (function (WG) {
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
   const TICRATE = 35;
 
-  // hp, r (collision radius), spd (cells per second), pain (chance out of 256 to flinch when hit), sw/sh (drawn size in cells),
-  // melee/ranged: wind = tics of wind-up, rel = tics of follow-through. The blow lands between the two.
+  // hp, r (collision radius), tall (height), spd (cells per second), pain (chance out of 256 to flinch when hit), how it gets
+  // about (walk: keeps off drops, drop: jumps down, fly), melee/ranged: wind = tics of wind-up, rel = tics of follow-through.
+  // The blow lands between the two.
   const MON = {
     hollowed: {
-      name: 'a Hollowed', hp: 30, r: 0.27, spd: 3.0, pain: 200, react: 8, sw: 0.8, sh: 0.8,
+      name: 'a Hollowed', hp: 30, r: 0.27, tall: 0.78, spd: 3.0, pain: 200, react: 8, how: 'drop',
       melee: { range: 0.7, wind: 10, rel: 8, dmg: (n) => 2 * n(1, 6) },
     },
     foreman: {
-      name: 'a Foreman', hp: 45, r: 0.27, spd: 3.2, pain: 200, react: 8, sw: 0.85, sh: 0.85, drop: 'clip',
+      name: 'a Foreman', hp: 45, r: 0.27, tall: 0.82, spd: 3.2, pain: 200, react: 8, how: 'walk', drop: 'clip',
       ranged: { kind: 'hit', wind: 14, rel: 8, dmg: (n) => 3 * n(1, 5), spread: 0.39 },
     },
     slagger: {
-      name: 'a Slagger', hp: 70, r: 0.3, spd: 3.4, pain: 200, react: 8, sw: 0.9, sh: 0.9,
+      name: 'a Slagger', hp: 70, r: 0.3, tall: 0.84, spd: 3.4, pain: 200, react: 8, how: 'walk',
       melee: { range: 0.75, wind: 8, rel: 8, dmg: (n) => 3 * n(1, 8) },
       ranged: { kind: 'proj', proj: 'slag', wind: 10, rel: 8 },
     },
     rockjaw: {
-      name: 'a Rockjaw', hp: 130, r: 0.36, spd: 5.6, pain: 180, react: 8, sw: 0.95, sh: 0.95,
+      name: 'a Rockjaw', hp: 130, r: 0.36, tall: 0.72, spd: 5.6, pain: 180, react: 8, how: 'drop',
       melee: { range: 0.8, wind: 8, rel: 8, dmg: (n) => 4 * n(1, 10) },
     },
     gloamer: {
-      name: 'a Gloamer', hp: 220, r: 0.4, spd: 3.0, pain: 128, react: 8, sw: 1.0, sh: 1.0, fly: true, hover: 0.14,
+      name: 'a Gloamer', hp: 220, r: 0.4, tall: 0.72, spd: 3.0, pain: 128, react: 8, how: 'fly',
       melee: { range: 0.9, wind: 10, rel: 8, dmg: (n) => 10 * n(1, 6) },
       ranged: { kind: 'proj', proj: 'gloam', wind: 12, rel: 8 },
     },
     motherlode: {
-      name: 'the Mother Lode', hp: 1800, r: 0.75, spd: 2.2, pain: 8, react: 4, sw: 2.2, sh: 2.2, boss: true,
+      name: 'the Mother Lode', hp: 2600, r: 0.75, tall: 2, spd: 2.2, pain: 8, react: 4, how: 'walk', boss: true,
       melee: { range: 1.35, wind: 14, rel: 10, dmg: (n) => 12 * n(1, 8) },
-      ranged: { kind: 'volley', proj: 'boulder', wind: 18, rel: 12, count: 3 },
+      ranged: { kind: 'volley', proj: 'boulder', wind: 26, rel: 16, count: 3 },
     },
   };
   BS.ai = { MON };
@@ -43,11 +46,16 @@
   BS.ai.spawn = function spawn(sim, th) {
     const def = MON[th.type];
     if (!def) throw new Error(`unknown monster ${th.type}`);
-    return {
-      isMonster: true, id: (sim.monsterCount = (sim.monsterCount || 0) + 1), type: th.type, def, x: th.x, y: th.y, px: th.x, py: th.y, r: def.r, hp: def.hp,
+    const m = {
+      isMonster: true, id: (sim.monsterCount = (sim.monsterCount || 0) + 1), type: th.type, def, x: th.x, y: th.y, z: 0, px: th.x, py: th.y, pz: 0, r: def.r, tall: def.tall, hp: def.hp,
+      vz: 0, kx: 0, ky: 0, ground: true, wantZ: 0, // kx, ky: being thrown by a blast
       state: 'idle', timer: 0, painT: 0, age: sim.rnd(0, 30), facing: sim.rnd(0, 7) * (Math.PI / 4), dir: 0, moveCount: 0,
       reaction: def.react, alerted: false, dead: false, deathT: 0, xdeath: false, los: false, atkKind: '', stuck: 0, cool: 0,
+      hit: null, // the last thing that hurt it: which way its pieces fly
     };
+    const floor = th.z === undefined ? sim.floorAt(th.x, th.y, sim.player.z + 0.3) : th.z;
+    m.z = m.pz = m.wantZ = floor + (def.how === 'fly' ? 0.3 : 0);
+    return m;
   };
 
   // ---------------------------------------------------------------- waking up
@@ -59,7 +67,7 @@
       const dx = p.x - m.x;
       const dy = p.y - m.y;
       const d = Math.hypot(dx, dy);
-      if (d < 24 && sim.sees(m.x, m.y, p.x, p.y)) {
+      if (d < 24 && sim.canSee(m, p)) {
         const diff = Math.abs(BS.normAngle(Math.atan2(dy, dx) - m.facing));
         if (diff < Math.PI / 2 || d < 1.5) wake = true;
       }
@@ -72,36 +80,25 @@
   }
 
   // ---------------------------------------------------------------- choosing where to walk
-  const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-  function fieldAngle(sim, m) {
-    const { w, h } = sim.L;
-    const f = sim.field;
-    const cx = Math.floor(m.x);
-    const cy = Math.floor(m.y);
-    const here = f[cy * w + cx];
-    if (here < 0) return null;
-    if (here === 0) return Math.atan2(sim.player.y - m.y, sim.player.x - m.x);
-    let best = null;
-    let bestVal = here;
-    for (const [ox, oy] of NEIGHBOURS) {
-      const nx = cx + ox;
-      const ny = cy + oy;
-      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-      const v = f[ny * w + nx];
-      if (v < 0 || v >= bestVal) continue;
-      bestVal = v;
-      best = [nx, ny];
-    }
-    if (!best) return null;
-    return Math.atan2(best[1] + 0.5 - m.y, best[0] + 0.5 - m.x);
+  /** Heading for the next cell on the way to the player, or null if this creature cannot get there. */
+  function wayAngle(sim, m) {
+    const n = sim.stepTowards(m, m.def.how);
+    if (!n) return null;
+    if (m.def.how === 'fly') m.wantZ = Math.min(n.hi - m.tall - 0.06, Math.max(n.lo + 0.12, sim.player.z + 0.15));
+    return Math.atan2(n.y - m.y, n.x - m.x);
   }
   function newDir(sim, m, dist) {
     const p = sim.player;
     m.moveCount = sim.rnd(0, 15);
     let a;
-    if (m.los && dist < 30) a = Math.atan2(p.y - m.y, p.x - m.x);
-    else {
-      const fa = fieldAngle(sim, m);
+    // straight at the player if there is nothing in between and nothing to climb; otherwise by the map
+    const dz = p.z - m.z;
+    const plain = m.def.how === 'fly' ? dist < 3 : Math.abs(dz) < 0.35 || (m.def.how === 'drop' && dz < 0);
+    if (m.los && dist < 30 && plain) {
+      a = Math.atan2(p.y - m.y, p.x - m.x);
+      m.wantZ = p.z + 0.15;
+    } else {
+      const fa = wayAngle(sim, m);
       a = fa === null ? Math.atan2(p.y - m.y, p.x - m.x) : fa;
       if (!m.los && m.stuck > 3) a += (sim.rand() - 0.5) * 2.4;
     }
@@ -116,7 +113,7 @@
     const sp = (def.spd * (sim.skill.fast ? 1.35 : 1)) / TICRATE;
     const dx = Math.cos(m.dir) * sp;
     const dy = Math.sin(m.dir) * sp;
-    if (sim.moveEntity(m, dx, dy)) return true;
+    if (sim.moveEntity(m, dx, dy, def.how === 'fly' ? 0.12 : 0.3, def.how === 'walk' ? 0.4 : 99)) return true;
     // a plain door in the way? open it
     const ax = m.x + Math.cos(m.dir) * (m.r + 0.3);
     const ay = m.y + Math.sin(m.dir) * (m.r + 0.3);
@@ -129,6 +126,8 @@
   }
 
   // ---------------------------------------------------------------- attacking
+  /** Close enough to hit, sideways and up or down? */
+  const inReach = (m, p, dist) => dist < m.def.melee.range + p.r + 0.2 && p.z < m.z + m.tall + 0.35 && p.z + p.tall > m.z - 0.35;
   function missileChance(sim, m, dist) {
     if (!m.los || m.reaction > 0 || m.cool > 0) return false;
     let d = (dist - 1) * 64;
@@ -153,10 +152,11 @@
     const dy = p.y - m.y;
     const dist = Math.hypot(dx, dy);
     const aim = Math.atan2(dy, dx);
+    const hand = m.z + m.tall * 0.7; // where its shots leave from
     m.facing = aim;
     if (m.atkKind === 'melee') {
       sim.snd('melee', m.x, m.y, m.type);
-      if (!p.dead && dist < def.melee.range + p.r + 0.2 && sim.sees(m.x, m.y, p.x, p.y)) {
+      if (!p.dead && inReach(m, p, dist) && sim.canSee(m, p)) {
         sim.hurtPlayer(def.melee.dmg(sim.rnd), m.x, m.y, def.name);
         sim.snd('melee-hit', p.x, p.y, m.type);
       }
@@ -167,24 +167,31 @@
     if (spec.kind === 'hit') {
       sim.snd('shoot', m.x, m.y, m.type);
       const ang = aim + (sim.rand() - sim.rand()) * spec.spread;
-      const ux = Math.cos(ang);
-      const uy = Math.sin(ang);
-      const wd = sim.castWall(m.x, m.y, ux, uy, 40);
-      const t = sim.rayCircle(m.x, m.y, ux, uy, p.x, p.y, p.r);
+      const pitch = Math.atan2(p.z + p.tall * 0.6 - hand, dist) + (sim.rand() - sim.rand()) * 0.05;
+      const ux = Math.cos(ang) * Math.cos(pitch);
+      const uy = Math.sin(ang) * Math.cos(pitch);
+      const uz = Math.sin(pitch);
+      const wd = sim.cast(m.x, m.y, hand, ux, uy, uz, 40);
+      const wall = sim.ray.cell >= 0 ? { nx: sim.ray.nx, ny: sim.ray.ny, nz: sim.ray.nz } : null;
+      const t = sim.rayBody(m.x, m.y, hand, ux, uy, uz, p);
       if (!p.dead && t !== null && t < wd) sim.hurtPlayer(spec.dmg(sim.rnd), m.x, m.y, def.name);
-      else if (wd < 40) sim.addFx('puff', m.x + ux * (wd - 0.04), m.y + uy * (wd - 0.04), { z: 0.5, size: 0.22, tpf: 3, frames: 3 });
-      return;
-    }
-    if (spec.kind === 'volley') {
-      sim.snd('shoot', m.x, m.y, m.type);
-      for (let i = 0; i < spec.count; i++) {
-        const a = aim + (i - (spec.count - 1) / 2) * 0.22;
-        sim.addProjectile(spec.proj, m.x + Math.cos(a) * (m.r + 0.2), m.y + Math.sin(a) * (m.r + 0.2), a, m);
+      else if (wall) {
+        sim.fx('chip', m.x + ux * wd, m.y + uy * wd, hand + uz * wd, wall);
+        sim.fx('mark', m.x + ux * wd, m.y + uy * wd, hand + uz * wd, { ...wall, size: 0.1, what: 'hole' });
       }
+      sim.fx('flash', m.x + Math.cos(aim) * 0.45, m.y + Math.sin(aim) * 0.45, hand - 0.05, { what: 'gun' });
       return;
     }
+    // aim at the chest, and lead nothing: a moving player should be able to dodge
+    const tz = p.z + p.tall * 0.55;
     sim.snd('shoot', m.x, m.y, m.type);
-    sim.addProjectile(spec.proj, m.x + Math.cos(aim) * (m.r + 0.1), m.y + Math.sin(aim) * (m.r + 0.1), aim, m);
+    const count = spec.kind === 'volley' ? spec.count : 1;
+    for (let i = 0; i < count; i++) {
+      const off = (i - (count - 1) / 2) * 0.22;
+      const a = aim + off;
+      const out = Math.max(0, sim.cast(m.x, m.y, hand, Math.cos(a), Math.sin(a), 0, m.r + 0.1) - 0.05);
+      sim.throwAt(spec.proj, m.x + Math.cos(a) * out, m.y + Math.sin(a) * out, hand, p.x, p.y, tz, m, off);
+    }
   }
 
   // ---------------------------------------------------------------- the chase
@@ -197,8 +204,8 @@
     const dx = p.x - m.x;
     const dy = p.y - m.y;
     const dist = Math.hypot(dx, dy);
-    if ((sim.tics + m.id) % 2 === 0) m.los = sim.sees(m.x, m.y, p.x, p.y);
-    if (def.melee && m.los && dist < def.melee.range + p.r + 0.2) {
+    if ((sim.tics + m.id) % 2 === 0) m.los = sim.canSee(m, p);
+    if (def.melee && m.los && inReach(m, p, dist)) {
       startAttack(sim, m, 'melee');
       return;
     }
@@ -220,15 +227,16 @@
   }
 
   // ---------------------------------------------------------------- being hit and dying
-  BS.ai.damage = function damage(sim, m, dmg, sx, sy) {
+  BS.ai.damage = function damage(sim, m, dmg, sx, sy, sz, blast) {
     if (m.dead) return;
     const def = m.def;
     m.hp -= dmg;
     m.alerted = true;
-    if (sx != null && !def.boss) {
+    m.hit = { x: sx, y: sy, z: sz, dmg, blast: !!blast };
+    if (sx != null && !def.boss && !blast) {
       const d = Math.hypot(m.x - sx, m.y - sy) || 1;
       const k = Math.min(0.2, dmg * 0.0035);
-      sim.moveEntity(m, ((m.x - sx) / d) * k, ((m.y - sy) / d) * k);
+      sim.moveEntity(m, ((m.x - sx) / d) * k, ((m.y - sy) / d) * k, 0.3, def.how === 'walk' ? 0.4 : 99);
     }
     if (m.hp <= 0) {
       kill(sim, m);
@@ -250,11 +258,33 @@
     m.dead = true;
     m.state = 'dead';
     m.deathT = 0;
-    m.xdeath = !def.boss && m.hp < -def.hp * 0.5;
+    m.xdeath = !def.boss && (m.hp < -def.hp * 0.5 || (m.hit && m.hit.blast));
     sim.stats.kills++;
     sim.snd(m.xdeath ? 'gib' : 'die', m.x, m.y, m.type);
-    if (def.drop && !m.xdeath) sim.dropItem(def.drop, m.x, m.y);
+    sim.fx('die', m.x, m.y, m.z, { id: m.id, type: m.type });
+    if (def.drop) sim.dropItem(def.drop, m.x, m.y, m.z + 0.1);
     if (def.boss) sim.bossDead = true;
+  }
+
+  // ---------------------------------------------------------------- weight: falling, hovering, being thrown by a blast
+  const GRAVITY = BS.MOVE.gravity / TICRATE / TICRATE;
+  function body(sim, m) {
+    if (m.kx || m.ky) {
+      if (!sim.moveEntity(m, m.kx, m.ky)) m.kx = m.ky = 0;
+      const k = m.ground ? 0.75 : 0.97;
+      m.kx = Math.abs(m.kx) < 0.004 ? 0 : m.kx * k;
+      m.ky = Math.abs(m.ky) < 0.004 ? 0 : m.ky * k;
+    }
+    if (m.def.how !== 'fly') {
+      sim.fall(m, GRAVITY);
+      return;
+    }
+    // a flyer drifts towards the height it wants, bobbing, and never through the floor or the roof
+    const want = m.wantZ + Math.sin(m.age * 0.09) * 0.05;
+    const dz = Math.max(-0.045, Math.min(0.045, want - m.z)) + m.vz;
+    m.vz *= 0.85;
+    if (sim.fit(m.x, m.y, m.z + dz, m.r, m.tall, 0.12)) m.z = Math.max(m.z + dz, sim.floorAt(m.x, m.y, m.z + dz) + 0.04);
+    else m.vz = 0;
   }
 
   // ---------------------------------------------------------------- one tic for every monster
@@ -262,11 +292,14 @@
     for (const m of sim.monsters) {
       m.px = m.x;
       m.py = m.y;
+      m.pz = m.z;
       m.age++;
       if (m.dead) {
         m.deathT++;
         continue;
       }
+      body(sim, m);
+      if (!m.ground && m.def.how !== 'fly' && (m.kx || m.ky)) continue; // off its feet: it can only fly through the air
       switch (m.state) {
         case 'idle':
           look(sim, m);

@@ -1,16 +1,25 @@
-/* Blackseam: the game draws itself on one canvas; this only dresses the panels that sit on top of it. */
+/* Blackseam: the view is one WebGL canvas with the HUD on a second one over it; this places them and dresses the panels.
+   Both canvases are small and scaled up in whole steps (render.js and hud.js set their sizes), so pixels stay square. */
 .bs {
   user-select: none;
   -webkit-user-select: none;
+  overflow: hidden;
   background: #000;
 }
 
-.bs .kit-canvas {
+.bs-view,
+.bs-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
   image-rendering: pixelated;
-  cursor: default;
 }
 
-.bs.bs--play .kit-canvas {
+.bs-hud {
+  pointer-events: none;
+}
+
+.bs.bs--play .bs-view {
   cursor: none;
 }
 
@@ -19,6 +28,7 @@
 }
 
 .bs .kit-panel {
+  width: min(560px, 100%);
   border: 1px solid #5b3a12;
   box-shadow: 0 0 0 1px #1a0f05, 0 14px 44px rgba(0, 0, 0, 0.75), inset 0 0 40px rgba(255, 150, 30, 0.07);
   background: linear-gradient(180deg, #1d1712, #120e0b);
@@ -35,6 +45,14 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   text-shadow: 0 2px 0 #000, 0 0 18px rgba(255, 140, 20, 0.35);
+}
+
+.bs .kit-stats {
+  gap: 1.3rem; /* five figures in one row */
+}
+
+.bs .kit-content {
+  max-height: 58vh; /* the controls list fits without scrolling */
 }
 
 .bs-title-big {
