@@ -290,6 +290,8 @@ run(
     // ---- slow PC: the picture drops resolution, and the hook puts it back
     const q = await T(() => {
       const W = window.__brinkhold;
+      W.qLive(false); // a slow machine may already have dropped it
+      W.setQuality(0);
       const w0 = document.querySelector('canvas').width;
       W.setQuality(3);
       const w1 = document.querySelector('canvas').width;

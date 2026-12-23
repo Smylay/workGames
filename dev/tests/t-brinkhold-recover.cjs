@@ -437,6 +437,8 @@ console.log('[brinkhold-recover] Easy seeds 1 and 4: no thirst deaths in the ope
     for (const o of near) o.hp = ROOMS[o.type].hp * 0.5;
     DF.byId.get(F.coreId).hp = ROOMS.core.hp;
     for (const r of DF.rooms) if (r.inv.alloy) r.inv.alloy = 0;
+    for (const r of DF.rooms) if (ROOMS[r.type].out && ROOMS[r.type].out.alloy) r.enabled = false; // no new alloy to lift the stores over the reserve
+    for (const cr of DF.crew) if (cr.carry && cr.carry.k === 'alloy') cr.carry.n = 0; // nor a load already on its way
     DF.byId.get(F.coreId).inv.alloy = 30;
     stepFor(D, 20);
     check(drone.eff > 0, `the drone bay should be working: eff ${drone.eff}`);

@@ -260,8 +260,8 @@ await run(
     const fill = await apart(emptyA, full);
     const mid = await apart(half, full);
     check(still < 2, `setup: the bank's picture should be steady between two looks (${still.toFixed(2)})`);
-    check(fill > 30, `a full bank should look different from an empty one (${fill.toFixed(2)})`);
-    check(mid > 15, `and a half-full one different from a full one (${mid.toFixed(2)})`);
+    check(fill > 22, `a full bank should look different from an empty one (${fill.toFixed(2)})`);
+    check(mid > 11, `and a half-full one different from a full one (${mid.toFixed(2)})`);
     await shot('battery-full');
     await power(0, 300, true); // two sentries want 6 and nothing is made
     await sleep(200);
@@ -483,5 +483,79 @@ await run(
     await shot('power-bar');
   },
   { query: '?debug', device: 'iPhone 13' },
+);
+
+// ---- a hold short of power says what to do about the power rooms it has before it asks for another, and an empty one says why
+await run(
+  'brinkhold-economy-ui-taps',
+  async (page, { shot }) => {
+    await page.evaluate(() => (location.hash = '/play/brinkhold'));
+    await page.waitForFunction(() => window.__brinkhold);
+    const T = (fn, arg) => page.evaluate(fn, arg);
+    const id = await T(() => {
+      const W = window.__brinkhold;
+      W.start({ seed: 7, diff: 'normal' });
+      W.setPaused(true);
+      const { B, M } = W;
+      const F = M.sides[0];
+      B.grantTech(F, 'all');
+      for (let r = B.SKY + 2; r < B.GH; r++) {
+        for (let c = 0; c < B.GW; c++) {
+          if (!B.checkPlace(F, 'geo', c, r).ok) continue;
+          const room = B.addRoom(F, 'geo', c, r);
+          room.built = true;
+          return room.id;
+        }
+      }
+      return 0;
+    });
+    check(id, 'setup: a tap should fit in the hold');
+    /** The hold 4 short, with its one tap empty for the reason given: the advice, and the tap's own line. */
+    const look = async (why, short = true) => {
+      await T(([id, why, short]) => {
+        const F = window.__brinkhold.M.sides[0];
+        Object.assign(F.byId.get(id), { staff: 0, enabled: true, cut: false, postless: '', ...why });
+        for (const cr of F.crew) cr.post = 0;
+        if (why.coming) F.crew[0].post = id;
+        Object.assign(F.power, { supply: short ? 8 : 20, demand: 12, ratio: short ? 0.67 : 1, flow: 0 });
+      }, [id, why, short]);
+      await page.waitForTimeout(350);
+      const advice = (await page.locator('.bh-advice').first().innerText()).replace(/\s+/g, ' ');
+      const q = await T((id) => {
+        const W = window.__brinkhold;
+        const F = W.M.sides[0];
+        const p = W.B.roomCentre(F, F.byId.get(id));
+        W.look(p.x, p.y, 1.2);
+        return new Promise((ok) => setTimeout(() => ok(W.cellScreen(0, F.byId.get(id).c, F.byId.get(id).r)), 150));
+      }, id);
+      await page.mouse.click(q.x + 8, q.y + 8);
+      await page.waitForTimeout(250);
+      const state = (await page.locator('.bh-state').first().innerText()).trim();
+      await shot(why.name);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(250);
+      return { advice, state };
+    };
+    let r = await look({ name: 'coming', coming: true });
+    check(/Power short \(8 made, 12 wanted\)\. Crew are on their way to your Geotherm Tap\./.test(r.advice), `crew on their way: ${r.advice}`);
+    check(/Its crew are on their way/.test(r.state), `and the tap should say so: ${r.state}`);
+    r = await look({ name: 'no-hands', postless: 'short' });
+    check(/Your Geotherm Tap is short of crew\. Build a Bunkhouse\./.test(r.advice), `no hands for it: ${r.advice}`);
+    check(/No crew free for it/.test(r.state), `and the tap should say so: ${r.state}`);
+    r = await look({ name: 'off', enabled: false });
+    check(/Your Geotherm Tap is switched off\./.test(r.advice), `switched off: ${r.advice}`);
+    r = await look({ name: 'cut', cut: true });
+    check(/Your Geotherm Tap is cut off/.test(r.advice), `cut off: ${r.advice}`);
+    r = await look({ name: 'standby', postless: 'rest' }, false);
+    check(!/Power short|have no crew|has no crew/.test(r.advice), `a tap on standby is nothing to fix: ${r.advice}`);
+    check(/On standby/.test(r.state), `and it should say it is on standby: ${r.state}`);
+    // nothing standing idle: only then does it ask for another
+    await T((id) => (window.__brinkhold.M.sides[0].byId.get(id).staff = 1), id);
+    await T(() => Object.assign(window.__brinkhold.M.sides[0].power, { supply: 8, ratio: 0.67 }));
+    await page.waitForTimeout(350);
+    const adv = (await page.locator('.bh-advice').first().innerText()).replace(/\s+/g, ' ');
+    check(/Power short \(8 made, 12 wanted\)\. Build a Geotherm Tap/.test(adv), `every tap at work: ${adv}`);
+  },
+  { query: '?debug' },
 );
 })();

@@ -56,7 +56,7 @@ const spread = (page, sel) =>
     const v = [];
     for (let i = 0; i < d.length; i += 4) v.push(d[i] * 0.3 + d[i + 1] * 0.6 + d[i + 2] * 0.1);
     v.sort((a, b) => a - b);
-    return { dark: v[(v.length * 0.1) | 0], light: v[(v.length * 0.95) | 0] };
+    return { dark: v[(v.length * 0.1) | 0], light: v[(v.length * 0.95) | 0], mean: Math.round(v.reduce((a, b) => a + b, 0) / v.length) };
   }, sel);
 
 async function swarmbreak(page, { shot }) {
@@ -111,6 +111,21 @@ async function brinkhold(page, { shot }) {
     await page.evaluate(() => window.__brinkhold.look(2400, 1500, 0.45));
     await page.waitForTimeout(300);
     await shot(`chasm-${diff}`);
+  }
+  // Inside the rock has to be readable on an office monitor, in the darkest weather too.
+  for (const [kind, least] of [['gale', 47], ['eclipse', 30]]) {
+    await page.evaluate((k) => {
+      const W = window.__brinkhold;
+      W.start({ seed: 7, diff: 'normal' });
+      W.M.wx.open = k;
+      const F = W.M.sides[0];
+      const core = F.byId.get(F.coreId);
+      W.look((core.c + 1) * W.B.C, (core.r + 1) * W.B.C, 3); // the rock and rooms round the core
+    }, kind);
+    await page.waitForTimeout(1200);
+    const s = await spread(page, '.bh-canvas');
+    check(s.mean > least, `${kind}: the rock is too dark to read: ${JSON.stringify(s)}`);
+    await shot(`inside-${kind}`);
   }
   const rods = await page.evaluate(() => {
     const { rodOf } = window.__brinkhold;

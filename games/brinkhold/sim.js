@@ -2118,29 +2118,40 @@
       const o = ROOMS[room.type].out;
       return o && o.water ? need('water') : o && o.food ? need('food') : POST_PRI[room.type] ?? 9;
     };
-    // Power rooms (geotherm taps, plants, reactors) get hands only as the rooms being staffed need their power.
-    const geos = want.filter((r) => ROOMS[r.type].gen).sort((a, b) => genOf(b) - genOf(a));
+    // Power rooms (geotherm taps, plants, reactors) get hands only as the hold needs their power. One nobody can walk to is no help.
+    const geos = want.filter((r) => ROOMS[r.type].gen && (!r.cut || r.staff > 0)).sort((a, b) => genOf(b) - genOf(a));
     const rest = want.filter((r) => !ROOMS[r.type].gen).sort((a, b) => pri(a) - pri(b) || a.id - b.id);
     const core = F.byId.get(F.coreId);
     let supply = core ? ROOMS.core.gen : 0;
+    // Rooms that run without crew (bunkhouses, sentries, magazines) draw power whoever is posted where.
     let demand = 0;
+    for (const room of F.rooms) if (room.built && room.enabled && !ROOMS[room.type].crew) demand += ROOMS[room.type].power || 0;
+    let most = 0; // made by the strongest generator with hands
     const open = new Map();
-    for (const room of rest) {
-      if (room4 <= 0) break;
-      const s = ROOMS[room.type];
-      // A generator takes all the hands it needs (a plant two, a reactor three), not just one: half a crew is half the power.
-      while (s.power && supply < demand + s.power && geos.length && room4 > ROOMS[geos[0].type].crew) {
+    // A generator takes all the hands it needs (a plant two, a reactor three), not just one: half a crew is half the power.
+    const powerUp = (need, spare) => {
+      while (supply < need && geos.length && room4 >= ROOMS[geos[0].type].crew + spare) {
         const g = geos.shift();
         const k = ROOMS[g.type].crew;
         open.set(g.id, k);
         room4 -= k;
         supply += genOf(g);
+        most = Math.max(most, genOf(g));
       }
+    };
+    for (const room of rest) {
+      if (room4 <= 0) break;
+      const s = ROOMS[room.type];
+      if (s.power) powerUp(demand + s.power, 1);
       const k = Math.min(s.crew, room4);
       open.set(room.id, k);
       room4 -= k;
       demand += s.power;
     }
+    powerUp(demand, 0); // the last hands, or a hold where only crewless rooms draw power
+    if (most) powerUp(demand + most, 0); // with hands to spare, one more than needed: a meal or a sleep no longer dims the hold
+    // What the panel says of a room with nobody in it: 'short' of hands, or 'rest' when it is not needed now.
+    for (const room of F.rooms) room.postless = !ROOMS[room.type].crew || open.has(room.id) ? '' : rest.includes(room) || (geos.includes(room) && supply < demand) ? 'short' : 'rest';
     // Keep posts that still stand; release the rest.
     const filled = new Map();
     for (const cr of F.crew) {
@@ -2167,8 +2178,8 @@
       while (f < k) {
         let best = null;
         for (const cr of F.crew) {
-          if (cr.post || cr.sol || (cr.job && cr.job.k === 'drill') || inWard(F, cr)) continue;
-          const busy = cr.job && cr.job.k !== 'rest' && cr.job.k !== 'eat' && cr.job.k !== 'drink';
+          if (cr.post || cr.sol || (cr.job && (cr.job.k === 'drill' || cr.job.k === 'rest')) || inWard(F, cr)) continue; // a sleeper would hold the post and leave it empty
+          const busy = cr.job && cr.job.k !== 'eat' && cr.job.k !== 'drink';
           const d = fl.dist[cr.at];
           if (d < 0) continue;
           const score = d + (busy ? 40 : 0);

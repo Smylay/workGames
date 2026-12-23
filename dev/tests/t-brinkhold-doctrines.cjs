@@ -606,11 +606,11 @@ const built = (r) => {
   // turns on a different part of the scoring: how far a slot is off the column (either side of it), how deep it is, and that it replaces the ordinary score.
   const table = [
     [1, 11, 16, '17,16', '12,16'], // beside the column (one off), where the plain room goes five columns left
-    [1, 14, 16, '5,10', null], // eleven columns off to the left in a shallow hall, edging out a deeper one five columns right (24 to 24.2)
-    [1, 17, 16, '21,16', '15,19'], // five columns off, level with the column's hall, over a deeper hall nearer
-    [1, 26, 16, '17,19', null], // the deep hall under the column (24.3) over a shallow one well off to the left (30.1)
-    [9, 17, 14, '17,19', null], // three off in a deep hall (27.3) over a shallow one well off to the left (30): close enough that a heavier weight on the hall itself would swap them
-    [2, 16, 17, '20,16', '13,19'], // the shallower hall three columns off over the deeper one, where the plain room goes
+    [1, 17, 16, '21,16', '15,19'], // five columns off, level with the column's hall, over a deeper hall nearer (24.2 to 24.3): the closest call here
+    [1, 22, 16, '17,19', null], // the deep hall under the column (24.3) over a shallower one six columns off (27.2)
+    [1, 26, 14, '3,10', '15,22'], // eleven columns off to the left in the shallowest hall (24), where the plain room goes deep beside the column
+    [9, 20, 14, '3,13', '13,22'], // eleven columns off to the left (30.1) over the deep hall beside the column (33.4)
+    [2, 21, 17, '20,16', '13,19'], // the shallower hall three columns off over the deeper one, where the plain room goes
   ];
   const seeds = [...new Set(table.map((t) => t[0]))];
   const got = {};
