@@ -5,7 +5,7 @@
 (function (WG) {
   'use strict';
   const TP = WG.throughput;
-  const { mulberry32, makeNoise, clamp, ss, segDist, polyline, bezierPts, nearest } = TP;
+  const { mulberry32, makeNoise, clamp, ss, segDist, polyline, bezierPts, nearest, along } = TP;
 
   const FULL = { x: 1700, y: 1150 }; // half-size of a normal town's finished map
   const START = { x: 640, y: 440 }; // and of the part you start with, which is also one endless area
@@ -514,6 +514,21 @@
       }
     }
     ease(wat, 'wat', SHORE);
+    // Where the roads carried on through here can cross on a low bridge. The land stays dry under the
+    // rest of them: near their ends, where the next piece joins on, and where the water is too wide.
+    const spans = lines.map((l) => {
+      const out = [];
+      let on = null;
+      for (let d = 0; d <= l.len; d += 5) {
+        const p = along(l, d, {});
+        const wet = d < l.len - 4 && wat[clamp(Math.round((p.y - oy) / CELL), 0, gh - 1) * gw + clamp(Math.round((p.x - ox) / CELL), 0, gw - 1)] < 10;
+        if (wet && on === null) on = d;
+        if (wet || on === null) continue;
+        if (on > 70 && d < l.len - 70 && d - on < 150) out.push([on - 30, d + 30]);
+        on = null;
+      }
+      return out;
+    });
     const loose = [];
     for (let v = 0; v < gh + 2; v += 2) for (let u = 0; u < gw + 2; u += 2) loose.push(noise.at((ox + u * CELL) / 760 + 11, (oy + v * CELL) / 760 + 5) * 0.75 + noise.at((ox + u * CELL) / 380 + 20, (oy + v * CELL) / 380 + 8) * 0.25);
     const lw = Math.ceil((gw + 2) / 2);
@@ -521,7 +536,13 @@
       for (let u = 0; u < gw; u++, k++) {
         if (gap[k] > 0) {
           let w = least[k] ? Math.max(wat[k], least[k] / (SLOPE * 0.9) - DEEP * (1 - ss(0, 5, least[k]))) : wat[k]; // the shore keeps clear of ground that has to be high
-          for (const l of lines) w = Math.max(w, 32 - nearest(l, ox + u * CELL, oy + v * CELL).d);
+          lines.forEach((l, i) => {
+            const at = nearest(l, ox + u * CELL, oy + v * CELL);
+            if (at.d > 32 + DEEP) return;
+            let near = 1; // 0 where there's a bridge
+            for (const [a, b] of spans[i]) near = Math.min(near, ss(0, 40, Math.max(a - at.u, at.u - b)));
+            w = Math.max(w, 32 - at.d - (1 - near) * (32 + DEEP));
+          });
           wat[k] = clamp(w, -DEEP, DEEP);
         }
         const q = (v >> 1) * lw + (u >> 1);

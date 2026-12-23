@@ -178,6 +178,21 @@ run(
     const back = await state();
     check(back === saved, `the endless town should come back as it was:\n${saved}\n${back}`);
 
+    // ---- The road out of town bridges a new river, instead of the river stopping for it.
+    const ford = await T(() => {
+      const TP = window.WorkGames.throughput;
+      const c = TP.createCity({ map: 'hills', seed: 4, endless: true }, {});
+      c.goal.ready = true;
+      c.expand(1, 0, 'river');
+      const pl = TP.curveOf(c.plan, c.plan.s[c.exits[0].node]);
+      let wet = 0;
+      for (let u = 0; u <= pl.len; u += 4) if (c.land.water(TP.along(pl, u, {}).x, TP.along(pl, u, {}).y) < 0) wet += 4;
+      const end = TP.along(pl, 0, {});
+      return { wet, end: c.land.water(end.x, end.y) };
+    });
+    console.log('river:', JSON.stringify(ford));
+    check(ford.wet > 30 && ford.wet < 160 && ford.end > 10, 'a new river should run on under the road, and the road should end on dry land');
+
     // ---- A road from another town: announced, marked, and useful once it's joined.
     await T(helpers);
     const road = await T(() => {
@@ -243,8 +258,11 @@ run(
     check(joined.ok && joined.linked && joined.wait === 0 && joined.let_in > 0, 'joining the road should let the waiting cars in');
     check(joined.grant >= 20000, 'joining it should pay the grant');
     check(joined.through > 0, 'some traffic should pass right through the town');
-    await sleep(600);
-    check((await page.locator('.tp-pin--road').count()) === 0, 'the pin should go once the road is joined');
+    // The next frame drawn takes the pin away; frames are slow on the test machine.
+    const t0 = Date.now();
+    const gone = await page.waitForFunction(() => !document.querySelector('.tp-pin--road'), null, { timeout: 8000 }).then(() => true, () => false); // prettier-ignore
+    console.log(`pin gone: ${gone} after ${Date.now() - t0} ms, roads`, await T(() => JSON.stringify(window.__throughput.city.exits.map((e) => [e.name, e.linked]))));
+    check(gone, 'the pin should go once the road is joined');
   },
   { viewport: { width: 1100, height: 700 }, query: '?debug' },
 );
