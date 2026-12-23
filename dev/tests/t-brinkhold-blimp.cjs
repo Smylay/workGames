@@ -420,7 +420,7 @@ for (const seed of [1, 8]) {
 }
 // A raid dropped on seed 12's side 1 at 39 minutes, four raiders down the column a blimp would pick: its soldiers meet them,
 // and the raiders kill no more than four. (Which AI holds have soldiers this early moves with any change to the economy or the war:
-// 2 of the 20 in seeds 1-10 until power rooms got their crew in time, 13 of the 32 in seeds 1-16 since.)
+// 2 of the 20 in seeds 1-10 until power rooms got their crew in time, 12 of the 32 in seeds 1-16 since.)
 {
   const M = B.createMatch({ seed: 12, diff: 'normal', ai: [0, 1] });
   // A match is chaotic in the step size: this is the 0.05 s one the AI-vs-AI pace runs use.
