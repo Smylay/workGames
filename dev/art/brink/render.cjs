@@ -1,4 +1,4 @@
-// Renders concept boards to PNG: node dev/concepts/render.cjs <outdir> <name> [name...]
+// Renders concept boards to PNG: node dev/art/brink/render.cjs <outdir> <name> [name...]
 const { chromium } = require('playwright'); const path = require('path'); const fs = require('fs');
 (async () => {
   const [out, ...names] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
