@@ -218,6 +218,7 @@ run(
     check(road && !road.linked && road.wait > 0, 'a second road should have opened, with cars waiting on it');
     check(road.cars.all > 100 && !road.cars.odd.length, 'cars should come from somewhere and go somewhere, not pop in and out');
     await sleep(700);
+    if (await T(() => window.__throughput.tools.tool)) await page.keyboard.press('Escape'); // with a road in hand, a click there starts one
     await page.locator('.tp-pin--road').last().click();
     await sleep(900);
     check((await page.locator('.tp-panel').innerText()).includes(road.name), 'the pin on the road should say what it is');

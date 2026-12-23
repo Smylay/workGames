@@ -30,9 +30,9 @@
     firstPop: 42,
     popEvery: (t) => clamp(72 - (t - 1800) / 45, 26, 72), // steady for half an hour, then faster and faster
     places: (years) => 4.5 + 2.35 * years, // about how many there are by then
-    jamBase: 5,
-    jamPerCar: 0.045,
-    fill: 75, // seconds for the meter to fill when queues are at twice the limit
+    jamBase: 5.5,
+    jamPerCar: 0.055,
+    fill: 85, // seconds for the meter to fill when queues are at twice the limit
     drain: 50,
     countdown: 45,
   };

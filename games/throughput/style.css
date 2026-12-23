@@ -529,7 +529,7 @@
   gap: 8px;
   margin-top: 12px;
 }
-.tp[data-choosing] :is(.tp-tools, .tp-options, .tp-layers, .tp-panel, .tp-news, .tp-coach) {
+.tp[data-choosing] :is(.tp-tools, .tp-options, .tp-layers, .tp-panel, .tp-news, .tp-coach, .tp-banner) {
   display: none;
 }
 .tp-maps.tp-maps--three {
@@ -1230,7 +1230,7 @@
     padding: 10px 13px 11px;
   }
   .tp-banner {
-    top: 104px;
+    top: 168px;
     width: calc(100% - 82px);
     left: auto;
     right: 8px;

@@ -986,7 +986,7 @@ WorkGames.registerGame('throughput', {
         options: [graphics()],
         buttons: [
           { label: 'Carry on', primary: true, onClick: (v) => go(v, city) },
-          two && { label: other === 'endless' ? 'Endless town' : `${TP.MAPS[two.map] ? TP.MAPS[two.map].name : 'Other town'}`, onClick: (v) => go(v, load(other)) },
+          two && { label: other === 'endless' ? 'Open the endless town' : `Open ${TP.MAPS[two.map] ? TP.MAPS[two.map].name : 'the other town'}`, onClick: (v) => go(v, load(other)) },
           { label: 'New town', onClick: (v) => (useGraphics(v), chooseTown()) },
           { label: 'Leave', onClick: exit },
         ].filter(Boolean),
