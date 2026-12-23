@@ -82,7 +82,9 @@
   function debris(S, x, y, n, k, r) { for (let i = 0; i < n; i++) { const a = r() * 1.2 - 0.3, d = r() * 90 * k * 0.55, q = (2 + r() * r() * 11) * (0.6 + k * 0.3); const X0 = x + Math.cos(a) * d + 8, Y0 = y + Math.sin(a) * d * 0.6 + r() * 170 * k * 0.6 - 40; S.part(poly(rough([[X0 - q, Y0 - q * 0.6], [X0 + q * 0.4, Y0 - q], [X0 + q, Y0 + q * 0.3], [X0 - q * 0.3, Y0 + q]], q * 0.5, q, r)), { col: W.pick(r, ['#5e463a', '#54433a', '#6f5a4c']), mat: 'rock', bevel: q * 0.3, shade: 0, fog: r() * 0.15 }); } }
 
   // ---- the hold, whole
-  function hold(hand) { const w = 1400, h = 860; const S = new A.Surface(w, h, 1.7); const air = W.air({ cx: 860, cy: 120, w, h, seed: 2, spread: 0.24, lk: 0.85, ...HAZE, f0: 0.84, floor: 0.75 }); const r = rng(5); const q = 1.42, TOP = 176;
+  /** The sky the game has now, taken down a step: rust above, a low ember sun behind the spires, ash below. */
+  const DUSK = { top: '#2d1f1e', mid: '#4d342d', low: '#3a3635', deep: '#101415', lite: '#a37560' };
+  function hold(hand, tone) { const w = 1400, h = 860; const S = new A.Surface(w, h, 1.7); const air = W.air({ cx: 860, cy: 120, w, h, seed: 2, spread: 0.24, lk: 0.85, ...HAZE, ...tone, f0: 0.84, floor: 0.75 }); const r = rng(5); const q = 1.42, TOP = 176;
     // across the gap: bare spires, then the rival's cliff, as raw as ours
     for (const [x, ww, top, f, sd] of [[800, 46, 330, 0.84, 3], [905, 64, 240, 0.8, 4], [1010, 90, 120, 0.72, 5]]) W.spire(S, x, ww, top, f, sd);
     const eR = (y) => 1150 + Math.sin(y / 74 + 1) * 16 + Math.sin(y / 23) * 7; const RF = 0.4; W.wall(S, { side: 1, edge: eR, y0: 176, y1: h, fog: RF, seed: 6, slabs: 14, jag: 24 }); S.at(0, 0, 0, () => { for (const [x, y, ww] of [[1196, 236, 92], [1206, 340, 150], [1190, 444, 120], [1216, 560, 130], [1200, 660, 96]]) { X.shell(S, x, y, ww, 56, 0.88, 'lantern', y); const n = Math.round(ww / 46); for (let i = 0; i < n; i++) { const u = x + (ww * (i + 0.5)) / n; W.lamp(S, u, y + 9, { col: '#c4502f', r: 62, k: 3.4, size: 0.4, drop: 5, glow: 0.14 }); if ((i + y) % 3) K.people.runner(S, u + 9, y + 50, 0.36, { pose: W.pick(r, ['dig', 'haul', 'gun', 'stand']), side: 'red', f: r() < 0.5 ? 1 : -1 }); } } for (const y of [226, 432, 640]) { S.part(rect(eR(y) - 36, y, 56, 4), { col: '#3b2f27' }); X.guns.deck(S, eR(y) - 14, y, 0.72, 'chain', { f: -1, no: '' }); } }, { fog: RF });
@@ -100,8 +102,8 @@
     X.guns.gantry(S, 250, TOP + 2, 1.05, 'chain'); X.guns.gantry(S, 440, TOP + 2, 1.05, 'mortar'); X.guns.nest(S, 90, TOP + 2, 1.0, 'lance', { who: 'lampback' }); S.light(316, TOP - 46, 90, '#f0b060', 3, { glow: 0.5 }); S.part(line([[318, TOP - 46], [560, TOP - 12]], 1.4), { col: '#f3c47c', em: 1.6, shade: 0 }); K.bugs.stilt(S, 604, TOP + 2, 0.55, { f: -1 }); K.bugs.boneback(S, 545, TOP + 2, 0.36, { f: -1 });
     for (const [id, y, k] of [['boneback', 738, 0.4], ['angler', 806, 0.36]]) S.at(eL(y), y, 1.571, () => K.bugs[id](S, eL(y) - 4, y, k, { f: -1 })); S.at(1160, 760, -1.571, () => K.bugs.stilt(S, 1160, 760, 0.34, { fog: 0.45 }));
     for (const [x, y, k] of [[760, 800, 1.2], [850, 838, 1.6], [960, 812, 1.2], [1060, 846, 1.4]]) S.light(x, y, 110, GL2, k * 0.5, { fog: 0.9, glow: 0.5, glowR: 0.9 });
-    const dim = (x, y, F) => (F > 0.2 ? 1 : 0.5 + 0.5 * A.smooth(420, 40, eL(y) - x)); return shoot(S, air, { amb: 0.34, dim }, { sat: 0.8, hand, n: 1.9, dab: 1 }); }
-  B.hold = () => hold(); B.hold_ink = () => hold('ink'); B.hold_pixel = () => hold('pixel');
+    const dim = (x, y, F) => (F > 0.2 ? 1 : 0.5 + 0.5 * A.smooth(420, 40, eL(y) - x)); const low = tone ? { up: '#7d5a4c', key: { ...LIGHT.key, col: '#e0a582', k: 0.75 }, rim: { ...LIGHT.rim, col: '#e09a74', k: 1.5 } } : {}; return shoot(S, air, { amb: 0.34, dim, ...low }, { sat: 0.62, hand, n: 1.9, dab: 1 }); }
+  B.hold = () => hold(); B.hold_dusk = () => hold(undefined, DUSK); B.hold_ink = () => hold('ink'); B.hold_pixel = () => hold('pixel');
 
   // ---- Swarmbreak from above: the road is a cut in the same rock, and its open end is the rim of the chasm
   B.swarm = () => { const w = 1400, h = 800; const S = new A.Surface(w, h, 1.7); const air = W.air({ cx: 1330, cy: 420, w, h, seed: 4, spread: 0.12, lk: 0.22, ...HAZE, top: '#4a5551', mid: '#3a4a48', low: '#2f3f3e', f0: 1.3 }); const r = rng(9);
