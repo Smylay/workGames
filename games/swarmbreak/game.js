@@ -43,14 +43,14 @@ WorkGames.registerGame('swarmbreak', {
     // r: radius (px), speed: px/s, armor: flat damage taken off each hit (at least 25% gets
     // through), leak: base damage if it gets through, bounty: cash per kill.
     const MOBS = {
-      mite: { name: 'Mite', r: 3.4, hp: 7, speed: 80, armor: 0, bounty: 1, leak: 1, shell: '#5b3a68', plate: '#cdbfa3', goo: '#8fd63a' },
-      skitter: { name: 'Skitterling', r: 4.3, hp: 15, speed: 120, armor: 0, bounty: 1, leak: 1, shell: '#6e2f4f', plate: '#d8c9a8', goo: '#9be03c' },
-      drone: { name: 'Drone', r: 6.2, hp: 60, speed: 62, armor: 1, bounty: 3, leak: 2, shell: '#4a2f66', plate: '#e0d4b8', goo: '#7fcf34' },
-      glider: { name: 'Glider', r: 5.4, hp: 30, speed: 88, armor: 0, bounty: 3, leak: 2, air: true, shell: '#5d3a7a', plate: '#d6cab0', goo: '#a5e04a' },
-      shell: { name: 'Shellback', r: 8.6, hp: 170, speed: 46, armor: 5, bounty: 7, leak: 2, shell: '#3d2a55', plate: '#efe5cc', goo: '#6cc22e' },
-      mother: { name: 'Broodmother', r: 11, hp: 420, speed: 38, armor: 2, bounty: 14, leak: 4, split: 14, shell: '#6b2a5e', plate: '#e8d9b8', goo: '#b4e64e' },
-      brute: { name: 'Brute', r: 14.5, hp: 480, speed: 30, armor: 7, bounty: 30, leak: 8, shell: '#3a2340', plate: '#f2e8d0', goo: '#5fb52a' },
-      titan: { name: 'Hive Titan', r: 26, hp: 7000, speed: 17, armor: 14, bounty: 300, leak: 60, boss: true, shell: '#2c1a35', plate: '#f5ecd6', goo: '#4fa324' },
+      mite: { name: 'Mite', r: 3.4, hp: 7, speed: 80, armor: 0, bounty: 1, leak: 1, shell: '#5b3a68', plate: '#cdbfa3', goo: '#7ab831' },
+      skitter: { name: 'Skitterling', r: 4.3, hp: 15, speed: 120, armor: 0, bounty: 1, leak: 1, shell: '#6e2f4f', plate: '#d8c9a8', goo: '#85c033' },
+      drone: { name: 'Drone', r: 6.2, hp: 60, speed: 62, armor: 1, bounty: 3, leak: 2, shell: '#4a2f66', plate: '#e0d4b8', goo: '#6db22c' },
+      glider: { name: 'Glider', r: 5.4, hp: 30, speed: 88, armor: 0, bounty: 3, leak: 2, air: true, shell: '#5d3a7a', plate: '#d6cab0', goo: '#8dc03f' },
+      shell: { name: 'Shellback', r: 8.6, hp: 170, speed: 46, armor: 5, bounty: 7, leak: 2, shell: '#3d2a55', plate: '#efe5cc', goo: '#5ca627' },
+      mother: { name: 'Broodmother', r: 11, hp: 420, speed: 38, armor: 2, bounty: 14, leak: 4, split: 14, shell: '#6b2a5e', plate: '#e8d9b8', goo: '#9ac543' },
+      brute: { name: 'Brute', r: 14.5, hp: 480, speed: 30, armor: 7, bounty: 30, leak: 8, shell: '#3a2340', plate: '#f2e8d0', goo: '#519b24' },
+      titan: { name: 'Hive Titan', r: 26, hp: 7000, speed: 17, armor: 14, bounty: 300, leak: 60, boss: true, shell: '#2c1a35', plate: '#f5ecd6', goo: '#438c1e' },
     };
     const SMALL = new Set(['mite', 'skitter']);
 
@@ -166,15 +166,17 @@ WorkGames.registerGame('swarmbreak', {
     // ================================================================ maps
     // Routes are waypoints in tiles (x, y), from a spawn to the base. Several routes may start
     // at the same spawn (a fork); mobs pick one at random. Fliers ignore routes and fly straight.
+    // Every map is a stretch of the chasm's rim, the same scarred rock the holds of Brinkhold are dug into. lo/hi
+    // darken and lift the rock, path* is the trampled road, edge its dug lip, haze the smog colour over the top of the map.
     const THEMES = {
-      dust: { ground: '#8a7250', ground2: '#76603f', speck: '#a68f68', path: '#5f4c37', edge: '#4b3c2b', rock: '#6f5d46', rockHi: '#97826a' },
-      ash: { ground: '#5f6166', ground2: '#4f5156', speck: '#7b7d83', path: '#3f3f43', edge: '#2f2f33', rock: '#55575c', rockHi: '#7e8187' },
-      rust: { ground: '#80503a', ground2: '#6d412e', speck: '#9b6a50', path: '#55352a', edge: '#40271f', rock: '#6a4535', rockHi: '#92644f' },
-      basalt: { ground: '#3e4149', ground2: '#33363d', speck: '#555963', path: '#26282d', edge: '#1b1c20', rock: '#4a4d56', rockHi: '#6c7080' },
-      ice: { ground: '#a9b8c6', ground2: '#97a7b6', speck: '#c8d4df', path: '#7e8d9c', edge: '#677686', rock: '#8a9aa9', rockHi: '#d6e1ea' },
-      scrub: { ground: '#5a5640', ground2: '#4b4835', speck: '#736e52', path: '#3d3a2b', edge: '#2d2b20', rock: '#5f5a46', rockHi: '#858069' },
-      dusk: { ground: '#5a4a5e', ground2: '#4b3d4f', speck: '#736078', path: '#3b3040', edge: '#2b2230', rock: '#584a5d', rockHi: '#827088' },
-      hive: { ground: '#3b2b40', ground2: '#2f2234', speck: '#55405c', path: '#24192a', edge: '#170f1b', rock: '#4c3654', rockHi: '#6f527a' },
+      dust: { ground: '#4b3b2f', lo: '#241b14', hi: '#86705a', speck: '#957d64', path: '#6e5b48', pathLo: '#3f3227', pathHi: '#9a856c', edge: '#1d1611', rock: '#5c4b3c', rockHi: '#94806a', rockLo: '#261d16', haze: '120,52,34' },
+      ash: { ground: '#3d3b3b', lo: '#1d1c1c', hi: '#6c6764', speck: '#7f7a76', path: '#625d59', pathLo: '#383533', pathHi: '#8a847e', edge: '#171616', rock: '#4e4a48', rockHi: '#7e7874', rockLo: '#1e1d1c', haze: '96,58,52' },
+      rust: { ground: '#4d2f24', lo: '#241510', hi: '#81503c', speck: '#9a654d', path: '#74503f', pathLo: '#462e24', pathHi: '#9e745e', edge: '#1f120c', rock: '#5f3c2d', rockHi: '#946250', rockLo: '#26150f', haze: '130,50,28' },
+      basalt: { ground: '#2c2b30', lo: '#121115', hi: '#4b4a53', speck: '#5d5c66', path: '#4b4950', pathLo: '#2a2930', pathHi: '#6c6a73', edge: '#0f0e12', rock: '#3b3a43', rockHi: '#66656f', rockLo: '#141318', haze: '120,40,30', magma: true },
+      ice: { ground: '#5a6773', lo: '#34404b', hi: '#93a4b2', speck: '#bccbd6', path: '#8796a2', pathLo: '#5d6a76', pathHi: '#c3d0da', edge: '#28313a', rock: '#6b7a88', rockHi: '#cad7e1', rockLo: '#323d47', haze: '70,82,110', frost: true },
+      scrub: { ground: '#3b3927', lo: '#1d1c12', hi: '#646045', speck: '#777254', path: '#645e46', pathLo: '#3c3829', pathHi: '#888163', edge: '#191810', rock: '#4d4a37', rockHi: '#7d785b', rockLo: '#1e1d14', haze: '110,80,40', scrub: true },
+      dusk: { ground: '#382c3b', lo: '#1a131c', hi: '#5f4c65', speck: '#735f79', path: '#5f4e64', pathLo: '#3a2f3e', pathHi: '#847089', edge: '#160f18', rock: '#4b3c50', rockHi: '#7b6782', rockLo: '#1c141e', haze: '110,46,70' },
+      hive: { ground: '#33233a', lo: '#150c18', hi: '#553b5e', speck: '#684a72', path: '#21162a', pathLo: '#120a17', pathHi: '#3a2945', edge: '#0d0710', rock: '#432f4b', rockHi: '#6d5177', rockLo: '#160d19', haze: '80,34,90', hive: true },
     };
 
     const MAPS = [
@@ -303,13 +305,13 @@ WorkGames.registerGame('swarmbreak', {
       { id: 'bounty', title: 'Bounty contract', text: 'Kills pay 25% more.', apply: (g) => (g.mods.bounty *= 1.25) },
       { id: 'interest', title: 'War bonds', text: 'After each wave, gain 8% of your cash (up to 120).', apply: (g) => (g.mods.interest += 0.08) },
       { id: 'discount', title: 'Field engineers', text: 'Towers and upgrades cost 12% less.', apply: (g) => (g.mods.discount *= 0.88) },
-      { id: 'repair', title: 'Patch the wall', text: 'Repair 35 base HP.', apply: (g) => (g.hp = Math.min(g.maxHp, g.hp + 35)) },
-      { id: 'wall', title: 'Bulwark', text: '+25 max base HP, and repair 25.', apply: (g) => ((g.maxHp += 25), (g.hp = Math.min(g.maxHp, g.hp + 25))) },
+      { id: 'repair', title: 'Patch the wall', text: 'Repair 35 core HP.', apply: (g) => (g.hp = Math.min(g.maxHp, g.hp + 35)) },
+      { id: 'wall', title: 'Bulwark', text: '+25 max core HP, and repair 25.', apply: (g) => ((g.maxHp += 25), (g.hp = Math.min(g.maxHp, g.hp + 25))) },
     ];
     // Meta perks, bought with gene samples between runs.
     const PERKS = [
       { id: 'cash', name: 'Forward depot', text: '+60 starting cash per level.', cost: [20, 40, 70] },
-      { id: 'hp', name: 'Reinforced wall', text: '+15 base HP per level.', cost: [25, 50, 80] },
+      { id: 'hp', name: 'Reinforced wall', text: '+15 core HP per level.', cost: [25, 50, 80] },
       { id: 'reroll', name: 'Requisitions', text: '+1 draft reroll per run per level.', cost: [30, 70] },
       { id: 'tower', name: 'Engineering corps', text: 'Start each run with one more tower type unlocked.', cost: [60] },
       { id: 'choice', name: 'Command staff', text: 'Drafts offer 4 cards instead of 3.', cost: [90] },
@@ -327,11 +329,11 @@ WorkGames.registerGame('swarmbreak', {
 
     // ================================================================ DOM
     root.classList.add('sb');
-    const view = kit.viewport(root, signal, { width: W, height: H, insetTop: 56, padding: 8, insetBottom: 100, background: '#0d0b10' });
+    const view = kit.viewport(root, signal, { width: W, height: H, insetTop: 56, padding: 8, insetBottom: 100, background: '#050407' });
     const g = view.ctx;
     const hud = kit.hud(root, [
       { id: 'cash', label: 'Cash', value: '0' },
-      { id: 'base', label: 'Base', value: '100' },
+      { id: 'base', label: 'Core', value: '100' },
       { id: 'wave', label: 'Wave', value: '0' },
     ]);
     hud.el.hidden = true;
@@ -455,7 +457,35 @@ WorkGames.registerGame('swarmbreak', {
         map.routes.push(route);
         sp.routes.push(route);
       }
-      for (const sp of map.spawns) sp.air = samplePath([[sp.x, sp.y], [map.base.x, map.base.y]]);
+      for (const sp of map.spawns) {
+        sp.air = samplePath([[sp.x, sp.y], [map.base.x, map.base.y]]);
+        // Where its road comes onto the map: the breach is drawn there.
+        const route = sp.routes[0];
+        let i = 0;
+        while (i < route.n - 1 && (route.xs[i] < 0 || route.xs[i] > W || route.ys[i] < 0 || route.ys[i] > H)) i++;
+        sp.mx = clamp(route.xs[i], 18, W - 18);
+        sp.my = clamp(route.ys[i], 18, H - 18);
+        sp.ma = route.angs[i];
+      }
+      // Work lamps on the road's lip, every so often, alternating sides; none near the core or a breach.
+      map.lamps = [];
+      for (const route of map.routes) {
+        let side = 1;
+        for (let i = 30; i < route.n - 20; i += 42) {
+          side = -side;
+          const a = route.angs[i];
+          const x = route.xs[i] - Math.sin(a) * side * (PATH_HALF + 6);
+          const y = route.ys[i] + Math.cos(a) * side * (PATH_HALF + 6);
+          if (x < 10 || y < 10 || x > W - 10 || y > H - 10) continue;
+          if (Math.hypot(x - map.base.x, y - map.base.y) < 80) continue;
+          if (map.spawns.some((s) => Math.hypot(x - s.mx, y - s.my) < 70)) continue;
+          if (map.lamps.some((l) => Math.hypot(x - l.x, y - l.y) < 90)) continue;
+          let d = Infinity;
+          for (const r2 of map.routes) d = Math.min(d, distToPolyline(x, y, r2.pts));
+          if (d < PATH_HALF + 3) continue;
+          map.lamps.push({ x, y, f: (i * 0.37) % 1 });
+        }
+      }
       map.cells = new Uint8Array(COLS * ROWS);
       const R = rng(hashStr(def.id));
       for (let r = 0; r < ROWS; r++) {
@@ -478,62 +508,274 @@ WorkGames.registerGame('swarmbreak', {
     }
 
     // ================================================================ terrain art
+    // Additive light: a soft radial sprite per colour, drawn with 'lighter' so flashes, lamps and flames light what is under them.
+    const hexA = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+    const glowCache = new Map();
+    function glowSprite(color) {
+      let cv = glowCache.get(color);
+      if (cv) return cv;
+      cv = document.createElement('canvas');
+      cv.width = cv.height = 64;
+      const t = cv.getContext('2d');
+      const gr = t.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, color);
+      gr.addColorStop(0.3, hexA(color, 0.42));
+      gr.addColorStop(1, hexA(color, 0));
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 64, 64);
+      glowCache.set(color, cv);
+      return cv;
+    }
+    function glow(c, x, y, r, color, a) {
+      if (a <= 0.01 || r <= 0) return;
+      const op = c.globalCompositeOperation;
+      const ga = c.globalAlpha;
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = ga * clamp(a, 0, 1);
+      c.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2);
+      c.globalCompositeOperation = op;
+      c.globalAlpha = ga;
+    }
+    function rr(c, x, y, w, hh, r) {
+      c.beginPath();
+      if (c.roundRect) c.roundRect(x, y, w, hh, r);
+      else c.rect(x, y, w, hh);
+    }
+    const rgbOf = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+    /** One octave of value noise: a small canvas of random light and dark pixels, smoothed when it is drawn large. */
+    function octave(R, cols, rows, light, dark, amp) {
+      const cv = document.createElement('canvas');
+      cv.width = cols;
+      cv.height = rows;
+      const t = cv.getContext('2d');
+      const img = t.createImageData(cols, rows);
+      const d = img.data;
+      for (let i = 0; i < cols * rows; i++) {
+        const v = R() * 2 - 1;
+        const rgb = v > 0 ? light : dark;
+        d[i * 4] = rgb[0];
+        d[i * 4 + 1] = rgb[1];
+        d[i * 4 + 2] = rgb[2];
+        d[i * 4 + 3] = Math.abs(v) ** 1.3 * 255 * amp;
+      }
+      t.putImageData(img, 0, 0);
+      return cv;
+    }
+    function layer(s) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil(W * s);
+      cv.height = Math.ceil(H * s);
+      const t = cv.getContext('2d');
+      t.scale(s, s);
+      t.lineCap = 'round';
+      t.lineJoin = 'round';
+      return [cv, t];
+    }
+    /** A crack that wanders and sometimes forks: a dark line with a faint lit lower edge. */
+    function crack(c, R, x, y, a, len, w, col, depth = 0) {
+      const pts = [[x, y]];
+      let n = Math.max(2, Math.round(len / 6));
+      for (let i = 0; i < n; i++) {
+        a += (R() - 0.5) * 0.9;
+        x += Math.cos(a) * 6;
+        y += Math.sin(a) * 6;
+        pts.push([x, y]);
+        if (depth < 2 && R() < 0.08) crack(c, R, x, y, a + (R() < 0.5 ? -1 : 1) * (0.6 + R() * 0.6), len * 0.45, w * 0.7, col, depth + 1);
+      }
+      const line = (dx, dy) => {
+        c.beginPath();
+        pts.forEach(([px, py], i) => (i ? c.lineTo(px + dx, py + dy) : c.moveTo(px + dx, py + dy)));
+        c.stroke();
+      };
+      c.lineWidth = w;
+      c.strokeStyle = 'rgba(255,232,205,0.09)';
+      line(0.7, 0.9);
+      c.strokeStyle = col;
+      line(0, 0);
+      return pts;
+    }
+
     function drawRock(c, x, y, seed, th) {
       const R = rng(seed);
-      const n = 6 + Math.floor(R() * 3);
+      const n = 7 + Math.floor(R() * 3);
       const rad = 9 + R() * 4;
       const pts = [];
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + R() * 0.4;
-        const rr = rad * (0.7 + R() * 0.35);
-        pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.85]);
+        const rr2 = rad * (0.7 + R() * 0.35);
+        pts.push([x + Math.cos(a) * rr2, y + Math.sin(a) * rr2 * 0.85]);
       }
-      c.fillStyle = 'rgba(0,0,0,0.28)';
-      c.beginPath();
-      pts.forEach(([px, py], i) => (i ? c.lineTo(px + 3, py + 3) : c.moveTo(px + 3, py + 3)));
+      const poly = (dx, dy, k = 1) => {
+        c.beginPath();
+        pts.forEach(([px, py], i) => (i ? c.lineTo(x + (px - x) * k + dx, y + (py - y) * k + dy) : c.moveTo(x + (px - x) * k + dx, y + (py - y) * k + dy)));
+        c.closePath();
+      };
+      // Contact shadow, then a long soft one away from the light (top left).
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      poly(5, 6, 1.12);
+      c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.4)';
+      poly(2, 3);
+      c.fill();
+      c.fillStyle = th.rockLo;
+      poly(0, 0);
       c.fill();
       c.fillStyle = th.rock;
-      c.beginPath();
-      pts.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py)));
-      c.closePath();
+      poly(-1, -1.5, 0.86);
       c.fill();
       c.fillStyle = th.rockHi;
-      c.globalAlpha = 0.55;
+      c.globalAlpha = 0.6;
       c.beginPath();
-      c.moveTo(pts[0][0], pts[0][1]);
-      for (let i = Math.floor(n / 2); i < n; i++) c.lineTo(pts[i][0] * 0.7 + x * 0.3, pts[i][1] * 0.7 + y * 0.3 - 1);
+      c.moveTo(x - rad * 0.1, y - rad * 0.15);
+      for (let i = Math.floor(n * 0.45); i < Math.floor(n * 0.85); i++) c.lineTo(x + (pts[i][0] - x) * 0.78 - 1, y + (pts[i][1] - y) * 0.78 - 1.5);
       c.closePath();
       c.fill();
       c.globalAlpha = 1;
+      c.strokeStyle = th.rockLo;
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(x - rad * 0.4, y + rad * (R() - 0.5) * 0.6);
+      c.lineTo(x + (R() - 0.5) * rad * 0.4, y + (R() - 0.5) * rad * 0.3);
+      c.lineTo(x + rad * 0.45, y + rad * (R() - 0.2) * 0.5);
+      c.stroke();
+      if (th.frost) {
+        c.fillStyle = 'rgba(235,245,255,0.7)';
+        poly(-1.5, -2.5, 0.55);
+        c.fill();
+      }
     }
 
-    /** A hive maw where a route enters the map. */
-    function drawMaw(c, x, y, ang) {
+    /** Where the swarm comes up: a breach torn in the rim, glowing with the brood's goo down in the dark. */
+    function drawBreach(c, x, y, ang, R) {
       c.save();
       c.translate(x, y);
       c.rotate(ang);
-      c.fillStyle = '#3a1d3a';
+      // Ooze stained into the rock around it.
+      const gr = c.createRadialGradient(6, 0, 4, 6, 0, 58);
+      gr.addColorStop(0, 'rgba(40,70,12,0.75)');
+      gr.addColorStop(0.55, 'rgba(30,40,10,0.35)');
+      gr.addColorStop(1, 'rgba(20,20,10,0)');
+      c.fillStyle = gr;
       c.beginPath();
-      c.ellipse(0, 0, 26, 30, 0, 0, Math.PI * 2);
+      c.ellipse(6, 0, 58, 50, 0, 0, Math.PI * 2);
       c.fill();
-      c.fillStyle = '#6d2d5e';
-      c.beginPath();
-      c.ellipse(0, 0, 21, 25, 0, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = '#12060f';
-      c.beginPath();
-      c.ellipse(2, 0, 14, 18, 0, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = '#e8dcc2';
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2;
-        const bx = Math.cos(a) * 17;
-        const by = Math.sin(a) * 21;
+      // A jagged split across the road.
+      const n = 18;
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const t = (i / n) * Math.PI * 2;
+        const rx = 15 + R() * 6;
+        const ry = 33 + R() * 8;
+        const jag = i % 2 ? 0.72 : 1;
+        pts.push([Math.cos(t) * rx * jag, Math.sin(t) * ry * jag]);
+      }
+      const poly = (k, dx = 0, dy = 0) => {
         c.beginPath();
-        c.moveTo(bx + Math.cos(a + 1.57) * 2.5, by + Math.sin(a + 1.57) * 2.5);
-        c.lineTo(bx - Math.cos(a + 1.57) * 2.5, by - Math.sin(a + 1.57) * 2.5);
-        c.lineTo(Math.cos(a) * 10, Math.sin(a) * 13);
+        pts.forEach(([px, py], i) => (i ? c.lineTo(px * k + dx, py * k + dy) : c.moveTo(px * k + dx, py * k + dy)));
+        c.closePath();
+      };
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      poly(1.25, 2, 3);
+      c.fill();
+      c.fillStyle = '#2a2420';
+      poly(1.14);
+      c.fill();
+      c.fillStyle = 'rgba(255,225,190,0.12)';
+      poly(1.1, -1, -1.5);
+      c.fill();
+      c.fillStyle = '#050304';
+      poly(1);
+      c.fill();
+      const deep = c.createRadialGradient(4, 0, 1, 4, 0, 30);
+      deep.addColorStop(0, 'rgba(170,240,70,0.75)');
+      deep.addColorStop(0.35, 'rgba(70,130,20,0.45)');
+      deep.addColorStop(1, 'rgba(10,20,4,0)');
+      c.fillStyle = deep;
+      poly(0.92);
+      c.fill();
+      // Shards of rock leaning over the drop.
+      c.fillStyle = '#3a312b';
+      for (let i = 0; i < 7; i++) {
+        const t = R() * Math.PI * 2;
+        const px = Math.cos(t) * 17;
+        const py = Math.sin(t) * 36;
+        c.beginPath();
+        c.moveTo(px, py);
+        c.lineTo(px * 0.55 + (R() - 0.5) * 4, py * 0.62);
+        c.lineTo(px + (R() - 0.5) * 8, py + (R() - 0.5) * 8);
         c.fill();
+      }
+      // Goo dripping over the lip and trailed up the road.
+      c.fillStyle = 'rgba(143,214,58,0.55)';
+      for (let i = 0; i < 16; i++) {
+        c.beginPath();
+        c.arc(14 + R() * 60, (R() - 0.5) * 34, 1 + R() * 3.2, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
+
+    /** Leftovers of older fighting on the rim: plating, girders, spent shell cases and craters. */
+    function drawJunk(c, R, x, y, th) {
+      const kind = R();
+      c.save();
+      c.translate(x, y);
+      c.rotate(R() * Math.PI * 2);
+      if (kind < 0.32) {
+        // A buckled armour plate, rusted and riveted, half buried.
+        const w = 14 + R() * 12;
+        const hh = 9 + R() * 7;
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.fillRect(-w / 2 + 2, -hh / 2 + 2.5, w, hh);
+        c.fillStyle = '#3b3330';
+        c.fillRect(-w / 2, -hh / 2, w, hh);
+        c.fillStyle = 'rgba(150,70,30,0.45)';
+        c.fillRect(-w / 2 + w * R() * 0.5, -hh / 2, w * 0.4, hh);
+        c.fillStyle = 'rgba(255,230,200,0.12)';
+        c.fillRect(-w / 2, -hh / 2, w, 1.2);
+        c.fillStyle = '#1e1a18';
+        for (const [rx, ry] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) c.fillRect(rx * (w / 2 - 2.5) - 0.7, ry * (hh / 2 - 2.5) - 0.7, 1.4, 1.4);
+      } else if (kind < 0.55) {
+        // A snapped girder.
+        const len = 22 + R() * 20;
+        c.fillStyle = 'rgba(0,0,0,0.35)';
+        c.fillRect(-len / 2 + 2, -2 + 2.5, len, 4.5);
+        c.fillStyle = '#4a3a30';
+        c.fillRect(-len / 2, -2.2, len, 4.4);
+        c.fillStyle = '#2a211c';
+        c.fillRect(-len / 2, -0.6, len, 1.2);
+        c.fillStyle = 'rgba(160,80,40,0.5)';
+        c.fillRect(len / 2 - 5, -2.2, 5, 4.4);
+      } else if (kind < 0.78) {
+        // A scatter of spent shell cases.
+        for (let i = 0; i < 4 + Math.floor(R() * 5); i++) {
+          c.save();
+          c.translate((R() - 0.5) * 18, (R() - 0.5) * 18);
+          c.rotate(R() * 6);
+          c.fillStyle = R() < 0.6 ? '#8a6a32' : '#5a4628';
+          c.fillRect(-2.5, -0.9, 5, 1.8);
+          c.restore();
+        }
+      } else {
+        // An old crater: a dark scorched bowl with a raised, lit rim.
+        const r = 9 + R() * 9;
+        const gr = c.createRadialGradient(0, 0, 1, 0, 0, r * 1.5);
+        gr.addColorStop(0, 'rgba(10,8,6,0.55)');
+        gr.addColorStop(0.65, 'rgba(10,8,6,0.25)');
+        gr.addColorStop(1, 'rgba(10,8,6,0)');
+        c.fillStyle = gr;
+        c.beginPath();
+        c.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = hexA(th.hi, 0.3);
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(0.5, 0.8, r, Math.PI * 0.05, Math.PI * 0.95);
+        c.stroke();
+        c.strokeStyle = 'rgba(0,0,0,0.35)';
+        c.beginPath();
+        c.arc(0, 0, r, Math.PI * 1.1, Math.PI * 1.9);
+        c.stroke();
       }
       c.restore();
     }
@@ -542,81 +784,348 @@ WorkGames.registerGame('swarmbreak', {
     function drawGround(c, map, s) {
       const th = map.theme;
       const R = rng(hashStr(map.def.id) + 11);
+      const lo = rgbOf(th.lo);
+      const hi = rgbOf(th.hi);
       c.save();
       c.scale(s, s);
+      c.imageSmoothingEnabled = true;
       c.fillStyle = th.ground;
       c.fillRect(0, 0, W, H);
-      c.fillStyle = th.ground2;
-      for (let i = 0; i < 70; i++) {
-        c.globalAlpha = 0.08 + R() * 0.12;
+      // Rock: five octaves of noise, broad shading down to grit.
+      for (const [cols, amp] of [[12, 0.55], [24, 0.5], [48, 0.42], [96, 0.32], [192, 0.24]]) c.drawImage(octave(R, cols, Math.ceil((cols * H) / W), hi, lo, amp), 0, 0, W, H);
+      // Strata: faint wavy bands across the rim.
+      for (let k = 0; k < 11; k++) {
+        const y0 = R() * H;
+        const f = 0.004 + R() * 0.006;
+        const ph = R() * 6;
+        const amp = 8 + R() * 26;
+        const band = (dy, col, w) => {
+          c.strokeStyle = col;
+          c.lineWidth = w;
+          c.beginPath();
+          for (let x = -10; x <= W + 10; x += 16) {
+            const y = y0 + Math.sin(x * f + ph) * amp + Math.sin(x * f * 3.1 + ph * 2) * amp * 0.25 + dy;
+            if (x < 0) c.moveTo(x, y);
+            else c.lineTo(x, y);
+          }
+          c.stroke();
+        };
+        band(0, 'rgba(0,0,0,0.16)', 2 + R() * 4);
+        band(-2.5, 'rgba(255,230,200,0.04)', 1.2);
+      }
+      // Grime blotches and damp stains.
+      for (let i = 0; i < 46; i++) {
+        c.globalAlpha = 0.05 + R() * 0.12;
+        c.fillStyle = R() < 0.65 ? th.lo : th.hi;
         c.beginPath();
-        c.ellipse(R() * W, R() * H, 30 + R() * 90, 20 + R() * 50, R() * 3, 0, Math.PI * 2);
+        c.ellipse(R() * W, R() * H, 16 + R() * 70, 10 + R() * 34, R() * 3, 0, Math.PI * 2);
         c.fill();
       }
-      for (let i = 0; i < 2600; i++) {
-        c.globalAlpha = 0.25 + R() * 0.4;
-        c.fillStyle = R() < 0.5 ? th.speck : th.ground2;
-        const sz = 0.8 + R() * 1.8;
-        c.fillRect(R() * W, R() * H, sz, sz);
-      }
       c.globalAlpha = 1;
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      const strokeRoute = (route) => {
-        c.beginPath();
-        route.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-        c.stroke();
-      };
-      c.strokeStyle = th.edge;
-      c.lineWidth = PATH_HALF * 2 + 10;
-      map.routes.forEach(strokeRoute);
-      c.strokeStyle = th.path;
-      c.lineWidth = PATH_HALF * 2;
-      map.routes.forEach(strokeRoute);
-      // Trampled gravel and claw scratches along the roads.
-      for (const route of map.routes) {
-        for (let k = 0; k < route.n / 3; k++) {
-          const i = Math.floor(R() * route.n);
-          const off = (R() * 2 - 1) * PATH_HALF * 0.9;
-          const a = route.angs[i];
-          const x = route.xs[i] - Math.sin(a) * off;
-          const y = route.ys[i] + Math.cos(a) * off;
-          c.globalAlpha = 0.25 + R() * 0.25;
-          if (R() < 0.7) {
-            c.fillStyle = R() < 0.5 ? th.edge : th.speck;
-            c.fillRect(x, y, 1.5, 1.5);
-          } else {
-            c.strokeStyle = th.edge;
-            c.lineWidth = 0.8;
-            c.beginPath();
-            c.moveTo(x, y);
-            c.lineTo(x + Math.cos(a) * 5, y + Math.sin(a) * 5);
-            c.stroke();
-          }
+      const crackCol = hexA(th.rockLo, 0.85);
+      for (let i = 0; i < 34; i++) {
+        const pts = crack(c, R, R() * W, R() * H, R() * Math.PI * 2, 30 + R() * 110, 0.9 + R() * 0.9, crackCol);
+        if (th.magma && R() < 0.4) {
+          // Basalt: some cracks still glow with heat from below.
+          c.save();
+          c.shadowColor = '#ff5a14';
+          c.shadowBlur = 6 * s;
+          c.strokeStyle = 'rgba(255,110,30,0.75)';
+          c.lineWidth = 1.1;
+          c.beginPath();
+          pts.forEach(([px, py], j) => (j ? c.lineTo(px, py) : c.moveTo(px, py)));
+          c.stroke();
+          c.restore();
+        }
+      }
+      // Pebbles and grit, each lit on top.
+      for (let i = 0; i < 1500; i++) {
+        const x = R() * W;
+        const y = R() * H;
+        const sz = 0.7 + R() * (R() < 0.08 ? 3.5 : 1.6);
+        c.globalAlpha = 0.35 + R() * 0.45;
+        c.fillStyle = R() < 0.55 ? th.speck : th.lo;
+        c.fillRect(x, y, sz, sz);
+        if (sz > 2) {
+          c.fillStyle = 'rgba(0,0,0,0.5)';
+          c.fillRect(x + 0.6, y + sz, sz, 0.8);
         }
       }
       c.globalAlpha = 1;
-      for (const rock of map.rocks) drawRock(c, (rock.c + 0.5) * TILE, (rock.r + 0.5) * TILE, rock.seed, th);
-      for (const sp of map.spawns) {
-        const route = sp.routes[0];
-        // Find where the route enters the map.
-        let i = 0;
-        while (i < route.n - 1 && (route.xs[i] < 0 || route.xs[i] > W || route.ys[i] < 0 || route.ys[i] > H)) i++;
-        drawMaw(c, clamp(route.xs[i], 18, W - 18), clamp(route.ys[i], 18, H - 18), route.angs[i]);
+      if (th.frost) {
+        for (let i = 0; i < 40; i++) {
+          const x = R() * W;
+          const y = R() * H;
+          const r = 14 + R() * 50;
+          const gr = c.createRadialGradient(x, y, 0, x, y, r);
+          gr.addColorStop(0, 'rgba(235,244,255,0.22)');
+          gr.addColorStop(1, 'rgba(235,244,255,0)');
+          c.fillStyle = gr;
+          c.fillRect(x - r, y - r, r * 2, r * 2);
+        }
       }
-      // Concrete pad under the base.
-      c.fillStyle = 'rgba(0,0,0,0.3)';
-      c.beginPath();
-      c.arc(map.base.x + 3, map.base.y + 4, 40, 0, Math.PI * 2);
+      if (th.scrub) {
+        c.strokeStyle = 'rgba(140,130,70,0.55)';
+        c.lineWidth = 0.8;
+        for (let i = 0; i < 90; i++) {
+          const x = R() * W;
+          const y = R() * H;
+          c.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = -Math.PI / 2 + (R() - 0.5) * 2.2;
+            const l = 2 + R() * 5;
+            c.moveTo(x, y);
+            c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+          }
+          c.stroke();
+        }
+      }
+      if (th.hive) {
+        // The hive has grown over the rock: veins of brood tissue with goo blisters.
+        for (let i = 0; i < 26; i++) {
+          const pts = crack(c, R, R() * W, R() * H, R() * Math.PI * 2, 60 + R() * 140, 2.4 + R() * 2, 'rgba(70,30,70,0.75)');
+          c.fillStyle = 'rgba(160,230,70,0.55)';
+          for (let k = 0; k < pts.length; k += 5) {
+            if (R() < 0.5) continue;
+            c.beginPath();
+            c.arc(pts[k][0], pts[k][1], 1.2 + R() * 2.2, 0, Math.PI * 2);
+            c.fill();
+          }
+        }
+      }
+      // War junk off the road.
+      for (let i = 0; i < 16; i++) {
+        const x = 20 + R() * (W - 40);
+        const y = 20 + R() * (H - 40);
+        let d = Infinity;
+        for (const route of map.routes) d = Math.min(d, distToPolyline(x, y, route.pts));
+        if (d < PATH_HALF + 16 || Math.hypot(x - map.base.x, y - map.base.y) < 70) continue;
+        drawJunk(c, R, x, y, th);
+      }
+
+      // The road: a trench worn into the rock, shadowed under its top lip and lit along the bottom one.
+      const strokeRoutes = (t, width, dx = 0, dy = 0) => {
+        t.lineWidth = width;
+        for (const route of map.routes) {
+          t.beginPath();
+          route.pts.forEach(([x, y], i) => (i ? t.lineTo(x + dx, y + dy) : t.moveTo(x + dx, y + dy)));
+          t.stroke();
+        }
+      };
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(0,0,0,0.3)';
+      strokeRoutes(c, PATH_HALF * 2 + 18, 1, 3);
+      c.strokeStyle = hexA(th.hi, 0.28);
+      strokeRoutes(c, PATH_HALF * 2 + 11, -0.8, -1.4);
+      c.strokeStyle = th.edge;
+      strokeRoutes(c, PATH_HALF * 2 + 7);
+      const [mask, mt] = layer(s);
+      mt.strokeStyle = '#fff';
+      strokeRoutes(mt, PATH_HALF * 2);
+      const [road, rt] = layer(s);
+      rt.fillStyle = th.path;
+      rt.fillRect(0, 0, W, H);
+      const plo = rgbOf(th.pathLo);
+      const phi = rgbOf(th.pathHi);
+      for (const [cols, amp] of [[48, 0.45], [128, 0.4], [256, 0.35]]) rt.drawImage(octave(R, cols, Math.ceil((cols * H) / W), phi, plo, amp), 0, 0, W, H);
+      for (const route of map.routes) {
+        // Ruts worn by the swarm, along the middle of the road.
+        for (const off of [-PATH_HALF * 0.42, PATH_HALF * 0.38]) {
+          rt.strokeStyle = hexA(th.pathLo, 0.3);
+          rt.lineWidth = 5;
+          rt.beginPath();
+          for (let i = 0; i < route.n; i += 3) {
+            const a = route.angs[i];
+            const o = off + Math.sin(i * 0.05) * 2;
+            const x = route.xs[i] - Math.sin(a) * o;
+            const y = route.ys[i] + Math.cos(a) * o;
+            if (i) rt.lineTo(x, y);
+            else rt.moveTo(x, y);
+          }
+          rt.stroke();
+        }
+        // Claw scratches and gravel.
+        for (let k = 0; k < route.n / 2; k++) {
+          const i = Math.floor(R() * route.n);
+          const off = (R() * 2 - 1) * PATH_HALF * 0.95;
+          const a = route.angs[i] + (R() - 0.5) * 0.4;
+          const x = route.xs[i] - Math.sin(route.angs[i]) * off;
+          const y = route.ys[i] + Math.cos(route.angs[i]) * off;
+          rt.globalAlpha = 0.3 + R() * 0.35;
+          if (R() < 0.6) {
+            rt.fillStyle = R() < 0.5 ? th.pathLo : th.pathHi;
+            const sz = 1 + R() * 2;
+            rt.fillRect(x, y, sz, sz);
+          } else {
+            rt.strokeStyle = th.pathLo;
+            rt.lineWidth = 0.8;
+            rt.beginPath();
+            for (const k2 of [-1.6, 0, 1.6]) {
+              rt.moveTo(x - Math.sin(a) * k2, y + Math.cos(a) * k2);
+              rt.lineTo(x - Math.sin(a) * k2 + Math.cos(a) * 7, y + Math.cos(a) * k2 + Math.sin(a) * 7);
+            }
+            rt.stroke();
+          }
+        }
+        rt.globalAlpha = 1;
+      }
+      // Lamp light pooled on the road.
+      for (const l of map.lamps) {
+        const gr = rt.createRadialGradient(l.x, l.y, 0, l.x, l.y, 46);
+        gr.addColorStop(0, 'rgba(255,190,100,0.2)');
+        gr.addColorStop(1, 'rgba(255,190,100,0)');
+        rt.fillStyle = gr;
+        rt.fillRect(l.x - 46, l.y - 46, 92, 92);
+      }
+      // Bevel: the shifted road shape cut out of a dark sheet leaves a shadow under the top lip, and of a light one a lit bottom lip.
+      const bevel = (col, dx, dy, blur) => {
+        const [sh, st] = layer(s);
+        st.fillStyle = col;
+        st.fillRect(0, 0, W, H);
+        st.globalCompositeOperation = 'destination-out';
+        st.drawImage(mask, dx, dy, W, H);
+        rt.save();
+        rt.setTransform(1, 0, 0, 1, 0, 0);
+        if (blur) rt.filter = `blur(${blur * s}px)`;
+        rt.drawImage(sh, 0, 0);
+        rt.restore();
+      };
+      bevel('rgba(0,0,0,0.6)', 2, 5, 2.5);
+      bevel('rgba(255,236,210,0.14)', -1, -2.5, 0.8);
+      rt.save();
+      rt.setTransform(1, 0, 0, 1, 0, 0);
+      rt.globalCompositeOperation = 'destination-in';
+      rt.drawImage(mask, 0, 0);
+      rt.restore();
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(road, 0, 0);
+      c.restore();
+      // Hazard paint along both lips for the last stretch before the core.
+      c.lineCap = 'butt';
+      for (const route of map.routes) {
+        const from = Math.max(0, route.n - Math.round(170 / STEP));
+        for (const side of [-1, 1]) {
+          const off = side * (PATH_HALF + 2.5);
+          const path = () => {
+            c.beginPath();
+            for (let i = from; i < route.n; i++) {
+              const a = route.angs[i];
+              const x = route.xs[i] - Math.sin(a) * off;
+              const y = route.ys[i] + Math.cos(a) * off;
+              if (i > from) c.lineTo(x, y);
+              else c.moveTo(x, y);
+            }
+          };
+          c.setLineDash([]);
+          c.strokeStyle = '#141210';
+          c.lineWidth = 3.5;
+          path();
+          c.stroke();
+          c.setLineDash([5, 5]);
+          c.strokeStyle = 'rgba(240,180,40,0.8)';
+          c.lineWidth = 3;
+          path();
+          c.stroke();
+        }
+      }
+      c.setLineDash([]);
+      c.lineCap = 'round';
+      for (const rock of map.rocks) drawRock(c, (rock.c + 0.5) * TILE, (rock.r + 0.5) * TILE, rock.seed, th);
+      for (const sp of map.spawns) drawBreach(c, sp.mx, sp.my, sp.ma, R);
+      // Lamp posts on the road's lip: a post, its shadow, a hooded housing.
+      for (const l of map.lamps) {
+        c.fillStyle = 'rgba(0,0,0,0.45)';
+        c.beginPath();
+        c.ellipse(l.x + 3, l.y + 4, 4.5, 3, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#15181d';
+        rr(c, l.x - 3.5, l.y - 3.5, 7, 7, 1.5);
+        c.fill();
+        c.fillStyle = '#3a414c';
+        c.fillRect(l.x - 3, l.y - 3.5, 6, 1.6);
+        c.fillStyle = '#ffcf7a';
+        c.fillRect(l.x - 1.8, l.y - 1, 3.6, 3);
+        if (l.f >= 0.15) glow(c, l.x, l.y + 1, 34, '#ffb547', 0.38);
+      }
+      // The core's deck: a steel octagon with bolts and a hazard ring.
+      const { x: bx, y: by } = map.base;
+      const oct = (r, dx = 0, dy = 0) => {
+        c.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+          c[i ? 'lineTo' : 'moveTo'](bx + dx + Math.cos(a) * r, by + dy + Math.sin(a) * r);
+        }
+        c.closePath();
+      };
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      oct(46, 3, 5);
       c.fill();
-      c.fillStyle = '#7d8187';
-      c.beginPath();
-      c.arc(map.base.x, map.base.y, 40, 0, Math.PI * 2);
+      c.fillStyle = '#1d2128';
+      oct(45);
       c.fill();
-      c.strokeStyle = '#5d6167';
+      c.strokeStyle = '#0a0c10';
       c.lineWidth = 2;
       c.stroke();
+      c.fillStyle = '#2a3039';
+      oct(41);
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.07)';
+      c.lineWidth = 1;
+      for (let i = -3; i <= 3; i++) {
+        c.beginPath();
+        c.moveTo(bx + i * 11, by - 38);
+        c.lineTo(bx + i * 11, by + 38);
+        c.stroke();
+      }
+      c.save();
+      c.setLineDash([6, 6]);
+      c.lineWidth = 5;
+      c.strokeStyle = '#121212';
+      c.beginPath();
+      c.arc(bx, by, 37, 0, Math.PI * 2);
+      c.stroke();
+      c.strokeStyle = 'rgba(240,180,40,0.85)';
+      c.lineDashOffset = 6;
+      c.stroke();
       c.restore();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const px = bx + Math.cos(a) * 42;
+        const py = by + Math.sin(a) * 42;
+        c.fillStyle = '#4f5866';
+        c.beginPath();
+        c.arc(px, py, 1.6, 0, Math.PI * 2);
+        c.fill();
+      }
+      // Scorch and goo from earlier assaults on the deck's edge.
+      for (let i = 0; i < 5; i++) {
+        const a = R() * Math.PI * 2;
+        const gr = c.createRadialGradient(bx + Math.cos(a) * 40, by + Math.sin(a) * 40, 1, bx + Math.cos(a) * 40, by + Math.sin(a) * 40, 16);
+        gr.addColorStop(0, 'rgba(10,8,6,0.5)');
+        gr.addColorStop(1, 'rgba(10,8,6,0)');
+        c.fillStyle = gr;
+        c.fillRect(bx - 70, by - 70, 140, 140);
+      }
+      drawAtmos(c, map);
+      c.restore();
+    }
+
+    /** Smog and a vignette over the whole field, made once per map and laid over every frame. */
+    function drawAtmos(c, map) {
+      const th = map.theme;
+      const top = c.createLinearGradient(0, 0, 0, H);
+      top.addColorStop(0, `rgba(${th.haze},0.3)`);
+      top.addColorStop(0.35, `rgba(${th.haze},0.06)`);
+      top.addColorStop(1, `rgba(${th.haze},0)`);
+      c.fillStyle = top;
+      c.fillRect(0, 0, W, H);
+      const vg = c.createRadialGradient(W / 2, H * 0.55, H * 0.35, W / 2, H * 0.55, W * 0.68);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+      c.fillStyle = vg;
+      c.fillRect(0, 0, W, H);
     }
 
     // ================================================================ mob sprites
@@ -739,12 +1248,33 @@ WorkGames.registerGame('swarmbreak', {
       const px = size * SPRITE_SCALE;
       const frames = [];
       for (let f = 0; f < 4; f++) {
-        const cv = document.createElement('canvas');
-        cv.width = cv.height = px;
-        const c = cv.getContext('2d');
+        const body = document.createElement('canvas');
+        body.width = body.height = px;
+        const c = body.getContext('2d');
         c.scale(SPRITE_SCALE, SPRITE_SCALE);
         c.translate(size / 2, size / 2);
         drawBug(c, type, M, f / 4);
+        // A black silhouette of it gives a contact shadow and a dark outline, so the swarm reads on any ground.
+        const sil = document.createElement('canvas');
+        sil.width = sil.height = px;
+        const st = sil.getContext('2d');
+        st.drawImage(body, 0, 0);
+        st.globalCompositeOperation = 'source-in';
+        st.fillStyle = '#080508';
+        st.fillRect(0, 0, px, px);
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = px;
+        const out = cv.getContext('2d');
+        if (!M.air) {
+          const o = (0.8 + M.r * 0.12) * SPRITE_SCALE;
+          out.globalAlpha = 0.4;
+          out.drawImage(sil, o * 0.6, o);
+        }
+        out.globalAlpha = 0.7;
+        const k = SPRITE_SCALE * (M.r < 5 ? 0.3 : 0.45);
+        for (const [dx, dy] of [[-k, 0], [k, 0], [0, -k], [0, k]]) out.drawImage(sil, dx, dy);
+        out.globalAlpha = 1;
+        out.drawImage(body, 0, 0);
         frames.push(cv);
       }
       sprites[type] = { frames, size };
@@ -756,26 +1286,52 @@ WorkGames.registerGame('swarmbreak', {
       const cv = document.createElement('canvas');
       cv.width = cv.height = 64;
       const c = cv.getContext('2d');
-      c.fillStyle = color;
       c.translate(32, 32);
-      for (let i = 0; i < 9; i++) {
-        c.beginPath();
-        c.arc((R() - 0.5) * 16, (R() - 0.5) * 16, 6 + R() * 8, 0, Math.PI * 2);
-        c.fill();
-      }
+      const blobs = [];
+      for (let i = 0; i < 9; i++) blobs.push([(R() - 0.5) * 16, (R() - 0.5) * 16, 6 + R() * 8]);
+      const drops = [];
       for (let i = 0; i < 14; i++) {
         const a = R() * Math.PI * 2;
         const d = 14 + R() * 15;
+        drops.push([Math.cos(a) * d, Math.sin(a) * d, 0.8 + R() * 2.4]);
+      }
+      const paint = (grow) => {
         c.beginPath();
-        c.arc(Math.cos(a) * d, Math.sin(a) * d, 0.8 + R() * 2.4, 0, Math.PI * 2);
+        for (const [x, y, r] of blobs) {
+          c.moveTo(x + r + grow, y);
+          c.arc(x, y, r + grow, 0, Math.PI * 2);
+        }
+        for (const [x, y, r] of drops) {
+          c.moveTo(x + r + grow * 0.5, y);
+          c.arc(x, y, r + grow * 0.5, 0, Math.PI * 2);
+        }
+        c.fill();
+      };
+      // A dark wet rim, the goo, then a sheen and a few bubbles.
+      c.fillStyle = '#1a2a08';
+      c.globalAlpha = 0.7;
+      paint(1.6);
+      c.globalAlpha = 1;
+      c.fillStyle = color;
+      paint(0);
+      c.globalAlpha = 0.4;
+      c.fillStyle = '#25420c';
+      c.beginPath();
+      c.arc((R() - 0.5) * 6, (R() - 0.5) * 6, 7 + R() * 4, 0, Math.PI * 2);
+      c.fill();
+      c.globalAlpha = 0.45;
+      c.fillStyle = '#efffc8';
+      for (const [x, y, r] of blobs.slice(0, 4)) {
+        c.beginPath();
+        c.ellipse(x - r * 0.3, y - r * 0.35, r * 0.35, r * 0.18, -0.6, 0, Math.PI * 2);
         c.fill();
       }
-      // A darker, wetter core.
-      c.globalAlpha = 0.35;
-      c.fillStyle = '#1f3d0e';
-      c.beginPath();
-      c.arc((R() - 0.5) * 6, (R() - 0.5) * 6, 5 + R() * 4, 0, Math.PI * 2);
-      c.fill();
+      c.globalAlpha = 0.6;
+      for (let i = 0; i < 5; i++) {
+        c.beginPath();
+        c.arc((R() - 0.5) * 20, (R() - 0.5) * 20, 0.6 + R() * 0.8, 0, Math.PI * 2);
+        c.fill();
+      }
       return cv;
     }
     const splats = {};
@@ -799,6 +1355,8 @@ WorkGames.registerGame('swarmbreak', {
     groundCanvas.width = W * 2;
     groundCanvas.height = H * 2;
     const groundCtx = groundCanvas.getContext('2d');
+    // Ash and embers drifting over the rim.
+    const ash = Array.from({ length: 60 }, () => ({ x: Math.random() * W, y: Math.random() * H, v: 0.4 + Math.random(), s: 0.8 + Math.random() * 1.4, a: 0.15 + Math.random() * 0.3, ember: Math.random() < 0.15 }));
 
     function stain(img, x, y, size, alpha) {
       const a = Math.random() * Math.PI * 2;
@@ -811,126 +1369,219 @@ WorkGames.registerGame('swarmbreak', {
     }
 
     // ================================================================ tower art
+    /** A turret's deck: a gunmetal plate like a hold's rooms, bevelled, riveted, with a hazard corner and an amber lamp. */
+    function towerDeck(c, lampOn) {
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      rr(c, -12, -10, 28, 26, 4);
+      c.fill();
+      c.fillStyle = '#242930';
+      rr(c, -13, -13, 26, 26, 4);
+      c.fill();
+      c.fillStyle = '#343b46';
+      c.fillRect(-11, -12, 22, 2.5);
+      c.fillStyle = '#15181d';
+      c.fillRect(-11, 9.6, 22, 2.4);
+      c.save();
+      c.beginPath();
+      c.moveTo(-13, -13);
+      c.lineTo(-3, -13);
+      c.lineTo(-13, -3);
+      c.closePath();
+      c.clip();
+      c.fillStyle = '#16140f';
+      c.fillRect(-13, -13, 10, 10);
+      c.strokeStyle = 'rgba(240,180,40,0.9)';
+      c.lineWidth = 1.8;
+      c.beginPath();
+      for (let k = -16; k < 4; k += 4.5) {
+        c.moveTo(k, -13);
+        c.lineTo(k + 10, -3);
+      }
+      c.stroke();
+      c.restore();
+      c.strokeStyle = '#0a0c10';
+      c.lineWidth = 1.5;
+      rr(c, -13, -13, 26, 26, 4);
+      c.stroke();
+      for (const [bx, by] of [[9, -9], [-9, 9], [9, 9]]) {
+        c.fillStyle = '#0d0f13';
+        c.fillRect(bx - 0.6, by - 0.4, 2, 2);
+        c.fillStyle = '#5b6573';
+        c.fillRect(bx - 1, by - 1, 1.8, 1.8);
+      }
+      c.fillStyle = lampOn ? '#ffcf7a' : '#5a4020';
+      c.fillRect(-10.5, 6.5, 2.4, 2.4);
+      if (lampOn) glow(c, -9.3, 7.7, 7, '#ffb547', 0.7);
+    }
+    /** A turret's round housing, lit from the top left. */
+    function hub(c, x, y, r, base, hiCol) {
+      c.fillStyle = '#0d0f13';
+      c.beginPath();
+      c.arc(x + 0.8, y + 1.2, r + 0.8, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = base;
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = hiCol;
+      c.beginPath();
+      c.arc(x - r * 0.25, y - r * 0.25, r * 0.62, 0, Math.PI * 2);
+      c.fill();
+    }
+    function muzzle(c, x, y, size, color) {
+      glow(c, x, y, size * 2.4, color, 0.9);
+      c.fillStyle = '#fff6d8';
+      c.beginPath();
+      c.moveTo(x - size * 0.3, -size * 0.45);
+      c.lineTo(x + size * 1.1, 0);
+      c.lineTo(x - size * 0.3, size * 0.45);
+      c.closePath();
+      c.fill();
+    }
+
     function drawTower(c, type, ang, level, spec, flash, time) {
       const T = TOWERS[type];
-      // Base plate.
-      c.fillStyle = 'rgba(0,0,0,0.35)';
-      c.fillRect(-12, -10, 27, 25);
-      c.fillStyle = '#2b3036';
-      c.strokeStyle = '#4a525c';
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.roundRect ? c.roundRect(-13, -13, 26, 26, 4) : c.rect(-13, -13, 26, 26);
-      c.fill();
-      c.stroke();
-      c.fillStyle = '#5b636d';
-      for (const [bx, by] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) c.fillRect(bx - 1, by - 1, 2, 2);
+      towerDeck(c, flash > 0 || Math.sin(time * 2 + level) > -0.6);
       c.save();
       if (type !== 'arc' && type !== 'cryo') c.rotate(ang);
       if (type === 'gun') {
         const barrels = spec === 0 ? [-4.5, -1.5, 1.5, 4.5] : [-3, 3];
-        c.fillStyle = '#1f2328';
-        for (const o of barrels) c.fillRect(2, o - 1.2, spec === 1 ? 19 : 16, 2.4);
-        c.fillStyle = '#59636e';
-        c.beginPath();
-        c.arc(0, 0, 8.5, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = T.color;
-        c.fillRect(-5, -2, 7, 4);
-        if (flash > 0) {
-          c.fillStyle = '#ffe9a8';
-          c.beginPath();
-          c.moveTo(18, -4);
-          c.lineTo(25, 0);
-          c.lineTo(18, 4);
-          c.fill();
+        const len = spec === 1 ? 19 : 16;
+        const kick = flash > 0 ? 1.5 : 0;
+        for (const o of barrels) {
+          c.fillStyle = '#16191e';
+          c.fillRect(2 - kick, o - 1.3, len, 2.6);
+          c.fillStyle = '#4a525e';
+          c.fillRect(2 - kick, o - 1.3, len, 0.8);
+          c.fillStyle = '#0a0b0d';
+          c.fillRect(len - 1 - kick, o - 1.5, 3, 3);
         }
+        hub(c, 0, 0, 8.5, '#3a414c', '#59636e');
+        c.fillStyle = '#20242a';
+        c.fillRect(-7, -3, 5, 6);
+        c.fillStyle = T.color;
+        c.fillRect(-5, -1.8, 6, 3.6);
+        if (flash > 0) muzzle(c, len + 4, 0, 5, '#ffcf6a');
       } else if (type === 'flame') {
-        c.fillStyle = '#2b2b2b';
-        c.fillRect(4, -2.5, spec === 0 ? 14 : 12, 5);
-        c.fillStyle = '#a5552a';
-        c.beginPath();
-        c.roundRect ? c.roundRect(-9, -8, 15, 16, 4) : c.rect(-9, -8, 15, 16);
+        c.fillStyle = '#1b1b1b';
+        c.fillRect(4, -2.6, spec === 0 ? 14 : 12, 5.2);
+        c.fillStyle = '#3d3d3d';
+        c.fillRect(4, -2.6, spec === 0 ? 14 : 12, 1.2);
+        c.fillStyle = '#2a0e06';
+        rr(c, -9.6, -8.6, 16, 17, 4);
         c.fill();
-        c.fillStyle = '#d9822b';
-        c.beginPath();
-        c.arc(-4, -3.5, 3, 0, Math.PI * 2);
-        c.arc(-4, 3.5, 3, 0, Math.PI * 2);
+        c.fillStyle = '#8f4422';
+        rr(c, -9, -8, 15, 16, 4);
         c.fill();
-        c.fillStyle = flash > 0 ? '#ffd43b' : '#ff922b';
+        c.fillStyle = '#b85c2c';
+        c.fillRect(-8, -7.4, 13, 2);
+        for (const o of [-3.5, 3.5]) hub(c, -4, o, 3, '#b8691e', '#f0a040');
+        c.strokeStyle = 'rgba(20,10,5,0.7)';
+        c.lineWidth = 1;
         c.beginPath();
-        c.arc(spec === 0 ? 18 : 16, 0, flash > 0 ? 2.6 : 1.6, 0, Math.PI * 2);
+        c.moveTo(-9, 0);
+        c.lineTo(6, 0);
+        c.stroke();
+        const tip = spec === 0 ? 18 : 16;
+        c.fillStyle = flash > 0 ? '#ffe08a' : '#ff922b';
+        c.beginPath();
+        c.arc(tip, 0, flash > 0 ? 2.6 : 1.6, 0, Math.PI * 2);
         c.fill();
+        glow(c, tip, 0, flash > 0 ? 14 : 6, '#ff7a1a', flash > 0 ? 0.9 : 0.5);
       } else if (type === 'mortar') {
-        c.fillStyle = '#6b6550';
-        c.beginPath();
-        c.arc(0, 0, spec === 1 ? 11.5 : 10, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = '#4a4535';
-        c.beginPath();
-        c.arc(3, 0, spec === 1 ? 7.5 : 6.5, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = '#16140f';
+        const R1 = spec === 1 ? 11.5 : 10;
+        hub(c, 0, 0, R1, '#575240', '#77705a');
+        c.strokeStyle = 'rgba(20,18,12,0.6)';
+        c.lineWidth = 1;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          c.beginPath();
+          c.moveTo(Math.cos(a) * R1 * 0.7, Math.sin(a) * R1 * 0.7);
+          c.lineTo(Math.cos(a) * R1, Math.sin(a) * R1);
+          c.stroke();
+        }
+        hub(c, 3, 0, spec === 1 ? 7.5 : 6.5, '#3e3a2c', '#57513e');
+        c.fillStyle = '#0c0b08';
         c.beginPath();
         c.arc(4, 0, spec === 1 ? 5 : 4, 0, Math.PI * 2);
         c.fill();
+        if (flash > 0) glow(c, 4, 0, 14, '#ffb35a', flash * 5);
         if (spec === 0) {
-          c.fillStyle = T.color;
-          for (const o of [-6, 6]) {
-            c.beginPath();
-            c.arc(-4, o, 2, 0, Math.PI * 2);
-            c.fill();
-          }
+          for (const o of [-6, 6]) hub(c, -4, o, 2.2, '#8a3a2a', T.color);
         }
       } else if (type === 'rail') {
         const offs = spec === 1 ? [-4, 0, 4] : [0];
+        const len = spec === 0 ? 26 : 22;
+        const charge = clamp(flash, 0, 1);
         for (const o of offs) {
-          c.fillStyle = '#3b4a5a';
-          c.fillRect(-6, o - 2, spec === 0 ? 26 : 22, 4);
-          c.fillStyle = T.color;
-          for (const rx of [3, 8, 13]) c.fillRect(rx, o - 3, 2, 6);
+          c.fillStyle = '#1e2832';
+          c.fillRect(-6, o - 2.4, len, 4.8);
+          c.fillStyle = '#4a5c6e';
+          c.fillRect(-6, o - 2.4, len, 1.2);
+          for (const rx of [3, 8, 13, 18]) {
+            if (rx > len - 8) break;
+            c.fillStyle = hexA(T.color, 0.45 + 0.55 * charge);
+            c.fillRect(rx, o - 3.2, 2, 6.4);
+          }
         }
-        c.fillStyle = '#2c3640';
-        c.beginPath();
-        c.arc(-4, 0, 7, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = `rgba(116,192,252,${0.4 + 0.6 * clamp(flash, 0, 1)})`;
+        hub(c, -4, 0, 7, '#252e38', '#384452');
+        c.fillStyle = `rgba(116,192,252,${0.45 + 0.55 * charge})`;
         c.beginPath();
         c.arc(-4, 0, 3, 0, Math.PI * 2);
         c.fill();
+        glow(c, -4, 0, 10, '#74c0fc', 0.35 + 0.6 * charge);
+        if (flash > 0.6) muzzle(c, len - 2, 0, 6, '#9fd8ff');
       } else if (type === 'arc') {
-        c.fillStyle = '#7a4a22';
-        c.beginPath();
-        c.arc(0, 0, 10, 0, Math.PI * 2);
-        c.fill();
+        hub(c, 0, 0, 10.5, '#5a3618', '#7a4a22');
         c.strokeStyle = '#d08c45';
         c.lineWidth = 1.6;
-        for (const rr of [8, 5.5]) {
+        for (const r2 of [8, 5.5]) {
           c.beginPath();
-          c.arc(0, 0, rr, 0, Math.PI * 2);
+          c.arc(0, 0, r2, 0, Math.PI * 2);
           c.stroke();
         }
+        c.fillStyle = '#2a1a0c';
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          c.fillRect(Math.cos(a) * 9 - 1.5, Math.sin(a) * 9 - 1.5, 3, 3);
+        }
         const pulse = 0.6 + 0.4 * Math.sin(time * 7);
-        c.fillStyle = spec === 1 ? '#ff8787' : T.color;
-        c.globalAlpha = 0.5 + 0.5 * Math.max(pulse, clamp(flash, 0, 1));
+        const col = spec === 1 ? '#ff8787' : T.color;
+        const k = Math.max(pulse, clamp(flash * 5, 0, 1));
+        c.fillStyle = col;
+        c.globalAlpha = 0.5 + 0.5 * k;
         c.beginPath();
         c.arc(0, 0, 4 + (flash > 0 ? 1.5 : 0), 0, Math.PI * 2);
         c.fill();
         c.globalAlpha = 1;
+        glow(c, 0, 0, 10 + 8 * k, col, 0.35 + 0.5 * k);
       } else if (type === 'cryo') {
-        c.fillStyle = '#4f6b75';
-        c.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 10.5, Math.sin(a) * 10.5);
-        }
-        c.closePath();
+        const hex = (r2) => {
+          c.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            c[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r2, Math.sin(a) * r2);
+          }
+          c.closePath();
+        };
+        c.fillStyle = '#0d0f13';
+        c.save();
+        c.translate(0.8, 1.2);
+        hex(11);
         c.fill();
-        c.fillStyle = '#1c2b31';
+        c.restore();
+        c.fillStyle = '#3f5a64';
+        hex(10.5);
+        c.fill();
+        c.fillStyle = '#5a7d89';
+        hex(7.8);
+        c.fill();
+        c.fillStyle = '#0e1a1f';
         c.beginPath();
         c.arc(0, 0, 6.5, 0, Math.PI * 2);
         c.fill();
-        c.strokeStyle = spec === 1 ? '#e599f7' : T.color;
+        const col = spec === 1 ? '#e599f7' : T.color;
+        c.strokeStyle = col;
         c.lineWidth = 1.6;
         const spin = time * 4;
         for (let i = 0; i < 3; i++) {
@@ -940,9 +1591,10 @@ WorkGames.registerGame('swarmbreak', {
           c.lineTo(Math.cos(a) * 6, Math.sin(a) * 6);
           c.stroke();
         }
+        glow(c, 0, 0, 12, col, 0.3 + clamp(flash * 3, 0, 0.6));
       }
       c.restore();
-      // Level pips and the specialisation mark.
+      // Level lamps and the specialisation mark.
       if (spec != null) {
         c.fillStyle = '#ffd43b';
         c.beginPath();
@@ -951,9 +1603,14 @@ WorkGames.registerGame('swarmbreak', {
         c.lineTo(0, 16.5);
         c.lineTo(-3.5, 13);
         c.fill();
+        glow(c, 0, 13, 8, '#ffb547', 0.5);
       } else {
-        c.fillStyle = '#e9ecef';
-        for (let i = 0; i < level; i++) c.fillRect(-6.5 + i * 5, 10.5, 3, 3);
+        for (let i = 0; i < level; i++) {
+          c.fillStyle = '#0a0c10';
+          c.fillRect(-7 + i * 5, 10, 4, 4);
+          c.fillStyle = '#ffcf7a';
+          c.fillRect(-6.5 + i * 5, 10.5, 3, 3);
+        }
       }
     }
 
@@ -1006,6 +1663,7 @@ WorkGames.registerGame('swarmbreak', {
         banners: [],
         shake: 0,
         hurt: 0,
+        blast: 0,
         selected: null,
         build: null,
         hover: null,
@@ -1214,6 +1872,11 @@ WorkGames.registerGame('swarmbreak', {
         eff = Math.max(dmg * 0.25, dmg - armor);
       }
       if (m.brittleT > 0) eff *= 1 + m.brittle;
+      // Rounds glancing off a heavy carapace throw sparks.
+      if (!pure && m.armor >= 5 && eff < dmg * 0.7 && Math.random() < 0.25) {
+        const p = particle(m.x + rand(-m.M.r, m.M.r) * 0.6, m.y + rand(-m.M.r, m.M.r) * 0.6, rand(-140, 140), rand(-140, 140), 0.16, 'streak', 1, '#ffe8a0');
+        if (p && Math.random() < 0.4) flashAt(p.x, p.y, 7, '#ffd27a', 0.06);
+      }
       m.hp -= eff;
       m.flash = 0.08;
       if (m.hp <= 0) kill(m);
@@ -1237,7 +1900,12 @@ WorkGames.registerGame('swarmbreak', {
       }
       if (M.boss) {
         game.bossesKilled++;
-        game.shake = Math.max(game.shake, 10);
+        game.shake = Math.max(game.shake, 12);
+        game.blast = 0.7;
+        flashAt(m.x, m.y, 160, '#d8ff8a', 0.5);
+        ring(m.x, m.y, 10, 160, 0.6, '#c0eb75');
+        spray(m.x, m.y, 24, 'chunk', M.plate, 220, 1.1, 5);
+        smoke(m.x, m.y, 10, 16, '40,52,26', 2.4);
         for (let i = 0; i < 4; i++) stain(splats.titan[i % 3], m.x + rand(-30, 30), m.y + rand(-30, 30), 70, 0.9);
         floatText('Hive Titan destroyed', '#c0eb75');
       }
@@ -1258,6 +1926,8 @@ WorkGames.registerGame('swarmbreak', {
       game.hurt = Math.min(1, game.hurt + 0.15 + m.M.leak * 0.02);
       game.shake = Math.max(game.shake, Math.min(8, 1.5 + m.M.leak * 0.3));
       burst(m.x, m.y, 6, '#ff8787', 60, 0.4, 2);
+      flashAt(m.x, m.y, 26 + m.M.leak * 3, '#46e8ff', 0.2);
+      spray(m.x, m.y, 5, 'streak', '#bff8ff', 160, 0.25, 1);
       mobGone(m);
       if (game.hp <= 0) {
         game.hp = 0;
@@ -1526,6 +2196,15 @@ WorkGames.registerGame('swarmbreak', {
             if (Math.random() < 0.3) spark(target.x, target.y, 'goo', target.M.goo);
           }
           t.flash = 0.04;
+          if (Math.random() < 0.5) {
+            // Spent cases out of the side of the breech.
+            const sa = t.ang + Math.PI / 2 + rand(-0.4, 0.4);
+            const p = particle(t.x + Math.cos(t.ang) * 2, t.y + Math.sin(t.ang) * 2, Math.cos(sa) * rand(50, 90), Math.sin(sa) * rand(50, 90), 0.5, 'casing', 1, '#c8a050');
+            if (p) {
+              p.rot = t.ang;
+              p.vr = rand(-20, 20);
+            }
+          }
         }
         if (t.cd < -0.1) t.cd = -0.1;
       } else if (t.type === 'flame') {
@@ -1565,6 +2244,8 @@ WorkGames.registerGame('swarmbreak', {
         fireShell(t, tmp.x, tmp.y, T2, s, false);
         t.flash = 0.15;
         burst(t.x + Math.cos(t.ang) * 8, t.y + Math.sin(t.ang) * 8, 5, '#d8d0c0', 40, 0.5, 2.5);
+        smoke(t.x + Math.cos(t.ang) * 6, t.y + Math.sin(t.ang) * 6, 3, 4, '120,112,100', 1.1);
+        flashAt(t.x + Math.cos(t.ang) * 5, t.y + Math.sin(t.ang) * 5, 18, '#ffb35a', 0.1);
       } else if (t.type === 'rail') {
         if (t.cd > 0 || !aimed) return;
         t.cd = 1 / s.rate;
@@ -1579,6 +2260,7 @@ WorkGames.registerGame('swarmbreak', {
         }
         t.flash = 1;
         game.shake = Math.max(game.shake, t.spec === 0 ? 2.5 : 1);
+        flashAt(t.x + Math.cos(a0) * 22, t.y + Math.sin(a0) * 22, 26, '#9fd8ff', 0.15);
       } else if (t.type === 'arc') {
         if (t.cd > 0) return;
         t.cd = 1 / s.rate;
@@ -1617,11 +2299,17 @@ WorkGames.registerGame('swarmbreak', {
         sh.src.dealt += damage(m, sh.dmg * (1 - 0.5 * clamp(dist / sh.splash, 0, 1)), 0, false);
       }
       const big = sh.big ? 1.6 : sh.bomblet ? 0.6 : 1;
-      stain(scorch, sh.x1, sh.y1, sh.splash * 1.4, 0.7);
-      ring(sh.x1, sh.y1, 4, sh.splash, 0.35, '#ffd8a8');
-      burst(sh.x1, sh.y1, Math.round(10 * big), '#ffb347', 110 * big, 0.45, 3.5);
-      burst(sh.x1, sh.y1, Math.round(8 * big), '#6c5f50', 70 * big, 0.8, 3);
-      game.shake = Math.max(game.shake, sh.big ? 4 : sh.bomblet ? 0.6 : 1.6);
+      const { x1: x, y1: y } = sh;
+      stain(scorch, x, y, sh.splash * 1.5, 0.8);
+      flashAt(x, y, sh.splash * 1.5, '#ff9a3c', 0.28);
+      flashAt(x, y, sh.splash * 0.55, '#fff1c8', 0.12);
+      ring(x, y, 4, sh.splash * 1.1, 0.3, '#fff1d0');
+      burst(x, y, Math.round(8 * big), '#ffb347', 120 * big, 0.4, 3);
+      spray(x, y, Math.round(7 * big), 'ember', '#ffb347', 150 * big, 0.7, 1.6);
+      spray(x, y, Math.round(5 * big), 'chunk', '#3a2e26', 110 * big, 0.7, 2.6);
+      smoke(x, y, Math.round(4 * big), 6 * big, '42,34,30', 1.8);
+      game.shake = Math.max(game.shake, sh.big ? 5 : sh.bomblet ? 0.8 : 2.2);
+      if (sh.big) game.blast = Math.max(game.blast, 0.12);
       if (sh.cluster) {
         for (let i = 0; i < sh.cluster; i++) {
           const a = rand(0, Math.PI * 2);
@@ -1645,9 +2333,13 @@ WorkGames.registerGame('swarmbreak', {
     }
 
     // ================================================================ effects
+    // Kinds: dot (falls flat), flame, smoke (rises and spreads), ember (glows), flash (a burst of light), chunk (a spinning
+    // shard), casing (a spent brass case), streak (a spark drawn along its path).
     function particle(x, y, vx, vy, life, kind, size, color) {
-      if (game.particles.length >= MAX_PARTICLES) return;
-      game.particles.push({ x, y, vx, vy, life, max: life, kind, size, color });
+      if (game.particles.length >= MAX_PARTICLES) return null;
+      const p = { x, y, vx, vy, life, max: life, kind, size, color, rot: 0, vr: 0 };
+      game.particles.push(p);
+      return p;
     }
     function burst(x, y, n, color, speed, life, size) {
       for (let i = 0; i < n; i++) {
@@ -1656,6 +2348,20 @@ WorkGames.registerGame('swarmbreak', {
         particle(x, y, Math.cos(a) * v, Math.sin(a) * v, life * rand(0.6, 1.2), 'dot', size * rand(0.6, 1.2), color);
       }
     }
+    function spray(x, y, n, kind, color, speed, life, size) {
+      for (let i = 0; i < n; i++) {
+        const a = rand(0, Math.PI * 2);
+        const v = speed * rand(0.3, 1);
+        const p = particle(x, y, Math.cos(a) * v, Math.sin(a) * v, life * rand(0.6, 1.3), kind, size * rand(0.6, 1.3), color);
+        if (p) p.vr = rand(-14, 14);
+      }
+    }
+    function smoke(x, y, n, size, color = '38,32,30', life = 1.6) {
+      for (let i = 0; i < n; i++) particle(x + rand(-size, size), y + rand(-size, size), rand(-10, 10), rand(-18, -4), life * rand(0.7, 1.3), 'smoke', size * rand(0.7, 1.2), color);
+    }
+    function flashAt(x, y, size, color, life = 0.18) {
+      particle(x, y, 0, 0, life, 'flash', size, color);
+    }
     function spark(x, y, kind, color) {
       if (kind === 'fire') particle(x, y, rand(-8, 8), rand(-30, -10), 0.35, 'flame', rand(2, 3.5));
       else particle(x, y, rand(-50, 50), rand(-50, 50), 0.3, 'dot', rand(1, 2), color);
@@ -1663,7 +2369,12 @@ WorkGames.registerGame('swarmbreak', {
     function gibs(x, y, M, air) {
       const n = Math.min(14, 3 + Math.round(M.r * 0.8));
       burst(x, y, n, M.goo, 40 + M.r * 6, 0.45, Math.max(1.2, M.r * 0.3));
-      if (M.r > 5) burst(x, y, Math.round(M.r / 3), M.plate, 50 + M.r * 4, 0.6, Math.max(1.4, M.r * 0.25));
+      if (M.r > 5) spray(x, y, Math.min(10, Math.round(M.r / 2)), 'chunk', M.plate, 60 + M.r * 5, 0.7, Math.max(1.6, M.r * 0.3));
+      if (M.r > 5) spray(x, y, Math.min(8, Math.round(M.r / 3)), 'chunk', M.shell, 50 + M.r * 4, 0.8, Math.max(1.6, M.r * 0.28));
+      if (M.r >= 10) {
+        ring(x, y, M.r * 0.5, M.r * 3, 0.35, M.goo);
+        game.shake = Math.max(game.shake, M.r >= 20 ? 6 : 2.2);
+      }
       if (air) burst(x, y, 4, M.shell, 50, 0.6, 2);
     }
     function tracer(x0, y0, x1, y1, w) {
@@ -1685,9 +2396,13 @@ WorkGames.registerGame('swarmbreak', {
         if (p.life <= 0) continue;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        const drag = p.kind === 'flame' ? 2.2 : 4.5;
+        const k = p.kind;
+        const drag = k === 'flame' ? 2.2 : k === 'smoke' ? 1.2 : k === 'ember' ? 1.6 : k === 'chunk' || k === 'casing' ? 3.2 : 4.5;
         p.vx -= p.vx * drag * dt;
         p.vy -= p.vy * drag * dt;
+        if (k === 'smoke') p.size += dt * 7;
+        else if (k === 'ember') p.vy -= 14 * dt;
+        if (p.vr) p.rot += p.vr * dt * (1 - drag * 0.1);
         ps[j++] = p;
       }
       ps.length = j;
@@ -1702,6 +2417,9 @@ WorkGames.registerGame('swarmbreak', {
       }
       game.shake = Math.max(0, game.shake - dt * 18);
       game.hurt = Math.max(0, game.hurt - dt * 1.2);
+      game.blast = Math.max(0, game.blast - dt * 2.5);
+      // Spores drifting up out of each breach.
+      for (const sp of game.map.spawns) if (Math.random() < dt * 4) particle(sp.mx + rand(-12, 12), sp.my + rand(-24, 24), rand(-8, 8), rand(-20, -6), rand(1.2, 2.2), 'ember', rand(0.8, 1.4), '#9be03c');
     }
 
     // ================================================================ step
@@ -1781,66 +2499,132 @@ WorkGames.registerGame('swarmbreak', {
       drawSprite(sp.frames[frame], m.x, m.y, m.a, sp.size);
     }
 
+    /** The hold's Command Core, seen from above: an armoured housing round a cyan heart, amber lamps, an aerial. */
     function drawBase(map) {
       const { x, y } = map.base;
-      const frac = game ? game.hp / game.maxHp : 1;
+      const frac = game ? clamp(game.hp / game.maxHp, 0, 1) : 1;
+      const t = game ? game.time : 0;
+      const flicker = frac < 0.35 ? (Math.sin(t * 23) > 0.2 ? 1 : 0.35) : 1;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
       g.save();
       g.translate(x, y);
-      g.fillStyle = '#4b5057';
+      const oct = (r) => {
+        g.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+          g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+        }
+        g.closePath();
+      };
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.save();
+      g.translate(3, 5);
+      oct(30);
+      g.fill();
+      g.restore();
+      g.fillStyle = '#10141a';
+      oct(30);
+      g.fill();
+      g.strokeStyle = '#3f4a58';
+      g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = '#262d37';
+      oct(25);
+      g.fill();
+      g.strokeStyle = '#46505e';
+      g.lineWidth = 1;
+      g.stroke();
+      g.fillStyle = '#343b46';
       g.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-        g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 30, Math.sin(a) * 30);
-      }
+      g.moveTo(-22, -10);
+      g.lineTo(-10, -22);
+      g.lineTo(10, -22);
+      g.lineTo(4, -17);
+      g.lineTo(-6, -17);
+      g.lineTo(-17, -6);
       g.closePath();
       g.fill();
-      g.strokeStyle = '#2e3237';
-      g.lineWidth = 3;
+      // Vents round the housing.
+      g.fillStyle = '#0a0c10';
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        g.save();
+        g.rotate(a);
+        g.fillRect(19, -2.5, 4, 5);
+        g.restore();
+      }
+      // The heart: a ring of cyan round a deep well.
+      const acc = '#46e8ff';
+      glow(g, 0, 0, 46, acc, (0.3 + 0.3 * pulse) * flicker * (0.4 + 0.6 * frac));
+      g.fillStyle = '#061317';
+      g.beginPath();
+      g.arc(0, 0, 13, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = acc;
+      g.lineWidth = 2;
       g.stroke();
-      g.fillStyle = '#656b73';
+      g.fillStyle = hexA(acc, (0.35 + 0.5 * pulse) * flicker);
       g.beginPath();
-      g.arc(0, 0, 18, 0, Math.PI * 2);
+      g.arc(0, 0, 7.5, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = '#868e96';
+      g.fillStyle = '#e8fdff';
       g.beginPath();
-      g.arc(-3, -3, 12, 0, Math.PI * 2);
+      g.arc(-2, -2, 2, 0, Math.PI * 2);
       g.fill();
-      // Antenna and a light that blinks faster as the wall weakens.
-      g.strokeStyle = '#ced4da';
-      g.lineWidth = 1.5;
+      // Amber lamps on the rim, one dimmed.
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.3;
+        const on = i === 4 ? 0.35 : 1;
+        const lx = Math.cos(a) * 26.5;
+        const ly = Math.sin(a) * 26.5;
+        g.fillStyle = '#ffcf7a';
+        g.globalAlpha = on;
+        g.fillRect(lx - 1.3, ly - 1.3, 2.6, 2.6);
+        g.globalAlpha = 1;
+        glow(g, lx, ly, 8, '#ffb547', 0.6 * on * flicker);
+      }
+      // Aerial and a light that blinks faster as the core weakens.
+      g.strokeStyle = '#5b6573';
+      g.lineWidth = 1.6;
       g.beginPath();
-      g.moveTo(8, -8);
-      g.lineTo(18, -22);
+      g.moveTo(12, -12);
+      g.lineTo(22, -26);
       g.stroke();
-      const t = game ? game.time : 0;
-      const blink = Math.sin(t * (frac < 0.35 ? 14 : 4)) > 0;
-      g.fillStyle = frac < 0.35 ? (blink ? '#ff6b6b' : '#7a2323') : blink ? '#69db7c' : '#2b6b35';
-      g.beginPath();
-      g.arc(18, -22, 2.5, 0, Math.PI * 2);
-      g.fill();
-      // Cracks as it takes damage.
+      const blink = Math.sin(t * (frac < 0.35 ? 14 : 3)) > 0.2;
+      if (blink) {
+        g.fillStyle = '#ff3b3b';
+        g.fillRect(20.5, -27.5, 3, 3);
+        glow(g, 22, -26, 12, '#ff3b3b', 0.8);
+      }
+      // Cracks as it takes damage, with sparks out of the worst.
       if (frac < 0.7) {
-        g.strokeStyle = '#2b2f33';
-        g.lineWidth = 1.2;
-        const cracks = frac < 0.35 ? 5 : 2;
+        g.strokeStyle = '#05070a';
+        g.lineWidth = 1.3;
+        const cracks = frac < 0.35 ? 6 : 3;
         for (let i = 0; i < cracks; i++) {
           const a = i * 2.3 + 0.4;
           g.beginPath();
-          g.moveTo(Math.cos(a) * 12, Math.sin(a) * 12);
-          g.lineTo(Math.cos(a + 0.2) * 20, Math.sin(a + 0.2) * 20);
-          g.lineTo(Math.cos(a - 0.1) * 28, Math.sin(a - 0.1) * 28);
+          g.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+          g.lineTo(Math.cos(a + 0.2) * 21, Math.sin(a + 0.2) * 21);
+          g.lineTo(Math.cos(a - 0.1) * 29, Math.sin(a - 0.1) * 29);
           g.stroke();
         }
+        if (game && state === 'play' && Math.random() < (frac < 0.35 ? 0.25 : 0.06)) {
+          const a = rand(0, Math.PI * 2);
+          particle(x + Math.cos(a) * 18, y + Math.sin(a) * 18, Math.cos(a) * 90, Math.sin(a) * 90, 0.25, 'streak', 1, '#ffe0a0');
+          if (frac < 0.35 && Math.random() < 0.3) smoke(x + Math.cos(a) * 14, y + Math.sin(a) * 14, 1, 5, '30,30,32', 1.4);
+        }
       }
-      // Wall integrity ring.
+      // Integrity ring.
       g.lineWidth = 4;
-      g.strokeStyle = 'rgba(0,0,0,0.45)';
+      g.strokeStyle = 'rgba(0,0,0,0.55)';
       g.beginPath();
       g.arc(0, 0, 36, 0, Math.PI * 2);
       g.stroke();
-      g.strokeStyle = frac > 0.5 ? '#69db7c' : frac > 0.25 ? '#ffd43b' : '#ff6b6b';
+      const ringCol = frac > 0.5 ? acc : frac > 0.25 ? '#ffb547' : '#ff5a5a';
+      g.strokeStyle = ringCol;
       g.beginPath();
-      g.arc(0, 0, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(frac, 0, 1));
+      g.arc(0, 0, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
       g.stroke();
       g.restore();
     }
@@ -1883,13 +2667,27 @@ WorkGames.registerGame('swarmbreak', {
       for (const p of game.patches) {
         const a = clamp(p.life / p.max, 0, 1);
         const gr = g.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.r * 1.2);
-        gr.addColorStop(0, `rgba(255, 146, 43, ${0.55 * a})`);
-        gr.addColorStop(1, 'rgba(255, 80, 20, 0)');
+        gr.addColorStop(0, `rgba(60, 20, 6, ${0.55 * a})`);
+        gr.addColorStop(1, 'rgba(30, 10, 4, 0)');
         g.fillStyle = gr;
         g.beginPath();
         g.arc(p.x, p.y, p.r * 1.2, 0, Math.PI * 2);
         g.fill();
+        glow(g, p.x, p.y, p.r * 1.6, '#ff7a1a', 0.55 * a * (0.8 + 0.2 * Math.sin(game.time * 17 + p.x)));
+        for (let k = 0; k < 4; k++) {
+          const fx = p.x + Math.sin(k * 2.4 + p.y) * p.r * 0.6;
+          const fy = p.y + Math.cos(k * 1.7 + p.x) * p.r * 0.5;
+          glow(g, fx, fy, 6 + 4 * Math.abs(Math.sin(game.time * 11 + k * 3)), '#ffc04a', 0.7 * a);
+        }
       }
+      // Work lamps on the road and the brood's glow down in each breach.
+      // (Steady lamps are baked into the ground; the odd failing one flickers.)
+      for (const l of map.lamps) {
+        if (l.f >= 0.15) continue;
+        const fl = Math.sin(game.time * 9 + l.f * 40) > -0.3 ? 1 : 0.2;
+        glow(g, l.x, l.y + 1, 34, '#ffb547', 0.38 * fl);
+      }
+      for (const sp of map.spawns) glow(g, sp.mx, sp.my, 52, '#8fd63a', 0.28 + 0.14 * Math.sin(game.time * 2.2 + sp.mx));
 
       // Build grid while placing.
       if (game.build) {
@@ -1940,14 +2738,21 @@ WorkGames.registerGame('swarmbreak', {
 
       // Shots.
       g.lineCap = 'round';
+      g.globalCompositeOperation = 'lighter';
       for (const tr of game.tracers) {
-        g.strokeStyle = `rgba(255, 232, 163, ${clamp(tr.life / 0.06, 0, 1) * 0.9})`;
-        g.lineWidth = tr.w;
+        const a = clamp(tr.life / 0.06, 0, 1);
+        g.strokeStyle = `rgba(255, 170, 70, ${a * 0.35})`;
+        g.lineWidth = tr.w + 2.5;
         g.beginPath();
         g.moveTo(tr.x0, tr.y0);
         g.lineTo(tr.x1, tr.y1);
         g.stroke();
+        g.strokeStyle = `rgba(255, 240, 190, ${a * 0.95})`;
+        g.lineWidth = tr.w;
+        g.stroke();
       }
+      g.globalCompositeOperation = 'source-over';
+      g.globalCompositeOperation = 'lighter';
       for (const b of game.beams) {
         const a = clamp(b.life / b.max, 0, 1);
         g.strokeStyle = `rgba(116, 192, 252, ${0.35 * a})`;
@@ -1960,6 +2765,7 @@ WorkGames.registerGame('swarmbreak', {
         g.lineWidth = b.w * a + 0.5;
         g.stroke();
       }
+      g.globalCompositeOperation = 'source-over';
       for (const bolt of game.bolts) {
         const a = clamp(bolt.life / bolt.max, 0, 1);
         g.strokeStyle = bolt.color;
@@ -1972,6 +2778,9 @@ WorkGames.registerGame('swarmbreak', {
         g.lineWidth = 6;
         g.stroke();
         g.globalAlpha = 1;
+        const end = bolt.pts[bolt.pts.length - 1];
+        glow(g, end[0], end[1], 22, bolt.color, a);
+        glow(g, bolt.pts[0][0], bolt.pts[0][1], 18, bolt.color, a * 0.8);
       }
       for (const sh of game.shells) {
         const f = clamp(sh.t / sh.T, 0, 1);
@@ -1986,6 +2795,7 @@ WorkGames.registerGame('swarmbreak', {
         g.beginPath();
         g.arc(x, y - hgt, sh.big ? 4.5 : sh.bomblet ? 2 : 3, 0, Math.PI * 2);
         g.fill();
+        glow(g, x, y - hgt, sh.big ? 9 : 6, '#ff8a3a', 0.6);
       }
       for (const rg of game.rings) {
         const f = 1 - clamp(rg.life / rg.max, 0, 1);
@@ -2009,21 +2819,69 @@ WorkGames.registerGame('swarmbreak', {
       for (const m of mobs) if (m.air) drawMob(m);
       resetTransform();
 
-      // Particles.
+      // Particles: solid ones first, then everything that gives off light.
       for (const p of game.particles) {
         const f = p.life / p.max;
-        if (p.kind === 'flame') {
-          g.fillStyle = f > 0.65 ? '#fff3bf' : f > 0.35 ? '#ffa94d' : '#d9480f';
-          g.globalAlpha = Math.min(1, f * 1.6) * 0.85;
-          const s = p.size * (1.5 - f * 0.7);
-          g.fillRect(p.x - s / 2, p.y - s / 2, s, s);
-        } else {
+        const k = p.kind;
+        if (k === 'smoke') {
+          g.globalAlpha = Math.min(1, f * 1.5) * 0.32;
+          g.fillStyle = `rgb(${p.color})`;
+          g.beginPath();
+          g.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          g.fill();
+        } else if (k === 'chunk' || k === 'casing') {
+          g.globalAlpha = Math.min(1, f * 2.5);
+          g.save();
+          g.translate(p.x, p.y);
+          g.rotate(p.rot);
+          g.fillStyle = 'rgba(0,0,0,0.4)';
+          if (k === 'casing') {
+            g.fillRect(-1.4, -0.3, 3, 1.4);
+            g.fillStyle = p.color;
+            g.fillRect(-1.6, -0.7, 3.2, 1.4);
+          } else {
+            g.fillRect(-p.size / 2 + 0.8, -p.size * 0.3 + 1, p.size, p.size * 0.6);
+            g.fillStyle = p.color;
+            g.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+          }
+          g.restore();
+        } else if (k === 'dot') {
           g.fillStyle = p.color;
           g.globalAlpha = Math.min(1, f * 1.8);
           g.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
         }
       }
       g.globalAlpha = 1;
+      for (const p of game.particles) {
+        const f = p.life / p.max;
+        const k = p.kind;
+        if (k === 'flame') {
+          const s = p.size * (1.6 - f * 0.7);
+          glow(g, p.x, p.y, s * 2.2, f > 0.6 ? '#ffd27a' : f > 0.3 ? '#ff8a2a' : '#c8400a', Math.min(1, f * 1.6) * 0.8);
+          if (f > 0.45) {
+            g.fillStyle = 'rgba(255,245,210,0.75)';
+            g.fillRect(p.x - s * 0.25, p.y - s * 0.25, s * 0.5, s * 0.5);
+          }
+        } else if (k === 'ember') {
+          glow(g, p.x, p.y, p.size * 3.5, p.color, f);
+          g.fillStyle = '#fff2c0';
+          g.globalAlpha = f;
+          g.fillRect(p.x - 0.6, p.y - 0.6, 1.2, 1.2);
+          g.globalAlpha = 1;
+        } else if (k === 'flash') glow(g, p.x, p.y, p.size * (1.25 - f * 0.25), p.color, f);
+        else if (k === 'streak') {
+          g.globalCompositeOperation = 'lighter';
+          g.strokeStyle = p.color;
+          g.globalAlpha = Math.min(1, f * 2);
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.moveTo(p.x, p.y);
+          g.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
+          g.stroke();
+          g.globalAlpha = 1;
+          g.globalCompositeOperation = 'source-over';
+        }
+      }
 
       // Health bars on the big ones.
       for (const m of mobs) {
@@ -2063,6 +2921,23 @@ WorkGames.registerGame('swarmbreak', {
           g.globalAlpha = 1;
         }
       }
+      // Drifting ash over the field (the smog and vignette are baked into the ground).
+      for (const p of ash) {
+        p.y += (p.ember ? -0.25 : 0.18) * p.v;
+        p.x += 0.12 * p.v + Math.sin(p.y * 0.02 + p.v * 7) * 0.15;
+        if (p.y > H + 4) p.y -= H + 8;
+        if (p.y < -4) p.y += H + 8;
+        if (p.x > W + 4) p.x -= W + 8;
+        if (p.ember) glow(g, p.x, p.y, 4, '#ff8a3a', p.a * 2);
+        else {
+          g.fillStyle = `rgba(200,180,170,${p.a})`;
+          g.fillRect(p.x, p.y, p.s, p.s);
+        }
+      }
+      if (game.blast > 0.01) {
+        g.fillStyle = `rgba(255,240,215,${0.35 * game.blast})`;
+        g.fillRect(0, 0, W, H);
+      }
       g.restore(); // clip
 
       // Boss bar.
@@ -2071,17 +2946,24 @@ WorkGames.registerGame('swarmbreak', {
         const w = 360;
         const x = W / 2 - w / 2;
         const y = 14 + i * 22;
-        g.fillStyle = 'rgba(10, 6, 12, 0.75)';
+        g.fillStyle = 'rgba(8, 10, 14, 0.9)';
         g.fillRect(x - 4, y - 4, w + 8, 18);
-        g.fillStyle = '#5c1f4a';
+        g.strokeStyle = 'rgba(143, 214, 58, 0.45)';
+        g.lineWidth = 1;
+        g.strokeRect(x - 3.5, y - 3.5, w + 7, 17);
+        g.fillStyle = '#2a1430';
         g.fillRect(x, y, w, 10);
-        g.fillStyle = '#c0eb75';
-        g.fillRect(x, y, w * clamp(m.hp / m.maxHp, 0, 1), 10);
+        const k = clamp(m.hp / m.maxHp, 0, 1);
+        g.fillStyle = '#8fd63a';
+        g.fillRect(x, y, w * k, 10);
+        g.fillStyle = 'rgba(255,255,255,0.25)';
+        g.fillRect(x, y, w * k, 3);
+        glow(g, x + w * k, y + 5, 14, '#8fd63a', 0.6);
         g.fillStyle = '#f8f9fa';
-        g.font = '600 11px system-ui, sans-serif';
+        g.font = '700 10px system-ui, sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(`HIVE TITAN  ${Math.ceil(m.hp)}`, W / 2, y + 5);
+        g.fillText(`H I V E   T I T A N    ${Math.ceil(m.hp)}`, W / 2, y + 5);
       });
 
       // Banners.
@@ -2428,7 +3310,7 @@ WorkGames.registerGame('swarmbreak', {
         stats: [
           ['Wave', game.totalWaves === Infinity ? game.wave : `${game.wave} / ${game.totalWaves}`],
           ['Kills', game.stats.kills.toLocaleString()],
-          ['Base', `${Math.ceil(game.hp)} / ${game.maxHp}`],
+          ['Core', `${Math.ceil(game.hp)} / ${game.maxHp}`],
         ],
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
@@ -2454,6 +3336,7 @@ WorkGames.registerGame('swarmbreak', {
         content: h(
           'div',
           { class: 'sb-help' },
+          h('p', { class: 'sb-lore' }, 'The holds dug into the chasm wall have a second war on their hands. The brood lives down in the dark, and it climbs. Every rim road it comes up ends at a hold’s Command Core: keep the swarm off it.'),
           h(
             'ul',
             {},
@@ -2470,7 +3353,7 @@ WorkGames.registerGame('swarmbreak', {
             li('Drones, Shellbacks:', 'tougher, with armour that soaks up chaingun fire.'),
             li('Broodmothers:', 'burst into a swarm of Mites when they die.'),
             li('Brutes:', 'slow, huge and heavily armoured. Use Lancers and Mortars.'),
-            li('Gliders:', 'fly straight at the base. Mortars and Flamers can’t hit them.'),
+            li('Gliders:', 'fly straight at the core. Mortars and Flamers can’t hit them.'),
             li('Hive Titans:', 'bosses. Everything you have.'),
           ),
         ),
@@ -2491,7 +3374,7 @@ WorkGames.registerGame('swarmbreak', {
         ['Waves cleared', game.totalWaves === Infinity ? game.cleared : `${game.cleared} / ${game.totalWaves}`],
         ['Kills', game.stats.kills.toLocaleString()],
         ['Leaked', game.stats.leaked.toLocaleString()],
-        ['Base', `${Math.ceil(game.hp)} / ${game.maxHp}`],
+        ['Core', `${Math.ceil(game.hp)} / ${game.maxHp}`],
       ];
       const toMenu = { label: 'Menu', onClick: () => showMenu(game.mode === 'run' ? 'run' : game.mode) };
       if (game.mode === 'campaign') {
@@ -2655,8 +3538,9 @@ WorkGames.registerGame('swarmbreak', {
       return h(
         'div',
         { class: 'sb-home' },
+        h('p', { class: 'sb-kicker' }, 'Brinkhold · Rim defence'),
         h('h1', { class: 'sb-logo' }, 'SWARM', h('span', {}, 'BREAK')),
-        h('p', { class: 'sb-tag' }, 'The swarm is coming in its hundreds. Build guns, flamers and mortars along the road and grind it into goo.'),
+        h('p', { class: 'sb-tag' }, 'The brood is climbing out of the chasm in its hundreds. Line the rim road to your hold’s Command Core with guns, flamers and mortars, and grind the swarm into goo.'),
         h(
           'div',
           { class: 'sb-modes' },
@@ -2702,7 +3586,7 @@ WorkGames.registerGame('swarmbreak', {
       return h(
         'div',
         { class: 'sb-screen' },
-        menuHead(mode === 'campaign' ? 'Campaign' : 'Endless', mode === 'campaign' ? '3 stars: finish with 90+ base HP. 2 stars: 50+.' : 'Waves get bigger and tougher forever. A Titan joins every 10th wave.'),
+        menuHead(mode === 'campaign' ? 'Campaign' : 'Endless', mode === 'campaign' ? '3 stars: finish with 90+ core HP. 2 stars: 50+.' : 'Waves get bigger and tougher forever. A Titan joins every 10th wave.'),
         h('div', { class: 'sb-maps' }, cards),
       );
     }

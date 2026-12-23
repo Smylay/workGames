@@ -108,6 +108,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–30 min',
     controls: 'Click a tower (or 1–6) then an open tile to build. Click a tower to upgrade (U), change targeting (T) or sell (Delete). Space sends the next wave, F speed, P or Esc pause',
+    cover: 'games/swarmbreak/cover.webp',
     isNew: true,
   },
   {

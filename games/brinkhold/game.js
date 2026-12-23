@@ -132,7 +132,7 @@ WorkGames.registerGame('brinkhold', {
     let warned60 = false;
     let wreckTips = 0;
     const cam = { x: 400, y: 400, z: 0.8 };
-    const fx = { parts: [], floaters: [], tracers: [] };
+    const fx = { parts: [], floaters: [], tracers: [], decals: [] };
     const bakes = [null, null];
 
     // ================================================================ DOM
@@ -2226,6 +2226,55 @@ WorkGames.registerGame('brinkhold', {
         t.fillStyle = a > 0.5 ? 'rgba(255,230,210,0.06)' : 'rgba(0,0,0,0.24)';
         t.fillRect(x + a * (C - 4), y + b * (C - 3), 2 + ((a * 3) | 0), 2);
       }
+      // Grime: broad dark seams and rusty mineral stains, at a larger scale than the cells so they run across them.
+      const grime = vnoise(c / 9 + 31, r / 7 + 17);
+      if (grime > 0.55) {
+        t.fillStyle = `rgba(0,0,0,${(grime - 0.55) * 0.5})`;
+        t.fillRect(x, y, C, C);
+      }
+      const rust = vnoise(c / 6 + 80, r / 6 + 3);
+      if (rust > 0.62) {
+        t.fillStyle = `rgba(150,62,26,${(rust - 0.62) * 0.35})`;
+        t.fillRect(x, y, C, C);
+      }
+      // Pebbles, lit on top and shadowed under.
+      for (let k = 0; k < 3; k++) {
+        const a = hash(c * 23 + k, r * 19 + k * 7);
+        if (a > 0.55) continue;
+        const b = hash(c * 3 + k * 13, r * 29 + k);
+        const px = x + 3 + a * 1.7 * (C - 10);
+        const py = y + 3 + b * (C - 10);
+        const sz = 2.5 + a * 4;
+        t.fillStyle = 'rgba(0,0,0,0.35)';
+        t.fillRect(px + 1, py + 1.5, sz, sz * 0.7);
+        t.fillStyle = 'rgba(120,100,86,0.35)';
+        t.fillRect(px, py, sz, sz * 0.7);
+        t.fillStyle = 'rgba(255,235,215,0.1)';
+        t.fillRect(px, py, sz, 1);
+      }
+      // A hairline crack now and then, with a faint lit lower lip.
+      if (hash(c * 3 + 1, r * 7 + 2) < 0.22) {
+        let px = x + hash(c, r * 3) * C;
+        let py = y + hash(c * 7, r) * C;
+        let a = hash(c * 11, r * 13) * Math.PI * 2;
+        t.beginPath();
+        t.moveTo(px, py);
+        for (let k = 0; k < 5; k++) {
+          a += (hash(c * 5 + k, r * 9) - 0.5) * 1.2;
+          px += Math.cos(a) * 6;
+          py += Math.sin(a) * 6;
+          t.lineTo(px, py);
+        }
+        t.strokeStyle = 'rgba(255,225,200,0.05)';
+        t.lineWidth = 1;
+        t.save();
+        t.translate(0.6, 0.8);
+        t.stroke();
+        t.restore();
+        t.strokeStyle = 'rgba(0,0,0,0.45)';
+        t.lineWidth = 1.1;
+        t.stroke();
+      }
       if (vein === 1) {
         t.save();
         t.shadowColor = '#ff6a1a';
@@ -2273,6 +2322,56 @@ WorkGames.registerGame('brinkhold', {
       const t = c.getContext('2d');
       for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) rockCell(t, k * C, r * C, 100 + k, 200 + r, 0);
       rockPat = g.createPattern(c, 'repeat');
+    }
+
+    /** A dug cell's back wall: steel panels with seams and rivets, a pipe under the ceiling, drips, a grated floor, and hazard paint where it opens onto the chasm. */
+    function tunnelGrime(t, x, y, c, r, rocky, right) {
+      t.fillStyle = 'rgba(0,0,0,0.35)';
+      t.fillRect(x + C - 1, y + 4, 1, C - 8);
+      t.fillStyle = 'rgba(255,230,200,0.035)';
+      t.fillRect(x, y + 4, 1, C - 8);
+      t.fillStyle = '#26232a';
+      for (const [rx, ry] of [[4, 16], [C - 6, 16], [4, C - 10], [C - 6, C - 10]]) t.fillRect(x + rx, y + ry, 1.5, 1.5);
+      if (hash(c * 19, r * 23) < 0.35) {
+        // Rust weeping down the panel.
+        const px = x + 6 + hash(c * 3, r * 31) * (C - 14);
+        const len = 8 + hash(c * 29, r * 7) * 18;
+        const gr = t.createLinearGradient(0, y + 14, 0, y + 14 + len);
+        gr.addColorStop(0, 'rgba(120,52,24,0.35)');
+        gr.addColorStop(1, 'rgba(120,52,24,0)');
+        t.fillStyle = gr;
+        t.fillRect(px, y + 14, 2.5, len);
+      }
+      if (rocky(c, r - 1)) {
+        // A pipe run along the ceiling, bracketed once a cell.
+        t.fillStyle = '#121014';
+        t.fillRect(x, y + 9, C, 5);
+        t.fillStyle = '#2c3036';
+        t.fillRect(x, y + 8, C, 4);
+        t.fillStyle = 'rgba(255,255,255,0.1)';
+        t.fillRect(x, y + 8, C, 1);
+        t.fillStyle = '#1a1c20';
+        t.fillRect(x + 18, y + 6, 3, 7);
+      }
+      if (rocky(c, r + 1)) {
+        // Grime piled against the floor, and a grating along it.
+        const gr = t.createLinearGradient(0, y + C - 16, 0, y + C - 4);
+        gr.addColorStop(0, 'rgba(0,0,0,0)');
+        gr.addColorStop(1, 'rgba(10,6,4,0.35)');
+        t.fillStyle = gr;
+        t.fillRect(x, y + C - 16, C, 12);
+        t.fillStyle = '#34302c';
+        t.fillRect(x, y + C - 6, C, 2);
+        t.fillStyle = '#0d0b0c';
+        for (let k = 2; k < C; k += 5) t.fillRect(x + k, y + C - 6, 2, 2);
+      }
+      if (right === VOID || right === AIR) {
+        // Hazard paint where the tunnel opens onto the drop.
+        t.fillStyle = '#16130f';
+        t.fillRect(x + C - 6, y + 4, 4, C - 8);
+        t.fillStyle = 'rgba(240,170,40,0.75)';
+        for (let yy = y + 4; yy < y + C - 6; yy += 8) t.fillRect(x + C - 6, yy, 4, 4);
+      }
     }
 
     /** The rock and tunnels of one hold, drawn once into its own canvas until the cells change. */
@@ -2329,6 +2428,7 @@ WorkGames.registerGame('brinkhold', {
               t.fillStyle = gr;
               t.fillRect(x, y + 4, C, 12);
             }
+            tunnelGrime(t, x, y, c, r, rocky, B.kAt(F, c + 1, r));
           }
         }
       }
@@ -2350,6 +2450,27 @@ WorkGames.registerGame('brinkhold', {
           } else if (up === VOID || up === OPEN) {
             t.fillStyle = up === VOID ? '#5a3a30' : '#3a302a';
             t.fillRect(x, y, C, 2);
+            if (up === OPEN) {
+              // Damp seeping down out of the tunnel floor above.
+              for (let k = 0; k < 2; k++) {
+                const a = hash(c * 17 + k, r * 5 + 3);
+                if (a > 0.5) continue;
+                const len = 10 + hash(c + k * 7, r * 3) * 26;
+                const gr = t.createLinearGradient(0, y + 2, 0, y + 2 + len);
+                gr.addColorStop(0, 'rgba(10,8,8,0.4)');
+                gr.addColorStop(1, 'rgba(10,8,8,0)');
+                t.fillStyle = gr;
+                t.fillRect(x + 4 + a * 2 * (C - 10), y + 2, 2 + a * 3, len);
+              }
+            }
+          }
+          if (B.kAt(F, c, r + 1) === OPEN && hash(c * 3, (r + 1) * 5) < 0.4) {
+            // Soot above a work lamp.
+            const gr = t.createRadialGradient(x + C / 2, y + C, 0, x + C / 2, y + C, 22);
+            gr.addColorStop(0, 'rgba(0,0,0,0.4)');
+            gr.addColorStop(1, 'rgba(0,0,0,0)');
+            t.fillStyle = gr;
+            t.fillRect(x, y + C - 22, C, 22);
           }
           if (!rocky(c, r + 1)) {
             t.fillStyle = 'rgba(0,0,0,0.5)';
@@ -2361,6 +2482,12 @@ WorkGames.registerGame('brinkhold', {
             t.fillRect(x + C - 3, y, 3, C);
             t.fillStyle = 'rgba(255,90,60,0.08)';
             t.fillRect(x + C - 10, y, 7, C);
+            // Rust and soot run down the cliff face.
+            const a = hash(c * 7 + 5, r * 3 + 1);
+            if (a < 0.45) {
+              t.fillStyle = a < 0.2 ? 'rgba(140,58,24,0.28)' : 'rgba(0,0,0,0.28)';
+              t.fillRect(x + C - 6 - a * 10, y, 1.5 + a * 4, C);
+            }
           } else if (out === OPEN) {
             t.fillStyle = 'rgba(0,0,0,0.35)';
             t.fillRect(x + C - 3, y, 3, C);
@@ -2372,6 +2499,134 @@ WorkGames.registerGame('brinkhold', {
         }
       }
       return { cv, lamps, ver: F.ver };
+    }
+
+    // Grime laid over every room: rust weeping from rivet lines, soot blooms and scratches. One pattern fill a room.
+    let grimePat = null;
+    function makeGrime() {
+      const S = 160;
+      const c = document.createElement('canvas');
+      c.width = c.height = S;
+      const t = c.getContext('2d');
+      let seed = 4242;
+      const rnd = () => {
+        seed = (seed * 1103515245 + 12345) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let k = 0; k < 18; k++) {
+        const x = rnd() * S;
+        const y = rnd() * S;
+        const len = 10 + rnd() * 40;
+        const gr = t.createLinearGradient(0, y, 0, y + len);
+        const col = rnd() < 0.55 ? '130,58,26' : '8,6,6';
+        gr.addColorStop(0, `rgba(${col},${0.25 + rnd() * 0.25})`);
+        gr.addColorStop(1, `rgba(${col},0)`);
+        t.fillStyle = gr;
+        t.fillRect(x, y, 1 + rnd() * 2.5, len);
+      }
+      for (let k = 0; k < 9; k++) {
+        const x = rnd() * S;
+        const y = rnd() * S;
+        const r = 8 + rnd() * 22;
+        const gr = t.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(0,0,0,${0.12 + rnd() * 0.18})`);
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        t.fillStyle = gr;
+        t.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      t.strokeStyle = 'rgba(255,240,220,0.06)';
+      t.lineWidth = 0.8;
+      for (let k = 0; k < 26; k++) {
+        const x = rnd() * S;
+        const y = rnd() * S;
+        const a = (rnd() - 0.5) * 0.8;
+        const l = 3 + rnd() * 9;
+        t.beginPath();
+        t.moveTo(x, y);
+        t.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+        t.stroke();
+      }
+      grimePat = g.createPattern(c, 'repeat');
+    }
+    // A blast mark: a dark scorched splash with rays, left where a shell lands.
+    let scorchSprite = null;
+    function makeScorch() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const t = c.getContext('2d');
+      const gr = t.createRadialGradient(48, 48, 2, 48, 48, 46);
+      gr.addColorStop(0, 'rgba(6,4,4,0.7)');
+      gr.addColorStop(0.45, 'rgba(10,7,6,0.4)');
+      gr.addColorStop(1, 'rgba(10,7,6,0)');
+      t.fillStyle = gr;
+      t.fillRect(0, 0, 96, 96);
+      t.strokeStyle = 'rgba(6,4,4,0.5)';
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2 + Math.sin(k * 7.3) * 0.3;
+        const l = 26 + Math.abs(Math.sin(k * 3.1)) * 18;
+        t.lineWidth = 1 + Math.abs(Math.sin(k * 5.7)) * 2;
+        t.beginPath();
+        t.moveTo(48 + Math.cos(a) * 12, 48 + Math.sin(a) * 12);
+        t.lineTo(48 + Math.cos(a) * l, 48 + Math.sin(a) * l);
+        t.stroke();
+      }
+      scorchSprite = c;
+    }
+    // Scorch marks are painted into a layer per hold, the size of its baked rock, and cut to that rock's shape, so a mark on the
+    // cliff edge never hangs out over the drop. The layer fades a little every few seconds.
+    const decalLayers = [null, null];
+    let decalFade = 0;
+    function scorch(side, x, y, r) {
+      fx.decals.push({ x, y, r, life: 0.9, max: 0.9 });
+      if (fx.decals.length > 60) fx.decals.shift();
+      const bk = bakes[side];
+      if (!bk) return;
+      let L = decalLayers[side];
+      if (!L) {
+        const cv = document.createElement('canvas');
+        cv.width = bk.cv.width;
+        cv.height = bk.cv.height;
+        L = decalLayers[side] = { cv, t: cv.getContext('2d') };
+      }
+      const lx = side === 0 ? x : WORLD_W - x;
+      const t = L.t;
+      t.globalAlpha = 0.5;
+      t.drawImage(scorchSprite, lx - r, y - r, r * 2, r * 2);
+      t.globalAlpha = 1;
+      t.save();
+      t.beginPath();
+      t.rect(lx - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
+      t.clip();
+      t.globalCompositeOperation = 'destination-in';
+      t.drawImage(bk.cv, 0, 0);
+      t.restore();
+    }
+    /** After a rebake, cut the marks to the hold's new shape. */
+    function trimDecals(side) {
+      const L = decalLayers[side];
+      if (!L || !bakes[side]) return;
+      L.t.globalCompositeOperation = 'destination-in';
+      L.t.drawImage(bakes[side].cv, 0, 0);
+      L.t.globalCompositeOperation = 'source-over';
+    }
+    function fadeDecals(dt) {
+      decalFade += dt;
+      if (decalFade < 4) return;
+      decalFade = 0;
+      for (const L of decalLayers) {
+        if (!L) continue;
+        L.t.globalCompositeOperation = 'destination-out';
+        L.t.fillStyle = 'rgba(0,0,0,0.06)';
+        L.t.fillRect(0, 0, L.cv.width, L.cv.height);
+        L.t.globalCompositeOperation = 'source-over';
+      }
+    }
+    /** Fresh blast marks still glow for a moment. */
+    function drawDecals() {
+      for (const d of fx.decals) {
+        if (d.x + d.r < cull.x0 || d.x - d.r > cull.x1 || d.y + d.r < cull.y0 || d.y - d.r > cull.y1) continue;
+        glow(g, d.x, d.y, d.r * 0.5, '#ff5a1a', (d.life / d.max) * 0.5);
+      }
     }
 
     let hatch = null;
@@ -2484,10 +2739,17 @@ WorkGames.registerGame('brinkhold', {
       fx.parts.push({ kind: 'flash', x, y, life: 0.22, max: 0.22, size, color });
     }
     function explode(x, y, k = 1) {
-      flash(x, y, 46 * k, '#ffb35a');
-      spark(x, y, Math.round(10 * k), '#ffd27a', k);
-      smoke(x, y, Math.round(4 * k), k);
-      debris(x, y, Math.round(4 * k), '#3a332e', k);
+      flash(x, y, 50 * k, '#ffb35a');
+      flash(x, y, 13 * k, '#ffe2b8');
+      fx.parts.push({ kind: 'ring', x, y, life: 0.3, max: 0.3, size: 70 * k, color: '#ffd8a0', a: 0.45 });
+      spark(x, y, Math.round(14 * k), '#ffd27a', k * 1.15);
+      smoke(x, y, Math.round(5 * k), k);
+      smoke(x, y - 6, Math.max(1, Math.round(2 * k)), k * 1.5, '28,24,24');
+      debris(x, y, Math.round(5 * k), '#3a332e', k);
+      // Hot shards that glow as they fly and cool as they fall.
+      const n = Math.round(3 * k);
+      debris(x, y, n, '#5a3a2a', k * 1.1);
+      for (let i = fx.parts.length - n; i < fx.parts.length; i++) if (i >= 0) fx.parts[i].hot = fx.parts[i].life; // glows for its first 0.7 s
     }
     function floater(x, y, text, color = '#e8eef5') {
       // "+8 ore" labels that pile up in the same spot (fast speed, busy hauling) merge into one total.
@@ -2515,6 +2777,7 @@ WorkGames.registerGame('brinkhold', {
       }
       fx.floaters.push({ x, y, text, color, life: 1.8, max: 1.8, merge: m ? { sign: m[1], n: Number(m[2]), unit: m[3] } : null });
     }
+    const seen2 = (x, y) => x > cull.x0 - 200 && x < cull.x1 + 200 && y > cull.y0 - 200 && y < cull.y1 + 200;
     function capParts() {
       if (fx.parts.length > 900) fx.parts.splice(0, fx.parts.length - 900);
     }
@@ -2548,6 +2811,12 @@ WorkGames.registerGame('brinkhold', {
         fx.tracers[i].life -= dt;
         if (fx.tracers[i].life <= 0) fx.tracers.splice(i, 1);
       }
+      for (let i = fx.decals.length - 1; i >= 0; i--) {
+        const d = fx.decals[i];
+        d.life -= dt;
+        if (d.life <= 0) fx.decals.splice(i, 1);
+      }
+      fadeDecals(dt);
       for (const f of fogs) {
         f.x += f.v * rdt;
         if (f.x - f.r * 1.6 > WORLD_W + 400) f.x = -400 - f.r;
@@ -2570,6 +2839,14 @@ WorkGames.registerGame('brinkhold', {
             if (!seen(rc.x, rc.y, rc.w, rc.h)) continue;
             if (Math.random() < dt * 9) fx.parts.push({ kind: 'flame', x: rc.x + Math.random() * rc.w, y: rc.y + rc.h * (0.4 + Math.random() * 0.6), vx: (Math.random() - 0.5) * 16, vy: -30 - Math.random() * 40, life: 0.5 + Math.random() * 0.5, max: 1, size: 4 + Math.random() * 5 });
             if (Math.random() < dt * 3) smoke(rc.x + Math.random() * rc.w, rc.y + 4, 1, 0.8, '50,44,42');
+          }
+          for (const room of F.rooms) {
+            if (room.build > 0 || !(room.hp < ROOMS[room.type].hp * 0.45) || room.burn > 0) continue;
+            if (Math.random() > dt * 1.5) continue;
+            const rc = B.roomRect(F, room);
+            if (!seen(rc.x, rc.y, rc.w, rc.h)) continue;
+            spark(rc.x + Math.random() * rc.w, rc.y + Math.random() * rc.h * 0.6, 3, '#ffcf6a', 0.5);
+            if (Math.random() < 0.5) smoke(rc.x + Math.random() * rc.w, rc.y + 4, 1, 0.6, '40,36,36');
           }
         }
         for (const F of M.sides) {
@@ -2729,6 +3006,30 @@ WorkGames.registerGame('brinkhold', {
       if (building) g.globalAlpha = 0.4;
       art(g, room.type, x, y, w, hh, o);
       g.globalAlpha = 1;
+      if (!building) {
+        g.globalAlpha = 0.5;
+        g.fillStyle = grimePat;
+        g.fillRect(x + 1, y + 1, w - 2, hh - 2);
+        g.globalAlpha = 1;
+        // Battle damage: soot builds up and the worst-hit rooms glow through their cracks.
+        const dmg = 1 - clamp(room.hp / s.hp, 0, 1);
+        if (dmg > 0.25) {
+          g.fillStyle = `rgba(8,6,6,${Math.min(0.45, (dmg - 0.25) * 0.6)})`;
+          g.fillRect(x + 1, y + 1, w - 2, hh - 2);
+          if (dmg > 0.55) {
+            g.strokeStyle = `rgba(255,110,40,${0.35 + 0.25 * Math.sin(M.time * 6 + room.id)})`;
+            g.lineWidth = 1.2;
+            g.beginPath();
+            for (let k = 0; k < 2; k++) {
+              const sx = x + w * (0.2 + 0.6 * hash(room.id, k));
+              g.moveTo(sx, y + 3);
+              g.lineTo(sx + (hash(room.id * 3, k) - 0.5) * 12, y + hh * 0.45);
+              g.lineTo(sx + (hash(room.id * 7, k) - 0.5) * 16, y + hh - 3);
+            }
+            g.stroke();
+          }
+        }
+      }
       if (!building && lit < 1) {
         g.fillStyle = `rgba(0,0,0,${(1 - lit) * 0.4})`;
         g.fillRect(x, y, w, hh);
@@ -2976,8 +3277,12 @@ WorkGames.registerGame('brinkhold', {
       g.fillStyle = 'rgba(0,0,0,0.4)';
       g.fillRect(F.face[ROCK - 1] * C - 3, BOTTOM_Y, 3, 4000);
       let bk = bakes[F.side];
-      if (!bk || bk.ver !== F.ver) bk = bakes[F.side] = bake(F);
+      if (!bk || bk.ver !== F.ver) {
+        bk = bakes[F.side] = bake(F);
+        trimDecals(F.side);
+      }
       g.drawImage(bk.cv, 0, 0);
+      if (decalLayers[F.side]) g.drawImage(decalLayers[F.side].cv, 0, 0);
       const now = performance.now() / 1000;
       for (const l of bk.lamps) {
         if (!seen(l.x, l.y, 0, 0, 30)) continue;
@@ -3495,13 +3800,14 @@ WorkGames.registerGame('brinkhold', {
           circle(g, p.x, p.y, p.size);
           g.fill();
         } else if (p.kind === 'ring') {
-          g.strokeStyle = hexA(p.color, 0.8 * k);
+          g.strokeStyle = hexA(p.color, 0.8 * k * (p.a || 1));
           g.lineWidth = 2 + 3 * k;
           circle(g, p.x, p.y, p.size * (0.2 + 0.8 * (1 - k)));
           g.stroke();
         } else if (p.kind === 'flame') {
           glow(g, p.x, p.y, p.size * 2.2, k > 0.5 ? '#ffb04a' : '#ff5a1a', k * 0.9);
         } else if (p.kind === 'debris') {
+          if (p.hot && p.life > p.hot - 0.7) glow(g, p.x, p.y, p.size * 2.6, '#ff7a2a', (p.life - (p.hot - 0.7)) / 0.7);
           g.globalAlpha = Math.min(1, k * 1.5);
           g.save();
           g.translate(p.x, p.y);
@@ -3524,6 +3830,63 @@ WorkGames.registerGame('brinkhold', {
       if (v.y1 > bot) {
         g.fillStyle = 'rgba(3,2,4,0.96)';
         g.fillRect(v.x0, bot, v.x1 - v.x0, v.y1 - bot);
+      }
+      drawBrood(v);
+    }
+    // The brood lives at the bottom of the chasm (Swarmbreak is the war against it up on the rim roads). Here it only watches:
+    // pairs of goo-green eyes down in the dark, and a few climbers that crawl partway up the cliffs under each hold and drop back.
+    const broodEyes = Array.from({ length: 26 }, (_, k) => ({
+      x: GW * C + 160 + hash(k, 1) * (WORLD_W - 2 * GW * C - 320),
+      y: BOTTOM_Y + 160 + hash(k, 2) * 520,
+      ph: hash(k, 3) * 40,
+      s: 0.7 + hash(k, 4) * 0.8,
+    }));
+    const climbers = Array.from({ length: 8 }, (_, k) => ({ side: k % 2, off: 4 + hash(k, 9) * 30, ph: hash(k, 7), v: 18 + hash(k, 8) * 16 }));
+    function drawBrood(v) {
+      const now = performance.now() / 1000;
+      for (const e of broodEyes) {
+        if (e.x < v.x0 - 20 || e.x > v.x1 + 20 || e.y < v.y0 - 20 || e.y > v.y1 + 20) continue;
+        const open = Math.sin(now * 0.45 + e.ph) > -0.2 && Math.sin(now * 3.1 + e.ph * 2) > -0.95;
+        if (!open) continue;
+        const gap = 5 * e.s;
+        const a = 0.35 + 0.25 * Math.sin(now * 0.8 + e.ph);
+        for (const dx of [-gap, gap]) {
+          g.fillStyle = `rgba(190,250,110,${a + 0.3})`;
+          g.fillRect(e.x + dx - 1.2 * e.s, e.y - 0.8 * e.s, 2.4 * e.s, 1.6 * e.s);
+        }
+        glow(g, e.x, e.y, 14 * e.s, '#8fd63a', a);
+      }
+      for (const cl of climbers) {
+        const F = M.sides[cl.side];
+        const fx0 = F.face[ROCK - 1] * C + cl.off;
+        const x = cl.side === 0 ? fx0 : WORLD_W - fx0;
+        const span = 520;
+        const k = ((now * cl.v) / span + cl.ph) % 1;
+        const y = BOTTOM_Y + 640 - k * span;
+        if (x < v.x0 - 20 || x > v.x1 + 20 || y < v.y0 - 20 || y > v.y1 + 20) continue;
+        const fade = Math.min(1, k * 5, (1 - k) * 5);
+        const step = Math.sin(now * 14 + cl.ph * 30);
+        g.globalAlpha = fade * 0.9;
+        g.strokeStyle = '#1a0f1c';
+        g.lineWidth = 1.2;
+        g.beginPath();
+        for (const sgn of [-1, 1]) {
+          for (let l = 0; l < 3; l++) {
+            const ly = y - 4 + l * 4;
+            g.moveTo(x, ly);
+            g.lineTo(x + sgn * 6, ly + (l - 1) * 2 + sgn * step * 1.5);
+          }
+        }
+        g.stroke();
+        g.fillStyle = '#2a1830';
+        g.beginPath();
+        g.ellipse(x, y, 3.2, 6, 0, 0, Math.PI * 2);
+        g.fill();
+        g.globalAlpha = 1;
+        g.fillStyle = 'rgba(190,250,110,0.9)';
+        g.fillRect(x - 2, y - 6, 1.3, 1.3);
+        g.fillRect(x + 0.7, y - 6, 1.3, 1.3);
+        glow(g, x, y - 5, 8, '#8fd63a', 0.5 * fade);
       }
     }
     const ICON = {
@@ -4302,6 +4665,7 @@ WorkGames.registerGame('brinkhold', {
       cull = v;
       drawFog(false);
       for (const F of M.sides) drawFortress(F);
+      drawDecals();
       // Wreckage rides above the weather while the grapples can still go for it (the opening ceasefire, a lull's warning): a pod
       // the player is told about must be seen. In a lull the grapples are reeled in, and it stays under the weather with the rest.
       const wreckOver = !!(wxKind && M.wx && !B.lullOn(M));
@@ -5760,6 +6124,22 @@ WorkGames.registerGame('brinkhold', {
           case 'fire':
             flash(e.x, e.y, e.kind === 'heavy' || e.kind === 'buster' ? 40 : e.kind === 'beam' ? 46 : 22, e.kind === 'beam' ? '#7af0ff' : e.kind === 'emp' ? '#6ff3ff' : e.kind === 'fire' ? '#ff8a3a' : e.kind === 'missile' || e.kind === 'cluster' ? '#ff8a5a' : '#ffd27a');
             if (e.kind !== 'beam') smoke(e.x, e.y, e.kind === 'heavy' ? 3 : 1, 0.6);
+            if (e.kind !== 'beam' && e.kind !== 'emp' && seen2(e.x, e.y)) {
+              // Muzzle blast: a cone of sparks and a shove of smoke out along the barrel.
+              const rm = M.sides[e.side] && M.sides[e.side].byId.get(e.id);
+              const la = rm && rm._ang != null ? rm._ang : -0.3;
+              const wa = e.side === 0 ? la : Math.PI - la;
+              const heavy = e.kind === 'heavy' || e.kind === 'buster' || e.kind === 'missile';
+              for (let k = 0; k < (heavy ? 4 : 2); k++) {
+                const sp = 30 + k * 26;
+                fx.parts.push({ kind: 'smoke', x: e.x, y: e.y, vx: Math.cos(wa) * sp + (Math.random() - 0.5) * 12, vy: Math.sin(wa) * sp - 6, life: 0.8 + Math.random() * 0.6, max: 1.4, size: (heavy ? 7 : 4) + k * 2, color: '150,140,132' });
+              }
+              for (let k = 0; k < (heavy ? 6 : 3); k++) {
+                const a = wa + (Math.random() - 0.5) * 0.5;
+                const sp = 180 + Math.random() * 160;
+                fx.parts.push({ kind: 'spark', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.15 + Math.random() * 0.15, max: 0.3, color: '#ffe09a' });
+              }
+            }
             break;
           case 'pulse': {
             fx.parts.push({ kind: 'ring', x: e.x, y: e.y, life: 0.9, max: 0.9, size: e.r, color: '#6ff3ff' });
@@ -5806,6 +6186,7 @@ WorkGames.registerGame('brinkhold', {
             }
             const k = e.kind === 'heavy' || e.kind === 'buster' ? 1.6 : e.kind === 'missile' ? 1.3 : 0.7;
             explode(e.x, e.y, k);
+            scorch(e.side, e.x, e.y, 16 + 14 * k);
             if (e.side === 0) shake = Math.min(1, shake + (e.kind === 'heavy' ? 0.35 : 0.12));
             break;
           }
@@ -5822,6 +6203,8 @@ WorkGames.registerGame('brinkhold', {
           case 'destroyed': {
             const r = e.rect;
             explode(r.x + r.w / 2, r.y + r.h / 2, 2.2);
+            scorch(e.side, r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * 0.8);
+            for (let k = 0; k < 3; k++) explode(r.x + Math.random() * r.w, r.y + Math.random() * r.h, 0.6);
             debris(r.x + r.w / 2, r.y + r.h / 2, 14, '#4a525e', 1.3);
             if (selected && selected.side === e.side && selected.id === e.id) select(null);
             if (e.side === 0) {
@@ -5987,6 +6370,8 @@ WorkGames.registerGame('brinkhold', {
       fx.floaters.length = 0;
       fx.tracers.length = 0;
       bakes[0] = bakes[1] = null;
+      decalLayers[0] = decalLayers[1] = null;
+      fx.decals.length = 0;
       selected = null;
       targeting = null;
       buildType = null;
@@ -6431,6 +6816,7 @@ WorkGames.registerGame('brinkhold', {
         h('li', {}, h('b', {}, 'Keep it running: '), 'crew need water and food; bunkhouses bring more crew. Geotherm Taps make power, more the deeper they sit. Research Labs work through a tree of branches (R): click a node to point the labs at it. Nodes unlock rooms, guns and blimps, and some need two others first.'),
         h('li', {}, h('b', {}, 'Industry: '), 'Mine Shafts and Grapple Arms bring ore, the Foundry makes alloy, Shell Works make shells and the Missile Fab makes missiles (it needs crystal). Grapple Arms catch wreckage rising from the valley: small pieces on their own, rare ones when you click them.'),
         h('li', {}, h('b', {}, 'Fight: '), 'guns pick targets on their own. Select a gun and press Choose target (T), or click one of their rooms and aim every gun at it. Plates soak hits, flak shoots down shells, a Repair Bay patches damage.'),
+        h('li', {}, h('b', {}, 'Below: '), 'the brood lives at the bottom of the chasm. It swarms the rim roads elsewhere; it has not climbed this far. Yet.'),
         h('li', {}, h('b', {}, 'Controls: '), 'drag, WASD or arrows to pan, wheel to zoom, Tab to look across, H for home, G for structure view, R for research, Space to pause, 1–3 for speed, Esc or right-click to cancel.'),
       );
     }
@@ -6590,6 +6976,8 @@ WorkGames.registerGame('brinkhold', {
     // ================================================================ start
     makeRockPattern();
     makeHatch();
+    makeGrime();
+    makeScorch();
     makeFogSprite();
     for (const type of B.BUILDABLE) {
       const s = ROOMS[type];
