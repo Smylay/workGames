@@ -7,7 +7,10 @@ WorkGames.registerGame('brinkhold', {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
     await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js'), kit.script('games/brinkhold/look.js'), kit.script('games/_shared/brink.js')]);
-    const pen = await WorkGames.brink.load({ shared: 'games/_shared/brink-atlas.js', brinkhold: 'games/brinkhold/atlas.js' });
+    // A trial of three canyons behind the war, chosen in the address: ?canyon=a, b, c or ab.
+    const canyonTry = (/[?&]canyon=(ab|[abc])\b/.exec(location.search) || [])[1] || '';
+    if (canyonTry) await kit.script('games/brinkhold/canyon.js');
+    const pen = await WorkGames.brink.load({ shared: 'games/_shared/brink-atlas.js', brinkhold: 'games/brinkhold/atlas.js', ...(canyonTry ? { canyon: 'games/brinkhold/canyon-atlas.js' } : {}) });
     if (signal.aborted) {
       pen.free();
       return null;
@@ -251,7 +254,7 @@ WorkGames.registerGame('brinkhold', {
     };
     let qLevel = 0;
     let qToast = false;
-    let qLive = true; // debug: a test switches the live feed off and feeds frame gaps itself
+    let qLive = !DEBUG; // off in ?debug: on a slow machine it would blur a test's picture and put its toast over others. A test can switch it on
     // cap: the gap a failed trial found drawing less could not beat (a 30 fps cap), or 0 while none is known.
     const qs = { clock: 0, last: 0, gaps: [], span: 0, settle: 0, trial: null, calm: 0, probeAt: -1, fails: 0, holdUntil: 0, stopped: false, cap: 0 };
     /** A fresh match starts sharp and adapts again from scratch: nothing learned in the last one carries over. */
@@ -465,7 +468,7 @@ WorkGames.registerGame('brinkhold', {
     }
 
     // Everything painted (rooms, guns, people, rock, sky, chasm) is placed by look.js.
-    const look = WorkGames.holdLook({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO });
+    const look = WorkGames.holdLook({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO, canyonTry });
     const { art } = look;
     /** A knotted rope down a shaft the raiders dug. */
     function drawRopes(F) {

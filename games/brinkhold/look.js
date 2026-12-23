@@ -1,6 +1,6 @@
 // How Brinkhold looks: places the painted pictures of atlas.js, and lights and moves them. It only reads the game's state.
 // The rules are in sim.js, the controls and the frame loop in game.js. Pictures: dev/art/brink.cjs.
-WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO }) => {
+WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, RES_INFO, canyonTry }) => {
   const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, STONE, OPEN, AIR, VOID, RUBBLE } = B;
   const { put, turn } = pen;
   const W = GW * C;
@@ -633,8 +633,11 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
 
   // ================================================================ the sky, and what stands across the gap
   // Pale dust when a siege begins, ember dusk by the end of a long one.
-  const PALE = { top: [122, 108, 98], haze: [173, 157, 138], low: [99, 116, 104] };
-  const DUSK = { top: [58, 40, 36], haze: [126, 88, 70], low: [58, 48, 45] };
+  const war = (M) => clamp((M.time - B.DIFFS[M.diff].ceasefire * 0.6) / 1000, 0, 1);
+  const canyon = canyonTry ? WorkGames.holdCanyon({ B, pen, glow, hash, clamp, lerp, war, version: canyonTry }) : null; // a trial: see canyon.js
+  const PALE = canyon ? canyon.tones[0] : { top: [122, 108, 98], haze: [173, 157, 138], low: [99, 116, 104] };
+  const DUSK = canyon ? canyon.tones[1] : { top: [58, 40, 36], haze: [126, 88, 70], low: [58, 48, 45] };
+  const SKIES = canyon ? canyon.skies : ['sky.pale', 'sky.dusk'];
   // What lies in the chasm goes with the difficulty: mist, the old hunter, or the brood.
   const DEEP = { easy: { id: 'mist', far: 'bare', deep: [40, 55, 52], a: 0.86 }, normal: { id: 'lure', far: 'camp', deep: [10, 18, 18], a: 0.95 }, hard: { id: 'brood', far: 'town', deep: [30, 40, 22], a: 0.92 } };
   const mix = (a, b, k) => a.map((v, i) => Math.round(lerp(v, b[i], k)));
@@ -643,7 +646,6 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   let sky = null; // the painting for this step, its colours, and the spires with that haze on them
   let skyKey = '';
 
-  const war = (M) => clamp((M.time - B.DIFFS[M.diff].ceasefire * 0.6) / 1000, 0, 1);
   function skyFor(M) {
     const diff = M ? M.diff : 'normal';
     const step = M ? Math.round(war(M) * STEPS) : 0;
@@ -652,7 +654,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     skyKey = key;
     const k = step / STEPS;
     const D = DEEP[diff] || DEEP.normal;
-    const f = pen.frame('sky.pale');
+    const f = pen.frame(SKIES[0]);
     const cv = document.createElement('canvas');
     cv.width = f.w;
     cv.height = f.h;
@@ -660,7 +662,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     t.drawImage(f.lv[0], 0, 0);
     if (k > 0) {
       t.globalAlpha = k;
-      t.drawImage(pen.frame('sky.dusk').lv[0], 0, 0);
+      t.drawImage(pen.frame(SKIES[1]).lv[0], 0, 0);
       t.globalAlpha = 1;
     }
     // Packing the picture small leaves faint blocks in the smooth parts: blur them out, then lay a fine grain over it.
@@ -742,6 +744,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
     const v = clamp((cam.y + 400) / (BOTTOM_Y + 1000), 0, 1);
     const u = clamp((cam.x + 500) / (WORLD_W + 1000), 0, 1);
     t.drawImage(s.cv, -(w - cw) * u, -(hh - ch) * v, w, hh);
+    if (canyon) return canyon.still(t, M, { cam, cw, ch, dpr });
     for (const L of s.layers) {
       layer(t, L, { cam, cw, ch, dpr });
       const x0 = cam.x - 6000;
@@ -772,6 +775,7 @@ WorkGames.holdLook = ({ B, pen, glow, circle, hash, clamp, lerp, hexA, ACCENT, R
   }
   /** Somewhere far off, other holds are at war too: a flash behind the spires now and then. */
   function farWar(t, M, view, now) {
+    if (canyon) return canyon.live(t, M, view, now);
     const L = LAYERS[0];
     const n = Math.floor(now / 2.3);
     const ph = now / 2.3 - n;

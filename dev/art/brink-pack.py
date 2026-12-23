@@ -37,7 +37,7 @@ def webp(im, q):
 
 
 def pins(it):
-    return [[[round(v, 1) for v in p] for p in it['pins']]] if it.get('pins') else []
+    return [[[v if isinstance(v, str) else round(v, 1) for v in p] for p in it['pins']]] if it.get('pins') else []
 
 
 for atlas, items in meta.items():
