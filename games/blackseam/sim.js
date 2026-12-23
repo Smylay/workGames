@@ -706,7 +706,7 @@
       }
       if (thing) {
         const dmg = def.dmg(rnd);
-        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a gloamer' : pr.kind === 'boulder' ? 'the Mother Lode' : 'a slagger');
+        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a Gloamer' : pr.kind === 'boulder' ? 'the Mother Lode' : 'a Slagger');
         else damageThing(thing, dmg, pr.x - pr.vx, pr.y - pr.vy, pr.z - pr.vz);
       }
     }
