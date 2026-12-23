@@ -7,6 +7,13 @@ WorkGames.registerGame('brinkhold', {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
     await Promise.all([kit.css('games/brinkhold/style.css'), kit.script('games/brinkhold/sim.js')]);
+    // The proposed look, for trying out: rock with real depth and light (games/brinkhold/relief.js). Off unless asked for.
+    let relief = null;
+    if (/[?&]look=relief\b/.test(location.search)) {
+      await kit.script('games/_shared/relief.js');
+      await kit.script('games/brinkhold/relief.js');
+      relief = WorkGames.holdRelief;
+    }
     if (signal.aborted) return null;
     const B = WorkGames.brinkhold;
     const { C, GW, GH, SKY, ROCK, WORLD_W, GROUND_Y, BOTTOM_Y, STONE, OPEN, AIR, VOID, RUBBLE, LADDER, BEAM } = B;
@@ -2584,8 +2591,8 @@ WorkGames.registerGame('brinkhold', {
       let L = decalLayers[side];
       if (!L) {
         const cv = document.createElement('canvas');
-        cv.width = bk.cv.width;
-        cv.height = bk.cv.height;
+        cv.width = GW * C;
+        cv.height = GH * C;
         L = decalLayers[side] = { cv, t: cv.getContext('2d') };
       }
       const lx = side === 0 ? x : WORLD_W - x;
@@ -2598,7 +2605,7 @@ WorkGames.registerGame('brinkhold', {
       t.rect(lx - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2);
       t.clip();
       t.globalCompositeOperation = 'destination-in';
-      t.drawImage(bk.cv, 0, 0);
+      t.drawImage(bk.cv, bk.ox || 0, bk.oy || 0);
       t.restore();
     }
     /** After a rebake, cut the marks to the hold's new shape. */
@@ -2606,7 +2613,7 @@ WorkGames.registerGame('brinkhold', {
       const L = decalLayers[side];
       if (!L || !bakes[side]) return;
       L.t.globalCompositeOperation = 'destination-in';
-      L.t.drawImage(bakes[side].cv, 0, 0);
+      L.t.drawImage(bakes[side].cv, bakes[side].ox || 0, bakes[side].oy || 0);
       L.t.globalCompositeOperation = 'source-over';
     }
     function fadeDecals(dt) {
@@ -3007,10 +3014,14 @@ WorkGames.registerGame('brinkhold', {
       art(g, room.type, x, y, w, hh, o);
       g.globalAlpha = 1;
       if (!building) {
-        g.globalAlpha = 0.5;
-        g.fillStyle = grimePat;
-        g.fillRect(x + 1, y + 1, w - 2, hh - 2);
-        g.globalAlpha = 1;
+        if (relief) relief.roomShade(g, x, y, w, hh, lit);
+        // No dirt over a sensor's alarm: a warning has to stay easy to see.
+        if (!o.ping) {
+          g.globalAlpha = 0.5;
+          g.fillStyle = grimePat;
+          g.fillRect(x + 1, y + 1, w - 2, hh - 2);
+          g.globalAlpha = 1;
+        }
         // Battle damage: soot builds up and the worst-hit rooms glow through their cracks.
         const dmg = 1 - clamp(room.hp / s.hp, 0, 1);
         if (dmg > 0.25) {
@@ -3133,12 +3144,15 @@ WorkGames.registerGame('brinkhold', {
       const sp = 0.06;
       const sx = (WORLD_W * 0.62 - (far.mid + (cam.x - far.mid) * sp)) * cam.z * 0.6 + cw / 2;
       const sy = (-420 - (GROUND_Y + (cam.y - GROUND_Y) * sp)) * cam.z * 0.6 + ch / 2;
-      glow(t, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
-      t.fillStyle = 'rgba(255,150,120,0.18)';
-      circle(t, sx, sy, 34 * cam.z);
-      t.fill();
+      if (relief) relief.sky(t, sx, sy + 60 * cam.z, cam.z, cw, ch, Y(GROUND_Y));
+      else glow(t, sx, sy, 260 * cam.z, '#ff5a3a', 0.22);
+      if (!relief) {
+        t.fillStyle = 'rgba(255,150,120,0.18)';
+        circle(t, sx, sy, 34 * cam.z);
+        t.fill();
+      }
       // Far walls
-      for (const L of far.layers) {
+      for (const L of relief ? far.layers.slice(1) : far.layers) {
         const zl = cam.z * L.zk;
         const lx = far.mid + (cam.x - far.mid) * L.p;
         const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
@@ -3198,7 +3212,27 @@ WorkGames.registerGame('brinkhold', {
       } else drawBackdropStatic(g); // the camera is moving: straight onto the screen as before
       // Blinking lights on the far walls
       const now = performance.now() / 1000;
-      for (const L of far.layers) {
+      if (relief) {
+        const L = far.layers[0];
+        const zl = cam.z * L.zk;
+        const lx = far.mid + (cam.x - far.mid) * L.p;
+        const ly = GROUND_Y + (cam.y - GROUND_Y) * L.p;
+        g.setTransform(dpr * zl, 0, 0, dpr * zl, dpr * (cw / 2 - lx * zl), dpr * (ch / 2 - ly * zl));
+        relief.farWar(g, L, far.mid, now, glow);
+        // The nearer, darker walls stand in front of it.
+        const L2 = far.layers[1];
+        const z2 = cam.z * L2.zk;
+        const x2 = far.mid + (cam.x - far.mid) * L2.p;
+        const y2 = GROUND_Y + (cam.y - GROUND_Y) * L2.p;
+        g.setTransform(dpr * z2, 0, 0, dpr * z2, dpr * (cw / 2 - x2 * z2), dpr * (ch / 2 - y2 * z2));
+        g.fillStyle = L2.col;
+        g.fill(L2.path);
+        for (const l of L2.lights) {
+          g.fillStyle = hexA(L2.light, 0.35 + l.r * 0.4);
+          g.fillRect(l.x - 2, l.y - 2, 4, 4);
+        }
+      }
+      for (const L of relief ? [] : far.layers) {
         let setup = false;
         for (const l of L.lights) {
           if (!l.blink) continue;
@@ -3277,11 +3311,21 @@ WorkGames.registerGame('brinkhold', {
       g.fillStyle = 'rgba(0,0,0,0.4)';
       g.fillRect(F.face[ROCK - 1] * C - 3, BOTTOM_Y, 3, 4000);
       let bk = bakes[F.side];
-      if (!bk || bk.ver !== F.ver) {
-        bk = bakes[F.side] = bake(F);
+      // The lit rock takes seconds to make, so a hold gets it once it is on screen; until then it has the plain one.
+      const lit = relief && (F.side === 0 ? cull.x0 < GW * C : cull.x1 > WORLD_W - GW * C);
+      if (!bk || bk.ver !== F.ver || (lit && !bk.update)) {
+        if (lit && !(bk && bk.update)) bk = relief.create(F, B, hash);
+        bk = bakes[F.side] = bk && bk.update ? bk.update() : bake(F);
         trimDecals(F.side);
       }
-      g.drawImage(bk.cv, 0, 0);
+      if (bk.update) {
+        g.drawImage(bk.cv, bk.ox, bk.oy, bk.w, bk.h);
+        // The few brightest flashes light the rock; more than that at once only burns it white.
+        const lx = (p) => (F.side === 1 ? WORLD_W - p.x : p.x);
+        const near = fx.parts.filter((p) => p.kind === 'flash' && p.size > 16 && lx(p) < GW * C + 160);
+        near.sort((a, b) => (b.life / b.max) * b.size - (a.life / a.max) * a.size);
+        near.slice(0, 3).forEach((p, k) => WorkGames.relief.flash(g, bk, lx(p), p.y, Math.min(320, p.size * 3.8 + 50), p.color, ((p.life / p.max) * 0.8) / (k + 1)));
+      } else g.drawImage(bk.cv, 0, 0);
       if (decalLayers[F.side]) g.drawImage(decalLayers[F.side].cv, 0, 0);
       const now = performance.now() / 1000;
       for (const l of bk.lamps) {

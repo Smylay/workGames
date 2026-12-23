@@ -7,6 +7,14 @@ WorkGames.registerGame('swarmbreak', {
     const { h } = WorkGames;
     await kit.css('games/swarmbreak/style.css');
     const DEBUG = /[?&]debug\b/.test(location.search);
+    // The proposed look, for trying out: ground with real height and light (games/swarmbreak/relief.js). Off unless asked for.
+    let relief = null;
+    if (/[?&]look=relief\b/.test(location.search)) {
+      await kit.script('games/_shared/relief.js');
+      await kit.script('games/swarmbreak/relief.js');
+      relief = WorkGames.swarmRelief;
+      root.classList.add('sb--relief');
+    }
 
     // ================================================================ world
     const TILE = 32;
@@ -1247,6 +1255,7 @@ WorkGames.registerGame('swarmbreak', {
       const size = Math.ceil(M.r * (type === 'glider' ? 6.4 : 5.2));
       const px = size * SPRITE_SCALE;
       const frames = [];
+      const extra = { body: [], dark: [], rim: [] };
       for (let f = 0; f < 4; f++) {
         const body = document.createElement('canvas');
         body.width = body.height = px;
@@ -1276,8 +1285,23 @@ WorkGames.registerGame('swarmbreak', {
         out.globalAlpha = 1;
         out.drawImage(body, 0, 0);
         frames.push(cv);
+        if (relief) {
+          const tint = (col) => {
+            const k2 = document.createElement('canvas');
+            k2.width = k2.height = px;
+            const q = k2.getContext('2d');
+            q.drawImage(body, 0, 0);
+            q.globalCompositeOperation = 'source-in';
+            q.fillStyle = col;
+            q.fillRect(0, 0, px, px);
+            return k2;
+          };
+          extra.body.push(body);
+          extra.dark.push(tint('#040206'));
+          extra.rim.push(tint('#ffc08a'));
+        }
       }
-      sprites[type] = { frames, size };
+      sprites[type] = { frames, size, ...extra };
     }
 
     // ================================================================ goo
@@ -1683,7 +1707,14 @@ WorkGames.registerGame('swarmbreak', {
       clearGoo();
       groundCtx.setTransform(1, 0, 0, 1, 0, 0);
       groundCtx.clearRect(0, 0, groundCanvas.width, groundCanvas.height);
-      drawGround(groundCtx, map, 2);
+      if (relief) {
+        // Everything on screen is ground: the field, the ridges round it and the cliff under the bar.
+        const x0 = -view.offsetX / view.scale - 6;
+        const y0 = -view.offsetY / view.scale - 6;
+        const ext = { X0: x0, Y0: y0, X1: x0 + view.cssWidth / view.scale + 12, Y1: y0 + view.cssHeight / view.scale + 12 };
+        ext.rooms = [(500 - view.offsetX) / view.scale, (view.cssWidth - 500 - view.offsetX) / view.scale];
+        relief.map = relief.bake(map, { W, H, TILE, PATH_HALF, COLS, ROWS }, ext, clamp(view.scale * view.ratio, 1, 1.6), rng(hashStr(map.def.id)));
+      } else drawGround(groundCtx, map, 2);
       game.next = makeWave(1);
       return game;
     }
@@ -2496,6 +2527,24 @@ WorkGames.registerGame('swarmbreak', {
     function drawMob(m) {
       const sp = sprites[m.type];
       const frame = Math.floor(m.phase * 4) & 3;
+      if (relief) {
+        // A long shadow away from the low sun, and its warm light along the near edge.
+        const off = Math.max(-m.x, -m.y, m.x - W, m.y - H);
+        if (off > 0) g.globalAlpha = clamp(1 - off / 44, 0, 1);
+        const a0 = g.globalAlpha;
+        const r = m.M.r;
+        if (!m.air) {
+          g.globalAlpha = a0 * 0.42;
+          drawSprite(sp.dark[frame], m.x + r * 0.55 + 1, m.y + r * 0.4 + 0.8, m.a, sp.size * 1.06);
+        }
+        g.globalAlpha = a0 * 0.95;
+        const e = r < 5 ? 0.55 : 0.95;
+        drawSprite(sp.rim[frame], m.x - e, m.y - e * 0.85, m.a, sp.size);
+        g.globalAlpha = a0;
+        drawSprite(sp.body[frame], m.x, m.y, m.a, sp.size);
+        g.globalAlpha = 1;
+        return;
+      }
       drawSprite(sp.frames[frame], m.x, m.y, m.a, sp.size);
     }
 
@@ -2658,10 +2707,16 @@ WorkGames.registerGame('swarmbreak', {
       resetTransform();
       g.save();
       g.beginPath();
-      g.rect(0, 0, W, H);
+      if (relief) g.rect(-view.offsetX / view.scale, -view.offsetY / view.scale, view.cssWidth / view.scale, view.cssHeight / view.scale);
+      else g.rect(0, 0, W, H);
       g.clip();
-      g.drawImage(groundCanvas, 0, 0, W, H);
-      g.drawImage(gooCanvas, 0, 0, W, H);
+      if (relief) {
+        relief.ground(g, relief.map, gooCanvas, W, H, view, shx * baseS, shy * baseS);
+        relief.flashes(g, relief.map, game);
+      } else {
+        g.drawImage(groundCanvas, 0, 0, W, H);
+        g.drawImage(gooCanvas, 0, 0, W, H);
+      }
 
       // Burning napalm.
       for (const p of game.patches) {
@@ -2685,9 +2740,12 @@ WorkGames.registerGame('swarmbreak', {
       for (const l of map.lamps) {
         if (l.f >= 0.15) continue;
         const fl = Math.sin(game.time * 9 + l.f * 40) > -0.3 ? 1 : 0.2;
-        glow(g, l.x, l.y + 1, 34, '#ffb547', 0.38 * fl);
+        if (relief) {
+          WorkGames.relief.flash(g, relief.map, l.x, l.y - 4, 84, '#ffa040', 0.9 * fl);
+          glow(g, l.x, l.y - 15, 13, '#ffb547', 0.9 * fl);
+        } else glow(g, l.x, l.y + 1, 34, '#ffb547', 0.38 * fl);
       }
-      for (const sp of map.spawns) glow(g, sp.mx, sp.my, 52, '#8fd63a', 0.28 + 0.14 * Math.sin(game.time * 2.2 + sp.mx));
+      for (const sp of map.spawns) glow(g, sp.mx - (relief ? Math.cos(sp.ma) * 46 : 0), sp.my - (relief ? Math.sin(sp.ma) * 46 : 0), relief ? 90 : 52, '#8fd63a', 0.28 + 0.14 * Math.sin(game.time * 2.2 + sp.mx));
 
       // Build grid while placing.
       if (game.build) {
@@ -2695,7 +2753,7 @@ WorkGames.registerGame('swarmbreak', {
         g.lineWidth = 1;
         g.beginPath();
         for (let r = 0; r < ROWS; r++) {
-          for (let c = 0; c < COLS; c++) if (map.cells[r * COLS + c] === FREE && !towerAt(c, r)) g.rect(c * TILE + 1.5, r * TILE + 1.5, TILE - 3, TILE - 3);
+          for (let c = 0; c < COLS; c++) if (map.cells[r * COLS + c] === FREE && !towerAt(c, r)) g.rect(c * TILE + 1.5, r * TILE + 1.5 - (relief ? 5 : 0), TILE - 3, TILE - 3);
         }
         g.stroke();
       }
@@ -2727,11 +2785,23 @@ WorkGames.registerGame('swarmbreak', {
         }
       }
 
-      drawBase(map);
+      if (relief) {
+        relief.drum(g, map.base);
+        g.save();
+        g.translate(0, -relief.LIFT - 5);
+        drawBase(map);
+        g.restore();
+        game.towers.sort((a, b) => a.y - b.y);
+      } else drawBase(map);
 
       for (const t of game.towers) {
         g.save();
-        g.translate(t.x, t.y);
+        if (relief) {
+          relief.plinth(g, t, t.flash > 0 || Math.sin(game.time * 2 + t.x) > -0.8);
+          g.translate(t.x, t.y - relief.LIFT);
+          g.scale(1.08, 1.08);
+          relief.rimLight(g);
+        } else g.translate(t.x, t.y);
         drawTower(g, t.type, t.ang, t.level, t.spec, t.flash, game.time);
         g.restore();
       }
@@ -2744,7 +2814,7 @@ WorkGames.registerGame('swarmbreak', {
         g.strokeStyle = `rgba(255, 170, 70, ${a * 0.35})`;
         g.lineWidth = tr.w + 2.5;
         g.beginPath();
-        g.moveTo(tr.x0, tr.y0);
+        g.moveTo(tr.x0, tr.y0 - (relief ? relief.LIFT : 0));
         g.lineTo(tr.x1, tr.y1);
         g.stroke();
         g.strokeStyle = `rgba(255, 240, 190, ${a * 0.95})`;
@@ -2758,7 +2828,7 @@ WorkGames.registerGame('swarmbreak', {
         g.strokeStyle = `rgba(116, 192, 252, ${0.35 * a})`;
         g.lineWidth = b.w * 3 * a + 1;
         g.beginPath();
-        g.moveTo(b.x0, b.y0);
+        g.moveTo(b.x0, b.y0 - (relief ? relief.LIFT : 0));
         g.lineTo(b.x1, b.y1);
         g.stroke();
         g.strokeStyle = `rgba(231, 245, 255, ${a})`;
@@ -2901,7 +2971,7 @@ WorkGames.registerGame('swarmbreak', {
         drawRange(sel.x, sel.y, s.range, true, s.min);
         g.strokeStyle = '#ffd43b';
         g.lineWidth = 2;
-        g.strokeRect(sel.x - 15, sel.y - 15, 30, 30);
+        g.strokeRect(sel.x - 15, sel.y - 15 - (relief ? relief.LIFT : 0), 30, 30);
       }
       if (game.build && game.hover) {
         const c = Math.floor(game.hover.x / TILE);
@@ -2915,12 +2985,13 @@ WorkGames.registerGame('swarmbreak', {
           drawRange(x, y, s.range * game.mods.range[game.build], ok, s.min);
           g.globalAlpha = 0.65;
           g.save();
-          g.translate(x, y);
+          g.translate(x, y - (relief ? relief.LIFT : 0));
           drawTower(g, game.build, -Math.PI / 2, 1, null, 0, game.time);
           g.restore();
           g.globalAlpha = 1;
         }
       }
+      if (relief) relief.over(g, relief.map, W, H, game.time, map.base);
       // Drifting ash over the field (the smog and vignette are baked into the ground).
       for (const p of ash) {
         p.y += (p.ember ? -0.25 : 0.18) * p.v;
@@ -2936,7 +3007,7 @@ WorkGames.registerGame('swarmbreak', {
       }
       if (game.blast > 0.01) {
         g.fillStyle = `rgba(255,240,215,${0.35 * game.blast})`;
-        g.fillRect(0, 0, W, H);
+        g.fillRect(relief ? -400 : 0, relief ? -100 : 0, relief ? W + 800 : W, relief ? H + 300 : H);
       }
       g.restore(); // clip
 

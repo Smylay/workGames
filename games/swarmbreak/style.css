@@ -728,3 +728,10 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* The proposed look (?look=relief): the bar floats, so the hold in the cliff shows through the gap in the middle. */
+.sb--relief .sb-bar {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
