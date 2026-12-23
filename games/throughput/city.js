@@ -951,7 +951,8 @@
         else putAway(v, h);
       } else {
         if (v.load) city.loads++;
-        putAway(v, v.load || v.pass);
+        if (v.load || v.pass) putAway(v, v.load || v.pass);
+        else park.vanish(v); // sent by a script, for a picture: it belongs to nobody
       }
     }
     function lost(v) {
