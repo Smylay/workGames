@@ -2,10 +2,11 @@
 // inspired by). Plain JS with no DOM, so a Node test can drive it exactly the way the browser does.
 //
 //   const sim = BS.makeSim(levelDef, { skill: 1, seed: 7, carry })
-//   sim.tic({ fwd, side, turn, run, fire, use, slot })      // one tic; fwd/side/turn are -1..1
-//   sim.events                                              // sounds and messages for the game to play, then clear
+//   sim.tic({ fwd, side, turn, look, run, jump, fire, use, slot, assist })   // one tic; fwd/side/turn/look are -1..1
+//   sim.events                              // sounds, messages and hits ({ n: 'fx' }) for the game to show, then clear
 //
-// Distances are in cells (one cell is one wall block), speeds in cells per tic unless a name says "s".
+// Distances are in cells (one cell is one wall block), speeds in cells per tic unless a name says "s". x and y are the
+// map, z is up. A body is an upright cylinder: z is its feet, tall its height, r its radius.
 (function (WG) {
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
@@ -13,14 +14,14 @@
   const DEG = Math.PI / 180;
   const TAU = Math.PI * 2;
 
-  // slot 1-6. seq is [sprite frame, tics] steps; fireAt is the step on which the shot happens.
+  // slot 1-6. seq is how many tics each step of a shot takes; the shot itself happens on step fireAt.
   const WEAPONS = [
-    { id: 'pick', name: 'Pick', ammo: null, seq: [[1, 4], [2, 3], [3, 5]], fireAt: 1 },
-    { id: 'pistol', name: 'Rivet pistol', ammo: 'bullets', seq: [[1, 3], [2, 4], [3, 4], [0, 3]], fireAt: 0, flash: 2 },
-    { id: 'scattergun', name: 'Scattergun', ammo: 'shells', seq: [[1, 5], [2, 6], [3, 7], [4, 7], [0, 12]], fireAt: 0, flash: 3 },
-    { id: 'spinner', name: 'Spinner', ammo: 'bullets', seq: [[1, 4]], cycle: [1, 2, 3], fireAt: 0, flash: 2 },
-    { id: 'thumper', name: 'Thumper', ammo: 'charges', seq: [[1, 4], [2, 5], [3, 6], [4, 5]], fireAt: 0, flash: 3 },
-    { id: 'sunlamp', name: 'Sunlamp', ammo: 'cells', seq: [[1, 3]], cycle: [1, 2], fireAt: 0, flash: 2 },
+    { id: 'pick', name: 'Pick', ammo: null, seq: [4, 3, 5], fireAt: 1 },
+    { id: 'pistol', name: 'Rivet pistol', ammo: 'bullets', seq: [3, 4, 4, 3], fireAt: 0, flash: 2 },
+    { id: 'scattergun', name: 'Scattergun', ammo: 'shells', seq: [5, 6, 7, 7, 12], fireAt: 0, flash: 3 },
+    { id: 'spinner', name: 'Spinner', ammo: 'bullets', seq: [4], fireAt: 0, flash: 2 },
+    { id: 'thumper', name: 'Thumper', ammo: 'charges', seq: [4, 5, 6, 5], fireAt: 0, flash: 3 },
+    { id: 'sunlamp', name: 'Sunlamp', ammo: 'cells', seq: [3], fireAt: 0, flash: 2 },
   ];
   const AMMO_TYPES = ['bullets', 'shells', 'charges', 'cells'];
   const MAX_AMMO = { bullets: 200, shells: 50, charges: 50, cells: 300 };
@@ -44,18 +45,24 @@
     keyCrimson: { r: 0.3, key: 'crimson' }, keyCobalt: { r: 0.3, key: 'cobalt' }, keyBrass: { r: 0.3, key: 'brass' },
   };
   const DECOR_DEFS = {
-    barrel: { r: 0.22, solid: true, hp: 20 },
-    fireBarrel: { r: 0.22, solid: true },
-    lamp: { r: 0.12, solid: true },
-    post: { r: 0.16, solid: true },
-    crate: { r: 0.3, solid: true },
-    corpse: { r: 0, solid: false },
-    gibs: { r: 0, solid: false },
+    barrel: { r: 0.22, tall: 0.58, solid: true, hp: 20 },
+    fireBarrel: { r: 0.22, tall: 0.7, solid: true },
+    lamp: { r: 0.12, tall: 0.95, solid: true },
+    post: { r: 0.16, tall: 3, solid: true },
+    crate: { r: 0.3, tall: 0.52, solid: true },
+    corpse: { r: 0, tall: 0, solid: false },
+    gibs: { r: 0, tall: 0, solid: false },
   };
+  // How the player moves. Speeds are per second here and turned into per-tic below.
+  const MOVE = {
+    run: 6.4, walk: 4.2, accel: 11, airAccel: 13, airCap: 2.2, friction: 7, gravity: 12.5, jump: 4,
+    step: 0.3, pull: 0.62, tall: 0.62, eye: 0.52,
+  };
+  // grav (cells per second squared) makes a shot fly in an arc; the thrower allows for it
   const PROJ = {
-    slag: { speed: 5.5, r: 0.12, dmg: (rnd) => 3 * rnd(1, 8), fx: 'slag', hit: 'puff' },
+    slag: { speed: 6.5, r: 0.12, dmg: (rnd) => 3 * rnd(1, 8), fx: 'slag', hit: 'puff', grav: 7 },
     gloam: { speed: 5.5, r: 0.14, dmg: (rnd) => 5 * rnd(1, 8), fx: 'gloam', hit: 'puff' },
-    boulder: { speed: 6.5, r: 0.18, dmg: (rnd) => 6 * rnd(1, 8), fx: 'slag', hit: 'boom', splash: 56, radius: 1.2 },
+    boulder: { speed: 7, r: 0.18, dmg: (rnd) => 6 * rnd(1, 8), fx: 'boulder', hit: 'boom', splash: 28, radius: 1.2, grav: 6 },
     charge: { speed: 11, r: 0.1, dmg: (rnd) => 20 * rnd(1, 8), fx: 'charge', hit: 'boom', splash: 128, radius: 2, fromPlayer: true },
     sun: { speed: 13.7, r: 0.1, dmg: (rnd) => 5 * rnd(1, 8), fx: 'sun', hit: 'puff', fromPlayer: true },
   };
@@ -70,6 +77,7 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const normAngle = (a) => {
     a %= TAU;
     if (a > Math.PI) a -= TAU;
@@ -82,6 +90,7 @@
   BS.MAX_AMMO = MAX_AMMO;
   BS.SKILLS = SKILLS;
   BS.PROJ = PROJ;
+  BS.MOVE = MOVE;
   BS.TICRATE = TICRATE;
   BS.normAngle = normAngle;
 
@@ -91,39 +100,47 @@
     const skill = SKILLS[skillIndex];
     const rand = rngFrom(opts.seed == null ? 1 : opts.seed);
     const rnd = (a, b) => a + Math.floor(rand() * (b - a + 1)); // inclusive integer
-    const { w, h, solid, doorAt, doors } = L;
+    const { w, h, solid, doorAt, doors, flo, cei, slab, sLo, sHi } = L;
+    const N = w * h;
 
     const sim = {
       L, skill, skillIndex, rand, rnd, tics: 0, state: 'play', events: [], god: false,
-      monsters: [], items: [], decor: [], projectiles: [], fx: [],
+      monsters: [], items: [], decor: [], projectiles: [],
       stats: { kills: 0, killsTotal: 0, items: 0, itemsTotal: 0, secrets: 0, secretsTotal: L.secretZones.length },
-      seen: new Uint8Array(w * h), field: new Int16Array(w * h).fill(-1), fieldCell: -1, fieldTic: -99,
-      exitTimer: 0, bossDead: false, ray: { cell: -1, side: 0 },
+      seen: new Uint8Array(N), exitTimer: 0, bossDead: false,
+      ray: { cell: -1, side: 0, nx: 0, ny: 0, nz: 0 },
     };
     sim.secretDone = L.secretZones.map(() => false);
     const events = sim.events;
     const snd = (n, x, y, v) => {
       if (events.length < 300) events.push({ n, x, y, v });
     };
-    const msg = (text) => {
-      if (events.length < 300) events.push({ n: 'msg', text });
+    /** Something to see: { n: 'fx', k: kind, x, y, z, ...details }. */
+    const fx = (k, x, y, z, o) => {
+      if (events.length < 300) events.push({ n: 'fx', k, x, y, z, ...o });
+    };
+    /** A line of text for the player; tics is how long it stays, note marks something worth reading again on the map. */
+    const msg = (text, tics, note) => {
+      if (events.length < 300) events.push({ n: 'msg', text, tics, note });
     };
     sim.snd = snd;
+    sim.fx = fx;
     sim.msg = msg;
 
     // ------------------------------------------------------------------ player
     const carry = opts.carry || null;
     const p = {
-      x: L.start.x, y: L.start.y, px: L.start.x, py: L.start.y, vx: 0, vy: 0, r: 0.25,
-      angle: L.start.angle, pAngle: L.start.angle,
+      x: L.start.x, y: L.start.y, z: L.start.z, px: L.start.x, py: L.start.y, pz: L.start.z, vx: 0, vy: 0, vz: 0, r: 0.25, tall: MOVE.tall,
+      angle: L.start.angle, pAngle: L.start.angle, pitch: 0, pPitch: 0,
+      ground: true, air: 0, jumpBuf: 0, jumpHeld: false, smooth: 0, pSmooth: 0, land: 0,
       health: carry ? carry.health : 100, armor: carry ? carry.armor : 0, armorType: carry ? carry.armorType : 0,
       ammo: carry ? { ...carry.ammo } : { bullets: 50, shells: 0, charges: 0, cells: 0 },
       maxAmmo: carry ? { ...carry.maxAmmo } : { ...MAX_AMMO },
       owned: carry ? carry.owned.slice() : [true, true, false, false, false, false],
       weapon: carry ? carry.weapon : 1, pending: -1,
-      ws: { state: 'raise', step: 0, timer: 0, y: 1, frame: 0, shots: 0 },
+      ws: { state: 'raise', step: 0, timer: 0, y: 1, py: 1, since: 999, shots: 0 },
       keys: { crimson: false, cobalt: false, brass: false },
-      dead: false, deathT: 0, eye: 0.5, bobPhase: 0, bobAmp: 0, turnHeld: 0, useHeld: false, refire: 0,
+      dead: false, deathT: 0, eye: MOVE.eye, bobPhase: 0, bobAmp: 0, turnHeld: 0, useHeld: false, refire: 0,
       damageCount: 0, bonusCount: 0, flash: 0, hurtAngle: 0, hurtT: 0, grinT: 0, rageT: 0, painSnd: 0,
       cellIndex: -1, lastDamageFrom: 0, killedBy: '',
     };
@@ -137,131 +154,242 @@
     }
 
     // ------------------------------------------------------------------ grid queries
+    const EPS = 1e-4;
     const info = sim.ray;
-    /** Distance along the unit vector (dx,dy) from (x,y) to the first wall or shut door, or maxDist if the way is clear. */
-    function castWall(x, y, dx, dy, maxDist) {
+    let oLo = 0;
+    let oHi = 0;
+    /** The opening of cell i that holds height z: sets oLo..oHi, or returns false if z is inside rock or a slab. */
+    function openAt(i, z) {
+      const s = solid[i];
+      if (s === 1) return false;
+      let lo = flo[i];
+      let hi = cei[i];
+      if (s === 2) {
+        const d = doors[doorAt[i] - 1];
+        if (d.secret) hi = lo + (hi - lo) * d.open; // a secret door is a whole block that rises
+      }
+      if (slab[i]) {
+        if (z >= sHi[i] - EPS) lo = sHi[i];
+        else if (z <= sLo[i] + EPS) hi = sLo[i];
+        else return false;
+      }
+      if (z < lo - EPS || z > hi + EPS) return false;
+      oLo = lo;
+      oHi = hi;
+      return true;
+    }
+    function hitInfo(cell, side, nx, ny, nz) {
+      info.cell = cell;
+      info.side = side;
+      info.nx = nx;
+      info.ny = ny;
+      info.nz = nz;
+    }
+    /**
+     * Distance along the unit vector (dx, dy, dz) from (x, y, z) to the first surface or shut door, or max if the way is
+     * clear. sim.ray then says what was hit: the cell, side (0/1 wall, 2 floor, 3 ceiling, 4 door) and the surface normal.
+     */
+    function cast(x, y, z, dx, dy, dz, max) {
       let mx = Math.floor(x);
       let my = Math.floor(y);
+      const sx = dx < 0 ? -1 : 1;
+      const sy = dy < 0 ? -1 : 1;
       const ddx = dx === 0 ? 1e30 : Math.abs(1 / dx);
       const ddy = dy === 0 ? 1e30 : Math.abs(1 / dy);
-      let sx;
-      let sy;
-      let sdx;
-      let sdy;
-      if (dx < 0) {
-        sx = -1;
-        sdx = (x - mx) * ddx;
-      } else {
-        sx = 1;
-        sdx = (mx + 1 - x) * ddx;
-      }
-      if (dy < 0) {
-        sy = -1;
-        sdy = (y - my) * ddy;
-      } else {
-        sy = 1;
-        sdy = (my + 1 - y) * ddy;
-      }
-      for (let g = 0; g < 160; g++) {
-        let d;
-        let side;
-        if (sdx < sdy) {
-          d = sdx;
-          sdx += ddx;
+      let tx = dx === 0 ? 1e30 : (dx < 0 ? x - mx : mx + 1 - x) * ddx;
+      let ty = dy === 0 ? 1e30 : (dy < 0 ? y - my : my + 1 - y) * ddy;
+      let t = 0;
+      let side = -1;
+      info.cell = -1;
+      for (let g = 0; g < 200; g++) {
+        const next = tx < ty ? (tx < max ? tx : max) : ty < max ? ty : max;
+        const inside = mx >= 0 && my >= 0 && mx < w && my < h;
+        const i = inside ? my * w + mx : -1;
+        if (!inside || !openAt(i, z + dz * t)) {
+          hitInfo(i, side < 0 ? 0 : side, side === 1 ? 0 : -sx, side === 1 ? -sy : 0, 0);
+          return t;
+        }
+        const zb = z + dz * next;
+        if (solid[i] === 2) {
+          const d = doors[doorAt[i] - 1];
+          if (!d.secret && d.open < 1) {
+            // the door itself: a sheet across the middle of the cell that slides up
+            const td = d.axis === 0 ? (dy === 0 ? -1 : (my + 0.5 - y) / dy) : dx === 0 ? -1 : (mx + 0.5 - x) / dx;
+            if (td >= t && td <= next && z + dz * td >= oLo + d.open - EPS) {
+              hitInfo(i, 4, d.axis === 0 ? 0 : -sx, d.axis === 0 ? -sy : 0, 0);
+              return td;
+            }
+          }
+        }
+        if (zb < oLo - EPS) {
+          hitInfo(i, 2, 0, 0, 1);
+          return Math.max(t, (oLo - z) / dz);
+        }
+        if (zb > oHi + EPS) {
+          hitInfo(i, 3, 0, 0, -1);
+          return Math.max(t, (oHi - z) / dz);
+        }
+        if (next >= max) return max;
+        t = next;
+        if (tx < ty) {
+          tx += ddx;
           mx += sx;
           side = 0;
         } else {
-          d = sdy;
-          sdy += ddy;
+          ty += ddy;
           my += sy;
           side = 1;
         }
-        if (d > maxDist) return maxDist;
-        if (mx < 0 || my < 0 || mx >= w || my >= h) {
-          info.cell = -1;
-          return d;
-        }
-        const i = my * w + mx;
-        const s = solid[i];
-        if (s === 0) continue;
-        if (s === 2) {
-          const dr = doors[doorAt[i] - 1];
-          if (dr.open >= 0.5) continue;
-          d += 0.5 * (side ? ddy : ddx); // the slab sits mid-cell
-        }
-        if (d > maxDist) return maxDist;
-        info.cell = i;
-        info.side = side;
-        return d;
       }
-      return maxDist;
+      return max;
     }
-    function sees(x0, y0, x1, y1) {
+    /** Can (x0, y0, z0) see (x1, y1, z1)? */
+    function sees(x0, y0, z0, x1, y1, z1) {
       const dx = x1 - x0;
       const dy = y1 - y0;
-      const d = Math.hypot(dx, dy);
-      if (d < 1e-6) return true;
-      return castWall(x0, y0, dx / d, dy / d, d) >= d - 1e-4;
+      const dz = z1 - z0;
+      const d = Math.hypot(dx, dy, dz);
+      return d < 1e-6 || cast(x0, y0, z0, dx / d, dy / d, dz / d, d) >= d - 1e-3;
     }
-    sim.castWall = castWall;
+    const eyeOf = (e) => (e === p ? e.z + p.eye : e.z + e.tall * 0.8);
+    /** Can body a see the middle of body b? */
+    const canSee = (a, b) => sees(a.x, a.y, eyeOf(a), b.x, b.y, b.z + b.tall * 0.6);
+    sim.cast = cast;
     sim.sees = sees;
+    sim.canSee = canSee;
 
-    function wallBlocked(x, y, r) {
+    let fG = 0;
+    let fR = 0;
+    /**
+     * Is there room for a body at (x, y) with its feet at z, if it may step up by `step`? Sets fG to the floor under it and
+     * fR to the roof over it.
+     */
+    function fit(x, y, z, r, tall, step) {
       const x0 = Math.floor(x - r);
       const x1 = Math.floor(x + r);
       const y0 = Math.floor(y - r);
       const y1 = Math.floor(y + r);
+      let g = -99;
+      let roof = 99;
       for (let cy = y0; cy <= y1; cy++) {
         for (let cx = x0; cx <= x1; cx++) {
-          if (cx < 0 || cy < 0 || cx >= w || cy >= h) return true;
+          if (cx < 0 || cy < 0 || cx >= w || cy >= h) return false;
           const i = cy * w + cx;
           const s = solid[i];
-          if (s === 1) return true;
-          if (s === 2 && doors[doorAt[i] - 1].open < 0.8) return true;
+          if (s === 1 || (s === 2 && doors[doorAt[i] - 1].open < 0.8)) return false;
+          let lo = flo[i];
+          let hi = cei[i];
+          if (slab[i]) {
+            if (sHi[i] <= z + step + EPS) lo = sHi[i];
+            else hi = sLo[i];
+          }
+          if (lo > z + step + EPS || hi < Math.max(z, lo) + tall - EPS) return false;
+          if (lo > g) g = lo;
+          if (hi < roof) roof = hi;
         }
       }
+      if (roof - Math.max(g, z) < tall - EPS) return false;
+      fG = g;
+      fR = roof;
+      return true;
+    }
+    /** The floor under a point (the highest one at or below z). */
+    function floorAt(x, y, z) {
+      const cx = Math.floor(x);
+      const cy = Math.floor(y);
+      if (cx < 0 || cy < 0 || cx >= w || cy >= h) return z;
+      const i = cy * w + cx;
+      return slab[i] && sHi[i] <= z + 0.05 ? sHi[i] : flo[i];
+    }
+    sim.floorAt = floorAt;
+    /** Is there rock, a slab or a shut door at this point? */
+    sim.rockAt = (x, y, z) => {
+      const cx = Math.floor(x);
+      const cy = Math.floor(y);
+      return cx < 0 || cy < 0 || cx >= w || cy >= h || !openAt(cy * w + cx, z);
+    };
+
+    /** Does body e at (x, y, z) run into another body? A pair that already overlap may still move apart. */
+    function bumps(e, x, y, z) {
+      const hits = (o) => {
+        if (z >= o.z + o.tall - 0.03 || z + e.tall <= o.z + 0.03) return false;
+        const rr = e.r + o.r;
+        const d2 = (o.x - x) ** 2 + (o.y - y) ** 2;
+        if (d2 >= rr * rr) return false;
+        const now = (o.x - e.x) ** 2 + (o.y - e.y) ** 2;
+        return !(now < rr * rr && d2 >= now);
+      };
+      if (e !== p && !p.dead && hits(p)) return true;
+      for (const m of sim.monsters) if (m !== e && !m.dead && hits(m)) return true;
+      for (const d of sim.decor) if (d.solid && !d.gone && hits(d)) return true;
       return false;
     }
-    /** Is the circle at (x,y) stopped by a wall, a shut door, a solid thing or (unless self is the player) the player? */
-    function blockedAt(x, y, r, self) {
-      if (wallBlocked(x, y, r)) return true;
-      if (self !== p) {
-        const dx = p.x - x;
-        const dy = p.y - y;
-        const rr = r + p.r;
-        if (!p.dead && dx * dx + dy * dy < rr * rr) return true;
-      }
-      for (const m of sim.monsters) {
-        if (m === self || m.dead) continue;
-        const dx = m.x - x;
-        const dy = m.y - y;
-        const rr = r + m.r;
-        if (dx * dx + dy * dy < rr * rr) return true;
-      }
-      for (const d of sim.decor) {
-        if (!d.solid || d.gone) continue;
-        const dx = d.x - x;
-        const dy = d.y - y;
-        const rr = r + d.r;
-        if (dx * dx + dy * dy < rr * rr) return true;
-      }
-      return false;
+    /** The highest floor under body e: the map's (g), or the top of a crate, a barrel or a head. */
+    function standOn(e, g) {
+      const test = (o) => {
+        const top = o.z + o.tall;
+        if (top <= g || top > e.z + 0.06) return;
+        const rr = e.r + o.r - 0.04;
+        if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < rr * rr) g = top;
+      };
+      if (e !== p && !p.dead) test(p);
+      for (const m of sim.monsters) if (m !== e && !m.dead) test(m);
+      for (const d of sim.decor) if (d.solid && !d.gone) test(d);
+      return g;
     }
-    /** Slide an entity by (dx,dy); each axis on its own so it glides along walls. Returns true if it moved at all. */
-    function moveEntity(e, dx, dy) {
+    /**
+     * Slide a body by (dx, dy), each axis on its own so it glides along walls, stepping up by `step` and refusing to walk
+     * off a drop deeper than maxDrop. Returns true if it moved at all.
+     */
+    function moveEntity(e, dx, dy, step = MOVE.step, maxDrop = 99) {
       let moved = false;
-      if (dx !== 0 && !blockedAt(e.x + dx, e.y, e.r, e)) {
-        e.x += dx;
+      for (let k = 0; k < 2; k++) {
+        const d = k === 0 ? dx : dy;
+        if (d === 0) continue;
+        const nx = k === 0 ? e.x + d : e.x;
+        const ny = k === 0 ? e.y : e.y + d;
+        if (!fit(nx, ny, e.z, e.r, e.tall, step) || fG < e.z - maxDrop - EPS) continue;
+        const z = Math.max(e.z, fG);
+        if (bumps(e, nx, ny, z)) continue;
+        e.x = nx;
+        e.y = ny;
+        e.z = z;
         moved = true;
-      } else if (dx !== 0 && e === p) p.vx = 0;
-      if (dy !== 0 && !blockedAt(e.x, e.y + dy, e.r, e)) {
-        e.y += dy;
-        moved = true;
-      } else if (dy !== 0 && e === p) p.vy = 0;
+      }
       return moved;
     }
-    sim.blockedAt = blockedAt;
     sim.moveEntity = moveEntity;
+    /** Fall, land, bump the roof. Returns the speed of the landing, or 0. */
+    function fall(e, gravity) {
+      if (!fit(e.x, e.y, e.z, e.r, e.tall, MOVE.step)) {
+        fG = e.z; // wedged (a lift or a door moved): stay put
+        fR = 99;
+      }
+      const g = standOn(e, fG);
+      const roof = fR;
+      if (e.ground && e.vz <= 0 && e.z - g < MOVE.step + 0.02) {
+        e.z = g;
+        e.vz = 0;
+        return 0;
+      }
+      e.z += e.vz - gravity / 2;
+      e.vz -= gravity;
+      if (e.z + e.tall > roof) {
+        e.z = Math.max(g, roof - e.tall);
+        if (e.vz > 0) e.vz = 0;
+      }
+      if (e.z <= g) {
+        const speed = e.ground ? 0 : -e.vz;
+        e.z = g;
+        e.vz = 0;
+        e.ground = true;
+        return speed;
+      }
+      e.ground = false;
+      return 0;
+    }
+    sim.fall = fall;
+    sim.fit = fit;
     const cellOf = (x, y) => Math.floor(y) * w + Math.floor(x);
     sim.cellOf = cellOf;
 
@@ -283,6 +411,7 @@
     }
     function tickDoors() {
       for (const d of doors) {
+        if (d.kind === 'gate' || d.kind === 'crack') continue; // machines.js works those
         if (d.dir === 1) {
           d.open += 1 / 30;
           if (d.open >= 1) {
@@ -321,7 +450,7 @@
       for (let i = 0; i < L.secretZones.length; i++) {
         if (sim.secretDone[i]) continue;
         const z = L.secretZones[i];
-        if (p.x >= z.x0 && p.x < z.x1 + 1 && p.y >= z.y0 && p.y < z.y1 + 1) {
+        if (p.x >= z.x0 && p.x < z.x1 + 1 && p.y >= z.y0 && p.y < z.y1 + 1 && p.z >= z.z) {
           sim.secretDone[i] = true;
           secretFound();
         }
@@ -424,7 +553,7 @@
         const dx = it.x - p.x;
         const dy = it.y - p.y;
         const rr = p.r + it.def.r;
-        if (dx * dx + dy * dy > rr * rr) continue;
+        if (dx * dx + dy * dy > rr * rr || it.z > p.z + p.tall || it.z + 0.45 < p.z) continue;
         if (!giveItem(it.type)) continue;
         if (it.def.count) sim.stats.items++;
         sim.items.splice(i, 1);
@@ -434,14 +563,17 @@
       const ci = cellOf(p.x, p.y);
       p.cellIndex = ci;
       const hz = L.hazard[ci];
-      if (hz && !p.dead && sim.tics % 32 === 0) {
-        hurtPlayer(hz === 1 ? 10 : 5, null, null, 'the slag');
+      const wet = hz > 0 && p.z < flo[ci] + 0.06;
+      if (wet && !p.wet) fx('splash', p.x, p.y, flo[ci], { hz });
+      p.wet = wet ? hz : 0;
+      if (wet && !p.dead && sim.tics % 32 === 0) {
+        hurtPlayer(hz === 1 ? 10 : 5, null, null, hz === 1 ? 'the slag' : 'the sludge');
         snd('burn');
       }
     }
 
     // ------------------------------------------------------------------ damage
-    function hurtPlayer(dmg, sx, sy, by) {
+    function hurtPlayer(dmg, sx, sy, by, thrown) {
       if (p.dead || sim.god || sim.state === 'done') return;
       dmg = Math.max(1, Math.round(dmg * skill.dmg));
       if (p.armorType) {
@@ -459,8 +591,9 @@
       if (sx != null) {
         p.hurtAngle = normAngle(Math.atan2(sy - p.y, sx - p.x) - p.angle);
         const d = Math.hypot(p.x - sx, p.y - sy) || 1;
-        p.vx += ((p.x - sx) / d) * dmg * 0.002;
-        p.vy += ((p.y - sy) / d) * dmg * 0.002;
+        const k = thrown ? 0 : Math.min(0.06, dmg * 0.002);
+        p.vx += ((p.x - sx) / d) * k;
+        p.vy += ((p.y - sy) / d) * k;
       }
       if (p.painSnd <= 0) {
         snd('player-pain');
@@ -477,51 +610,52 @@
     }
     sim.hurtPlayer = hurtPlayer;
 
-    // ------------------------------------------------------------------ effects
-    function addFx(kind, x, y, o = {}) {
-      sim.fx.push({ kind, x, y, z: o.z == null ? 0.25 : o.z, size: o.size || 0.3, t: 0, tpf: o.tpf || 3, frames: o.frames || 3, px: x, py: y, vz: o.vz || 0 });
-    }
-    sim.addFx = addFx;
-    function tickFx() {
-      for (let i = sim.fx.length - 1; i >= 0; i--) {
-        const f = sim.fx[i];
-        f.px = f.x;
-        f.py = f.y;
-        f.t++;
-        f.z += f.vz;
-        if (f.t >= f.tpf * f.frames) sim.fx.splice(i, 1);
-      }
-    }
-
     // ------------------------------------------------------------------ monsters hurt by anything but the player's own fire
-    function damageThing(t, dmg, sx, sy, fromPlayer) {
-      if (t.isMonster) BS.ai.damage(sim, t, dmg, sx, sy, fromPlayer);
+    function damageThing(t, dmg, sx, sy, sz, blast) {
+      if (t.isMonster) BS.ai.damage(sim, t, dmg, sx, sy, sz, blast);
       else if (t.isDecor && t.hp !== undefined && !t.gone) {
         t.hp -= dmg;
         if (t.hp <= 0 && t.fuse === undefined) t.fuse = 5;
       }
     }
-    function explode(x, y, damage, radius, fromPlayer, kind) {
-      addFx('boom', x, y, { z: 0.3, size: radius * 0.8, tpf: 3, frames: 5 });
+    // Your own charges throw you further than they hurt you: that is what makes the blast jump worth its price.
+    const OWN_BLAST = { share: 0.2, most: 24 };
+    const PUSH = 5 / TICRATE;
+    function explode(x, y, z, damage, radius, kind, own) {
+      fx('boom', x, y, z, { r: radius });
       snd('boom', x, y);
-      const hit = (t, r) => {
+      machines.blast(x, y, z, radius);
+      const hit = (t) => {
         const dx = t.x - x;
         const dy = t.y - y;
-        const dist = Math.max(0, Math.hypot(dx, dy) - r);
-        if (dist >= radius) return;
-        if (!sees(x, y, t.x, t.y)) return;
+        const dz = z < t.z ? t.z - z : z > t.z + t.tall ? z - t.z - t.tall : 0;
+        const dist = Math.max(0, Math.hypot(dx, dy, dz) - t.r);
+        if (dist >= radius || !sees(x, y, z, t.x, t.y, t.z + t.tall * 0.6)) return;
         const dmg = Math.round(damage * (1 - dist / radius));
         if (dmg <= 0) return;
+        // thrown away from the blast, and always a little upwards
+        const up = t.z + 0.3 - z;
+        const d = Math.hypot(dx, dy, up) || 1;
+        const k = Math.max(0, 1 - d / radius) * PUSH * (damage / 128);
         if (t === p) {
-          hurtPlayer(dmg, x, y, kind || 'an explosion');
-          const d = Math.hypot(dx, dy) || 1;
-          p.vx += (dx / d) * dmg * 0.0012;
-          p.vy += (dy / d) * dmg * 0.0012;
-        } else damageThing(t, dmg, x, y, fromPlayer);
+          hurtPlayer(own ? Math.min(OWN_BLAST.most, dmg * OWN_BLAST.share) : dmg, x, y, own ? 'your own charge' : kind || 'an explosion', true);
+          p.vx += (dx / d) * k * 0.8;
+          p.vy += (dy / d) * k * 0.8;
+          p.vz = Math.max(p.vz, 0) + Math.max(0.35, up / d) * k;
+          p.ground = false;
+        } else {
+          damageThing(t, dmg, x, y, z, true);
+          if (t.isMonster && !t.dead && !t.def.boss) {
+            t.kx += (dx / d) * k * 0.8;
+            t.ky += (dy / d) * k * 0.8;
+            t.vz = Math.max(t.vz, 0) + Math.max(0.35, up / d) * k * 0.7;
+            t.ground = false;
+          }
+        }
       };
-      hit(p, p.r);
-      for (const m of sim.monsters) if (!m.dead) hit(m, m.r);
-      for (const d of sim.decor) if (d.hp !== undefined && !d.gone && d.hp > 0) hit(d, d.r);
+      hit(p);
+      for (const m of sim.monsters) if (!m.dead) hit(m);
+      for (const d of sim.decor) if (d.hp !== undefined && !d.gone && d.hp > 0) hit(d);
     }
     sim.explode = explode;
     function tickDecor() {
@@ -530,29 +664,50 @@
         if (--d.fuse <= 0) {
           d.gone = true;
           d.solid = false;
-          explode(d.x, d.y, 128, 2, true, 'a barrel');
+          fx('barrel', d.x, d.y, d.z);
+          explode(d.x, d.y, d.z + 0.3, 128, 2, 'a barrel');
         }
       }
     }
 
     // ------------------------------------------------------------------ projectiles
-    function addProjectile(kind, x, y, ang, owner, o = {}) {
+    /** Launch from (x, y, z) at a heading and pitch. */
+    function addProjectile(kind, x, y, z, ang, pitch, owner) {
       const def = PROJ[kind];
-      const sp = ((o.speed || def.speed) * (owner !== p && skill.fast ? 1.4 : 1)) / TICRATE;
-      sim.projectiles.push({ kind, def, x, y, px: x, py: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, owner, age: 0, z: 0.4 });
+      const sp = (def.speed * (owner !== p && skill.fast ? 1.4 : 1)) / TICRATE;
+      const cp = Math.cos(pitch) * sp;
+      sim.projectiles.push({ kind, def, x, y, z, px: x, py: y, pz: z, vx: Math.cos(ang) * cp, vy: Math.sin(ang) * cp, vz: Math.sin(pitch) * sp, grav: (def.grav || 0) / TICRATE / TICRATE, owner, age: 0 });
+    }
+    /** Throw at a point, allowing for the drop of a shot that flies in an arc. off turns the throw sideways. */
+    function throwAt(kind, x, y, z, tx, ty, tz, owner, off = 0) {
+      const def = PROJ[kind];
+      const sp = def.speed * (owner !== p && skill.fast ? 1.4 : 1);
+      const flat = Math.max(0.1, Math.hypot(tx - x, ty - y));
+      const time = flat / sp;
+      const rise = (tz - z) / time + ((def.grav || 0) * time) / 2;
+      addProjectile(kind, x, y, z, Math.atan2(ty - y, tx - x) + off, 0, owner);
+      sim.projectiles[sim.projectiles.length - 1].vz = clamp(rise, -sp * 2, sp * 1.2) / TICRATE;
     }
     sim.addProjectile = addProjectile;
+    sim.throwAt = throwAt;
     function projectileImpact(pr, thing) {
       const def = pr.def;
-      if (def.hit === 'boom') explode(pr.x, pr.y, def.splash, def.radius, def.fromPlayer, pr.kind === 'boulder' ? 'the Mother Lode' : 'a blast');
-      else {
-        addFx('puff', pr.x, pr.y, { z: 0.35, size: 0.35, tpf: 4, frames: 3 });
+      const own = pr.owner === p;
+      const wall = !thing && info.cell >= 0;
+      const n = wall ? { nx: info.nx, ny: info.ny, nz: info.nz } : { nx: 0, ny: 0, nz: 0 };
+      if (wall && own) machines.shot(info.cell, pr.z);
+      if (wall) fx('mark', pr.x, pr.y, pr.z, { ...n, size: pr.kind === 'boulder' ? 0.6 : def.hit === 'boom' ? 0.9 : 0.24, what: 'scorch' });
+      if (def.hit === 'boom') {
+        // set it off just clear of the surface, so the blast is not shut inside it
+        explode(pr.x + n.nx * 0.06, pr.y + n.ny * 0.06, pr.z + n.nz * 0.06, def.splash, def.radius, pr.kind === 'boulder' ? 'the Mother Lode' : 'a blast', own);
+      } else {
+        fx('burst', pr.x, pr.y, pr.z, { what: pr.def.fx });
         snd('proj-hit', pr.x, pr.y, pr.kind);
       }
       if (thing) {
         const dmg = def.dmg(rnd);
-        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a gloamer' : pr.kind === 'boulder' ? 'the Mother Lode' : 'a slagger');
-        else damageThing(thing, dmg, pr.x - pr.vx, pr.y - pr.vy, pr.owner === p);
+        if (thing === p) hurtPlayer(dmg, pr.x - pr.vx * 4, pr.y - pr.vy * 4, pr.kind === 'gloam' ? 'a Gloamer' : pr.kind === 'boulder' ? 'the Mother Lode' : 'a Slagger');
+        else damageThing(thing, dmg, pr.x - pr.vx, pr.y - pr.vy, pr.z - pr.vz);
       }
     }
     function tickProjectiles() {
@@ -560,116 +715,138 @@
         const pr = sim.projectiles[i];
         pr.px = pr.x;
         pr.py = pr.y;
+        pr.pz = pr.z;
         pr.age++;
-        const n = Math.max(1, Math.ceil(Math.hypot(pr.vx, pr.vy) / 0.12));
-        let dead = false;
-        for (let s = 0; s < n && !dead; s++) {
-          pr.x += pr.vx / n;
-          pr.y += pr.vy / n;
-          if (wallBlocked(pr.x, pr.y, 0.02)) {
-            projectileImpact(pr, null);
-            dead = true;
-            break;
+        pr.vz -= pr.grav;
+        const len = Math.hypot(pr.vx, pr.vy, pr.vz);
+        const dx = pr.vx / len;
+        const dy = pr.vy / len;
+        const dz = pr.vz / len;
+        let best = null;
+        let bt = len;
+        const test = (o) => {
+          const t = rayBody(pr.x, pr.y, pr.z, dx, dy, dz, o, pr.def.r);
+          if (t !== null && t < bt) {
+            bt = t;
+            best = o;
           }
-          if (pr.owner === p) {
-            for (const m of sim.monsters) {
-              if (m.dead) continue;
-              const rr = m.r + pr.def.r;
-              if ((m.x - pr.x) ** 2 + (m.y - pr.y) ** 2 < rr * rr) {
-                projectileImpact(pr, m);
-                dead = true;
-                break;
-              }
-            }
-            if (!dead) {
-              for (const d of sim.decor) {
-                if (d.gone || !d.solid) continue;
-                const rr = d.r + pr.def.r;
-                if ((d.x - pr.x) ** 2 + (d.y - pr.y) ** 2 < rr * rr) {
-                  projectileImpact(pr, d.hp !== undefined ? d : null);
-                  dead = true;
-                  break;
-                }
-              }
-            }
-          } else if (!p.dead) {
-            const rr = p.r + pr.def.r;
-            if ((p.x - pr.x) ** 2 + (p.y - pr.y) ** 2 < rr * rr) {
-              projectileImpact(pr, p);
-              dead = true;
-            }
-          }
-        }
-        if (!dead && pr.age > 35 * 12) dead = true;
-        if (dead) sim.projectiles.splice(i, 1);
+        };
+        if (pr.owner === p) {
+          for (const m of sim.monsters) if (!m.dead) test(m);
+          for (const d of sim.decor) if (!d.gone && d.solid) test(d);
+        } else if (!p.dead) test(p);
+        const wall = cast(pr.x, pr.y, pr.z, dx, dy, dz, bt);
+        const atWall = info.cell >= 0;
+        pr.x += dx * wall;
+        pr.y += dy * wall;
+        pr.z += dz * wall;
+        if (atWall) projectileImpact(pr, null);
+        else if (best) projectileImpact(pr, best.isDecor && best.hp === undefined ? null : best);
+        if (atWall || best || pr.age > 35 * 12) sim.projectiles.splice(i, 1);
       }
     }
 
     // ------------------------------------------------------------------ hitscan and melee for the player
-    function rayCircle(ox, oy, dx, dy, cx, cy, r) {
-      const fx = cx - ox;
-      const fy = cy - oy;
-      const t = fx * dx + fy * dy;
-      if (t < 0) return null;
-      const qx = fx - t * dx;
-      const qy = fy - t * dy;
-      const d2 = qx * qx + qy * qy;
-      if (d2 > r * r) return null;
-      return Math.max(0, t - Math.sqrt(r * r - d2));
+    /** Distance along a ray to a body (grown by `pad`), or null. */
+    function rayBody(ox, oy, oz, dx, dy, dz, o, pad = 0) {
+      const r = o.r + pad;
+      const fx0 = ox - o.x;
+      const fy0 = oy - o.y;
+      const a = dx * dx + dy * dy;
+      const c0 = fx0 * fx0 + fy0 * fy0 - r * r;
+      let t0 = 0;
+      let t1 = 1e9;
+      if (a > 1e-9) {
+        const b = fx0 * dx + fy0 * dy;
+        const disc = b * b - a * c0;
+        if (disc < 0) return null;
+        const q = Math.sqrt(disc);
+        t0 = (-b - q) / a;
+        t1 = (-b + q) / a;
+      } else if (c0 > 0) return null;
+      const lo = o.z - pad;
+      const hi = o.z + o.tall + pad;
+      if (Math.abs(dz) > 1e-9) {
+        const za = (lo - oz) / dz;
+        const zb = (hi - oz) / dz;
+        t0 = Math.max(t0, Math.min(za, zb));
+        t1 = Math.min(t1, Math.max(za, zb));
+      } else if (oz < lo || oz > hi) return null;
+      if (t1 < 0 || t0 > t1) return null;
+      return Math.max(0, t0);
     }
-    /** One bullet from the player. Returns what was hit. */
-    function playerBullet(ang, range, dmg) {
-      const dx = Math.cos(ang);
-      const dy = Math.sin(ang);
-      info.cell = -1;
-      const wd = castWall(p.x, p.y, dx, dy, range);
+    sim.rayBody = rayBody;
+    /** One bullet from the player's eye. Returns what was hit. what: how the mark on a wall looks. */
+    function playerBullet(ang, pitch, range, dmg, what = 'hole') {
+      const cp = Math.cos(pitch);
+      const dx = Math.cos(ang) * cp;
+      const dy = Math.sin(ang) * cp;
+      const dz = Math.sin(pitch);
+      const z = p.z + p.eye;
       let best = null;
-      let bt = wd;
-      for (const m of sim.monsters) {
-        if (m.dead) continue;
-        const t = rayCircle(p.x, p.y, dx, dy, m.x, m.y, m.r);
-        if (t !== null && t < bt) {
-          bt = t;
-          best = m;
+      let bt = range;
+      for (const list of [sim.monsters, sim.decor]) {
+        for (const o of list) {
+          if (o.dead || o.gone || (o.isDecor && !o.solid)) continue;
+          const t = rayBody(p.x, p.y, z, dx, dy, dz, o);
+          if (t !== null && t < bt) {
+            bt = t;
+            best = o;
+          }
         }
       }
-      for (const d of sim.decor) {
-        if (d.hp === undefined || d.gone) continue;
-        const t = rayCircle(p.x, p.y, dx, dy, d.x, d.y, d.r);
-        if (t !== null && t < bt) {
-          bt = t;
-          best = d;
-        }
-      }
-      if (best) {
-        if (best.isMonster) addFx('splat', p.x + dx * bt, p.y + dy * bt, { z: 0.3, size: 0.28, tpf: 3, frames: 3 });
-        else addFx('puff', p.x + dx * bt, p.y + dy * bt, { z: 0.3, size: 0.28, tpf: 3, frames: 3 });
-        damageThing(best, dmg, p.x, p.y, true);
-        return best;
-      }
-      if (wd < range) {
-        addFx('puff', p.x + dx * (wd - 0.04), p.y + dy * (wd - 0.04), { z: 0.5 + (rand() - 0.5) * 0.06, size: 0.22, tpf: 3, frames: 3 });
+      const d = cast(p.x, p.y, z, dx, dy, dz, bt);
+      const x1 = p.x + dx * d;
+      const y1 = p.y + dy * d;
+      const z1 = z + dz * d;
+      if (info.cell >= 0) {
+        machines.shot(info.cell, z1);
+        fx('chip', x1, y1, z1, { nx: info.nx, ny: info.ny, nz: info.nz });
+        fx('mark', x1, y1, z1, { nx: info.nx, ny: info.ny, nz: info.nz, size: what === 'gash' ? 0.2 : 0.1, what });
         return 'wall';
       }
-      return null;
+      if (!best) return null;
+      if (best.isMonster) fx('splat', x1, y1, z1, { type: best.type, dx, dy, dz, dmg });
+      else fx('chip', x1, y1, z1, { nx: -dx, ny: -dy, nz: 0.2 });
+      damageThing(best, dmg, p.x, p.y, z);
+      return best.isMonster || best.hp !== undefined ? best : 'wall';
     }
     function spread(a) {
       return (rand() - rand()) * a;
     }
-    function aimAssist(ang) {
-      let best = null;
-      let bestErr = 4.5 * DEG;
+    /**
+     * Where a shot really goes: { ang, pitch }. With the mouse it is where you look, give or take `cone` degrees for the
+     * slow shots. Playing on the keyboard alone (p.assist) nobody can be expected to look up and down in a fight, so the
+     * gun also finds the height of whatever stands in front of it.
+     */
+    const aimAt = { ang: 0, pitch: 0 };
+    function aim(cone) {
+      aimAt.ang = p.angle;
+      aimAt.pitch = p.pitch;
+      const wide = p.assist && Math.abs(p.pitch) < 0.5;
+      if (!cone && !wide) return aimAt;
+      let best = 1e9;
+      const z = p.z + p.eye;
       for (const m of sim.monsters) {
         if (m.dead) continue;
-        const d = Math.hypot(m.x - p.x, m.y - p.y);
-        const a = Math.atan2(m.y - p.y, m.x - p.x);
-        const err = Math.abs(normAngle(a - ang));
-        if (err < bestErr && d > 0.4 && sees(p.x, p.y, m.x, m.y)) {
-          bestErr = err;
-          best = a;
-        }
+        const dx = m.x - p.x;
+        const dy = m.y - p.y;
+        const flat = Math.hypot(dx, dy);
+        if (flat < 0.3) continue;
+        const pitch = Math.atan2(m.z + m.tall * 0.55 - z, flat);
+        const a = Math.atan2(dy, dx);
+        const ea = Math.abs(normAngle(a - p.angle));
+        const ep = Math.abs(pitch - p.pitch);
+        const inCone = Math.hypot(ea, ep) < cone * DEG;
+        const inFront = wide && ea < Math.atan(m.r / flat) + 0.03 && Math.abs(pitch) < 0.75;
+        if (!inCone && !inFront) continue;
+        const score = flat * (1 + ea * 8);
+        if (score >= best || !canSee(p, m)) continue;
+        best = score;
+        aimAt.pitch = pitch;
+        aimAt.ang = inCone ? a : p.angle;
       }
-      return best === null ? ang : best;
+      return aimAt;
     }
     function useAmmo(wp) {
       if (!wp.ammo) return true;
@@ -677,37 +854,49 @@
       p.ammo[wp.ammo]--;
       return true;
     }
+    function launch(kind) {
+      const { ang, pitch } = aim(3);
+      const cp = Math.cos(pitch);
+      const dx = Math.cos(ang) * cp;
+      const dy = Math.sin(ang) * cp;
+      const dz = Math.sin(pitch);
+      const z = p.z + p.eye - 0.04;
+      const d = Math.max(0, cast(p.x, p.y, z, dx, dy, dz, 0.3) - 0.02); // never start inside the wall you are leaning on
+      addProjectile(kind, p.x + dx * d, p.y + dy * d, z + dz * d, ang, pitch, p);
+    }
     function firePlayerWeapon() {
       const wp = WEAPONS[p.weapon];
-      const ang = p.angle;
       p.flash = wp.flash || 0;
       switch (wp.id) {
         case 'pick': {
-          const ang2 = aimAssist(ang);
-          const hit = playerBullet(ang2 + spread(0.03), 0.95, 2 * rnd(1, 10));
+          const { ang, pitch } = aim(9);
+          const hit = playerBullet(ang + spread(0.03), pitch, 0.95, 2 * rnd(1, 10), 'gash');
           snd(hit && hit !== 'wall' ? 'pick-hit' : hit === 'wall' ? 'pick-wall' : 'pick-miss');
           break;
         }
         case 'pistol':
         case 'spinner': {
           const acc = p.refire === 0 && wp.id === 'pistol' ? 0 : 0.098;
-          playerBullet(ang + spread(acc), 40, 5 * rnd(1, 3));
+          const { ang, pitch } = aim(0);
+          playerBullet(ang + spread(acc), pitch + spread(acc * 0.5), 40, 5 * rnd(1, 3));
           snd(wp.id === 'pistol' ? 'pistol' : 'spinner');
           sim.noise(p.x, p.y);
           break;
         }
-        case 'scattergun':
-          for (let i = 0; i < 7; i++) playerBullet(ang + spread(0.098), 40, 5 * rnd(1, 3));
+        case 'scattergun': {
+          const { ang, pitch } = aim(0);
+          for (let i = 0; i < 7; i++) playerBullet(ang + spread(0.098), pitch + spread(0.05), 40, 5 * rnd(1, 3));
           snd('scatter');
           sim.noise(p.x, p.y);
           break;
+        }
         case 'thumper':
-          addProjectile('charge', p.x + Math.cos(ang) * 0.3, p.y + Math.sin(ang) * 0.3, aimAssist(ang), p);
+          launch('charge');
           snd('thump');
           sim.noise(p.x, p.y);
           break;
         case 'sunlamp':
-          addProjectile('sun', p.x + Math.cos(ang) * 0.3, p.y + Math.sin(ang) * 0.3, aimAssist(ang), p);
+          launch('sun');
           snd('sun');
           sim.noise(p.x, p.y);
           break;
@@ -718,6 +907,8 @@
     // ------------------------------------------------------------------ weapon state machine
     function tickWeapon(cmd) {
       const ws = p.ws;
+      ws.py = ws.y;
+      ws.since++; // tics since the trigger was pulled: the gun models animate from it
       const wp = WEAPONS[p.weapon];
       if (cmd.slot !== undefined && cmd.slot >= 0 && cmd.slot !== p.weapon && p.owned[cmd.slot]) {
         const nw = WEAPONS[cmd.slot];
@@ -741,7 +932,6 @@
           ws.step++;
           if (ws.step >= wp.seq.length) {
             ws.state = 'ready';
-            ws.frame = 0;
             if (cmd.fire && !p.dead && (!wp.ammo || p.ammo[wp.ammo] >= 1)) {
               p.refire++;
               ws.state = 'fire';
@@ -760,7 +950,7 @@
           p.weapon = p.pending >= 0 ? p.pending : p.weapon;
           p.pending = -1;
           ws.state = 'raise';
-          ws.frame = 0;
+          ws.since = 999;
         }
       } else if (ws.state === 'raise') {
         ws.y -= 0.14;
@@ -771,9 +961,8 @@
       }
     }
     function beginStep(wp, ws, first) {
-      const step = wp.seq[ws.step];
-      ws.frame = wp.cycle ? wp.cycle[ws.shots % wp.cycle.length] : step[0];
-      ws.timer = step[1];
+      if (first) ws.since = 0;
+      ws.timer = wp.seq[ws.step];
       if (ws.step === wp.fireAt) {
         if (!useAmmo(wp)) {
           ws.state = 'ready';
@@ -820,7 +1009,15 @@
     }
     sim.noise = noise;
 
-    // ------------------------------------------------------------------ chase field: distance (in cells) to the player over ground monsters can walk
+    // ------------------------------------------------------------------ chase fields: how many cells a monster has to walk
+    // to the player. A cell with a slab is two places (n and n + N), one under it and one on top. There is a field for
+    // each way of getting about: 'walk' keeps off drops, 'drop' jumps down but cannot climb, 'fly' crosses anything.
+    const nodeLo = (n) => (n >= N ? sHi[n - N] : flo[n]);
+    const nodeHi = (n) => (n >= N ? cei[n - N] : slab[n] ? sLo[n] : cei[n]);
+    const nodeAt = (x, y, z) => {
+      const i = cellOf(x, y);
+      return slab[i] && z >= sLo[i] ? i + N : i;
+    };
     function walkableForMonsters(i) {
       const s = solid[i];
       if (s === 0) return true;
@@ -828,34 +1025,97 @@
       const d = doors[doorAt[i] - 1];
       return d.kind === 'plain' || d.open >= 0.8;
     }
-    sim.walkable = walkableForMonsters;
-    function updateField() {
-      const ci = cellOf(p.x, p.y);
-      if (ci === sim.fieldCell && sim.tics - sim.fieldTic < 18) return;
-      sim.fieldCell = ci;
-      sim.fieldTic = sim.tics;
-      const f = sim.field;
-      f.fill(-1);
-      const q = [ci];
-      f[ci] = 0;
+    sim.nodeAt = nodeAt;
+    const NEAR = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    /** Can something that gets about this way go from place a to the place b beside it? */
+    function passes(a, b, how) {
+      const la = nodeLo(a);
+      const lb = nodeLo(b);
+      if (Math.min(nodeHi(a), nodeHi(b)) - Math.max(la, lb) < 0.78) return false;
+      if (how === 'fly') return true;
+      return lb - la <= MOVE.step + EPS && la - lb <= (how === 'drop' ? 99 : 0.4);
+    }
+    const fields = {};
+    function fieldFor(how) {
+      const f = fields[how] || (fields[how] = { d: new Int16Array(N * 2), node: -1, tic: -99 });
+      const start = nodeAt(p.x, p.y, floorAt(p.x, p.y, p.z));
+      if (start === f.node && sim.tics - f.tic < 18) return f.d;
+      f.node = start;
+      f.tic = sim.tics;
+      const D = f.d;
+      D.fill(-1);
+      D[start] = 0;
+      const q = [start];
       for (let qi = 0; qi < q.length; qi++) {
         const c = q[qi];
-        const cx = c % w;
-        const cy = (c / w) | 0;
+        const ci = c % N;
+        const cx = ci % w;
+        const cy = (ci / w) | 0;
         for (let k = 0; k < 8; k++) {
-          const ox = [1, -1, 0, 0, 1, 1, -1, -1][k];
-          const oy = [0, 0, 1, -1, 1, -1, 1, -1][k];
+          const [ox, oy] = NEAR[k];
           const nx = cx + ox;
           const ny = cy + oy;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const ni = ny * w + nx;
-          if (f[ni] >= 0 || !walkableForMonsters(ni)) continue;
-          if (ox !== 0 && oy !== 0 && (!walkableForMonsters(cy * w + nx) || !walkableForMonsters(ny * w + cx))) continue;
-          f[ni] = f[c] + 1;
-          q.push(ni);
+          if (!walkableForMonsters(ni)) continue;
+          for (let n = ni; n < N * 2; n += N) {
+            if (n >= N && !slab[ni]) break;
+            if (D[n] >= 0 || !passes(n, c, how)) continue;
+            // cutting a corner needs both cells beside it to be just as good to stand on
+            if (k > 3 && !(cornerOk(cy * w + nx, n, c, how) && cornerOk(ny * w + cx, n, c, how))) continue;
+            D[n] = D[c] + 1;
+            q.push(n);
+          }
         }
       }
+      return D;
     }
+    function cornerOk(i, from, to, how) {
+      if (!walkableForMonsters(i)) return false;
+      for (let n = i; n < N * 2; n += N) {
+        if (n >= N && !slab[i]) break;
+        if (passes(from, n, how) && passes(n, to, how)) return true;
+      }
+      return false;
+    }
+    const nextStep = { x: 0, y: 0, lo: 0, hi: 0, left: 0 };
+    /** The next cell on the way to the player for a monster that gets about this way, or null if there is no way. */
+    function stepTowards(e, how) {
+      const D = fieldFor(how);
+      const here = nodeAt(e.x, e.y, e.z + 0.05);
+      if (D[here] < 0) return null;
+      let best = -1;
+      let bestD = D[here];
+      const ci = here % N;
+      const cx = ci % w;
+      const cy = (ci / w) | 0;
+      for (const [ox, oy] of NEAR) {
+        const nx = cx + ox;
+        const ny = cy + oy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        for (let n = ni; n < N * 2; n += N) {
+          if (n >= N && !slab[ni]) break;
+          if (D[n] < 0 || D[n] >= bestD || !passes(here, n, how)) continue;
+          if (ox && oy && !(cornerOk(cy * w + nx, here, n, how) && cornerOk(ny * w + cx, here, n, how))) continue;
+          bestD = D[n];
+          best = n;
+        }
+      }
+      nextStep.left = D[here];
+      if (best < 0) {
+        nextStep.x = p.x;
+        nextStep.y = p.y;
+        best = here;
+      } else {
+        nextStep.x = ((best % N) % w) + 0.5;
+        nextStep.y = (((best % N) / w) | 0) + 0.5;
+      }
+      nextStep.lo = Math.max(nodeLo(here), nodeLo(best));
+      nextStep.hi = Math.min(nodeHi(here), nodeHi(best));
+      return nextStep;
+    }
+    sim.stepTowards = stepTowards;
 
     // ------------------------------------------------------------------ use key
     function usePlayer() {
@@ -863,7 +1123,7 @@
       const dy = Math.sin(p.angle);
       info.cell = -1;
       const reach = 1.25;
-      const wd = castWall(p.x, p.y, dx, dy, reach);
+      const wd = cast(p.x, p.y, p.z + p.eye, dx, dy, 0, reach);
       const ci = info.cell;
       if (wd >= reach || ci < 0) {
         // maybe a door that is partly open in front of us: look for any door cell within reach
@@ -877,6 +1137,7 @@
         return;
       }
       if (solid[ci] === 2) useDoor(doors[doorAt[ci] - 1]);
+      else if (L.panelAt[ci]) machines.use(ci, p.z + p.eye);
       else if (L.wall[ci] === 14 && L.switches.some((s) => s.cell === ci)) {
         L.wall[ci] = 15;
         snd('switch', (ci % w) + 0.5, ((ci / w) | 0) + 0.5);
@@ -885,6 +1146,16 @@
       }
     }
     function useDoor(d) {
+      if (d.kind === 'crack') {
+        if (d.open < 1) msg('Cracked right through. A blast would bring it down.');
+        return;
+      }
+      if (d.kind === 'gate') {
+        if (d.secret || d.open > 0) return;
+        msg(machines.stuckDoor(d));
+        snd('locked');
+        return;
+      }
       if (d.key && !p.keys[d.key]) {
         msg(`You need the ${d.key} key.`);
         snd('locked');
@@ -898,12 +1169,84 @@
     }
 
     // ------------------------------------------------------------------ the player's tic
+    const per = (v) => v / TICRATE;
+    function playerMove(cmd) {
+      const f = cmd.fwd || 0;
+      const s = cmd.side || 0;
+      const ca = Math.cos(p.angle);
+      const sa = Math.sin(p.angle);
+      let wx = ca * f - sa * s;
+      let wy = sa * f + ca * s;
+      const wl = Math.hypot(wx, wy);
+      if (wl > 1) {
+        wx /= wl;
+        wy /= wl;
+      }
+      const top = per(cmd.run ? MOVE.run : MOVE.walk) * Math.min(1, wl);
+      if (p.ground) {
+        const sp = Math.hypot(p.vx, p.vy);
+        const k = sp > 0 ? Math.max(0, sp - Math.max(sp, per(1.2)) * per(MOVE.friction)) / sp : 0;
+        p.vx *= k;
+        p.vy *= k;
+      }
+      // push towards the wished direction, but only up to the wished speed along it: in the air that is a gentle steer
+      const ux = wl > 0 ? wx / Math.min(1, wl) : 0;
+      const uy = wl > 0 ? wy / Math.min(1, wl) : 0;
+      const add = (p.ground ? top : Math.min(top, per(MOVE.airCap))) - (p.vx * ux + p.vy * uy);
+      if (wl > 0 && add > 0) {
+        const acc = Math.min(add, per(p.ground ? MOVE.accel : MOVE.airAccel) * top);
+        p.vx += ux * acc;
+        p.vy += uy * acc;
+      }
+      // a jump pressed just before landing, or just after running off an edge, still counts
+      if (cmd.jump && !p.jumpHeld) p.jumpBuf = 5;
+      else if (p.jumpBuf > 0) p.jumpBuf--;
+      p.jumpHeld = !!cmd.jump;
+      p.air = p.ground ? 0 : p.air + 1;
+      if (p.jumpBuf > 0 && (p.ground || (p.air <= 3 && p.vz <= 0))) {
+        p.vz = per(MOVE.jump);
+        p.ground = false;
+        p.air = 9;
+        p.jumpBuf = 0;
+        snd('jump');
+      }
+      const z0 = p.z;
+      const step = p.ground ? MOVE.step : 0.12;
+      for (let k = 0; k < 2; k++) {
+        let d = k === 0 ? p.vx : p.vy;
+        if (d === 0) continue;
+        const slow = machines.push(k === 0 ? d : 0, k === 0 ? 0 : d); // leaning on a tub: no faster than it rolls
+        if (slow !== null) {
+          d = slow;
+          if (k === 0) p.vx = d;
+          else p.vy = d;
+        }
+        if (moveEntity(p, k === 0 ? d : 0, k === 0 ? 0 : d, step)) continue;
+        // jumping at a ledge within reach: haul yourself up
+        const nx = k === 0 ? p.x + d + Math.sign(d) * 0.05 : p.x;
+        const ny = k === 0 ? p.y : p.y + d + Math.sign(d) * 0.05;
+        if (!p.ground && f > 0 && p.vz < per(2) && fit(nx, ny, p.z, p.r, p.tall, MOVE.pull) && fG > p.z) {
+          if (p.vz < 0.06) snd('climb');
+          p.vz = Math.max(p.vz, Math.sqrt(2 * MOVE.gravity * (fG - p.z + 0.08)) / TICRATE);
+        } else if (k === 0) p.vx = 0;
+        else p.vy = 0;
+      }
+      const hit = fall(p, MOVE.gravity / TICRATE / TICRATE);
+      if (hit > per(2.5)) {
+        p.land = Math.min(0.14, hit * TICRATE * 0.022);
+        snd('land');
+      }
+      // walking up a stair the view glides instead of ticking up a step at a time
+      if (p.ground && Math.abs(p.z - z0) <= MOVE.step + 0.02) p.smooth -= p.z - z0;
+      p.smooth = clamp(p.smooth, -0.4, 0.4) * 0.72;
+      p.land *= 0.78;
+    }
     function playerThink(cmd) {
       p.pAngle = p.angle;
-      p.px = p.x;
-      p.py = p.y;
+      p.pPitch = p.pitch;
+      p.assist = !!cmd.assist;
       if (p.painSnd > 0) p.painSnd--;
-      // turning: Doom's slow start for the first six tics
+      // turning: a slow start for the first six tics, so a tap is a small correction
       if (cmd.turn) {
         p.turnHeld++;
         const speed = p.turnHeld < 6 ? 0.0307 : cmd.run ? 0.1227 : 0.0614;
@@ -911,22 +1254,12 @@
       } else p.turnHeld = 0;
       if (cmd.turnRad) p.angle += cmd.turnRad;
       p.angle = normAngle(p.angle);
-      // moving: thrust then friction, so there is a little slide
-      const ft = cmd.run ? 0.01934 : 0.01209;
-      const st = cmd.run ? 0.01547 : 0.01161;
-      const ca = Math.cos(p.angle);
-      const sa = Math.sin(p.angle);
-      const f = cmd.fwd || 0;
-      const s = cmd.side || 0;
-      p.vx += ca * f * ft - sa * s * st;
-      p.vy += sa * f * ft + ca * s * st;
-      moveEntity(p, p.vx, p.vy);
-      p.vx *= 0.90625;
-      p.vy *= 0.90625;
-      if (Math.abs(p.vx) < 0.0004) p.vx = 0;
-      if (Math.abs(p.vy) < 0.0004) p.vy = 0;
+      if (cmd.look) p.pitch += cmd.look * 0.05;
+      if (cmd.lookRad) p.pitch += cmd.lookRad;
+      p.pitch = clamp(p.pitch, -1.5, 1.5);
+      playerMove(cmd);
       const speed = Math.hypot(p.vx, p.vy);
-      p.bobAmp += (Math.min(1, speed / 0.12) - p.bobAmp) * 0.25;
+      p.bobAmp += ((p.ground ? Math.min(1, speed / 0.12) : 0) - p.bobAmp) * 0.25;
       p.bobPhase += speed * 2.2;
       if (p.flash > 0) p.flash--;
       if (p.damageCount > 0) p.damageCount--;
@@ -951,25 +1284,34 @@
         sim.stats.killsTotal++;
       } else if (th.kind === 'item') {
         const idef = ITEM_DEFS[th.type];
-        sim.items.push({ type: th.type, def: idef, x: th.x, y: th.y });
+        sim.items.push({ type: th.type, def: idef, x: th.x, y: th.y, z: th.z });
         if (idef.count) sim.stats.itemsTotal++;
       } else {
         const ddef = DECOR_DEFS[th.type];
-        sim.decor.push({ type: th.type, isDecor: true, x: th.x, y: th.y, r: ddef.r, solid: ddef.solid, hp: ddef.hp, gone: false, seed: (th.cx * 31 + th.cy * 17) & 7 });
+        sim.decor.push({ type: th.type, isDecor: true, x: th.x, y: th.y, z: th.z, r: ddef.r, tall: ddef.tall, solid: ddef.solid, hp: ddef.hp, gone: false, seed: (th.cx * 31 + th.cy * 17) & 7 });
       }
     }
 
+    for (const t of L.tubs) {
+      const len = Math.hypot(t.tx - t.x, t.ty - t.y);
+      const cell = cellOf(t.x, t.y);
+      sim.decor.push({ type: 'tub', isDecor: true, x: t.x, y: t.y, z: flo[cell], r: 0.33, tall: 0.5, solid: true, gone: false, seed: 0, rail: { x: t.x, y: t.y, ux: (t.tx - t.x) / len, uy: (t.ty - t.y) / len, len, t: 0 } });
+    }
+    const machines = BS.makeMachines(sim, { hurtPlayer, moveEntity, thingInCell });
+    sim.machines = machines;
+
     // ------------------------------------------------------------------ the tic
-    sim.dropItem = (type, x, y) => sim.items.push({ type, def: ITEM_DEFS[type], x, y });
+    sim.dropItem = (type, x, y, z) => sim.items.push({ type, def: ITEM_DEFS[type], x, y, z: floorAt(x, y, z) });
     sim.tic = function tic(cmd) {
       if (sim.state === 'done') return;
       cmd = cmd || {};
       sim.tics++;
-      for (const e of sim.items) {
-        e.px = e.x;
-        e.py = e.y;
-      }
+      p.px = p.x;
+      p.py = p.y;
+      p.pz = p.z;
+      p.pSmooth = p.smooth;
       tickDoors();
+      machines.before();
       if (!p.dead) {
         playerThink(cmd);
         tickItems();
@@ -977,19 +1319,22 @@
         checkSecretZones();
         if (sim.tics % 4 === 0) markSeen();
       } else {
-        p.px = p.x;
-        p.py = p.y;
         p.pAngle = p.angle;
+        p.pPitch = p.pitch;
         p.deathT++;
+        moveEntity(p, p.vx, p.vy);
+        p.vx *= 0.9;
+        p.vy *= 0.9;
+        fall(p, MOVE.gravity / TICRATE / TICRATE);
         if (p.eye > 0.16) p.eye -= 0.012;
         if (p.damageCount > 0) p.damageCount--;
+        p.ws.py = p.ws.y;
         p.ws.y = Math.min(1, p.ws.y + 0.1);
       }
-      updateField();
+      machines.after();
       BS.ai.tick(sim);
       tickProjectiles();
       tickDecor();
-      tickFx();
       if (sim.exitTimer > 0 && --sim.exitTimer === 0 && !p.dead) sim.state = 'done';
       if (sim.bossDead && sim.state === 'play') {
         if (!sim.bossT) sim.bossT = 0;
@@ -1001,11 +1346,12 @@
     function markSeen() {
       const px = p.x;
       const py = p.y;
+      const tilt = [0, -0.25, 0.25][(sim.tics >> 2) % 3]; // look level, then down, then up
       for (let k = 0; k < 64; k++) {
         const a = (k / 64) * TAU;
         const dx = Math.cos(a);
         const dy = Math.sin(a);
-        const d = castWall(px, py, dx, dy, 14);
+        const d = cast(px, py, p.z + p.eye, dx * Math.cos(tilt), dy * Math.cos(tilt), Math.sin(tilt), 16) * Math.cos(tilt);
         for (let t = 0; t <= d + 0.5; t += 0.5) {
           const x = px + dx * t;
           const y = py + dy * t;
@@ -1022,7 +1368,6 @@
     });
     sim.timeSeconds = () => sim.tics / TICRATE;
     sim.bestWeapon = bestWeapon;
-    sim.rayCircle = rayCircle;
     return sim;
   };
 })(typeof window !== 'undefined' ? window.WorkGames : (globalThis.WorkGames = globalThis.WorkGames || {}));

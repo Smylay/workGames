@@ -1,6 +1,6 @@
-// Blackseam art, part 1: the palette, light tables, a tiny indexed "painter", noise, wall and floor
-// textures and the 5x7 font. Everything is drawn in code at load time (no image files), as arrays of
-// palette indices, the way a 90s shooter stores its art. Plain script, no DOM needed (so Node can run it).
+// Blackseam art: the palette, a tiny indexed "painter", noise, wall and floor textures and the 5x7 font. Everything is
+// drawn in code at load time (no image files), as arrays of palette indices, the way a 90s shooter stores its art; render.js
+// turns the indices into colours. sprites.js uses the painter for pickups and the HUD. No DOM needed, so Node can run it.
 (function (WG) {
   'use strict';
   const BS = (WG.blackseam = WG.blackseam || {});
@@ -44,43 +44,6 @@
   });
   const c = (ramp, shade) => ramp * 16 + Math.max(0, Math.min(15, shade | 0));
   const EMISSIVE_FROM = 12 * 16;
-
-  // Light tables: COLORMAPS[tint][light][paletteIndex] = 0xAABBGGRR. Light 0 is full bright, 31 is nearly black.
-  // Tints are whole-screen palette shifts: 1-5 red (taking damage), 6-8 gold (picking something up).
-  const LIGHTS = 32;
-  const TINTS = 9;
-  function buildColormaps() {
-    const maps = [];
-    for (let tint = 0; tint < TINTS; tint++) {
-      const rows = [];
-      for (let L = 0; L < LIGHTS; L++) {
-        const row = new Uint32Array(256);
-        const f = Math.max(0.035, Math.pow(1 - L / (LIGHTS - 1), 1.3));
-        for (let i = 1; i < 256; i++) {
-          const k = i >= EMISSIVE_FROM ? 0.6 + 0.4 * f : f;
-          let r = PAL[i * 3] * k + (1 - k) * 3;
-          let g = PAL[i * 3 + 1] * k + (1 - k) * 3;
-          let b = PAL[i * 3 + 2] * k + (1 - k) * 8;
-          if (tint >= 1 && tint <= 5) {
-            const a = tint * 0.11;
-            r += (255 - r) * a * 0.85;
-            g *= 1 - a * 1.1;
-            b *= 1 - a * 1.1;
-          } else if (tint >= 6) {
-            const a = (tint - 5) * 0.12;
-            r += (255 - r) * a;
-            g += (215 - g) * a * 0.9;
-            b *= 1 - a * 0.7;
-          }
-          row[i] = 0xff000000 | (Math.min(255, b | 0) << 16) | (Math.min(255, g | 0) << 8) | Math.min(255, r | 0);
-        }
-        row[0] = 0xff000000;
-        rows.push(row);
-      }
-      maps.push(rows);
-    }
-    return maps;
-  }
 
   // ------------------------------------------------------------------ noise (periodic over a 64 px tile)
   function hash(x, y, s) {
@@ -134,11 +97,6 @@
       x |= 0;
       y |= 0;
       if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.d[y * this.w + x] = col;
-    }
-    get(x, y) {
-      x |= 0;
-      y |= 0;
-      return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.d[y * this.w + x] : 0;
     }
     rect(x, y, w, h, col) {
       for (let j = Math.max(0, y | 0); j < Math.min(this.h, (y + h) | 0); j++) for (let i = Math.max(0, x | 0); i < Math.min(this.w, (x + w) | 0); i++) this.d[j * this.w + i] = col;
@@ -236,32 +194,6 @@
         }
       }
     }
-    /** Copy another painter on top (index 0 is see-through). */
-    blit(src, x, y, flipX = false) {
-      for (let j = 0; j < src.h; j++) {
-        for (let i = 0; i < src.w; i++) {
-          const v = src.d[j * src.w + (flipX ? src.w - 1 - i : i)];
-          if (v) this.px(x + i, y + j, v);
-        }
-      }
-    }
-    /** Rotate by `ang` radians about (px, py), scale (sx, sy) about the same point: returns a new Paint. */
-    transformed(ang, px, py, sx = 1, sy = 1, dx = 0, dy = 0) {
-      const out = new Paint(this.w, this.h);
-      const cs = Math.cos(-ang);
-      const sn = Math.sin(-ang);
-      for (let y = 0; y < this.h; y++) {
-        for (let x = 0; x < this.w; x++) {
-          const ux = (x - dx - px) / sx;
-          const uy = (y - dy - py) / sy;
-          const sxp = ux * cs - uy * sn + px;
-          const syp = ux * sn + uy * cs + py;
-          const v = this.get(Math.floor(sxp), Math.floor(syp));
-          if (v) out.d[y * out.w + x] = v;
-        }
-      }
-      return out;
-    }
   }
 
   // Mask builders for Paint.part: each returns { f, box }
@@ -311,8 +243,6 @@
         box: [minx, miny, maxx, maxy],
       };
     },
-    /** Shape from two others: a OR b. */
-    or: (a, b) => ({ f: (x, y) => a.f(x, y) || b.f(x, y), box: [Math.min(a.box[0], b.box[0]), Math.min(a.box[1], b.box[1]), Math.max(a.box[2], b.box[2]), Math.max(a.box[3], b.box[3])] }),
     /** a AND NOT b. */
     not: (a, b) => ({ f: (x, y) => a.f(x, y) && !b.f(x, y), box: a.box }),
   };
@@ -334,10 +264,6 @@
     P: [0x7f, 9, 9, 9, 6], Q: [0x3e, 0x41, 0x51, 0x21, 0x5e], R: [0x7f, 9, 0x19, 0x29, 0x46], S: [0x46, 0x49, 0x49, 0x49, 0x31], T: [1, 1, 0x7f, 1, 1],
     U: [0x3f, 0x40, 0x40, 0x40, 0x3f], V: [0x1f, 0x20, 0x40, 0x20, 0x1f], W: [0x3f, 0x40, 0x38, 0x40, 0x3f], X: [0x63, 0x14, 8, 0x14, 0x63], Y: [7, 8, 0x70, 8, 7], Z: [0x61, 0x51, 0x49, 0x45, 0x43],
   };
-  /** Width in pixels of `text` at the 5x7 font (6 px per glyph at scale 1, no trailing gap). */
-  function textWidth(text, scale = 1) {
-    return text.length ? (text.length * 6 - 1) * scale : 0;
-  }
   /** Draw text into a Paint (or anything with px()), top-left at (x, y). */
   function drawText(p, text, x, y, col, scale = 1) {
     for (let i = 0; i < text.length; i++) {
@@ -465,9 +391,8 @@
       const bump = (fbm(x - 1, y - 1, 11, 16) - fbm(x + 1, y + 1, 11, 16)) * 6;
       let t = 0.2 + n * 0.45 + bump * 0.35;
       const v = ridge(x, y, 14, 16);
-      const v2 = ridge(x, y, 17, 8);
-      if (v > 0.93 || v2 > 0.955) return c(R.fire, shade(0.5 + (Math.max(v - 0.93, v2 - 0.955) * 8)));
-      if (v > 0.9 || v2 > 0.93) t += 0.2;
+      if (v > 0.955) return c(R.fire, shade(0.42 + (v - 0.955) * 8));
+      if (v > 0.92) t += 0.14;
       return c(R.stone, shade(t));
     });
   }
@@ -696,9 +621,9 @@
   // ------------------------------------------------------------------ the builder
   // Wall ids (used by levels): 1 rock, 2 brick, 3 timber, 4 plate, 5 concrete, 6 ore, 7 pipes, 8 flesh, 9 hazard,
   // 10 door, 11 crimson door, 12 cobalt door, 13 brass door, 14 exit switch (off), 15 exit switch (on), 16 lamp.
-  const WALL_NAMES = ['', 'rock', 'brick', 'timber', 'plate', 'concrete', 'ore', 'pipes', 'flesh', 'hazard', 'door', 'doorCrimson', 'doorCobalt', 'doorBrass', 'switchOff', 'switchOn', 'lamp'];
+  // wall numbers: 0 none, 'rock', 'brick', 'timber', 'plate', 'concrete', 'ore', 'pipes', 'flesh', 'hazard', 'door', 'doorCrimson', 'doorCobalt', 'doorBrass', 'switchOff', 'switchOn', 'lamp'
   // Flat ids: 1 dirt, 2 gravel, 3 tile, 4 plank, 5 grate, 6 slag (animated), 7 sludge (animated); ceilings 8 rock, 9 beams, 10 panel; 11 = sky.
-  const FLAT_NAMES = ['', 'dirt', 'gravel', 'tile', 'plank', 'grate', 'slag', 'sludge', 'ceilRock', 'ceilBeams', 'ceilPanel', 'sky'];
+  // floor and ceiling numbers: 0 none, 'dirt', 'gravel', 'tile', 'plank', 'grate', 'slag', 'sludge', 'ceilRock', 'ceilBeams', 'ceilPanel', 'sky'
 
   let built = null;
   function build() {
@@ -706,45 +631,9 @@
     const walls = [null, wallRock(), wallBrick(), wallTimber(), wallPlateWithRivets(), wallConcrete(), wallOre(), wallPipes(), wallFlesh(), wallHazard(), doorFace(null, R.fire), doorFace(R.blood, R.blood), doorFace(R.ice, R.ice), doorFace(R.gold, R.gold), wallSwitch(false), wallSwitch(true), wallLamp()];
     const flats = [null, flatDirt(), flatGravel(), flatTile(), flatPlank(), flatGrate(), flatSlag(0), flatSludge(0), ceilRock(), ceilBeams(), ceilPanel(), null];
     const flatFrames = { 6: [flatSlag(0), flatSlag(1), flatSlag(2), flatSlag(3)], 7: [flatSludge(0), flatSludge(1), flatSludge(2), flatSludge(3)] };
-    built = { walls, flats, flatFrames, colormaps: buildColormaps(), pal: PAL, sky: null };
-    built.sky = makeSky();
+    built = { walls, flats, flatFrames };
     return built;
   }
 
-  /** A 256 x 64 night sky with stars, a few ragged clouds, and a mine headframe silhouette on the horizon. */
-  function makeSky() {
-    const w = 256;
-    const h = 64;
-    const p = new Paint(w, h);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const t = y / (h - 1);
-        let v = 1 + Math.floor(t * 4) + (fbm(x * 0.25, y, 171, 32) > 0.55 ? 1 : 0);
-        p.d[y * w + x] = c(R.violet, v);
-      }
-    }
-    for (let i = 0; i < 90; i++) {
-      const x = Math.floor(hash(i, 1, 181) * w);
-      const y = Math.floor(hash(i, 2, 181) * h * 0.8);
-      p.px(x, y, c(R.white, 9 + Math.floor(hash(i, 3, 181) * 6)));
-    }
-    // headframe silhouette (two wheels on a lattice tower) and a ridge of hills
-    for (let x = 0; x < w; x++) {
-      const hill = 52 + Math.round(Math.sin(x * 0.07) * 3 + Math.sin(x * 0.19) * 2);
-      for (let y = hill; y < h; y++) p.d[y * w + x] = c(R.stone, 1);
-    }
-    const tx = 120;
-    p.line(tx - 10, 54, tx - 2, 20, c(R.stone, 1), 2);
-    p.line(tx + 14, 54, tx + 6, 20, c(R.stone, 1), 2);
-    p.line(tx - 2, 20, tx + 6, 20, c(R.stone, 1), 2);
-    p.line(tx - 8, 40, tx + 12, 40, c(R.stone, 1), 1);
-    p.line(tx - 9, 48, tx + 13, 48, c(R.stone, 1), 1);
-    p.line(tx - 8, 40, tx + 12, 48, c(R.stone, 1), 1);
-    p.line(tx + 12, 40, tx - 8, 48, c(R.stone, 1), 1);
-    p.shape(M.ell(tx + 2, 17, 6, 6), R.stone, { flat: 2, outline: c(R.stone, 1) });
-    p.px(tx + 2, 17, c(R.fire, 12));
-    return p.d;
-  }
-
-  BS.art = { R, c, PAL, LIGHTS, TINTS, EMISSIVE_FROM, Paint, M, hash, fbm, vnoise, ridge, shade, FONT_5X7, drawText, textWidth, build, WALL_NAMES, FLAT_NAMES, tex, rivet, BAYER };
+  BS.art = { R, c, PAL, EMISSIVE_FROM, Paint, M, hash, fbm, vnoise, ridge, shade, FONT_5X7, drawText, build, tex, BAYER };
 })(window.WorkGames);
