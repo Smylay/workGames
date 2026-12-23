@@ -367,7 +367,7 @@ await run(
         g.drawImage(im, 0, 0);
         const d = g.getImageData(0, 0, im.width, im.height).data;
         let n = 0;
-        for (let k = 0; k < d.length; k += 4) if (d[k] > 215 && d[k] < 245 && d[k + 1] > 205 && d[k + 1] < 240 && d[k + 2] > 180 && d[k + 2] < 220) n++;
+        for (let k = 0; k < d.length; k += 4) if (d[k] > 125 && d[k + 1] > d[k] * 0.72 && d[k + 2] > d[k] * 0.55) n++; // pale cloth: the sky behind it is red
         return n;
       }, buf.toString('base64'));
     };
