@@ -56,7 +56,7 @@
   // How the player moves. Speeds are per second here and turned into per-tic below.
   const MOVE = {
     run: 6.4, walk: 4.2, accel: 11, airAccel: 13, airCap: 2.2, friction: 7, gravity: 12.5, jump: 4,
-    step: 0.3, pull: 0.62, tall: 0.62, eye: 0.52, lift: 1.3,
+    step: 0.3, pull: 0.62, tall: 0.62, eye: 0.52,
   };
   // grav (cells per second squared) makes a shot fly in an arc; the thrower allows for it
   const PROJ = {
@@ -100,7 +100,7 @@
     const skill = SKILLS[skillIndex];
     const rand = rngFrom(opts.seed == null ? 1 : opts.seed);
     const rnd = (a, b) => a + Math.floor(rand() * (b - a + 1)); // inclusive integer
-    const { w, h, solid, doorAt, doors, flo, cei, slab, sLo, sHi, lifts } = L;
+    const { w, h, solid, doorAt, doors, flo, cei, slab, sLo, sHi } = L;
     const N = w * h;
 
     const sim = {
@@ -119,8 +119,9 @@
     const fx = (k, x, y, z, o) => {
       if (events.length < 300) events.push({ n: 'fx', k, x, y, z, ...o });
     };
-    const msg = (text) => {
-      if (events.length < 300) events.push({ n: 'msg', text });
+    /** A line of text for the player; tics is how long it stays, note marks something worth reading again on the map. */
+    const msg = (text, tics, note) => {
+      if (events.length < 300) events.push({ n: 'msg', text, tics, note });
     };
     sim.snd = snd;
     sim.fx = fx;
@@ -410,6 +411,7 @@
     }
     function tickDoors() {
       for (const d of doors) {
+        if (d.kind === 'gate' || d.kind === 'crack') continue; // machines.js works those
         if (d.dir === 1) {
           d.open += 1 / 30;
           if (d.open >= 1) {
@@ -438,31 +440,6 @@
       }
     }
 
-    // ------------------------------------------------------------------ lifts: a block of floor that rises when stepped on
-    function tickLifts() {
-      for (const lf of lifts) {
-        lf.pz = lf.z;
-        const onIt = (e) => !e.dead && e.x > lf.x0 - e.r * 0.5 && e.x < lf.x1 + 1 + e.r * 0.5 && e.y > lf.y0 - e.r * 0.5 && e.y < lf.y1 + 1 + e.r * 0.5 && e.z > lf.z - 0.1 && e.z < lf.z + 0.3;
-        const rider = onIt(p) || sim.monsters.some(onIt);
-        if (lf.dir === 0) {
-          lf.timer = lf.z === lf.lo ? (rider ? lf.timer + 1 : 0) : rider ? 0 : lf.timer + 1;
-          if (lf.timer > (lf.z === lf.lo ? 8 : 50)) {
-            lf.dir = lf.z === lf.lo ? 1 : -1;
-            lf.timer = 0;
-            snd('lift', (lf.x0 + lf.x1 + 1) / 2, (lf.y0 + lf.y1 + 1) / 2);
-          }
-        } else {
-          lf.z += (lf.dir * MOVE.lift) / TICRATE;
-          if (lf.z >= lf.hi || lf.z <= lf.lo) {
-            lf.z = lf.dir > 0 ? lf.hi : lf.lo;
-            lf.dir = 0;
-            snd('doorshut', (lf.x0 + lf.x1 + 1) / 2, (lf.y0 + lf.y1 + 1) / 2);
-          }
-        }
-        for (const i of lf.cells) flo[i] = lf.z;
-      }
-    }
-
     // ------------------------------------------------------------------ secrets, hazards, pickups
     function secretFound() {
       sim.stats.secrets++;
@@ -473,7 +450,7 @@
       for (let i = 0; i < L.secretZones.length; i++) {
         if (sim.secretDone[i]) continue;
         const z = L.secretZones[i];
-        if (p.x >= z.x0 && p.x < z.x1 + 1 && p.y >= z.y0 && p.y < z.y1 + 1) {
+        if (p.x >= z.x0 && p.x < z.x1 + 1 && p.y >= z.y0 && p.y < z.y1 + 1 && p.z >= z.z) {
           sim.secretDone[i] = true;
           secretFound();
         }
@@ -647,6 +624,7 @@
     function explode(x, y, z, damage, radius, kind, own) {
       fx('boom', x, y, z, { r: radius });
       snd('boom', x, y);
+      machines.blast(x, y, z, radius);
       const hit = (t) => {
         const dx = t.x - x;
         const dy = t.y - y;
@@ -717,6 +695,7 @@
       const own = pr.owner === p;
       const wall = !thing && info.cell >= 0;
       const n = wall ? { nx: info.nx, ny: info.ny, nz: info.nz } : { nx: 0, ny: 0, nz: 0 };
+      if (wall && own) machines.shot(info.cell, pr.z);
       if (wall) fx('mark', pr.x, pr.y, pr.z, { ...n, size: pr.kind === 'boulder' ? 0.6 : def.hit === 'boom' ? 0.9 : 0.24, what: 'scorch' });
       if (def.hit === 'boom') {
         // set it off just clear of the surface, so the blast is not shut inside it
@@ -821,6 +800,7 @@
       const y1 = p.y + dy * d;
       const z1 = z + dz * d;
       if (info.cell >= 0) {
+        machines.shot(info.cell, z1);
         fx('chip', x1, y1, z1, { nx: info.nx, ny: info.ny, nz: info.nz });
         fx('mark', x1, y1, z1, { nx: info.nx, ny: info.ny, nz: info.nz, size: what === 'gash' ? 0.2 : 0.1, what });
         return 'wall';
@@ -1157,6 +1137,7 @@
         return;
       }
       if (solid[ci] === 2) useDoor(doors[doorAt[ci] - 1]);
+      else if (L.panelAt[ci]) machines.use(ci, p.z + p.eye);
       else if (L.wall[ci] === 14 && L.switches.some((s) => s.cell === ci)) {
         L.wall[ci] = 15;
         snd('switch', (ci % w) + 0.5, ((ci / w) | 0) + 0.5);
@@ -1165,6 +1146,16 @@
       }
     }
     function useDoor(d) {
+      if (d.kind === 'crack') {
+        if (d.open < 1) msg('Cracked right through. A blast would bring it down.');
+        return;
+      }
+      if (d.kind === 'gate') {
+        if (d.secret || d.open > 0) return;
+        msg(machines.stuckDoor(d));
+        snd('locked');
+        return;
+      }
       if (d.key && !p.keys[d.key]) {
         msg(`You need the ${d.key} key.`);
         snd('locked');
@@ -1222,8 +1213,15 @@
       const z0 = p.z;
       const step = p.ground ? MOVE.step : 0.12;
       for (let k = 0; k < 2; k++) {
-        const d = k === 0 ? p.vx : p.vy;
-        if (d === 0 || moveEntity(p, k === 0 ? d : 0, k === 0 ? 0 : d, step)) continue;
+        let d = k === 0 ? p.vx : p.vy;
+        if (d === 0) continue;
+        const slow = machines.push(k === 0 ? d : 0, k === 0 ? 0 : d); // leaning on a tub: no faster than it rolls
+        if (slow !== null) {
+          d = slow;
+          if (k === 0) p.vx = d;
+          else p.vy = d;
+        }
+        if (moveEntity(p, k === 0 ? d : 0, k === 0 ? 0 : d, step)) continue;
         // jumping at a ledge within reach: haul yourself up
         const nx = k === 0 ? p.x + d + Math.sign(d) * 0.05 : p.x;
         const ny = k === 0 ? p.y : p.y + d + Math.sign(d) * 0.05;
@@ -1294,6 +1292,14 @@
       }
     }
 
+    for (const t of L.tubs) {
+      const len = Math.hypot(t.tx - t.x, t.ty - t.y);
+      const cell = cellOf(t.x, t.y);
+      sim.decor.push({ type: 'tub', isDecor: true, x: t.x, y: t.y, z: flo[cell], r: 0.33, tall: 0.5, solid: true, gone: false, seed: 0, rail: { x: t.x, y: t.y, ux: (t.tx - t.x) / len, uy: (t.ty - t.y) / len, len, t: 0 } });
+    }
+    const machines = BS.makeMachines(sim, { hurtPlayer, moveEntity, thingInCell });
+    sim.machines = machines;
+
     // ------------------------------------------------------------------ the tic
     sim.dropItem = (type, x, y, z) => sim.items.push({ type, def: ITEM_DEFS[type], x, y, z: floorAt(x, y, z) });
     sim.tic = function tic(cmd) {
@@ -1305,7 +1311,7 @@
       p.pz = p.z;
       p.pSmooth = p.smooth;
       tickDoors();
-      tickLifts();
+      machines.before();
       if (!p.dead) {
         playerThink(cmd);
         tickItems();
@@ -1325,6 +1331,7 @@
         p.ws.py = p.ws.y;
         p.ws.y = Math.min(1, p.ws.y + 0.1);
       }
+      machines.after();
       BS.ai.tick(sim);
       tickProjectiles();
       tickDecor();
