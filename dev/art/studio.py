@@ -13,7 +13,7 @@ import tempfile
 import bpy
 import numpy as np
 from mathutils import Vector
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy import ndimage as nd
 from scipy.spatial import Voronoi
 
@@ -500,3 +500,20 @@ def in_fog(colour, density=0.06, start=0.0, top=None, span=(-6, 10)):
         t.links.new(old, both.inputs[1])
         t.links.new(glow.outputs[0], both.inputs[2])
         t.links.new(both.outputs[0], out.inputs[0])
+
+
+def font_in(css, nth=0):
+    """The lettering a game keeps inside its stylesheet, as a font file that PIL and Blender can open."""
+    import base64
+    import re
+
+    from fontTools.ttLib import TTFont
+
+    data = re.findall(r'data:font/woff2;(?:charset=[\w-]+;)?base64,([A-Za-z0-9+/=]+)', open(css).read())[nth]
+    folder = tempfile.mkdtemp()
+    with open(os.path.join(folder, 'a.woff2'), 'wb') as f:
+        f.write(base64.b64decode(data))
+    font = TTFont(os.path.join(folder, 'a.woff2'))
+    font.flavor = None
+    font.save(os.path.join(folder, 'a.ttf'))
+    return os.path.join(folder, 'a.ttf')

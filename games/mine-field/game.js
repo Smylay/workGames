@@ -1,10 +1,21 @@
 // Mine Field: reveal every safe square without touching a mine. Numbers count the mines
 // in the eight squares around them.
+//
+// This file is the rules, the controls and the menus. sonar.js and sonar.css draw the main look, classic.js
+// and classic.css how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('mine-field', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/mine-field/style.css');
+    let art = null; // the look: what is drawn in each square, and its effects
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'mine-field',
+      name: 'Sounding',
+      load: () => Promise.all([kit.css('games/mine-field/sonar.css'), kit.script('games/mine-field/sonar.js')]).then(() => WorkGames.mineField.loadSonar()),
+      loadClassic: () => Promise.all([kit.css('games/mine-field/classic.css'), kit.script('games/mine-field/classic.js')]),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const LEVELS = {
       easy: { cols: 9, rows: 9, mines: 10, label: 'Easy · 9×9' },
@@ -12,8 +23,6 @@ WorkGames.registerGame('mine-field', {
       hard: { cols: 30, rows: 16, mines: 99, label: 'Hard · 30×16' },
     };
     const LONG_PRESS_MS = 420;
-    const FLAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18" stroke="#e8eef5" stroke-width="2.2" stroke-linecap="round"/><path d="M8 3.5l10 4.5-10 4.5z" fill="#ff3b30"/><path d="M4.5 21h7" stroke="#e8eef5" stroke-width="2.2" stroke-linecap="round"/></svg>';
-    const MINE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#0b0f14" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></g><circle cx="12" cy="12" r="6" fill="#0b0f14"/><circle cx="10" cy="10" r="1.8" fill="#fff" opacity=".8"/></svg>';
 
     let prefs = { level: 'easy', ...storage.get('prefs', {}) };
     let level = LEVELS.easy;
@@ -37,6 +46,22 @@ WorkGames.registerGame('mine-field', {
     const hint = h('p', { class: 'mf-hint' }, 'Click to dig · right-click (or long-press) to flag · click a number to clear around it · arrows + Enter / F');
     kit.screen(root, h('div', { class: 'mf' }, board, h('div', { class: 'mf-actions' }, modeBtn, newBtn), hint));
     const overlay = kit.overlay(root);
+
+    // ---------------------------------------------------------------- looks
+    // What a look may use. Looks never change the game.
+    const G = {
+      kit, board,
+      get cells() { return cells; },
+      get cols() { return level.cols; },
+      get rows() { return level.rows; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.mineField.sonar(G) : WorkGames.mineField.classic(G);
+      cells.forEach((_, i) => render(i));
+      art.on('build');
+    }
 
     // ---------------------------------------------------------------- board
     const rc = (i) => [Math.floor(i / level.cols), i % level.cols];
@@ -81,6 +106,7 @@ WorkGames.registerGame('mine-field', {
       board.classList.remove('is-lost', 'is-won');
       setFlagMode(false);
       updateHud();
+      art.on('build');
       overlay.hide();
     }
 
@@ -108,8 +134,8 @@ WorkGames.registerGame('mine-field', {
       const el = cell.el;
       el.classList.toggle('is-open', cell.open);
       el.classList.toggle('is-flag', cell.flag && !cell.open);
-      if (cell.open && cell.mine) el.innerHTML = MINE_SVG;
-      else if (cell.flag && !cell.open) el.innerHTML = FLAG_SVG;
+      if (cell.open && cell.mine) el.innerHTML = art.mine;
+      else if (cell.flag && !cell.open) el.innerHTML = art.flag;
       else if (cell.open && cell.adj) {
         el.textContent = cell.adj;
         el.dataset.n = cell.adj;
@@ -126,6 +152,7 @@ WorkGames.registerGame('mine-field', {
       if (!started) placeMines(i);
       if (cell.mine) return lose(i);
       // Flood-fill empty areas.
+      const found = [];
       const stack = [i];
       while (stack.length) {
         const j = stack.pop();
@@ -133,9 +160,11 @@ WorkGames.registerGame('mine-field', {
         if (c.open || c.flag) continue;
         c.open = true;
         opened += 1;
+        found.push(j);
         render(j);
         if (c.adj === 0) for (const k of neighbours(j)) if (!cells[k].open && !cells[k].mine) stack.push(k);
       }
+      art.on('dig', { from: i, found });
       checkWin();
     }
 
@@ -199,6 +228,7 @@ WorkGames.registerGame('mine-field', {
         }
       });
       board.classList.add('is-lost');
+      art.on('boom', { from: i });
       setTimeout(() => {
         overlay.show({
           kicker: 'Boom',
@@ -207,7 +237,7 @@ WorkGames.registerGame('mine-field', {
             ['Time', kit.formatTime(elapsed)],
             ['Cleared', `${Math.round((opened / (cells.length - level.mines)) * 100)}%`],
           ],
-          options: levelOption(),
+          options: [...levelOption(), looks.option()],
           buttons: [
             { label: 'Try again', primary: true, onClick: build },
             { label: 'Look at the board', onClick: () => overlay.hide() },
@@ -230,13 +260,14 @@ WorkGames.registerGame('mine-field', {
       flags = level.mines;
       updateHud();
       board.classList.add('is-won');
+      art.on('won');
       const record = kit.best(storage, `time:${prefs.level}`, Math.floor(elapsed), { lowerIsBetter: true });
       setTimeout(() => {
         overlay.show({
           kicker: record.isNew ? 'New best!' : 'Cleared',
           title: kit.formatTime(elapsed),
           stats: [['Best', kit.formatTime(record.best)]],
-          options: levelOption(),
+          options: [...levelOption(), looks.option()],
           buttons: [
             { label: 'Play again', primary: true, onClick: build },
             { label: 'Menu', onClick: exit },
@@ -273,7 +304,7 @@ WorkGames.registerGame('mine-field', {
       overlay.show({
         title: 'Mine Field',
         text: 'Clear every safe square. Numbers show how many mines touch that square. Your first click is always safe.',
-        options: levelOption(),
+        options: [...levelOption(), looks.option()],
         buttons: [
           { label: 'Play', primary: true, onClick: build },
           { label: 'Menu', onClick: exit },
@@ -345,6 +376,7 @@ WorkGames.registerGame('mine-field', {
       overlay.show({
         title: 'Paused',
         stats: [['Time', kit.formatTime(elapsed)]],
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: () => { timing = wasTiming; overlay.hide(); } },
           { label: 'New game', onClick: showStart },
@@ -379,8 +411,14 @@ WorkGames.registerGame('mine-field', {
       hud.set('time', kit.formatTime(elapsed));
     }).start();
 
+    wear();
     build();
     showStart();
-    return () => clearTimeout(pressTimer);
+    if (/[?&]debug\b/.test(location.search)) window.__mineField = { G, looks, get finished() { return finished; } };
+    return () => {
+      clearTimeout(pressTimer);
+      art.remove();
+      delete window.__mineField;
+    };
   },
 });

@@ -88,6 +88,22 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([[...__numberMerge.G.tiles.values()].map((t) => [t.r, t.c, t.value]), __numberMerge.score]),
   },
+  'mine-field': {
+    async play(page) {
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        const cell = (i) => document.querySelector(`.mf-cell[data-i="${i}"]`);
+        __seed(12);
+        cell(40).click();
+        const { cells } = __mineField.G;
+        cells.forEach((c, i) => c.mine && i % 2 && cell(i).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+        const safe = cells.findIndex((c) => !c.mine && !c.open);
+        if (safe >= 0) cell(safe).click();
+        __frames(30);
+      });
+    },
+    state: () => JSON.stringify(__mineField.G.cells.map((c) => [c.mine, c.open, c.flag, c.adj].map(Number).join(''))),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

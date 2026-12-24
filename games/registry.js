@@ -285,6 +285,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–10 min',
     controls: 'Click to reveal, right-click to flag',
+    cover: 'games/mine-field/cover.webp',
     trending: true,
     rank: 5,
   },
