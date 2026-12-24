@@ -126,17 +126,18 @@ Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js g
 
 ## Games with two looks
 
-Snake, Paddle Ball and Word Guess can each be drawn in two ways: a new look, and Classic, which is how the game looked before. The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both, except in Paddle Ball: there Centre Court is tennis, and Classic is the table-top game it grew out of.
+The simple games can each be drawn in two ways: a new look, and Classic, which is how the game looked before. The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both, except in Paddle Ball: there Centre Court is tennis, and Classic is the table-top game it grew out of.
 
 | Game | New look | Drawn by |
 | --- | --- | --- |
 | Snake | Jade Temple: a jade serpent on a torchlit temple floor | `jade.js`, with pictures rendered in Blender by `dev/art/snake.py` |
 | Paddle Ball | Centre Court: a 1970s tennis poster, and real tennis | `court.js`, all drawn on the canvas |
 | Word Guess | Departures: a split-flap board in a railway station | `station.js`, with the hall behind it rendered by `dev/art/word-guess.py` |
+| Brick Breaker | Cathedral: a stained-glass window lit from behind, which lets the daylight in as you break it | `cathedral.js`, with the wall rendered by `dev/art/brick-breaker.py` |
 
 In each game's folder, `game.js` has the rules, controls and menus and draws nothing. `classic.js` draws the old look and the file above the new one. Both read the game through the object `G` and hear about events through `on(name, data)`. `kit.looks` puts `data-theme="snake-new"` or `"snake-classic"` on the page, so each look's stylesheet can restyle the menus, score and top bar as well.
 
-`dev/covers/paddle-ball.cjs` prints Paddle Ball's cover. The two Blender scripts make the other covers. They need Blender's Python module; the top of each script says how to run it.
+The pictures and most covers are rendered by the scripts in `dev/art/`, which need Blender's Python module; the top of `studio.py` says how to run them. The other covers are drawn in a browser by the scripts in `dev/covers/`.
 
 ## The painted look
 
@@ -161,7 +162,7 @@ The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/spe
 
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
 
-The new looks of three games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball and [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess. `dev/art/font.py` packs a font into a stylesheet.
+The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker. `dev/art/font.py` packs a font into a stylesheet.
 
 ## Saved data
 

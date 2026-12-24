@@ -56,6 +56,27 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__snake.G.snake, __snake.G.score, __snake.G.state, __snake.G.dir, __snake.G.stepTime]),
   },
+  'brick-breaker': {
+    async play(page) {
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        __frames(3);
+        __seed(5);
+      });
+      await page.keyboard.press('Space');
+      await page.evaluate(() => {
+        for (let i = 0; i < 400; i++) {
+          // Set the dice before every frame: a brick rolls for a capsule as it breaks.
+          __seed(700 + i);
+          const [ball] = __brickBreaker.balls;
+          const at = __brickBreaker.toScreen(ball.x + 30 * Math.sin(i), 560);
+          document.querySelector('canvas').dispatchEvent(new PointerEvent('pointermove', { clientX: at.x, clientY: at.y }));
+          __frames(1);
+        }
+      });
+    },
+    state: () => JSON.stringify([__brickBreaker.balls, __brickBreaker.score, __brickBreaker.lives, __brickBreaker.bricks.length, __brickBreaker.paddleX, __brickBreaker.state]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

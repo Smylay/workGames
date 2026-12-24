@@ -1,6 +1,9 @@
 // Brick Breaker: bounce the ball off your paddle and clear every brick.
+//
+// This file is the rules, the controls and the menus. The drawing is in cathedral.js (the main look) and
+// classic.js (how the game looked before that), and Look in the menus swaps one for the other.
 WorkGames.registerGame('brick-breaker', {
-  mount(root, { signal, storage, exit }) {
+  async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
 
     const W = 880;
@@ -71,8 +74,18 @@ WorkGames.registerGame('brick-breaker', {
     let bannerText = '';
     let bannerFor = 0;
 
+    let art = null; // the look that is drawing
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'brick-breaker',
+      name: 'Cathedral',
+      load: () =>
+        Promise.all([kit.css('games/brick-breaker/cathedral.css'), kit.script('games/brick-breaker/cathedral.js')]).then(() => WorkGames.brickBreaker.loadCathedral()),
+      loadClassic: () => kit.script('games/brick-breaker/classic.js'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
+
     const view = kit.viewport(root, signal, { width: W, height: H, background: '#05030f' });
-    const g = view.ctx;
     const hud = kit.hud(root, [
       { id: 'score', label: 'Score' },
       { id: 'lives', label: 'Lives', value: String(START_LIVES) },
@@ -124,6 +137,7 @@ WorkGames.registerGame('brick-breaker', {
       overlay.hide();
       banner('Level 1');
       updateHud();
+      art.on('level');
     }
 
     function launch() {
@@ -193,10 +207,12 @@ WorkGames.registerGame('brick-breaker', {
 
     function hitBrick(brick, ball) {
       brick.hit = 0.15;
+      art.on('hit', { brick, ball });
       if (brick.hp === Infinity) return;
       brick.hp -= 1;
       if (brick.hp > 0) return;
       brick.dead = true;
+      art.on('break', { brick, ball });
       score += brick.type.points * (1 + loop);
       shake = Math.min(0.25, shake + 0.06);
       for (let i = 0; i < 10; i++) {
@@ -241,6 +257,7 @@ WorkGames.registerGame('brick-breaker', {
         b.vx = Math.sin(angle) * speed;
         b.vy = -Math.cos(angle) * speed;
         b.y = PADDLE_Y - BALL_R;
+        art.on('paddle', b);
       }
       // Bricks: resolve along the axis of least overlap.
       for (const brick of bricks) {
@@ -279,6 +296,7 @@ WorkGames.registerGame('brick-breaker', {
     function catchDrop(d) {
       const p = POWERS[d.kind];
       banner(p.name, 1);
+      art.on('catch', d);
       if (d.kind === 'W') wideFor = 15;
       else if (d.kind === 'S') {
         slowFor = 10;
@@ -344,6 +362,7 @@ WorkGames.registerGame('brick-breaker', {
         score += 500 * (1 + loop);
         buildLevel();
         resetBall();
+        art.on('level', { won: true });
         banner(loop && level % LEVELS.length === 0 ? 'All levels cleared! Faster now…' : `Level ${(level % LEVELS.length) + 1}`, 2);
       }
       updateHud();
@@ -351,6 +370,7 @@ WorkGames.registerGame('brick-breaker', {
 
     function gameOver() {
       state = 'over';
+      art.on('over');
       const record = kit.best(storage, 'best', score);
       overlay.show({
         kicker: record.isNew && score > 0 ? 'New best!' : 'Game over',
@@ -359,6 +379,7 @@ WorkGames.registerGame('brick-breaker', {
           ['Level', level + 1],
           ['Best', record.best],
         ],
+        options: [looks.option()],
         buttons: [
           { label: 'Play again', primary: true, onClick: startGame },
           { label: 'Menu', onClick: exit },
@@ -372,6 +393,7 @@ WorkGames.registerGame('brick-breaker', {
       overlay.show({
         title: 'Paused',
         stats: [['Score', score], ['Lives', lives]],
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart', onClick: startGame },
@@ -385,141 +407,33 @@ WorkGames.registerGame('brick-breaker', {
       overlay.hide();
     }
 
-    // ---------------------------------------------------------------- drawing
-    function roundRect(x, y, w, h, r) {
-      g.beginPath();
-      g.moveTo(x + r, y);
-      g.arcTo(x + w, y, x + w, y + h, r);
-      g.arcTo(x + w, y + h, x, y + h, r);
-      g.arcTo(x, y + h, x, y, r);
-      g.arcTo(x, y, x + w, y, r);
-      g.closePath();
+    // ---------------------------------------------------------------- looks
+    // What a look may read. Looks never change the game.
+    const G = {
+      kit, view, W, H, WALL, BRICK_W, BRICK_H, GAP, TOP, LEFT, COLS, PADDLE_Y, PADDLE_H, BALL_R, POWERS, TYPES,
+      get state() { return state; },
+      get bricks() { return bricks; },
+      get balls() { return balls; },
+      get drops() { return drops; },
+      get particles() { return particles; },
+      get paddleX() { return paddleX; },
+      get paddleW() { return paddleW; },
+      get wideFor() { return wideFor; },
+      get slowFor() { return slowFor; },
+      get shake() { return shake; },
+      get level() { return level; },
+      get banner() { return bannerFor > 0 ? { text: bannerText, left: bannerFor } : null; },
+    };
+
+    function wear() {
+      art = looks.id === 'new' ? WorkGames.brickBreaker.cathedral(G) : WorkGames.brickBreaker.classic(G);
+      view.setMargin(art.margin);
     }
-
-    function draw() {
-      view.begin();
-      g.save();
-      if (shake > 0) g.translate((Math.random() - 0.5) * 12 * shake, (Math.random() - 0.5) * 12 * shake);
-      const bg = g.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#22104d');
-      bg.addColorStop(1, '#07031a');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-      g.strokeStyle = 'rgba(143,123,255,0.1)';
-      g.lineWidth = 1;
-      for (let x = 0; x <= W; x += 40) {
-        g.beginPath();
-        g.moveTo(x, 0);
-        g.lineTo(x, H);
-        g.stroke();
-      }
-      g.fillStyle = '#3a2a6e';
-      g.fillRect(0, 0, W, WALL);
-      g.fillRect(0, 0, WALL, H);
-      g.fillRect(W - WALL, 0, WALL, H);
-
-      for (const brick of bricks) {
-        const t = brick.type;
-        g.save();
-        if (t.hp !== Infinity) {
-          g.shadowColor = t.color;
-          g.shadowBlur = brick.hit > 0 ? 20 : 8;
-        }
-        g.fillStyle = brick.hit > 0 ? '#ffffff' : t.color;
-        roundRect(brick.x, brick.y, brick.w, brick.h, 4);
-        g.fill();
-        g.restore();
-        g.fillStyle = 'rgba(255,255,255,0.35)';
-        g.fillRect(brick.x + 4, brick.y + 3, brick.w - 8, 4);
-        if (t.hp === Infinity) {
-          g.strokeStyle = 'rgba(0,0,0,0.35)';
-          g.lineWidth = 2;
-          for (const k of [0.25, 0.5, 0.75]) {
-            g.beginPath();
-            g.arc(brick.x + brick.w * k, brick.y + brick.h / 2, 2, 0, Math.PI * 2);
-            g.stroke();
-          }
-        } else if (t.hp > 1 && brick.hp < t.hp) {
-          g.strokeStyle = 'rgba(0,0,0,0.45)';
-          g.lineWidth = 1.5;
-          g.beginPath();
-          g.moveTo(brick.x + brick.w * 0.3, brick.y + 2);
-          g.lineTo(brick.x + brick.w * 0.42, brick.y + brick.h * 0.55);
-          g.lineTo(brick.x + brick.w * 0.35, brick.y + brick.h - 2);
-          if (brick.hp === 1) {
-            g.moveTo(brick.x + brick.w * 0.68, brick.y + 2);
-            g.lineTo(brick.x + brick.w * 0.6, brick.y + brick.h - 3);
-          }
-          g.stroke();
-        }
-      }
-
-      for (const d of drops) {
-        const p = POWERS[d.kind];
-        g.save();
-        g.shadowColor = p.color;
-        g.shadowBlur = 14;
-        g.fillStyle = p.color;
-        roundRect(d.x - 18, d.y - 9, 36, 18, 9);
-        g.fill();
-        g.restore();
-        g.fillStyle = '#0b0620';
-        g.font = '900 13px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText(p.label, d.x, d.y + 1);
-      }
-
-      for (const p of particles) {
-        g.globalAlpha = Math.max(0, p.life * 2);
-        g.fillStyle = p.color;
-        g.fillRect(p.x - 2, p.y - 2, 4, 4);
-      }
-      g.globalAlpha = 1;
-
-      g.save();
-      g.shadowColor = '#4de1ff';
-      g.shadowBlur = 18;
-      g.fillStyle = wideFor > 0 && wideFor < 3 && Math.floor(wideFor * 6) % 2 ? '#a5f0ff' : '#4de1ff';
-      roundRect(paddleX - paddleW / 2, PADDLE_Y, paddleW, PADDLE_H, 7);
-      g.fill();
-      g.restore();
-      g.fillStyle = 'rgba(255,255,255,0.6)';
-      g.fillRect(paddleX - paddleW / 2 + 10, PADDLE_Y + 2, paddleW - 20, 3);
-
-      for (const b of balls) {
-        g.save();
-        g.shadowColor = slowFor > 0 ? '#80ed99' : '#ffffff';
-        g.shadowBlur = 16;
-        g.fillStyle = slowFor > 0 ? '#c9ffd5' : '#ffffff';
-        g.beginPath();
-        g.arc(b.x, b.y, BALL_R, 0, Math.PI * 2);
-        g.fill();
-        g.restore();
-      }
-
-      if (state === 'ready') {
-        g.fillStyle = 'rgba(255,255,255,0.75)';
-        g.font = '700 16px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'alphabetic';
-        g.fillText('Click or press Space to launch', W / 2, PADDLE_Y - 60);
-      }
-      if (bannerFor > 0) {
-        g.globalAlpha = Math.min(1, bannerFor * 2);
-        g.fillStyle = '#fff';
-        g.font = '900 34px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'alphabetic';
-        g.fillText(bannerText, W / 2, H * 0.62);
-        g.globalAlpha = 1;
-      }
-      g.restore();
-    }
+    wear();
 
     kit.loop(signal, (dt) => {
       update(dt);
-      draw();
+      art.draw(dt);
     }).start();
 
     buildLevel();
@@ -529,6 +443,7 @@ WorkGames.registerGame('brick-breaker', {
     overlay.show({
       title: 'Brick Breaker',
       text: 'Move the paddle with the mouse or ← →, launch with a click or Space. Where the ball hits the paddle sets its angle. Catch falling capsules for power-ups.',
+      options: [looks.option()],
       buttons: [
         { label: 'Play', primary: true, onClick: startGame },
         { label: 'Menu', onClick: exit },
@@ -537,6 +452,10 @@ WorkGames.registerGame('brick-breaker', {
 
     if (/[?&]debug\b/.test(location.search)) {
       window.__brickBreaker = {
+        G,
+        looks,
+        get art() { return art; },
+        setLevel(n) { level = n; buildLevel(); resetBall(); art.on('level'); },
         get state() { return state; },
         get balls() { return balls; },
         get bricks() { return bricks; },

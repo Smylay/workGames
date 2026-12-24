@@ -520,9 +520,9 @@ First three, to judge the quality before the rest are made:
 - [x] Paddle Ball, **Centre Court**: a grainy 1970s tennis poster, now with real tennis: serves, lobs, smashes, the height of the ball in its shadow, and the score in points, games and sets. Classic is still pong
 - [x] Word Guess, **Departures**: a split-flap departure board in a railway station
 
-After the owner has judged those:
+The rest, after the owner liked those:
 
-- [ ] Brick Breaker: a stained-glass window you smash through
+- [x] Brick Breaker, **Cathedral**: a stained-glass window you smash through, with daylight pouring in through the holes
 - [ ] Number Merge: crystals that grow bigger and rarer
 - [ ] Mine Field: a deep-sea sonar chart with spiked sea mines
 - [ ] Memory Match: gold-foil night-garden cards
