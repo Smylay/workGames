@@ -523,7 +523,7 @@ First three, to judge the quality before the rest are made:
 The rest, after the owner liked those:
 
 - [x] Brick Breaker, **Cathedral**: a stained-glass window you smash through, with daylight pouring in through the holes
-- [ ] Number Merge: crystals that grow bigger and rarer
+- [x] Number Merge, **Geode**: crystals that grow bigger and rarer in the sockets of a split geode
 - [ ] Mine Field: a deep-sea sonar chart with spiked sea mines
 - [ ] Memory Match: gold-foil night-garden cards
 - [ ] Sliding Puzzle: engraved brass clockwork plates

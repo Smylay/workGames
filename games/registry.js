@@ -242,6 +242,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–15 min',
     controls: 'Arrow keys or swipe',
+    cover: 'games/number-merge/cover.webp',
     trending: true,
     rank: 2,
   },

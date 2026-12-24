@@ -445,3 +445,58 @@ def vignette(a, amount=0.35, floor=0.0):
     out = a.copy()
     out[..., :3] *= k[..., None]
     return out
+
+
+def in_fog(colour, density=0.06, start=0.0, top=None, span=(-6, 10)):
+    """Fade everything into colour with distance, like deep water or mist. Call it when the scene is built.
+    top is another colour for what is higher up, between the heights in span."""
+    for m in bpy.data.materials:
+        if not m.use_nodes or m.name.startswith('nofog'):
+            continue
+        t = m.node_tree
+        out = next((n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+        if not out or not out.inputs[0].is_linked:
+            continue
+        old = out.inputs[0].links[0].from_socket
+        cam = t.nodes.new('ShaderNodeCameraData')
+        far = t.nodes.new('ShaderNodeMath')
+        far.operation = 'SUBTRACT'
+        far.inputs[1].default_value = start
+        k = t.nodes.new('ShaderNodeMath')
+        k.operation = 'MULTIPLY'
+        k.inputs[1].default_value = -density
+        e = t.nodes.new('ShaderNodeMath')
+        e.operation = 'EXPONENT'
+        f = t.nodes.new('ShaderNodeMath')
+        f.operation = 'SUBTRACT'
+        f.inputs[0].default_value = 1.0
+        f.use_clamp = True
+        t.links.new(cam.outputs['View Distance'], far.inputs[0])
+        t.links.new(far.outputs[0], k.inputs[0])
+        t.links.new(k.outputs[0], e.inputs[0])
+        t.links.new(e.outputs[0], f.inputs[1])
+        glow = t.nodes.new('ShaderNodeEmission')
+        glow.inputs[0].default_value = (*colour, 1)
+        if top:
+            where = t.nodes.new('ShaderNodeNewGeometry')
+            xyz = t.nodes.new('ShaderNodeSeparateXYZ')
+            r = t.nodes.new('ShaderNodeMapRange')
+            r.inputs[1].default_value, r.inputs[2].default_value = span
+            mix = t.nodes.new('ShaderNodeMix')
+            mix.data_type = 'RGBA'
+            mix.inputs[6].default_value, mix.inputs[7].default_value = (*colour, 1), (*top, 1)
+            t.links.new(where.outputs['Position'], xyz.inputs[0])
+            t.links.new(xyz.outputs[2], r.inputs[0])
+            t.links.new(r.outputs[0], mix.inputs[0])
+            t.links.new(mix.outputs[2], glow.inputs[0])
+        # Only what the camera sees directly is behind the fog.
+        path = t.nodes.new('ShaderNodeLightPath')
+        g = t.nodes.new('ShaderNodeMath')
+        g.operation = 'MULTIPLY'
+        t.links.new(f.outputs[0], g.inputs[0])
+        t.links.new(path.outputs['Is Camera Ray'], g.inputs[1])
+        both = t.nodes.new('ShaderNodeMixShader')
+        t.links.new(g.outputs[0], both.inputs[0])
+        t.links.new(old, both.inputs[1])
+        t.links.new(glow.outputs[0], both.inputs[2])
+        t.links.new(both.outputs[0], out.inputs[0])

@@ -77,6 +77,17 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__brickBreaker.balls, __brickBreaker.score, __brickBreaker.lives, __brickBreaker.bricks.length, __brickBreaker.paddleX, __brickBreaker.state]),
   },
+  'number-merge': {
+    async play(page) {
+      await page.evaluate(() => __seed(21));
+      await page.keyboard.press('Enter');
+      for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowLeft', 'ArrowUp', 'ArrowLeft', 'ArrowUp']) {
+        await page.keyboard.press(key);
+        await page.evaluate(() => __frames(10));
+      }
+    },
+    state: () => JSON.stringify([[...__numberMerge.G.tiles.values()].map((t) => [t.r, t.c, t.value]), __numberMerge.score]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {
@@ -106,10 +117,17 @@ const test = (...args) => queue.push(args);
 
 for (const id of GAMES) {
   const theme = (page) => page.evaluate(() => document.querySelector('.player').dataset.theme);
+  // Some games pick a saved round up again without showing a menu, so start with none.
+  const enter = (page) =>
+    page.evaluate((game) => {
+      const mine = `workgames:game:${game}:`;
+      for (const key of Object.keys(localStorage)) if (key.startsWith(mine) && key !== `${mine}look`) localStorage.removeItem(key);
+      location.hash = `/play/${game}`;
+    }, id);
   const open = async (page) => {
     await page.evaluate(() => (location.hash = '/'));
     await page.waitForSelector('.hero');
-    await page.evaluate((game) => (location.hash = `/play/${game}`), id);
+    await enter(page);
     await page.waitForSelector('.kit-overlay:not([hidden])');
   };
 
@@ -160,9 +178,10 @@ for (const id of GAMES) {
       for (const want of ['new', 'classic']) {
         await page.evaluate(([game, value]) => localStorage.setItem(`workgames:game:${game}:look`, JSON.stringify(value)), [id, want]);
         await page.addInitScript(FROZEN);
+        await page.evaluate(() => (location.hash = '/'));
         await page.reload();
-        await page.waitForFunction(() => document.querySelector('.hero, .player'), null, POLL);
-        await page.evaluate((game) => (location.hash = `/play/${game}`), id);
+        await page.waitForFunction(() => document.querySelector('.hero'), null, POLL);
+        await enter(page);
         await page.waitForSelector('.kit-overlay:not([hidden])');
         await sleep(200);
         await page.evaluate(() => __seed(99));

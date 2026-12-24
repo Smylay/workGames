@@ -1,10 +1,22 @@
 // Number Merge: slide the tiles, merge equal numbers, reach 2048. The game in progress is
 // saved after every move, so you can leave and pick it up later.
+//
+// This file is the rules, the controls and the menus. How it looks is in geode.css and geode.js (the main
+// look) and classic.css (how the game looked before that). Look in the menus swaps one for the other.
 WorkGames.registerGame('number-merge', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/number-merge/style.css');
+    let art = null; // the look's own effects; Classic has none
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'number-merge',
+      name: 'Geode',
+      load: () =>
+        Promise.all([kit.css('games/number-merge/geode.css'), kit.script('games/number-merge/geode.js')]).then(() => WorkGames.numberMerge.loadGeode()),
+      loadClassic: () => kit.css('games/number-merge/classic.css'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const GOAL = 2048;
     const MOVE_MS = 110;
@@ -49,6 +61,21 @@ WorkGames.registerGame('number-merge', {
       h('div', { class: 'nm' }, board, h('div', { class: 'nm-actions' }, undoBtn, newBtn), status),
     );
     const overlay = kit.overlay(root);
+
+    // ---------------------------------------------------------------- looks
+    // What a look may use. Looks never change the game.
+    const G = {
+      kit, board, status,
+      get n() { return n; },
+      get tiles() { return tiles; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.numberMerge.geode(G) : null;
+    }
+    const tell = (name, data) => art && art.on(name, data);
+    wear();
 
     // ---------------------------------------------------------------- tiles
     function makeTile(value, r, c, appear = 'new') {
@@ -113,6 +140,7 @@ WorkGames.registerGame('number-merge', {
       won = saved.won;
       over = false;
       updateHud();
+      tell('load');
     }
 
     function save() {
@@ -189,6 +217,7 @@ WorkGames.registerGame('number-merge', {
               ahead.el.classList.remove('is-merged', 'is-new');
               void ahead.el.offsetWidth;
               ahead.el.classList.add('is-merged');
+              tell('merge', ahead);
             });
             moved = true;
           } else if (nr !== r || nc !== c) {
@@ -222,6 +251,7 @@ WorkGames.registerGame('number-merge', {
         won = true;
         save();
         setTimeout(() => {
+          tell('win');
           overlay.show({
             kicker: 'You did it!',
             title: `${GOAL}!`,
@@ -248,7 +278,7 @@ WorkGames.registerGame('number-merge', {
               ['Best', best.best],
               ['Top tile', Math.max(...[...tiles.values()].map((t) => t.value))],
             ],
-            options: sizeOption(),
+            options: [...sizeOption(), looks.option()],
             buttons: [
               { label: 'Play again', primary: true, onClick: newGame },
               { label: 'Undo last move', onClick: () => { overlay.hide(); undo(); } },
@@ -306,6 +336,7 @@ WorkGames.registerGame('number-merge', {
           overlay.show({
             title: 'Number Merge',
             stats: [['Score', score]],
+            options: [looks.option()],
             buttons: [
               { label: 'Resume', primary: true, onClick: () => overlay.hide() },
               { label: 'New game', onClick: confirmNew },
@@ -332,7 +363,7 @@ WorkGames.registerGame('number-merge', {
       overlay.show({
         title: 'Number Merge',
         text: 'Slide the tiles with the arrow keys, WASD or a swipe. Equal numbers merge. Reach 2048! U undoes your last move.',
-        options: sizeOption(),
+        options: [...sizeOption(), looks.option()],
         buttons: [
           { label: 'Play', primary: true, onClick: newGame },
           { label: 'Menu', onClick: exit },
@@ -340,9 +371,12 @@ WorkGames.registerGame('number-merge', {
       });
     }
 
+    if (/[?&]debug\b/.test(location.search)) window.__numberMerge = { G, looks, get score() { return score; }, get art() { return art; } };
     return () => {
       finishPending();
       save();
+      if (art) art.remove();
+      delete window.__numberMerge;
     };
   },
 });
