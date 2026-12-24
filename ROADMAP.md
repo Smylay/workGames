@@ -436,7 +436,7 @@ To do:
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
 - [ ] **Phone layout.** In portrait the canvas leaves an empty strip at the bottom of the screen and a thin one at the right.
 - [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
-- [ ] **Cover art.** `cover.svg` still shows the first version, with two bays and a ×10 copier.
+- [ ] **New look, menus and cover.** `cover.svg` still shows the first version, with two bays and a ×10 copier. See the proposal under Graphics overhaul.
 
 ## Last Light
 
@@ -498,7 +498,8 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Launch Lab: taken from the game's own picture and scaled up with whole pixels (`dev/covers/launch-lab.cjs`)
 - [x] Snake and Word Guess: rendered in Blender in their new looks (`dev/art/snake.py`, `dev/art/word-guess.py`)
 - [x] Paddle Ball: printed as a poster in its new look (`dev/covers/paddle-ball.cjs`)
-- [ ] The other covers that are still `cover.svg`. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Blackseam and Contrail: rendered in Blender from the games' own models, which `dev/art/models.cjs` takes out of them (`dev/art/blackseam.py`; `dev/art/contrail.py` over a sky from `dev/art/contrail-sky.cjs`)
+- [ ] The other covers that are still `cover.svg`: Copy That, Ruin Runner, Siege Line and Trundlers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
@@ -507,6 +508,9 @@ Games:
 - [x] Throughput: rebuilt as a city traffic game in a warm miniature look
 - [x] Launch Lab: Golden Hour look. It started as Pixel Sunset, picked from five mockups (`dev/mockups/launch-lab-looks.html`), and was then redesigned around one low sun that lights everything. The world is drawn into a 480 × 270 buffer and enlarged. Four places by height (test range, cloud sea, aurora, orbit), impact frames on big hits, fire that turns to smoke, fireworks, distance gates, re-entry flames, and a matching HUD, shop and cover. The art is painted once by `dev/art/launch-lab.cjs` and shipped as `atlas.js`. Reduced motion turns off the shake and the impact frames. `t-launch-lab-look.cjs` covers it.
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
+- [x] Launch Lab: on a fast climb two height labels printed over each other. Only the last one shows now.
+- [x] Blackseam's menus: the title is a cutaway of the mine with a working for each level, and the cage rides to the one you pick. The other panels are riveted plates in the game's own pixel lettering.
+- [ ] Copy That: a new look has been proposed (the whole game as a two-ink print, with its own room and inks for each floor). Waiting for the owner's answer.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
