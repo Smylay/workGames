@@ -62,6 +62,7 @@
   const WORK = {
     flat: { name: 'Schooling test', what: 'Schooling', line: 'Circles, bends and changes of pace' },
     jump: { name: 'Jump a course', what: 'Fitness, trust', line: 'A new course every day' },
+    hack: { name: 'Ride out', what: 'Fitness, trust', line: 'Logs, a brook, and things to spot' },
   };
   const grow = (h, what, by, most = 1) => {
     const from = h[what];
@@ -74,7 +75,8 @@
     const fit = fittest(ageOf(h, day));
     const did = {
       flat: () => [grow(h, 'schooling', 0.05 * q), grow(h, 'trust', 0.02 * q), grow(h, 'fitness', 0.03, fit)],
-      jump: () => [grow(h, 'fitness', 0.11, fit), grow(h, 'trust', 0.05 * q), grow(h, 'schooling', 0.02 * q)],
+      jump: () => [grow(h, 'fitness', 0.08, fit), grow(h, 'trust', 0.04 * q), grow(h, 'schooling', 0.02 * q)],
+      hack: () => [grow(h, 'fitness', 0.13, fit), grow(h, 'trust', 0.05 * q)],
     }[job]();
     h.rides++;
     return did.filter((d) => Math.round(d.to * 100) !== Math.round(d.from * 100));

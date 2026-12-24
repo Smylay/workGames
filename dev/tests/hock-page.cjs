@@ -72,6 +72,33 @@ const open = async (page) => {
       hold('stride', '');
       return t;
     };
+    /** Ride out along the path with the keys, as far as s metres. pace: 1 walk to 4 gallop. */
+    window.hackOn = (to, pace = 3) => {
+      const { H } = G;
+      let held = '';
+      let wait = 0;
+      let t = 0;
+      for (; t < 260 && G.mode === 'ride' && G.play.out.s < to && !G.play.out.done; t += 1 / 60) {
+        const { out, trail } = G.play;
+        const horse = G.view.horse;
+        const p = trail.path.at(out.s + 2.5 + horse.speed * 0.75);
+        const a = H.near(Math.atan2(-(p.z - horse.at.z), p.x - horse.at.x) - horse.at.heading);
+        const code = Math.abs(a) < 0.05 ? '' : a > 0 ? 'ArrowLeft' : 'ArrowRight';
+        if (code !== held) {
+          if (held) send('keyup', held);
+          if (code) send('keydown', code);
+          held = code;
+        }
+        if ((wait -= 1 / 60) < 0) {
+          wait = 0.3;
+          if (G.rider.gait < pace) tap('ArrowUp');
+          else if (G.rider.gait > pace) tap('ArrowDown');
+        }
+        G.step(1 / 60, false);
+      }
+      if (held) send('keyup', held);
+      return t;
+    };
     /** How many colours the picture has: 1 is an empty canvas. */
     window.colours = () => {
       look();

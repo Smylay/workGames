@@ -408,10 +408,10 @@
         }
         else if (is(41.0)) {
           // water: the sky in it, broken up by slow bands
-          vec3 w = vWorld * vec3(0.9, 1.0, 2.4) + vec3(0.0, 0.0, uTime * 0.55);
+          vec3 w = vWorld * vec3(1.3, 1.0, 2.0) + vec3(0.0, 0.0, uTime * 0.55);
           float k = n3(w) * 0.65 + n3(w * 2.7 + 4.0) * 0.35;
           c = mix(vec3(0.24, 0.42, 0.5), vec3(0.56, 0.72, 0.76), smoothstep(0.3, 0.62, k));
-          c = mix(c, vec3(1.0, 0.9, 0.68), smoothstep(0.66, 0.74, k) * 0.8);
+          c = mix(c, vec3(0.94, 0.9, 0.76), smoothstep(0.7, 0.77, k) * 0.6);
           soft = 0.3; ao = 1.0;
         }
         else if (is(42.0)) {
@@ -420,6 +420,7 @@
           c = mix(cA[2], mix(cA[0], cA[1], smoothstep(0.25, 0.8, k)), 0.75);
           float worn = smoothstep(0.35, 0.65, vForm.y + (n3(vWorld * 1.7) - 0.5) * 0.55);
           c = mix(c, mix(cSand[0], cSand[1], 0.35 + 0.5 * n3(vWorld * 0.7)), worn * 0.9);
+          c *= mix(0.8, 1.1, smoothstep(0.45, 0.85, dot(n, uSun))); // slopes that face away from the sun are duller
         }
         else if (is(35.0)) c = texture(tSign, vForm).rgb;
         else if (is(36.0)) {
@@ -447,7 +448,8 @@
           lit += step(sp.z - 0.0012, texture(uShadow, sp.xy + o).r);
         }
         lit = any(greaterThan(abs(sp.xy - 0.5), vec2(0.495))) ? 1.0 : lit / 6.0;
-        if (is(5.0) || is(33.0) || is(40.0) || is(42.0)) lit *= step(0.5, vForm.x); // shade painted on the ground: a flat piece with no sky
+        if (is(5.0) || is(33.0) || is(40.0)) lit *= step(0.5, vForm.x);
+        if (is(42.0)) lit *= smoothstep(0.47, 0.53, vForm.x + (n3(vWorld * 1.6) - 0.5) * 0.5); // a ragged edge to the shade of trees // shade painted on the ground: a flat piece with no sky
         if (is(21.0)) lit = mix(1.0, lit, mix(0.22, 0.34, smoothstep(-0.08, -0.115, p.y - uHead.y))); // no hard blots of shadow on her face or neck: the shade under the jaw is painted
         if (soft > 0.5) nl = nl * 0.6 + 0.35;
         else if (soft > 0.0) nl = nl * 0.7 + 0.24;

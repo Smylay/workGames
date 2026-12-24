@@ -133,4 +133,93 @@
       pen.restore();
     }
   };
+
+  /** A trail on paper. seen: what was spotted. trail: where she rode. */
+  H.trailPlan = function (canvas, T, { horse = null, seen = [], trail = null } = {}) {
+    const box = canvas.getBoundingClientRect();
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const w = Math.max(60, Math.round((box.width || 220) * dpr));
+    const h = Math.round(w * 0.72);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (!T.frame) {
+      const [xs, zs] = [T.along.map((p) => p.x), T.along.map((p) => p.z)];
+      T.frame = [Math.min(...xs) - 16, Math.max(...xs) + 16, Math.min(...zs) - 14, Math.max(...zs) + 14];
+    }
+    const [x0, x1, z0, z1] = T.frame;
+    const k = Math.min(w / (x1 - x0), h / (z1 - z0));
+    const pen = canvas.getContext('2d');
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    pen.fillStyle = '#dcd9a4';
+    pen.fillRect(0, 0, w, h);
+    pen.setTransform(k, 0, 0, k, w / 2 - ((x0 + x1) / 2) * k, h / 2 - ((z0 + z1) / 2) * k);
+    pen.lineCap = pen.lineJoin = 'round';
+    pen.fillStyle = '#9db37a';
+    for (const t of T.trees) {
+      pen.beginPath();
+      pen.arc(t.x, t.z, t.s * 1.7, 0, 7);
+      pen.fill();
+    }
+    const line = (pts, wide, colour, dash = []) => {
+      pen.lineWidth = wide;
+      pen.strokeStyle = colour;
+      pen.setLineDash(dash);
+      pen.beginPath();
+      pts.forEach(([x, z], i) => (i ? pen.lineTo(x, z) : pen.moveTo(x, z)));
+      pen.stroke();
+      pen.setLineDash([]);
+    };
+    line(T.stream, 5, '#7fa9b8');
+    if (T.pond) {
+      pen.fillStyle = '#7fa9b8';
+      pen.beginPath();
+      pen.arc(T.pond[0], T.pond[1], T.pond[2], 0, 7);
+      pen.fill();
+    }
+    const thin = Math.max(0.9, (1.7 * dpr) / k);
+    const way = [];
+    for (let s = 0; s <= T.path.length; s += 3) {
+      const p = T.path.at(s);
+      way.push([p.x, p.z]);
+    }
+    way.push(way[0]);
+    line(way, thin * 3, '#a78a58');
+    line(way, thin * 2, '#f2dfb2');
+    for (const l of T.logs) {
+      const [a, b] = [Math.sin(l.turn) * thin * 3.4, Math.cos(l.turn) * thin * 3.4];
+      line([[l.x - a, l.z - b], [l.x + a, l.z + b]], thin * 1.5, '#5b4030');
+    }
+    if (trail) for (let i = 1; i < trail.length; i++) line([trail[i - 1], trail[i]], thin * 0.9, GAIT[trail[i][2]] || GAIT.walk);
+    for (const q of seen) {
+      pen.fillStyle = '#b93f26';
+      pen.strokeStyle = INK;
+      pen.lineWidth = thin * 0.6;
+      pen.beginPath();
+      pen.arc(q.x, q.z, q.what === 'mill' ? 0 : thin * 2.1, 0, 7);
+      if (q.what !== 'mill') pen.fill(), pen.stroke();
+    }
+    const home = T.path.at(0);
+    pen.fillStyle = INK;
+    pen.fillRect(home.x - thin * 1.6, home.z - thin * 1.6, thin * 3.2, thin * 3.2);
+    if (horse) {
+      pen.save();
+      pen.translate(horse.x, horse.z);
+      pen.rotate(-horse.heading);
+      pen.beginPath();
+      const a = thin * 5;
+      pen.moveTo(a, 0);
+      pen.lineTo(-a * 0.75, a * 0.68);
+      pen.lineTo(-a * 0.4, 0);
+      pen.lineTo(-a * 0.75, -a * 0.68);
+      pen.closePath();
+      pen.fillStyle = '#b93f26';
+      pen.fill();
+      pen.strokeStyle = '#fdf6e6';
+      pen.lineWidth = thin * 0.8;
+      pen.stroke();
+      pen.restore();
+    }
+  };
 })();

@@ -1,7 +1,7 @@
 // Hock and Hoof: boxes, posts, flat pieces and their shade, joined into as few meshes as possible. Used by everything
 // that is built in code: the ring, the fences, the barn and the country.
 //
-//   const { heap, box, tube, flat, shade, make } = HockAndHoof.Shapes(land);
+//   const { heap, box, tube, ball, flat, spray, make } = HockAndHoof.Shapes(land);
 //   const h = heap(); box(h, middle, size, form); make('wood', h, group);
 //
 // form is the pair of numbers paint.js reads for each part (see PARTS there).
@@ -74,6 +74,27 @@
         for (let k = 2; k < sides; k++) end > 0 ? h.idx.push(o, o + k - 1, o + k) : h.idx.push(o, o + k, o + k - 1);
       }
     };
+    /** An egg shape. size: its three half widths. lean: tipped forward by this many radians. */
+    const ball = (h, [x, y, z], [a, b, c], form = [1, 0], lean = 0, sides = 10) => {
+      const o = h.pos.length / 3;
+      const rows = Math.max(4, Math.round(sides * 0.6));
+      const [cs, sn] = [Math.cos(lean), Math.sin(lean)];
+      for (let i = 0; i <= rows; i++) for (let j = 0; j <= sides; j++) {
+        const u = (i / rows) * Math.PI;
+        const v = (j / sides) * Math.PI * 2;
+        const n = [Math.sin(u) * Math.cos(v), Math.cos(u), Math.sin(u) * Math.sin(v)];
+        const [px, py] = [n[0] * a, n[1] * b];
+        const [qx, qy] = [n[0] / a, n[1] / b];
+        const len = Math.hypot(qx, qy, n[2] / c);
+        h.pos.push(x + px * cs + py * sn, y - px * sn + py * cs, z + n[2] * c);
+        h.nor.push((qx * cs + qy * sn) / len, (-qx * sn + qy * cs) / len, n[2] / c / len);
+        h.form.push(...form);
+        if (i < rows && j < sides) {
+          const k = o + i * (sides + 1) + j;
+          h.idx.push(k, k + 1, k + sides + 1, k + 1, k + sides + 2, k + sides + 1);
+        }
+      }
+    };
     /** A flat piece lying on the ground: a list of [x, z] round its edge. */
     const flat = (h, ring, y, form) => {
       const o = h.pos.length / 3;
@@ -110,6 +131,42 @@
       const i = land.meshes.indexOf(m);
       if (i >= 0) land.meshes.splice(i, 1);
     };
-    return { heap, box, tube, flat, quad, shadeRing, make, drop, SHADE };
+    /** Bits thrown up by hooves: small squares that fly, turn and fall. floor(x, z): where they come down. */
+    const spray = (part, count, to, forms) => {
+      const h = heap();
+      for (let i = 0; i < count; i++) flat(h, [[0, 0], [0, 0], [0, 0], [0, 0]], -50, forms(i));
+      const m = make(part, h, to);
+      const at = m.geometry.attributes.position;
+      at.setUsage(window.THREE.DynamicDrawUsage);
+      const flying = Array.from({ length: count }, () => null);
+      let next = 0;
+      return {
+        mesh: m,
+        throw: (p, v, size) => {
+          flying[next] = { p: [...p], v: [...v], size, t: 0 };
+          next = (next + 1) % count;
+        },
+        step(dt, floor = () => 0) {
+          let any = false;
+          flying.forEach((f, i) => {
+            if (!f) return;
+            any = true;
+            f.t += dt;
+            f.v[1] -= 9.8 * dt;
+            for (let k = 0; k < 3; k++) f.p[k] += f.v[k] * dt;
+            const gone = f.p[1] < floor(f.p[0], f.p[2]);
+            const [x, y, z] = gone ? [0, -50, 0] : f.p;
+            const [u, w] = [Math.cos(f.t * 9 + i) * f.size, Math.sin(f.t * 9 + i) * f.size];
+            at.setXYZ(i * 4, x - u, y - w, z - w);
+            at.setXYZ(i * 4 + 1, x + w, y - u, z + u);
+            at.setXYZ(i * 4 + 2, x + u, y + w, z + w);
+            at.setXYZ(i * 4 + 3, x - w, y + u, z - u);
+            if (gone) flying[i] = null;
+          });
+          if (any) at.needsUpdate = true;
+        },
+      };
+    };
+    return { heap, box, tube, ball, spray, flat, quad, shadeRing, make, drop, SHADE };
   };
 })();

@@ -69,7 +69,7 @@ Each step can be played when it is done.
   - [ ] The owner tries it. If riding is not fun, fix that before step 2.
 - [x] 2. Show jumping: seven kinds of fence with poles that fall, faults, time, and six courses from 0.55 to 1.3 m (`makeCourse` makes any number more). The player steers and sets the stride; marks on the sand show where the strides will fall. How a jump goes follows from stride, pace, angle and what the horse can do, with only a little luck. Numbers checked with a scripted rider: a good one goes clear round the small courses on any horse, and needs a schooled horse for the big ones.
 - [x] 3. The yard: days, jobs, three horses, saving, four levels of show against five rivals, rosettes that open stalls and tack colours, retiring to the field. The ring and the courses are still there as Practice, which changes nothing in the yard. Rivals ease off a little each time a level is too much for the player.
-- [ ] 4. Riding out: one trail of about two minutes, with small jumps, a stream and things to spot.
+- [x] 4. Riding out: Withy Brook, a trail of 550 m and about two minutes, with five logs, a brook to ford and five things to spot out of twelve, kept in a notebook. Shy animals run from a canter. A horse that trusts its rider walks straight into the water, and one that stops at a log walks round it, so nobody is ever stuck.
 - [ ] 5. Grooming, and turnout marks at shows.
 - [ ] 6. Breeding, growing up and retiring, with a book of every coat you have bred.
 - [ ] 7. A foal's trust.

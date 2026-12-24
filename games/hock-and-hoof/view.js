@@ -6,6 +6,8 @@
 //   view.cast([{ genes, seed, age, tack, x, z, h }, …]);  // loose horses instead: view.actors[i].horse, and .rig
 //   view.orbit = { far, up, turn, side }                  // the camera beside the first horse, or beside orbit.at
 //   view.camera = 'behind' | 'above' | 'saddle'
+//   view.outside(country)                                 // out of the ring, into a trail (country.js); null: back again
+//   view.glance(place)                                    // turn to look at something for a moment
 //   view.frame(dt)
 (function () {
   'use strict';
@@ -40,7 +42,7 @@
       get horse() { return me.actors[0] && me.actors[0].horse; },
       get rig() { return me.actors[0] ? me.actors[0].rig : ridden; },
       ground: undefined, // the height of the ground: ground(x, z). Flat if there is none
-      hide: null, reach: 3.8, // what casts no shadow, and how far shadows are worked out
+      reach: 3.8, // how far from the horse shadows are worked out
       orbit: null, // { far, up, turn, side }: the slow swing round the horse behind the menus
     };
     let [W, T] = [0, 0];
@@ -52,6 +54,22 @@
     const wantLook = new THREE.Vector3();
     const v = new THREE.Vector3();
     const near = H.near;
+
+    let place = arena; // what is under the hooves: the ring or a trail
+    me.outside = (country) => {
+      if (place !== arena) place.group.visible = false;
+      place = country || arena;
+      arena.group.visible = !country;
+      if (country) {
+        if (country.group.parent !== scene) scene.add(country.group);
+        country.group.visible = true;
+      }
+      me.ground = country ? country.ground : undefined;
+      camera.far = country ? 760 : 420;
+    };
+    const floor = (x, z) => (me.ground ? me.ground(x, z) : 0);
+    let glance = null;
+    me.glance = (at) => (glance = at && { at, t: 0 });
 
     me.size = (w, h, quality = 1) => {
       const k = clamp((window.devicePixelRatio || 1) * 1.25, 1, 1.75) * quality; // a little finer than the screen, to smooth the edges
@@ -156,21 +174,38 @@
           v.copy(ridden.at.rhead).applyMatrix4(ridden.group.matrixWorld);
           bob = me.cut ? v.y : lerp(bob, v.y, 1 - Math.exp(-dt * 7)); // most of the bounce is taken out: it makes people sick
           eye.set(v.x + Math.cos(heading) * 0.1, bob + 0.09, v.z - Math.sin(heading) * 0.1);
-          wantLook.set(x + Math.cos(into) * c.ahead, c.at, z - Math.sin(into) * c.ahead);
+          wantLook.set(x + Math.cos(into) * c.ahead, 0, z - Math.sin(into) * c.ahead);
+          wantLook.y = c.at + floor(wantLook.x, wantLook.z);
           look.lerp(wantLook, me.cut ? 1 : 1 - Math.exp(-dt * 10));
         } else {
           const far = (c.far + speed * 0.13) * (1 + tall * 0.55);
           const [rx, rz] = [-fz * c.side, fx * c.side];
           wantEye.set(x - fx * far + rx, y + c.up * (1 + tall * 0.4), z - fz * far + rz);
-          wantLook.set(x + Math.cos(into) * c.ahead + rx, c.at, z - Math.sin(into) * c.ahead + rz);
+          wantLook.set(x + Math.cos(into) * c.ahead + rx, 0, z - Math.sin(into) * c.ahead + rz);
+          wantLook.y = c.at + floor(wantLook.x, wantLook.z);
+          wantEye.y = Math.max(wantEye.y, floor(wantEye.x, wantEye.z) + 1.3);
+          // over hills the camera follows the ground a little late, as somebody riding behind would
+          const [ey, ly] = [eye.y, look.y];
           eye.copy(wantEye);
           look.copy(wantLook);
+          if (me.ground && !me.cut) {
+            eye.y = lerp(ey, wantEye.y, 1 - Math.exp(-dt * 4));
+            look.y = lerp(ly, wantLook.y, 1 - Math.exp(-dt * 4));
+          }
         }
         camera.fov = lerp(camera.fov, (c.fov + speed * 0.5) * (1 + tall * 0.28), me.cut ? 1 : 1 - Math.exp(-dt * 3));
       }
       camera.position.copy(eye);
       camera.up.set(0, 1, 0);
-      camera.lookAt(look);
+      v.copy(look);
+      if (glance && (glance.t += dt) < 2) {
+        // part of the way round to it, and back
+        const w = Math.sin((glance.t / 2) * Math.PI) ** 0.7 * 0.62;
+        const far = look.distanceTo(eye);
+        wantLook.set(...glance.at).sub(eye).setLength(far).add(eye);
+        v.lerp(wantLook, w);
+      }
+      camera.lookAt(v);
       camera.updateProjectionMatrix();
       const inside = !me.orbit && me.camera === 'saddle';
       if (ridden.seat.rider) for (const m of ridden.meshes) if (hidden.has(m.part) && !m.ghost) m.visible = !inside;
@@ -180,8 +215,8 @@
     /** One frame. The horse must have been stepped already. */
     me.frame = (dt, { draw = true } = {}) => {
       me.time += dt;
-      for (const { horse } of me.actors) for (const e of horse.events) if (e.type === 'hoof') arena.hoof(e, horse.at.heading, horse.speed);
-      arena.step(dt);
+      for (const { horse } of me.actors) for (const e of horse.events) if (e.type === 'hoof') place.hoof(e, horse.at.heading, horse.speed);
+      place.step(dt, me.horse.at);
       for (const a of me.actors) {
         pose(a);
         a.rig.flow(dt, [-a.horse.speed - 0.5, 0, 0]);
@@ -191,7 +226,7 @@
       for (const a of me.actors) a.rig.finish();
       const { x, y, z } = me.horse.at;
       const focus = me.orbit && me.orbit.at ? me.orbit.at : [x, y, z];
-      paint.render(scene, camera, { time: me.time, focus: [focus[0], focus[1] + 1.2, focus[2]], reach: me.reach, hide: me.hide || arena.meshes });
+      paint.render(scene, camera, { time: me.time, focus: [focus[0], focus[1] + 1.2, focus[2]], reach: me.reach, hide: place.meshes });
     };
     me.dispose = () => {
       ridden.dispose();

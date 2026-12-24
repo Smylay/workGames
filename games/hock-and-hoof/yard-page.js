@@ -144,6 +144,10 @@
         go: (x, job) => G.begin('jump', { course: H.makeCourse({ level: Yard.levelFor(x), seed: (yard.seed + yard.day * 97 + yard.done.length * 13) % 1e6, name: 'today\'s course' }) }, job),
       },
     };
+    JOBS.hack = {
+      line: () => `${H.TRAILS.brook.name}. ${Yard.WORK.hack.line}`,
+      go: (x, job) => G.begin('hack', { trail: 'brook', seed: yard.seed + yard.day * 31 + yard.done.length }, job),
+    };
     /** A job in the day: what the ride is told, and what happens after it. */
     function work(x, id) {
       return {
@@ -363,6 +367,7 @@
         title: 'The yard',
         content: h('div', { class: 'hh-jobs' }, [
           ['Rosettes and tack', 'What you have won, and the colours it opened', board],
+          ['Notebook', 'What you have seen on the way', () => overlay.show({ title: 'Notebook', text: 'Things seen while riding out.', content: H.notebook(G), buttons: [{ label: 'Back', primary: true, onClick: more }] })],
           ...MORE,
           ['Practice', 'Ride anything, any time. It changes nothing here', () => (leave(), G.practice())],
           ['Settings', 'Camera, sound and picture', () => G.settingsPanel(draw)],

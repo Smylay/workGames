@@ -7,7 +7,7 @@ const { args, open, button, text, practice, horse } = require('./hock-page.cjs')
 run('hock-jump', async (page, { shot }) => {
   await open(page);
   await practice(page, 'Honey');
-  await page.click('.hh-tab:text-is("Show jumping")');
+  await page.click('.hh-tab:text-is("Jumping")');
   assert.strictEqual(await page.locator('.hh-pick select[aria-label="Course"] option').count(), 6, 'six courses to pick from');
   await page.selectOption('.hh-pick select[aria-label="Course"]', '1');
   assert(/Not jumped yet/.test(await text(page, '.hh-horse')));

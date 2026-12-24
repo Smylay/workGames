@@ -300,3 +300,6 @@
   .hh-stats { margin-bottom: 9px; }
   .hh-job { min-height: 44px; padding: 4px 12px 5px; }
 }
+
+.hh-book { max-height: min(52vh, 420px); }
+.hh-book .is-blank td { color: var(--hh-soft); }

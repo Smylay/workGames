@@ -176,8 +176,8 @@
     const far = S.heap();
     S.flat(far, [[FRONT, -HALF], [FRONT + 4.2, -HALF - 3.4], [BACK + 6.2, -HALF - 3.4], [BACK + 6.2, HALF - 3.4], [BACK, HALF], [BACK, -HALF]], 0.012, [0, 0]);
 
-    const meshes = [S.make('wood', wood, group), S.make('sign', signs, group)];
-    for (const m of meshes) m.casts = true;
+    S.make('wood', wood, group);
+    S.make('sign', signs, group);
     S.make('setts', paving, group);
     S.make('setts', shade, group);
     S.make('ground', far, group);

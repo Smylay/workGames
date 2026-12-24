@@ -18,7 +18,8 @@
     const EDGE = 0.35; // the sand goes on a little under the fence
 
 
-    const { heap, box, flat, shadeRing, make: put, drop, SHADE } = H.Shapes(land);
+    const S = H.Shapes(land);
+    const { heap, box, flat, shadeRing, make: put, drop, SHADE } = S;
     const make = (part, h, to = group) => put(part, h, to);
 
     // ================================================================ country
@@ -256,11 +257,7 @@
       for (let i = 0; i < PRINTS; i++) [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], j) => f.setXY(i * 4 + j, a, b));
     }
     let printed = 0;
-    const CLODS = 140;
-    const clods = quads('clod', CLODS);
-    for (let i = 0; i < CLODS * 4; i++) clods.geometry.attributes.form.setXY(i, 1, ((i >> 2) % 5) / 5);
-    const flying = Array.from({ length: CLODS }, () => null);
-    let thrown = 0;
+    const clods = S.spray('clod', 140, group, (i) => [1, (i % 5) / 5]);
     const onSand = (x, z) => Math.abs(x) < L + EDGE && Math.abs(z) < W + EDGE;
 
     function hoof({ x, z, hard, leg }, heading, speed) {
@@ -276,29 +273,8 @@
       for (let i = 0; i < n; i++) {
         const back = speed * span(0.05, 0.4);
         const wide = span(-0.5, 0.5);
-        flying[thrown] = { p: [x, 0.03, z], v: [-c * back + s * wide, span(0.8, 1.6 + speed * 0.12), s * back + c * wide], size: span(0.008, 0.02) * (leg[0] === 'H' ? 1.2 : 1), t: 0 };
-        thrown = (thrown + 1) % CLODS;
+        clods.throw([x, 0.03, z], [-c * back + s * wide, span(0.8, 1.6 + speed * 0.12), s * back + c * wide], span(0.008, 0.02) * (leg[0] === 'H' ? 1.2 : 1));
       }
-    }
-    function step(dt) {
-      const at = clods.geometry.attributes.position;
-      let any = false;
-      flying.forEach((f, i) => {
-        if (!f) return;
-        any = true;
-        f.t += dt;
-        f.v[1] -= 9.8 * dt;
-        for (let k = 0; k < 3; k++) f.p[k] += f.v[k] * dt;
-        const gone = f.p[1] < 0;
-        const [x, y, z] = gone ? [0, -5, 0] : f.p;
-        const [u, w] = [Math.cos(f.t * 9 + i) * f.size, Math.sin(f.t * 9 + i) * f.size];
-        at.setXYZ(i * 4, x - u, y - w, z - w);
-        at.setXYZ(i * 4 + 1, x + w, y - u, z + u);
-        at.setXYZ(i * 4 + 2, x + u, y + w, z + w);
-        at.setXYZ(i * 4 + 3, x - w, y + u, z - u);
-        if (gone) flying[i] = null;
-      });
-      if (any) at.needsUpdate = true;
     }
     /** Rake the ring: no prints left. */
     function rake() {
@@ -309,6 +285,6 @@
     }
 
     paint.scenery(land.meshes);
-    return { group, land, board, meshes: land.meshes, setTest, showLine, hoof, step, rake };
+    return { group, land, board, meshes: land.meshes, setTest, showLine, hoof, step: (dt) => clods.step(dt), rake };
   };
 })();
