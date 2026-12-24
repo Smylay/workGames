@@ -90,9 +90,11 @@ WorkGames.registerGame('my-game', {
 
 | Helper | What it does |
 | --- | --- |
-| `kit.overlay(root)` | Start, pause and game-over panel with buttons, stats and option pickers (mode, difficulty) |
+| `kit.overlay(root)` | Start, pause and game-over panel with buttons, stats and option pickers (mode, difficulty). An option with `onChange` acts as soon as it is picked |
 | `kit.hud(root, items)` | Score / time readouts in the top-right corner |
-| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen. `fit: 'height'` shows a wider slice on wide screens (for scrolling games); `insetBottom` leaves room for a control bar |
+| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen. `fit: 'height'` shows a wider slice on wide screens (for scrolling games); `insetBottom` leaves room for a control bar, and `view.setMargin(units)` for a drawn frame |
+| `kit.looks(root, { signal, storage }, opts)` | Two ways to draw one game, a new look and Classic, with a Look option for the menus (see "Games with two looks") |
+| `kit.images({ name: 'games/my-game/x.webp' })` | Load pictures (`await` it in `mount`) |
 | `kit.loop(signal, step)` | Animation loop that calls `step(dt)` every frame and stops when the game closes |
 | `kit.keyboard(signal, onKey)` / `kit.swipe(el, signal, fn)` | Keyboard and touch input |
 | `kit.screen(root, ...children)` | Centred layout for board/card games built from HTML |
@@ -121,6 +123,33 @@ Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js g
 | `toon-cars.js`, `toon-cars-data.js` | The cars. The two player cars are modelled by `dev/models/toon-cars.py`, which writes the data file. Set `CHUNK` to 0 in `toon-cars.js` for normally proportioned traffic; for the player cars, change the numbers in `SPEC` and run the script again. |
 
 `node dev/covers/racers.cjs` photographs both games' menu covers.
+
+## Games with two looks
+
+The simple games can each be drawn in two ways: a new look, and Classic, which is how the game looked before. (Chess is new; its Classic is a flat board for slow PCs.) The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both, except in Paddle Ball: there Centre Court is tennis, and Classic is the table-top game it grew out of.
+
+| Game | New look | Drawn by |
+| --- | --- | --- |
+| Snake | Jade Temple: a jade serpent on a torchlit temple floor | `jade.js`, with pictures rendered in Blender by `dev/art/snake.py` |
+| Paddle Ball | Centre Court: a 1970s tennis poster, and real tennis | `court.js`, all drawn on the canvas |
+| Word Guess | Departures: a split-flap board in a railway station | `station.js`, with the hall behind it rendered by `dev/art/word-guess.py` |
+| Brick Breaker | Cathedral: a stained-glass window lit from behind, which lets the daylight in as you break it | `cathedral.js`, with the wall rendered by `dev/art/brick-breaker.py` |
+| Number Merge | Geode: every number is a mineral in a cave, from plain quartz up to diamond, and they grow bigger and rarer | `geode.css` and `geode.js`, with the crystals rendered by `dev/art/number-merge.py` |
+| Mine Field | Sounding: a sonar chart of deep water with a sweeping beam, rusty sea mines, and buoys for flags | `sonar.css` and `sonar.js`, with the mine, buoy and water rendered by `dev/art/mine-field.py` |
+| Memory Match | Night Garden: a deck of moths, owls and night flowers stamped in gold foil, among fireflies | `night.css` and `night.js`, with the deck drawn and the garden rendered by `dev/art/memory-match.py` |
+| Sliding Puzzle | Clockwork: brass plates cut from one engraved dial, over a train of gears that turns in the gap | `clockwork.css` and `clockwork.js`, with the dial and gears made by `dev/art/sliding-puzzle.py` |
+| Sudoku | Ink: digits brushed on handmade paper in front of an ink landscape. A finished box is circled in one stroke, and a solved page gets a red seal with your time | `ink.css` and `ink.js`, painted by `dev/art/sudoku.py` |
+| Four in a Row | Night Market: lit paper lanterns that slide down the cords of a lacquered rack, in front of a street of stalls, with fireworks for a win | `market.css` and `market.js`, with the rack, lanterns and street rendered by `dev/art/four-in-a-row.py` |
+| Tic-Tac-Toe | Stitchwork: felt patches in an embroidery hoop, crosses sewn in wool, noughts that are buttons, and a gold seam through the winning three | `stitchwork.css` and `stitchwork.js`, with the hoop, marks and sewing table rendered by `dev/art/tic-tac-toe.py` |
+| Word Scramble | Soup of the Day: seven pasta letters bobbing in a bowl of tomato soup on a diner counter. The word goes on a plate, and what you find is written on the order pad | `soup.css` and `soup.js`, with the pasta, bowl and counter rendered by `dev/art/word-scramble.py` |
+| Space Rocks | Tin Toys: a wind-up rocket among printed tin rocks, which burst into cogs and springs | `tin.css` and `tin.js`, with the toys rendered and the board printed by `dev/art/space-rocks.py` |
+| Pip Roll | Pop-Up Book: a paper pop-up book, with a page of its own for every level and scenery that folds up as you roll | `storybook.css` and `storybook.js`, with the pop-ups cut by `dev/art/pip-roll.py` |
+| Daily Grind | Chalkboard: a framed blackboard with the shop as a chalk menu, where your coffee empire is drawn round the cup as you buy it | `chalkboard.css` and `chalkboard.js`, with the doodles in `doodles.js`; the slate, frame and tray come from `dev/art/daily-grind.py` |
+| Chess | Frost & Ember: an army of carved ice against one of cracked basalt, in 3D, on a board where a frozen sea meets a lava field. Classic is a flat board | `frost.css` and `frost.js`, with the pieces modelled and the board rendered by `dev/art/chess.py` |
+
+In each game's folder, `game.js` has the rules, controls and menus and draws nothing. `classic.js` draws the old look and the file above the new one. Both read the game through the object `G` and hear about events through `on(name, data)`. `kit.looks` puts `data-theme="snake-new"` or `"snake-classic"` on the page, so each look's stylesheet can restyle the menus, score and top bar as well.
+
+The pictures and most covers are rendered by the scripts in `dev/art/`, which need Blender's Python module; the top of `studio.py` says how to run them. The other covers are drawn in a browser by the scripts in `dev/covers/`.
 
 ## The painted look
 
@@ -186,6 +215,8 @@ This makes a ridden bay horse and canters it past an empty sky. Call `frame` fro
 The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/specimen/Kanit) (SIL Open Font License, see `KANIT-LICENSE.txt`), embedded in the file so nothing is downloaded.
 
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
+
+The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) in Number Merge, [B612 Mono](https://fonts.google.com/specimen/B612+Mono) in Mine Field, [Limelight](https://fonts.google.com/specimen/Limelight) in Memory Match, [IM Fell English SC](https://fonts.google.com/specimen/IM+Fell+English+SC) in Sliding Puzzle, [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng) in Sudoku, [Bungee](https://fonts.google.com/specimen/Bungee) in Four in a Row, [Baloo 2](https://fonts.google.com/specimen/Baloo+2) in Tic-Tac-Toe, [Lobster](https://fonts.google.com/specimen/Lobster) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Word Scramble, [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) in Space Rocks, [Grandstander](https://fonts.google.com/specimen/Grandstander) and [Delius Swash Caps](https://fonts.google.com/specimen/Delius+Swash+Caps) in Pip Roll, [Fredericka the Great](https://fonts.google.com/specimen/Fredericka+the+Great) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Daily Grind, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) and [Almendra](https://fonts.google.com/specimen/Almendra) in Chess. `dev/art/font.py` packs a font into a stylesheet.
 
 ## Saved data
 

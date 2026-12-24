@@ -1,0 +1,438 @@
+/* Four in a Row, Night Market look: lit paper lanterns that slide down the cords of a lacquered rack, in
+   front of a street of stalls. Everything is scoped to [data-theme="four-in-a-row-new"], so Classic keeps
+   its own stylesheet. The rack, the lanterns and the street are rendered by dev/art/four-in-a-row.py.
+   Lettering: Bungee, SIL Open Font License 1.1 (see BUNGEE-LICENSE.txt), kept inside the file because the
+   game runs straight from disk. */
+@font-face {
+  font-family: "Market";
+  font-weight: 400;
+  font-display: block;
+  src: url(data:font/woff2;base64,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) format("woff2");
+}
+
+[data-theme='four-in-a-row-new'] {
+  --red: #ff6a4d;
+  --gold: #ffcb52;
+  --letters: 'Market', 'Arial Black', sans-serif;
+}
+
+[data-theme='four-in-a-row-new'] .kit-screen {
+  background: linear-gradient(180deg, rgba(14, 8, 30, 0.25), rgba(14, 8, 30, 0.1) 40%, rgba(8, 4, 16, 0.6)), url(street.webp) center / cover #120a20;
+}
+
+[data-theme='four-in-a-row-new'] .nm-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+[data-theme='four-in-a-row-new'] .c4 {
+  --c4-cell: min(calc((100vw - 8px) / 8.24), calc((100vh - 238px) / 8.06), 96px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* ---------------------------------------------------------------- the score */
+[data-theme='four-in-a-row-new'] .c4-scores {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 0.7rem;
+  width: calc(var(--c4-cell) * 7);
+}
+
+[data-theme='four-in-a-row-new'] .c4-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(64, 18, 14, 0.94), rgba(34, 9, 10, 0.94));
+  box-shadow: inset 0 0 0 1px rgba(255, 180, 90, 0.28), 0 4px 14px rgba(0, 0, 0, 0.5);
+  opacity: 0.82;
+}
+
+[data-theme='four-in-a-row-new'] .c4-score--1,
+[data-theme='four-in-a-row-new'] .c4-score--2 {
+  padding-left: 3.4rem;
+}
+
+[data-theme='four-in-a-row-new'] .c4-score--1::before,
+[data-theme='four-in-a-row-new'] .c4-score--2::before {
+  content: '';
+  position: absolute;
+  left: 0.35rem;
+  top: 50%;
+  width: 3rem;
+  height: 3rem;
+  background: url(lantern-1.webp) center / contain no-repeat;
+  translate: 0 -50%;
+  filter: brightness(0.5) saturate(0.8);
+}
+
+[data-theme='four-in-a-row-new'] .c4-score--2::before {
+  background-image: url(lantern-2.webp);
+}
+
+[data-theme='four-in-a-row-new'] .c4-score.is-turn {
+  box-shadow: inset 0 0 0 2px var(--gold), 0 0 26px rgba(255, 160, 60, 0.45);
+  opacity: 1;
+}
+
+[data-theme='four-in-a-row-new'] .c4-score.is-turn::before {
+  filter: none;
+}
+
+[data-theme='four-in-a-row-new'] .c4-score__label {
+  color: #e9c9a4;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+[data-theme='four-in-a-row-new'] .c4-score__value {
+  color: #fff1d8;
+  font-family: var(--letters);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+
+/* ---------------------------------------------------------------- the rack */
+[data-theme='four-in-a-row-new'] .c4-board {
+  position: relative;
+  isolation: isolate; /* keeps the night behind the rack, but in front of the street */
+  margin: calc(var(--c4-cell) * 0.62) calc(var(--c4-cell) * 0.62) calc(var(--c4-cell) * 0.4);
+  padding-top: var(--c4-cell);
+}
+
+[data-theme='four-in-a-row-new'] .c4-board::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--c4-cell) * -0.66) calc(var(--c4-cell) * -0.62) calc(var(--c4-cell) * -0.4);
+  background: url(rack.webp) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+
+[data-theme='four-in-a-row-new'] .c4-grid {
+  position: relative;
+  isolation: isolate; /* the glow of a lantern falls behind all the others */
+  display: grid;
+  grid-template-columns: repeat(7, var(--c4-cell));
+}
+
+/* The night behind the rack, dark enough to show which squares are empty. */
+[data-theme='four-in-a-row-new'] .c4-board::after {
+  content: '';
+  position: absolute;
+  inset: var(--c4-cell) 0 0;
+  background: rgba(12, 6, 22, 0.66);
+  z-index: -1;
+}
+
+[data-theme='four-in-a-row-new'] .c4-preview {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: var(--c4-cell);
+  height: var(--c4-cell);
+  transform: translateX(calc(var(--col, 3) * var(--c4-cell)));
+  transition: transform 0.16s cubic-bezier(0.3, 0.8, 0.4, 1);
+  pointer-events: none;
+}
+
+[data-theme='four-in-a-row-new'] .c4-preview .c4-disc {
+  animation: nm-sway 2.6s ease-in-out infinite alternate;
+}
+
+[data-theme='four-in-a-row-new'] .c4-col {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+[data-theme='four-in-a-row-new'] .c4-col:not(:disabled):hover,
+[data-theme='four-in-a-row-new'] .c4-col:focus-visible {
+  background: linear-gradient(180deg, rgba(255, 176, 80, 0.26), rgba(255, 140, 60, 0.07));
+}
+
+[data-theme='four-in-a-row-new'] .c4-col:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+
+[data-theme='four-in-a-row-new'] .c4-col:disabled {
+  cursor: default;
+}
+
+[data-theme='four-in-a-row-new'] .c4-board.is-waiting .c4-col {
+  cursor: progress;
+}
+
+[data-theme='four-in-a-row-new'] .c4-col.is-full {
+  animation: nm-shake 0.25s ease;
+}
+
+[data-theme='four-in-a-row-new'] .c4-slot {
+  position: relative;
+  width: var(--c4-cell);
+  height: var(--c4-cell);
+}
+
+/* ---------------------------------------------------------------- the lanterns */
+[data-theme='four-in-a-row-new'] .c4-disc {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url(lantern-1.webp) center / contain no-repeat;
+  transform-origin: 50% 4%;
+  /* The fall takes as long as Classic's, because the game waits for it. */
+  animation:
+    nm-fall calc(0.12s + var(--fall, 1) * 0.035s) cubic-bezier(0.5, 0, 0.75, 0) backwards,
+    nm-swing 1.1s ease-out calc(0.12s + var(--fall, 1) * 0.035s);
+}
+
+[data-theme='four-in-a-row-new'] .c4-disc--2 {
+  background-image: url(lantern-2.webp);
+}
+
+[data-theme='four-in-a-row-new'] .c4-disc::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -28%;
+  background: radial-gradient(circle, rgba(255, 84, 40, 0.5), rgba(255, 70, 30, 0.16) 48%, transparent 68%);
+}
+
+[data-theme='four-in-a-row-new'] .c4-disc--2::before {
+  background: radial-gradient(circle, rgba(255, 178, 54, 0.46), rgba(255, 150, 40, 0.15) 48%, transparent 68%);
+}
+
+[data-theme='four-in-a-row-new'] .c4-board.has-winner .c4-disc {
+  filter: brightness(0.34) saturate(0.75);
+  transition: filter 0.4s;
+}
+
+[data-theme='four-in-a-row-new'] .c4-board.has-winner .c4-disc::before {
+  opacity: 0;
+}
+
+[data-theme='four-in-a-row-new'] .c4-board.has-winner .c4-disc.is-win {
+  z-index: 1;
+  filter: brightness(1.12);
+  animation: nm-win 0.8s ease-in-out infinite alternate;
+}
+
+[data-theme='four-in-a-row-new'] .c4-disc.is-win::before {
+  inset: -60%;
+  opacity: 1 !important;
+}
+
+[data-theme='four-in-a-row-new'] .c4-status {
+  min-height: 1.5em;
+  margin: 0;
+  color: #ffe9c8;
+  font-family: var(--letters);
+  font-size: 1.15rem;
+  text-shadow: 0 2px 10px #000, 0 0 3px #000;
+}
+
+[data-theme='four-in-a-row-new'] .c4-status[data-player='1'] {
+  color: var(--red);
+}
+
+[data-theme='four-in-a-row-new'] .c4-status[data-player='2'] {
+  color: var(--gold);
+}
+
+[data-theme='four-in-a-row-new'] .c4-next[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- the kit's parts */
+[data-theme='four-in-a-row-new'] .player__title {
+  color: #ffe2b4;
+  font-family: var(--letters);
+  font-size: 1.15rem;
+  font-weight: 400;
+}
+
+[data-theme='four-in-a-row-new'] .kit-overlay {
+  background: radial-gradient(ellipse at center, rgba(14, 7, 26, 0.35), rgba(8, 3, 16, 0.8));
+  backdrop-filter: none;
+}
+
+/* A stall's curtain: indigo cloth on a pole, split at the bottom. */
+[data-theme='four-in-a-row-new'] .kit-panel {
+  width: min(500px, 100%);
+  padding: 2.6rem 2.2rem 3.2rem;
+  border: 0;
+  border-radius: 0;
+  background:
+    linear-gradient(180deg, #5a1a12, #a3402a 5px, #4a120c 13px, transparent 13px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #16204f, #1f2f74 30%, #1a2660);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 67% 100%, 66.5% calc(100% - 26px), 66% 100%, 34% 100%, 33.5% calc(100% - 26px), 33% 100%, 0 100%);
+  color: #f6ead6;
+}
+
+[data-theme='four-in-a-row-new'] .kit-kicker {
+  color: var(--gold);
+}
+
+[data-theme='four-in-a-row-new'] .kit-title {
+  color: #fff3dc;
+  font-family: var(--letters);
+  font-size: clamp(1.8rem, 5.4vw, 2.6rem);
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+[data-theme='four-in-a-row-new'] .kit-text {
+  color: #cfd3ec;
+}
+
+[data-theme='four-in-a-row-new'] .kit-stat dt,
+[data-theme='four-in-a-row-new'] .kit-option__label {
+  color: #a9b2e0;
+}
+
+[data-theme='four-in-a-row-new'] .kit-stat dd {
+  color: #fff3dc;
+  font-family: var(--letters);
+  font-size: 1.7rem;
+  font-weight: 400;
+}
+
+[data-theme='four-in-a-row-new'] .kit-seg__btn {
+  border: 1px solid rgba(255, 233, 200, 0.4);
+  border-radius: 999px;
+  background: transparent;
+  color: #f6ead6;
+}
+
+[data-theme='four-in-a-row-new'] .kit-seg__btn:hover {
+  background: rgba(255, 233, 200, 0.14);
+}
+
+[data-theme='four-in-a-row-new'] .kit-seg__btn[aria-checked='true'] {
+  border-color: transparent;
+  background: #fff3dc;
+  color: #1a2660;
+}
+
+[data-theme='four-in-a-row-new'] .kit-btn,
+[data-theme='four-in-a-row-new'] .c4-next {
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--letters);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+[data-theme='four-in-a-row-new'] .btn--primary {
+  background: linear-gradient(180deg, #ff7a4c, #e0331a 70%);
+  color: #fff6e6;
+  box-shadow: 0 0 26px rgba(255, 90, 40, 0.5), inset 0 1px 0 rgba(255, 230, 200, 0.6);
+}
+
+[data-theme='four-in-a-row-new'] .btn--primary:hover {
+  background: linear-gradient(180deg, #ff8d62, #ee4326 70%);
+}
+
+[data-theme='four-in-a-row-new'] .kit-btn.btn--secondary {
+  background: rgba(255, 233, 200, 0.16);
+  color: #fff3dc;
+}
+
+[data-theme='four-in-a-row-new'] .kit-btn:focus-visible,
+[data-theme='four-in-a-row-new'] .kit-seg__btn:focus-visible,
+[data-theme='four-in-a-row-new'] .c4-next:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  [data-theme='four-in-a-row-new'] .c4-score--1,
+  [data-theme='four-in-a-row-new'] .c4-score--2 {
+    padding-left: 2.6rem;
+  }
+
+  [data-theme='four-in-a-row-new'] .c4-score--1::before,
+  [data-theme='four-in-a-row-new'] .c4-score--2::before {
+    left: 0.1rem;
+    width: 2.6rem;
+  }
+
+  [data-theme='four-in-a-row-new'] .kit-panel {
+    padding: 2.3rem 1.2rem 2.9rem;
+  }
+}
+
+@keyframes nm-fall {
+  from {
+    transform: translateY(calc(var(--fall, 1) * -1 * var(--c4-cell)));
+  }
+}
+
+@keyframes nm-swing {
+  15% {
+    transform: rotate(7deg);
+  }
+  38% {
+    transform: rotate(-5deg);
+  }
+  62% {
+    transform: rotate(2.6deg);
+  }
+  82% {
+    transform: rotate(-1.2deg);
+  }
+}
+
+@keyframes nm-sway {
+  from {
+    transform: rotate(-3.5deg);
+  }
+  to {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes nm-win {
+  from {
+    transform: rotate(-4deg) scale(1);
+  }
+  to {
+    transform: rotate(4deg) scale(1.1);
+  }
+}
+
+@keyframes nm-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme='four-in-a-row-new'] .c4-disc {
+    animation: none !important;
+  }
+}

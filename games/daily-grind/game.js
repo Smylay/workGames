@@ -1,10 +1,23 @@
 // Daily Grind: an idle coffee empire. Click the cup to brew, hire help, buy upgrades, and
 // keep brewing while you're away. Progress is saved automatically.
+//
+// This file is the rules, the controls, the shop and the menus, and draws nothing. chalkboard.js and
+// chalkboard.css draw the main look, with the doodles in doodles.js; classic.js and classic.css draw how the
+// game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('daily-grind', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/daily-grind/style.css');
+    let art = null; // the look: chalkboard.js or classic.js
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'daily-grind',
+      name: 'Chalkboard',
+      load: () =>
+        Promise.all([kit.css('games/daily-grind/chalkboard.css'), kit.script('games/daily-grind/doodles.js'), kit.script('games/daily-grind/chalkboard.js')]).then(() => WorkGames.dailyGrind.loadChalkboard()),
+      loadClassic: () => Promise.all([kit.css('games/daily-grind/classic.css'), kit.script('games/daily-grind/classic.js')]),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     // ================================================================ content
     const GROWTH = 1.15; // each extra producer costs 15% more
@@ -128,24 +141,10 @@ WorkGames.registerGame('daily-grind', {
     }
 
     // ================================================================ icons
-    const ICON_PATHS = {
-      intern: '<circle cx="12" cy="7" r="3.5"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/><path d="M12 13v4"/><rect x="10.3" y="16" width="3.4" height="2.6" rx=".6" fill="currentColor"/>',
-      drip: '<rect x="5" y="3" width="14" height="6" rx="1.5"/><path d="M7 9v8M17 9v12M7 21h10"/><path d="M9 13h6l-1 6h-4z" fill="currentColor"/>',
-      barista: '<circle cx="12" cy="6.5" r="3.5"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/><path d="M9 13h6v8H9z" fill="currentColor" opacity=".6"/>',
-      espresso: '<rect x="4" y="3" width="16" height="7" rx="1.5"/><path d="M8 10v3M16 10v3M5 21h14"/><path d="M9 15h6l-.7 4H9.7z" fill="currentColor"/>',
-      cafe: '<path d="M3 10l2-6h14l2 6"/><path d="M3 10c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3"/><path d="M5 13v8h14v-8M10 21v-5h4v5"/>',
-      roastery: '<path d="M3 21V11l6 3V11l6 3V5h4v16z"/><path d="M15 3c1 0 1-1 2-1"/>',
-      farm: '<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z" fill="currentColor" opacity=".7"/><path d="M12 15c0-3-2-5-6-5 0 3 2 5 6 5z" fill="currentColor" opacity=".5"/><path d="M4 21h16"/>',
-      ship: '<path d="M3 15h18l-3 5H6z"/><path d="M7 15V9h10v6M10 9V5h4v4"/><path d="M2 21c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 4-1"/>',
-      exchange: '<path d="M3 20h18"/><path d="M4 16l5-5 4 3 7-8"/><path d="M15 6h5v5"/>',
-      lab: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7.5 15h9" /><circle cx="10" cy="18" r="1" fill="currentColor"/><circle cx="14" cy="17" r=".8" fill="currentColor"/>',
-      click: '<path d="M9 3v8M5.5 5.5l2 2M3 9h3" /><path d="M10 10l9 4-4 1.5L13.5 20z" fill="currentColor"/>',
-      bean: '<ellipse cx="12" cy="12" rx="6" ry="8.5" transform="rotate(30 12 12)" fill="currentColor" opacity=".85"/><path d="M8.5 6.5c3 3 0 8 4.5 11" stroke="#1a0f08" stroke-width="1.6"/>',
-      golden: '<ellipse cx="12" cy="12" rx="6" ry="8.5" transform="rotate(30 12 12)" fill="currentColor"/><path d="M8.5 6.5c3 3 0 8 4.5 11" stroke="#6b4a00" stroke-width="1.6"/><path d="M19 3l.6 1.6L21 5l-1.4.6L19 7l-.6-1.4L17 5l1.4-.4z" fill="#fff"/>',
-    };
-    const iconSvg = (id) => {
-      const span = h('span', { class: 'dg-icon' });
-      span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[id]}</svg>`;
+    // The look draws them; this only makes room and says which.
+    const iconFor = (id) => {
+      const span = h('span', { class: 'dg-icon', 'data-icon': id });
+      if (art) art.icon(span, id);
       return span;
     };
 
@@ -153,22 +152,6 @@ WorkGames.registerGame('daily-grind', {
     const countEl = h('div', { class: 'dg-count' });
     const rateEl = h('div', { class: 'dg-rate' });
     const cup = h('button', { class: 'dg-cup', type: 'button', 'aria-label': 'Brew a cup' });
-    cup.innerHTML = `
-      <svg viewBox="0 0 200 200" aria-hidden="true">
-        <defs>
-          <linearGradient id="dgMug" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f4f1ec"/><stop offset=".55" stop-color="#ffffff"/><stop offset="1" stop-color="#d8d2c8"/></linearGradient>
-          <radialGradient id="dgCoffee" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#3b2210"/></radialGradient>
-        </defs>
-        <g class="dg-steam" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="6" stroke-linecap="round">
-          <path d="M78 52c-10-12 10-18 0-32"/><path d="M100 48c-10-12 10-18 0-32"/><path d="M122 52c-10-12 10-18 0-32"/>
-        </g>
-        <path d="M150 92h10a22 22 0 0 1 0 44h-12" fill="none" stroke="#e9e4dc" stroke-width="13"/>
-        <path d="M44 72h112l-10 92a14 14 0 0 1-14 12H68a14 14 0 0 1-14-12z" fill="url(#dgMug)"/>
-        <ellipse cx="100" cy="72" rx="56" ry="13" fill="#e2dcd2"/>
-        <ellipse cx="100" cy="74" rx="49" ry="9" fill="url(#dgCoffee)"/>
-        <path d="M88 72c6-4 18-4 24 0-6 3-18 3-24 0z" fill="#c9a27a" opacity=".8"/>
-        <path d="M62 104h76" stroke="#e50914" stroke-width="8"/>
-      </svg>`;
     const fxLayer = h('div', { class: 'dg-fx', 'aria-hidden': 'true' });
     const buffsEl = h('div', { class: 'dg-buffs' });
     const statsEl = h('div', { class: 'dg-stats' });
@@ -187,7 +170,7 @@ WorkGames.registerGame('daily-grind', {
       const btn = h(
         'button',
         { class: 'dg-prod', type: 'button', onclick: () => buyProducer(p) },
-        iconSvg(p.id),
+        iconFor(p.id),
         h('span', { class: 'dg-prod__text' }, name, price),
         h('span', { class: 'dg-prod__right' }, owned, rate),
       );
@@ -219,17 +202,9 @@ WorkGames.registerGame('daily-grind', {
       cup.classList.remove('is-pressed');
       void cup.offsetWidth;
       cup.classList.add('is-pressed');
+      // Where it was clicked, or null for the keyboard.
       const rect = fxLayer.getBoundingClientRect();
-      const x = event && event.clientX ? event.clientX - rect.left : rect.width / 2 + (Math.random() - 0.5) * 60;
-      const y = event && event.clientY ? event.clientY - rect.top : rect.height / 2;
-      const text = h('span', { class: 'dg-float', style: `left:${x}px;top:${y}px` }, `+${fmt(value, true)}`);
-      fxLayer.append(text);
-      setTimeout(() => text.remove(), 900);
-      if (fxLayer.childElementCount < 40) {
-        const bean = h('span', { class: 'dg-bean', style: `left:${x}px;top:${y}px;--dx:${(Math.random() - 0.5) * 160}px;--rot:${Math.random() * 720 - 360}deg` });
-        fxLayer.append(bean);
-        setTimeout(() => bean.remove(), 800);
-      }
+      tell('brew', { at: event && event.clientX ? { x: event.clientX - rect.left, y: event.clientY - rect.top } : null, text: `+${fmt(value, true)}` });
       render(true);
     }
     cup.addEventListener('click', brew, { signal });
@@ -240,6 +215,7 @@ WorkGames.registerGame('daily-grind', {
       if (s.cups < price) return;
       s.cups -= price;
       s.owned[p.id] = (s.owned[p.id] || 0) + n;
+      tell('hire', p.id);
       render(true);
     }
 
@@ -247,6 +223,7 @@ WorkGames.registerGame('daily-grind', {
       if (s.upgrades.includes(u.id) || s.cups < u.cost) return;
       s.cups -= u.cost;
       s.upgrades.push(u.id);
+      tell('upgrade', u);
       computeMods();
       kit.toast(root, `${u.name}: ${u.info}`, 1800);
       render(true);
@@ -265,12 +242,13 @@ WorkGames.registerGame('daily-grind', {
     }
 
     function spawnGolden() {
-      const btn = h('button', { class: 'dg-golden', type: 'button', 'aria-label': 'Golden bean! Click it.' }, iconSvg('golden'));
+      const btn = h('button', { class: 'dg-golden', type: 'button', 'aria-label': 'Golden bean! Click it.' }, iconFor('golden'));
       btn.style.left = `${10 + Math.random() * 80}%`;
       btn.style.top = `${15 + Math.random() * 70}%`;
       btn.addEventListener('click', () => catchGolden(), { signal });
       app.append(btn);
       golden = { el: btn, left: 13 };
+      tell('golden', btn);
     }
 
     function catchGolden() {
@@ -278,6 +256,7 @@ WorkGames.registerGame('daily-grind', {
       golden.el.remove();
       golden = null;
       s.goldenClicks += 1;
+      tell('caught');
       const roll = Math.random();
       const time = mods.goldenTime;
       if (roll < 0.5) {
@@ -333,7 +312,7 @@ WorkGames.registerGame('daily-grind', {
       if (current !== available.map((u) => u.id).join(',')) {
         upgradesEl.replaceChildren(
           ...available.map((u) => {
-            const btn = h('button', { class: `dg-upgrade dg-upgrade--t${u.tier}`, type: 'button', 'data-id': u.id, onclick: () => buyUpgrade(u) }, iconSvg(u.icon));
+            const btn = h('button', { class: `dg-upgrade dg-upgrade--t${u.tier}`, type: 'button', 'data-id': u.id, onclick: () => buyUpgrade(u) }, iconFor(u.icon));
             return btn;
           }),
         );
@@ -346,6 +325,24 @@ WorkGames.registerGame('daily-grind', {
       }
     }
 
+    // ================================================================ looks
+    // What a look may use. Looks never change the game.
+    const G = {
+      h, app, left, cup, fxLayer, store, PRODUCERS, fmt,
+      get owned() { return s.owned; },
+      get upgrades() { return s.upgrades; },
+      get rush() { return buffs.length > 0; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.dailyGrind.chalkboard(G) : WorkGames.dailyGrind.classic(G);
+      for (const el of app.querySelectorAll('.dg-icon')) art.icon(el, el.dataset.icon);
+    }
+    function tell(name, data) {
+      if (art) art.on(name, data);
+    }
+
     // ================================================================ persistence
     function save() {
       s.saved = Date.now();
@@ -355,6 +352,7 @@ WorkGames.registerGame('daily-grind', {
     function resetGame() {
       s = fresh();
       buffs = [];
+      tell('wiped');
       computeMods();
       save();
       render(true);
@@ -405,6 +403,7 @@ WorkGames.registerGame('daily-grind', {
             ['Per second', fmt(cps(), true)],
             ['Playing for', fmtDuration((Date.now() - s.started) / 1000)],
           ],
+          options: [looks.option()],
           buttons: [
             { label: 'Keep brewing', primary: true, onClick: () => overlay.hide() },
             {
@@ -428,6 +427,7 @@ WorkGames.registerGame('daily-grind', {
     });
 
     // ================================================================ start
+    wear();
     computeMods();
     scheduleGolden();
     const away = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - (s.saved || Date.now())) / 1000));
@@ -439,12 +439,14 @@ WorkGames.registerGame('daily-grind', {
         kicker: 'Welcome back',
         title: `+${fmt(offline)} cups`,
         text: `While you were away (${fmtDuration(away)}), your team kept brewing.`,
+        options: [looks.option()],
         buttons: [{ label: 'Back to work', primary: true, onClick: () => overlay.hide() }],
       });
     } else if (s.total === 0) {
       overlay.show({
         title: 'Daily Grind',
         text: 'Click the cup (or press Space) to brew coffee. Spend cups on interns, machines and cafés that brew for you, then on upgrades. Catch the golden beans!',
+        options: [looks.option()],
         buttons: [
           { label: 'Start brewing', primary: true, onClick: () => overlay.hide() },
           { label: 'Menu', onClick: exit },
@@ -454,10 +456,11 @@ WorkGames.registerGame('daily-grind', {
     render(true);
 
     if (/[?&]debug\b/.test(location.search)) {
-      window.__dailyGrind = { get s() { return s; }, cps, clickValue, spawnGolden, catchGolden, get golden() { return golden; }, save };
+      window.__dailyGrind = { G, looks, get s() { return s; }, cps, clickValue, spawnGolden, catchGolden, get golden() { return golden; }, save };
     }
     return () => {
       save();
+      art.remove();
       if (window.__dailyGrind) delete window.__dailyGrind;
     };
   },

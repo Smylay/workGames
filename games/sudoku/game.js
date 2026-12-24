@@ -1,10 +1,21 @@
 // Sudoku: fill the grid so every row, column and 3×3 box has 1–9. Puzzles are generated
 // here with exactly one solution. The puzzle in progress is saved, so you can come back.
+//
+// This file is the rules, the controls and the menus. ink.js and ink.css draw the main look, classic.css
+// how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('sudoku', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/sudoku/style.css');
+    let art = null; // the look's own parts; Classic has none
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'sudoku',
+      name: 'Ink',
+      load: () => Promise.all([kit.css('games/sudoku/ink.css'), kit.script('games/sudoku/ink.js')]).then(() => WorkGames.sudoku.loadInk()),
+      loadClassic: () => kit.css('games/sudoku/classic.css'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const LEVELS = {
       easy: { givens: 40, label: 'Easy' },
@@ -143,6 +154,21 @@ WorkGames.registerGame('sudoku', {
     ]);
     const overlay = kit.overlay(root);
 
+    // What a look may use. Looks never change the game.
+    const G = {
+      grid,
+      cellEls,
+      BOX,
+      get game() { return game; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.sudoku.ink(G) : null;
+      if (art && game) art.on('render');
+    }
+    const tell = (name, data) => art && art.on(name, data);
+
     // ---------------------------------------------------------------- rendering
     function conflicts() {
       const bad = new Set();
@@ -189,6 +215,7 @@ WorkGames.registerGame('sudoku', {
       hud.set('level', LEVELS[game.level].label);
       hud.set('mistakes', game.mistakes);
       hud.set('time', kit.formatTime(game.elapsed));
+      tell('render');
     }
 
     function save() {
@@ -218,6 +245,7 @@ WorkGames.registerGame('sudoku', {
         if (game.values[selected] === v) return;
         snapshot();
         game.values[selected] = v;
+        tell('write', selected);
         game.notes[selected] = 0;
         // Placing a digit clears it from the notes of every peer.
         for (const j of PEERS[selected]) game.notes[j] &= ~bit(v);
@@ -262,6 +290,7 @@ WorkGames.registerGame('sudoku', {
       }
       snapshot();
       game.values[target] = game.solution[target];
+      tell('write', target);
       game.notes[target] = 0;
       for (const j of PEERS[target]) game.notes[j] &= ~bit(game.solution[target]);
       game.hints += 1;
@@ -286,6 +315,7 @@ WorkGames.registerGame('sudoku', {
       finished = true;
       timing = false;
       grid.classList.add('is-solved');
+      tell('solved', kit.formatTime(game.elapsed));
       const record = game.hints === 0 ? kit.best(storage, `time:${game.level}`, Math.floor(game.elapsed), { lowerIsBetter: true }) : null;
       const best = storage.get(`time:${game.level}`, null);
       save();
@@ -299,7 +329,7 @@ WorkGames.registerGame('sudoku', {
             ['Mistakes', game.mistakes],
             ['Best', best == null ? '--' : kit.formatTime(best)],
           ],
-          options: levelOption(),
+          options: [...levelOption(), looks.option()],
           buttons: [
             { label: 'New puzzle', primary: true, onClick: newGame },
             { label: 'Menu', onClick: exit },
@@ -328,6 +358,7 @@ WorkGames.registerGame('sudoku', {
       finished = false;
       timing = false;
       grid.classList.remove('is-solved');
+      tell('new');
       setNoteMode(false);
       selected = game.puzzle.findIndex((v) => v === 0);
       overlay.hide();
@@ -340,7 +371,7 @@ WorkGames.registerGame('sudoku', {
       overlay.show({
         title: 'New puzzle?',
         text: finished || !game ? undefined : 'Your current puzzle will be lost.',
-        options: levelOption(),
+        options: [...levelOption(), looks.option()],
         buttons: [
           { label: 'New puzzle', primary: true, onClick: newGame },
           { label: 'Cancel', onClick: () => { overlay.hide(); timing = !!game && !finished && game.elapsed > 0; } },
@@ -367,6 +398,7 @@ WorkGames.registerGame('sudoku', {
       overlay.show({
         title: 'Paused',
         stats: [['Time', kit.formatTime(game.elapsed)]],
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: () => { grid.classList.remove('is-hidden'); timing = wasTiming; overlay.hide(); } },
           { label: 'New puzzle', onClick: () => { grid.classList.remove('is-hidden'); confirmNew(); } },
@@ -414,6 +446,7 @@ WorkGames.registerGame('sudoku', {
     }).start();
 
     // ---------------------------------------------------------------- start
+    wear();
     const saved = storage.get('game', null);
     if (saved && Array.isArray(saved.values) && saved.values.length === 81 && LEVELS[saved.level]) {
       game = saved;
@@ -426,6 +459,7 @@ WorkGames.registerGame('sudoku', {
           ['Level', LEVELS[game.level].label],
           ['Time', kit.formatTime(game.elapsed)],
         ],
+        options: [looks.option()],
         buttons: [
           { label: 'Continue', primary: true, onClick: () => { overlay.hide(); timing = game.elapsed > 0; select(selected); } },
           { label: 'New puzzle', onClick: confirmNew },
@@ -436,7 +470,7 @@ WorkGames.registerGame('sudoku', {
       overlay.show({
         title: 'Sudoku',
         text: 'Fill every row, column and 3×3 box with 1–9. Type digits, Shift+digit or N for notes, H for a hint. Your puzzle is saved as you go.',
-        options: levelOption(),
+        options: [...levelOption(), looks.option()],
         buttons: [
           { label: 'Play', primary: true, onClick: newGame },
           { label: 'Menu', onClick: exit },
@@ -444,6 +478,11 @@ WorkGames.registerGame('sudoku', {
       });
     }
 
-    return () => save();
+    if (/[?&]debug\b/.test(location.search)) window.__sudoku = { G, looks, select, enter, setNoteMode, get selected() { return selected; } };
+    return () => {
+      save();
+      if (art) art.remove();
+      delete window.__sudoku;
+    };
   },
 });

@@ -1,0 +1,186 @@
+/* Word Scramble, Classic look: the orange tiles the game had before the soup. Everything is scoped to its theme. */
+[data-theme='word-scramble-classic'] .ws {
+  --ws-tile: min(64px, 12vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  width: min(760px, 100%);
+}
+
+[data-theme='word-scramble-classic'] .ws-current {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  min-height: calc(var(--ws-tile) * 0.8);
+}
+
+[data-theme='word-scramble-classic'] .ws-current.is-shake {
+  animation: ws-shake 0.35s ease;
+}
+
+[data-theme='word-scramble-classic'] .ws-current.is-good .ws-letter {
+  background: var(--positive);
+}
+
+[data-theme='word-scramble-classic'] .ws-letter {
+  display: grid;
+  place-items: center;
+  width: calc(var(--ws-tile) * 0.75);
+  height: calc(var(--ws-tile) * 0.8);
+  border-radius: 6px;
+  background: #fff3e0;
+  color: #370617;
+  font-size: calc(var(--ws-tile) * 0.45);
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+[data-theme='word-scramble-classic'] .ws-placeholder {
+  align-self: center;
+  color: var(--text-muted);
+}
+
+[data-theme='word-scramble-classic'] .ws-rack {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+[data-theme='word-scramble-classic'] .ws-rack.is-hidden .ws-tile {
+  color: transparent;
+}
+
+[data-theme='word-scramble-classic'] .ws-tile {
+  width: var(--ws-tile);
+  height: var(--ws-tile);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffb703, #fb8500);
+  box-shadow: 0 5px 0 #b35c00, 0 8px 16px rgba(0, 0, 0, 0.35);
+  color: #370617;
+  font-size: calc(var(--ws-tile) * 0.5);
+  font-weight: 900;
+  text-transform: uppercase;
+  transition: transform 0.1s, opacity 0.15s;
+}
+
+[data-theme='word-scramble-classic'] .ws-tile:hover:not(.is-used) {
+  transform: translateY(-2px);
+}
+
+[data-theme='word-scramble-classic'] .ws-tile.is-used {
+  opacity: 0.25;
+  transform: translateY(3px);
+  box-shadow: none;
+  cursor: default;
+}
+
+[data-theme='word-scramble-classic'] .ws-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+[data-theme='word-scramble-classic'] .ws-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.45em 1em;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+[data-theme='word-scramble-classic'] .ws-btn:hover {
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+[data-theme='word-scramble-classic'] .ws-btn--primary {
+  border-color: #fff;
+  background: #fff;
+  color: #000;
+}
+
+[data-theme='word-scramble-classic'] .ws-btn kbd {
+  font: 600 0.7rem ui-monospace, Menlo, Consolas, monospace;
+  opacity: 0.6;
+}
+
+[data-theme='word-scramble-classic'] .ws-found {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+  max-height: calc(100vh - 380px);
+  min-height: 80px;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='word-scramble-classic'] .ws-group h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[data-theme='word-scramble-classic'] .ws-group ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+[data-theme='word-scramble-classic'] .ws-group li.is-seven,
+[data-theme='word-scramble-classic'] .ws-missed .is-seven {
+  color: #ffb703;
+  font-weight: 800;
+}
+
+[data-theme='word-scramble-classic'] .ws-finish[hidden] {
+  display: none;
+}
+
+[data-theme='word-scramble-classic'] .ws-missed {
+  margin-bottom: 1rem;
+  text-align: left;
+}
+
+[data-theme='word-scramble-classic'] .ws-missed__title {
+  margin: 0 0 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[data-theme='word-scramble-classic'] .ws-missed__words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 0.9rem;
+  text-transform: uppercase;
+}
+
+[data-theme='word-scramble-classic'] .kit-hud.ws-hurry .kit-hud__item:last-child .kit-hud__value {
+  color: #ff4d4d;
+}
+
+@keyframes ws-shake {
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}

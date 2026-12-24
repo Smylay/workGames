@@ -1,9 +1,20 @@
 // Tic-Tac-Toe: vs the computer (easy or unbeatable) or two players on one screen.
+//
+// This file is the rules, the controls and the menus. stitchwork.js and stitchwork.css draw the main look,
+// classic.css how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('tic-tac-toe', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/tic-tac-toe/style.css');
+    let art = null; // the look's own parts; Classic has none
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'tic-tac-toe',
+      name: 'Stitchwork',
+      load: () => Promise.all([kit.css('games/tic-tac-toe/stitchwork.css'), kit.script('games/tic-tac-toe/stitchwork.js')]).then(() => WorkGames.ticTacToe.loadStitchwork()),
+      loadClassic: () => kit.css('games/tic-tac-toe/classic.css'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const LINES = [
       [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -65,6 +76,21 @@ WorkGames.registerGame('tic-tac-toe', {
       h('div', { class: 'ttt' }, h('div', { class: 'ttt-scores' }, scoreBlocks.X, scoreBlocks.draw, scoreBlocks.O), boardEl, status, next),
     );
     const overlay = kit.overlay(root);
+
+    // What a look may use. Looks never change the game.
+    const G = {
+      boardEl,
+      get board() { return board; },
+      get tally() { return tally; },
+      get turn() { return turn; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.ticTacToe.stitchwork(G) : null;
+      if (art && result && result.line) art.on('win', result.line);
+    }
+    const tell = (name, data) => art && art.on(name, data);
 
     // ---------------------------------------------------------------- rules
     function winner(b) {
@@ -134,7 +160,12 @@ WorkGames.registerGame('tic-tac-toe', {
     function endRound() {
       if (result.player) tally[result.player] += 1;
       else tally.draw += 1;
-      if (result.line) drawWinLine(result.line);
+      if (result.line) {
+        drawWinLine(result.line);
+        for (const i of result.line) cells[i].classList.add('is-win');
+        boardEl.classList.add('has-winner');
+        tell('win', result.line);
+      }
       render();
       next.hidden = false;
       next.focus({ preventScroll: true });
@@ -157,8 +188,10 @@ WorkGames.registerGame('tic-tac-toe', {
       starter = starter === 'X' ? 'O' : 'X'; // alternate who goes first
       for (const cell of cells) {
         cell.replaceChildren();
-        cell.classList.remove('is-filled');
+        cell.classList.remove('is-filled', 'is-win');
       }
+      boardEl.classList.remove('has-winner');
+      tell('new');
       winLine.innerHTML = '';
       next.hidden = true;
       render();
@@ -235,6 +268,7 @@ WorkGames.registerGame('tic-tac-toe', {
               { value: 'hard', label: 'Unbeatable' },
             ],
           },
+          looks.option(),
         ],
         buttons: [
           { label: 'Play', primary: true, onClick: newMatch },
@@ -252,6 +286,7 @@ WorkGames.registerGame('tic-tac-toe', {
           ['Draws', tally.draw],
           [nameOf('O'), tally.O],
         ],
+        options: [looks.option()],
         buttons: [
           {
             label: 'Resume',
@@ -279,7 +314,13 @@ WorkGames.registerGame('tic-tac-toe', {
       else if ((event.code === 'Enter' || event.code === 'Space') && result) newRound();
     });
 
+    wear();
     showStart();
-    return () => clearTimeout(cpuTimer);
+    if (/[?&]debug\b/.test(location.search)) window.__ticTacToe = { G, looks };
+    return () => {
+      clearTimeout(cpuTimer);
+      if (art) art.remove();
+      delete window.__ticTacToe;
+    };
   },
 });
