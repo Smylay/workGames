@@ -2,9 +2,9 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
-## Horse game (assets made, game planned, not started)
+## Hock and Hoof (the horse game: the ring is playable, the rest is planned)
 
-Working title: Long Rein.
+Id `hock-and-hoof`. It is in the menu as an early version from step 1, so it can be tried as it grows.
 
 Decided by the owner:
 
@@ -15,7 +15,10 @@ Decided by the owner:
 - It is gentle: nobody fails or goes broke, and no horse suffers. A neglected horse only performs below its best.
 - Foals grow up, compete, then retire to the field, where they can still be visited and bred from. No horse dies.
 - The mini-games are grooming, training, riding, shows and breeding, plus winning a foal's trust, designing your own course, and riding to music.
-- No more art until the plan is agreed.
+- The rider is one fixed character. Players do not change her.
+- She is only seen when riding. In the yard the player looks through her eyes.
+- Keyboard for riding, mouse for the yard. A phone is a bonus, not a target; the ring has simple touch controls.
+- Riding matters most, so the first trail comes right after the yard.
 
 ### How it fits together
 
@@ -36,7 +39,7 @@ What a horse is born with comes from its parents: coat, how high it can jump, ho
 
 | | What the player does | Already made | Still to make |
 | --- | --- | --- | --- |
-| Training | Ride circles, bends and changes of pace at markers; marked on how true they are | All of it but the ring | A ring and markers |
+| Training | Ride circles, bends and changes of pace at markers; marked on how true they are | All of it | None |
 | Show jumping | Choose the line and the pace; the horse does as much of the rest as its schooling allows | Jumping, refusing | Fences with poles that fall, a jump that can go wrong |
 | Breeding | Pick a pair, read the odds, raise the foal | Genetics, foals, growing up | Inherited talent, a page for the pair |
 | Grooming | Brush off mud and find the spots it likes, by watching its ears | The horse, moving ears | Mud that brushes off, brushes |
@@ -59,18 +62,20 @@ Shows are not a ninth mini-game. A show is a day of two or three of these under 
 
 ### Order of work
 
-One pull request each, and each can be played when it is done.
+Each step can be played when it is done.
 
-- [ ] 0. Try `dev/viewer/horse.html` on an office PC. So far it has only run on a software renderer. If it is too slow, making it faster comes before everything else.
-- [ ] 1. The ring: steering, pace, camera, and training patterns. Decides whether riding is fun.
+- [x] 0. Try `dev/viewer/horse.html` on a real machine. The owner says it runs well, even on a phone.
+- [x] 1. The ring: a sandy school with letters, steering, five gaits and longer or steadier strides, three cameras, and tests in three grades, made fresh each time out of eight figures and marked out of 10. Three horses for now (green Bracken, steady Pewter, wise Honey). Schooling can be felt, and good tests raise it.
+  - [ ] The owner tries it. If riding is not fun, fix that before step 2.
 - [ ] 2. Show jumping: poles that fall, faults, time, six courses.
-- [ ] 3. The yard: days, jobs, two horses, saving, and the first shows. **The game goes in the menu here.**
-- [ ] 4. Grooming, and turnout marks at shows.
-- [ ] 5. Breeding, growing up and retiring, with a book of every coat you have bred.
-- [ ] 6. A foal's trust.
-- [ ] 7. Design a course.
-- [ ] 8. Ride to music.
-- [ ] 9. Riding out, starting with one trail of about two minutes.
+- [ ] 3. The yard: days, jobs, two horses, saving, and the first shows. The ring's three horses and what is saved about them (`horses`) move in here.
+- [ ] 4. Riding out: one trail of about two minutes, with small jumps, a stream and things to spot.
+- [ ] 5. Grooming, and turnout marks at shows.
+- [ ] 6. Breeding, growing up and retiring, with a book of every coat you have bred.
+- [ ] 7. A foal's trust.
+- [ ] 8. Design a course.
+- [ ] 9. Ride to music.
+- [ ] 10. More trails.
 
 Ideas for later, not agreed: rivals who ride the same horses each year, classes for youngsters led in hand, cross-country (after riding out), other light than evening, a second outfit.
 

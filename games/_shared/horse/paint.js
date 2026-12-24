@@ -17,9 +17,11 @@
     sky: 0, hill1: 1, hill2: 2, leaf: 3, trunk: 4, ground: 5, grass: 6, flower: 7, pole: 8, post: 9,
     horse: 10, ear: 11, mane: 12, tail: 13, saddle: 14, pad: 15, flap: 16, bridle: 17, rein: 18, metal: 19, leather: 20,
     face: 21, hands: 22, top: 23, arms: 24, breeches: 25, boots: 26, cap: 27, hair: 28, glasses: 29, gold: 30, bead: 31, collar: 32, buckle: 19,
+    // a riding ring: sand, painted boards, boards with a letter, hoofprints, a line to follow and clods of sand
+    sand: 33, board: 34, sign: 35, print: 36, guide: 37, clod: 38,
   };
   // Neighbours that should not get a hard line between them share a number.
-  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17 };
+  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17, sand: 6, board: 11, sign: 22, print: 6, guide: 6, clod: 6 };
 
   const NOISE = `
     uniform sampler2D tNoise; // r: clouds, g: paper, b: fine, a: speckle. Tiles.
@@ -34,6 +36,7 @@
     // grass and leaves are kept a step lighter than dark legs, so those stay easy to see
     grass: ['#66752f', '#bfa54c'], ground: '#87883f', hill1: '#86a6c6', hill2: '#5f8a70', leaf: ['#4d6c33', '#b8a447'], trunk: '#4a3a2c', flower: ['#f1c24e', '#d8694a', '#f2e6c8'],
     pole: ['#b23a2c', '#f0e6d2'], post: '#8a6a48',
+    sand: ['#cfb489', '#a88a5e'], board: '#efe8da', guide: ['#3f78a8', '#fffdf4', '#cf4a2c', '#5a2d6e', '#3a2a24'], // guide: walk, trot, canter, gallop, halt
     top: '#f5f2ea', trim: '#3f6a62', breeches: '#c8b096', boots: '#4a2a1a', leather: '#6b3a1e', pad: '#e8e4d8', skin: '#eab79a', hair: ['#77522c', '#c4965a', '#e8c890'],
   };
 
@@ -42,7 +45,7 @@
     const shared = {
       tNoise: { value: null }, uSun: { value: new THREE.Vector3() }, uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uSlide: { value: new THREE.Vector2() },
       cA: { value: null }, uEye: { value: new THREE.Vector3() }, uNostril: { value: new THREE.Vector3() }, uMuzzle: { value: new THREE.Vector2() }, uMouth: { value: new THREE.Vector4() }, uPoll: { value: new THREE.Vector4() }, uHead: { value: new THREE.Vector2() },
-      tFace: { value: null }, tShut: { value: null }, tTattoo: { value: null },
+      tFace: { value: null }, tShut: { value: null }, tTattoo: { value: null }, tSign: { value: null }, cSand: { value: null }, cBoard: { value: null }, cGuide: { value: null },
     };
 
     // ------------------------------------------------------------ tiling noise
@@ -164,7 +167,8 @@
       uniform vec2 uLids; // how far shut its eyes and hers are
       uniform float uEyeBig;
       uniform vec3 uEye, uNostril; uniform vec4 uMouth, uPoll; uniform vec2 uMuzzle, uHead;
-      uniform sampler2D tFace, tShut, tTattoo;
+      uniform sampler2D tFace, tShut, tTattoo, tSign;
+      uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[5];
       uniform vec3 cA[24];
       ${NOISE}
       bool is(float p) { return abs(uPart - p) < 0.5; }
@@ -376,6 +380,25 @@
         else if (is(4.0)) c = cA[20];
         else if (is(8.0)) { float s = vForm.y * 5.0; c = mod(floor(s), 2.0) < 0.5 ? cA[21] : cA[22]; }
         else if (is(9.0)) c = cA[23];
+        else if (is(33.0)) {
+          // raked sand, worn darker where the horses go round
+          vec3 w = vWorld + slide;
+          float fine = smoothstep(16.0, 4.0, distance(cameraPosition, vWorld));
+          float rake = texture(tNoise, vec2(w.x * 0.035, w.z * 1.9)).b - 0.5;
+          float k = n3(w * 0.34) - 0.5;
+          c = mix(cSand[0], cSand[1], clamp(vForm.y * (0.62 + k * 0.9) + rake * 0.55 * fine + k * 0.5, 0.0, 1.0));
+        }
+        else if (is(34.0)) { c = cBoard * (0.95 + 0.1 * n3(p * 2.0)); soft = 0.3; }
+        else if (is(35.0)) c = texture(tSign, vForm).rgb;
+        else if (is(36.0)) {
+          // a hoofprint: a crescent, open at the heel
+          vec2 q = vForm;
+          float d = length(q * vec2(1.0, 1.08));
+          if (d > 0.94 || (d < 0.5 && q.x < 0.3) || (q.x < -0.45 && abs(q.y) < 0.4)) discard;
+          c = mix(cSand[1] * 0.74, cSand[0], smoothstep(0.55, 0.15, d));
+        }
+        else if (is(37.0)) c = cGuide[int(vForm.x + 0.5)];
+        else if (is(38.0)) c = mix(cSand[0], cSand[1], vForm.y);
 
         // creases are painted darker, except on her face and by the horse's eye, where they read as bruises
         float crease = is(21.0) ? 0.1 : 0.6;
@@ -392,6 +415,7 @@
           lit += step(sp.z - 0.0012, texture(uShadow, sp.xy + o).r);
         }
         lit = any(greaterThan(abs(sp.xy - 0.5), vec2(0.495))) ? 1.0 : lit / 6.0;
+        if (is(5.0) || is(33.0)) lit *= step(0.5, vForm.x); // shade painted on the ground: a flat piece with no sky
         if (is(21.0)) lit = mix(1.0, lit, mix(0.22, 0.34, smoothstep(-0.08, -0.115, p.y - uHead.y))); // no hard blots of shadow on her face or neck: the shade under the jaw is painted
         if (soft > 0.5) nl = nl * 0.6 + 0.35;
         else if (soft > 0.0) nl = nl * 0.7 + 0.24;
@@ -541,6 +565,12 @@
             c = mix(sunny * vec3(0.88, 0.93, 0.9), straw, 0.34 * smoothstep(0.42, 0.72, band) + 0.03);
             c = mix(c, air, clamp(far * 1.1, 0.0, 0.7));
             c = mix(c * vec3(0.5, 0.58, 0.72), c, smoothstep(0.3, 0.6, l.g + edge));
+          } else if (id == 6.0) {
+            // sand: one flat paint with slow bands of a warmer one, so the line and the prints on it stay clear
+            float band = cloudAt(q * vec2(0.4, 1.9) + 20.0, 1.4);
+            c = mix(sunny * vec3(0.93, 0.95, 0.99), blaze, 0.16 * smoothstep(0.46, 0.74, band));
+            c = mix(c, air, clamp(far * 0.7, 0.0, 0.4));
+            c = mix(c * vec3(0.53, 0.58, 0.72), c, smoothstep(0.3, 0.6, l.g + edge));
           } else if (id == 3.0) c = mix(mix(shady, tone(al * (sunC * 0.8 + amb)), smoothstep(0.38, 0.46, l.r + edge * 2.0)), air, clamp(far, 0.0, 0.6));
           else if (id < 2.5) c = mix(c, air, clamp(far * 0.8 + 0.12 * big, 0.0, 0.66));
         }
@@ -566,7 +596,7 @@
           float k = idAt(u);
           vec4 g = texture(tFacing, u);
           float dz = abs(g.a - f.a);
-          bool soft = (id == 27.0 && k == 27.0) || (id == 12.0 && k == 12.0) || (id == 13.0 && k == 13.0) || id == 3.0 || id == 5.0;
+          bool soft = (id == 27.0 && k == 27.0) || (id == 12.0 && k == 12.0) || (id == 13.0 && k == 13.0) || id == 3.0 || id == 5.0 || id == 6.0;
           if (abs(k - id) > 0.5) outer += (max(k, id) > 7.5 || dz > 4.0) ? 1.0 : 0.3;
           else if (id > 7.5) {
             if (dz > 0.09) outer += soft ? 0.12 : 0.85;
@@ -647,6 +677,9 @@
     {
       const c = COLOURS;
       shared.cA.value = [c.grass[0], c.grass[1], c.ground, c.hill1, c.hill2, c.flower[0], c.flower[1], c.flower[2], c.top, c.trim, c.breeches, c.boots, c.leather, c.skin, c.hair[0], c.hair[1], c.hair[2], c.pad, c.leaf[0], c.leaf[1], c.trunk, c.pole[0], c.pole[1], c.post].map(col);
+      shared.cSand.value = c.sand.map(col);
+      shared.cBoard.value = col(c.board);
+      shared.cGuide.value = c.guide.map(col);
       for (const m of [lay, finish]) {
         m.uniforms.cPaper.value = col(c.paper);
         m.uniforms.cSky.value = c.sky.map(col);
@@ -704,7 +737,10 @@
       run(finish, out, { ...g, tIn: A.texture, tSoft: rts.c.texture });
       renderer.setRenderTarget(null);
     }
-    return { size, dress, scenery, render };
+    /** The picture that 'sign' meshes show: a canvas. Their form is a place in it, 0 to 1 each way. */
+    const signs = (canvas) => (shared.tSign.value = picture(canvas));
+    return { size, dress, scenery, signs, render };
   };
   window.HorsePaint.PARTS = PARTS;
+  window.HorsePaint.COLOURS = COLOURS;
 })();

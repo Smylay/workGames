@@ -46,6 +46,19 @@ WorkGames.games = [
     cover: 'games/chess/cover.webp',
   },
   {
+    id: 'hock-and-hoof',
+    title: 'Hock and Hoof',
+    description:
+      'A horse, a sandy ring and a long summer evening. Ride circles, loops and changes of pace on a horse that answers like a real one: green Bracken drifts and dawdles, wise old Honey turns on a sixpence. Every test is different, and good riding schools the horse. This is an early version with the riding ring only. Jumping, a yard to run, grooming and foals are to come.',
+    genre: 'arcade',
+    tags: ['Horses', 'Riding', '3D'],
+    players: '1 Player',
+    playtime: '2–3 min a test',
+    controls: '↑ ↓ change gait, ← → steer, hold E for longer or Q for steadier strides, C camera, P pause (W A S D also work; touch controls on a phone)',
+    isNew: true,
+    cover: 'games/hock-and-hoof/cover.webp',
+  },
+  {
     id: 'copy-that',
     title: 'Copy That',
     description:

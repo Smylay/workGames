@@ -1,0 +1,210 @@
+/* Hock and Hoof: paper, ink and evening light, to sit with the painted picture. Scoped by data-theme="hock". */
+[data-theme="hock"] {
+  --hh-paper: #f8eed8;
+  --hh-paper2: #efe0c0;
+  --hh-ink: #2b2320;
+  --hh-soft: #65564a;
+  --hh-green: #2a564e;
+  --hh-red: #b93f26;
+  --hh-line: #b9a37e;
+  background: #c9b185;
+  color: var(--hh-ink);
+  font-family: "Hoof Text", "Segoe UI", system-ui, sans-serif;
+  font-weight: 500;
+  font-variant-numeric: lining-nums;
+}
+[data-theme="hock"] .player__bar { background: none; padding: 12px 16px; }
+[data-theme="hock"] .player__title { display: none; }
+[data-theme="hock"] .player__back {
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 50%;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  font-size: 1.5rem;
+}
+.hh canvas.hh-view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+.hh { user-select: none; -webkit-user-select: none; }
+.hh [hidden] { display: none !important; }
+.hh-wait { position: absolute; inset: 0; display: grid; place-items: center; font-family: "Hoof Display", Georgia, serif; font-size: 1.5rem; color: var(--hh-ink); background: #dcc79c; z-index: 15; }
+
+/* ---------- panels ---------- */
+[data-theme="hock"] .kit-overlay {
+  place-items: center start;
+  padding: 24px clamp(16px, 6vw, 96px);
+  background: none;
+  backdrop-filter: none;
+}
+[data-theme="hock"] .kit-panel {
+  width: min(452px, 100%);
+  padding: 26px 30px 24px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 5px 9px 4px 8px;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  box-shadow: 5px 6px 0 rgba(43, 35, 32, 0.28);
+  text-align: left;
+}
+[data-theme="hock"] .kit-title {
+  margin: 0 0 6px;
+  font-family: "Hoof Display", Georgia, serif;
+  font-size: clamp(2rem, 4.4vw, 2.9rem);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--hh-green);
+}
+[data-theme="hock"] .kit-text { margin: 0 0 14px; color: var(--hh-soft); font-size: 1.08rem; line-height: 1.4; }
+[data-theme="hock"] .kit-content { max-height: none; overflow: visible; }
+[data-theme="hock"] .kit-options { gap: 12px; margin: 0 0 20px; }
+[data-theme="hock"] .kit-option { gap: 5px; }
+[data-theme="hock"] .kit-option__label { color: var(--hh-ink); font-size: 1rem; font-weight: 800; letter-spacing: 0; text-transform: none; }
+[data-theme="hock"] .kit-seg { justify-content: flex-start; gap: 0; }
+[data-theme="hock"] .kit-seg__btn {
+  flex: 1 1 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 0;
+  margin-left: -2px;
+  background: transparent;
+  color: var(--hh-ink);
+  font-size: 1.02rem;
+  font-weight: 500;
+}
+[data-theme="hock"] .kit-seg__btn:first-child { margin-left: 0; border-radius: 6px 0 0 6px; }
+[data-theme="hock"] .kit-seg__btn:last-child { border-radius: 0 6px 6px 0; }
+[data-theme="hock"] .kit-seg__btn:hover { background: var(--hh-paper2); border-color: var(--hh-ink); }
+[data-theme="hock"] .kit-seg__btn[aria-checked="true"] { background: var(--hh-green); border-color: var(--hh-ink); color: #fdf6e6; font-weight: 800; }
+[data-theme="hock"] .kit-buttons { justify-content: flex-start; gap: 10px; }
+[data-theme="hock"] .kit-panel:has(.hh-horse) .kit-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+[data-theme="hock"] .kit-btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 6px;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+[data-theme="hock"] .kit-btn:hover { background: var(--hh-paper2); }
+[data-theme="hock"] .kit-btn.btn--primary { background: var(--hh-red); color: #fff8ea; }
+[data-theme="hock"] .kit-btn.btn--primary:hover { background: #a03520; }
+[data-theme="hock"] :focus-visible { outline: 3px solid #e0a02c; outline-offset: 2px; }
+
+/* the horse picked on the start panel */
+.hh-horse { margin: 0 0 14px; padding: 10px 0 12px; border-block: 2px solid var(--hh-line); }
+.hh-horse p { margin: 0 0 8px; font-size: 1.08rem; line-height: 1.35; min-height: 2.7em; }
+.hh-school { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; font-size: 1rem; }
+.hh-school b { font-weight: 800; font-variant-numeric: lining-nums tabular-nums; }
+.hh-bar { height: 10px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper2); overflow: hidden; }
+.hh-bar i { display: block; height: 100%; background: var(--hh-green); }
+
+.hh-keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 0 0 16px; font-size: 1.05rem; line-height: 1.3; }
+.hh-keys dt { display: flex; gap: 4px; align-items: center; }
+.hh-keys dd { margin: 0; align-self: center; }
+.hh kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; border: 2px solid var(--hh-ink); border-bottom-width: 4px; border-radius: 5px; background: #fff9ea; color: var(--hh-ink); font: 800 0.95rem "Hoof Text", sans-serif; }
+.hh-keys p { grid-column: 1 / -1; margin: 6px 0 0; }
+
+/* ---------- while riding ---------- */
+.hh-hud { position: absolute; inset: 0; z-index: 11; pointer-events: none; }
+.hh-now, .hh-map { position: absolute; top: 14px; padding: 9px 14px 10px; border: 2px solid var(--hh-ink); border-radius: 5px 8px 4px 7px; background: var(--hh-paper); }
+.hh-now { left: 74px; max-width: min(360px, 46vw); }
+.hh-now strong { display: block; font-family: "Hoof Display", Georgia, serif; font-size: 1.36rem; font-weight: 400; line-height: 1.12; }
+.hh-now div { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 1.08rem; line-height: 1.25; }
+.hh-now .hh-next { color: var(--hh-soft); }
+.hh-now i { flex: none; width: 26px; height: 7px; border: 1.5px solid var(--hh-ink); border-radius: 2px; background: var(--c, #fffdf4); }
+.hh-map { right: 14px; width: clamp(150px, 19vw, 250px); padding: 6px; }
+.hh-map canvas { display: block; width: 100%; }
+
+.hh-foot { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; }
+.hh-hint { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 6px; background: rgba(43, 35, 32, 0.86); color: #fdf3dc; font-size: 1.18rem; font-weight: 800; white-space: nowrap; }
+.hh-hint:empty { visibility: hidden; }
+.hh-hint kbd { border-color: #fdf3dc; background: transparent; color: #fdf3dc; border-bottom-width: 2px; }
+.hh-gaits { display: flex; border: 2px solid var(--hh-ink); border-radius: 7px; background: var(--hh-paper); }
+.hh-gaits span { position: relative; width: 78px; padding: 6px 4px 10px; text-align: center; font-size: 1.05rem; line-height: 1.1; color: var(--hh-soft); border-left: 2px solid var(--hh-ink); }
+.hh-gaits span:first-child { border-left: 0; border-radius: 4px 0 0 4px; }
+.hh-gaits span:last-child { border-radius: 0 4px 4px 0; }
+.hh-gaits span::after { content: ""; position: absolute; inset: auto 0 0; height: 6px; background: var(--c); }
+.hh-gaits span.is-asked { background: var(--hh-ink); color: #fdf3dc; font-weight: 800; }
+.hh-gaits span.is-wanted::before { content: ""; position: absolute; left: 50%; top: -15px; border: 8px solid transparent; border-top-color: var(--hh-red); border-bottom: 0; transform: translateX(-50%); filter: drop-shadow(0 0 0 var(--hh-ink)); }
+.hh-gaits small { display: block; height: 0; overflow: visible; font-size: 0; }
+.hh-stride { font-size: 0.98rem; font-weight: 800; padding: 1px 10px; border-radius: 5px; background: var(--hh-paper); border: 2px solid var(--hh-ink); }
+
+.hh-marks { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
+.hh-mark { display: flex; align-items: center; gap: 12px; padding: 6px 16px 6px 7px; border: 2px solid var(--hh-ink); border-radius: 30px; background: var(--hh-paper); animation: hh-in 0.28s cubic-bezier(0.2, 1.3, 0.5, 1); transition: opacity 0.4s; }
+.hh-mark.is-leaving { opacity: 0; }
+.hh-mark b { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 22px; background: var(--hh-green); color: #fdf3dc; font: 400 1.3rem "Hoof Display", Georgia, serif; }
+.hh-mark.is-fair b { background: #8a6420; }
+.hh-mark.is-poor b { background: var(--hh-red); }
+.hh-mark span { display: grid; line-height: 1.15; font-size: 1.05rem; }
+.hh-mark em { font-style: normal; color: var(--hh-soft); }
+@keyframes hh-in { from { transform: translateY(-14px) scale(0.9); opacity: 0; } }
+
+/* ---------- the judge's sheet ---------- */
+[data-theme="hock"] .kit-panel:has(.hh-sheet) { display: flex; flex-direction: column; width: min(540px, 100%); max-height: calc(100dvh - 48px); padding: 20px 26px 18px; }
+[data-theme="hock"] .kit-panel:has(.hh-sheet) .kit-content { flex: 1 1 auto; min-height: 0; display: flex; }
+.hh-sheet { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hh-total { display: flex; align-items: center; gap: 16px; margin: 0 0 6px; }
+.hh-total b { font: 400 2.9rem/1 "Hoof Display", Georgia, serif; color: var(--hh-red); font-variant-numeric: lining-nums tabular-nums; }
+.hh-total span { font-size: 1.08rem; line-height: 1.25; }
+.hh-sheet canvas { display: block; align-self: center; width: min(100%, 56dvh); flex: none; }
+.hh-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 0 8px; font-size: 0.98rem; color: var(--hh-soft); }
+.hh-key i { display: inline-block; width: 20px; height: 4px; margin: 0 6px 3px 0; background: var(--c); }
+.hh-key i.is-dash { height: 0; background: none; border-top: 3px dashed var(--hh-ink); opacity: 0.6; }
+.hh-list { flex: 1 1 auto; min-height: 96px; overflow: auto; margin: 0 0 14px; border-block: 2px solid var(--hh-line); }
+.hh-list table { width: 100%; border-collapse: collapse; font-size: 1.04rem; line-height: 1.25; }
+.hh-list caption { caption-side: bottom; padding: 6px 0 4px; border-top: 1px solid var(--hh-line); color: var(--hh-soft); text-align: left; }
+.hh-list td { padding: 4px 8px 4px 0; border-top: 1px solid var(--hh-line); vertical-align: top; }
+.hh-list tr:first-child td { border-top: 0; }
+.hh-list td:first-child { width: 2.6em; font-weight: 800; }
+.hh-list td:last-child { color: var(--hh-soft); }
+
+/* ---------- touch ---------- */
+.hh-touch { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.hh-rein { position: absolute; left: 0; bottom: 0; top: 30%; width: 56%; pointer-events: auto; touch-action: none; }
+.hh-rein i { position: absolute; width: 124px; height: 46px; margin: -23px 0 0 -62px; border: 2px solid var(--hh-ink); border-radius: 24px; background: rgba(248, 238, 216, 0.6); }
+.hh-rein i::after { content: ""; position: absolute; top: 4px; left: calc(50% - 17px + var(--x, 0) * 38px); width: 34px; height: 34px; border-radius: 50%; background: var(--hh-ink); }
+.hh-pads { position: absolute; right: 12px; bottom: 92px; display: grid; grid-template-columns: auto auto; gap: 10px; }
+.hh-pads button, .hh-tap button { pointer-events: auto; touch-action: none; min-width: 62px; min-height: 62px; border: 2px solid var(--hh-ink); border-radius: 12px; background: rgba(248, 238, 216, 0.9); color: var(--hh-ink); font: 800 1rem "Hoof Text", sans-serif; }
+.hh-pads button:active { background: var(--hh-ink); color: var(--hh-paper); }
+.hh-tap { position: absolute; right: 14px; top: 150px; display: flex; gap: 8px; }
+.hh-tap button { min-height: 44px; padding: 0 12px; }
+
+@media (max-width: 760px) {
+  [data-theme="hock"] .kit-overlay { place-items: end center; padding: 70px 12px 12px; }
+  [data-theme="hock"] .kit-panel { padding: 18px 18px 16px; }
+  .hh-now { left: 66px; top: 10px; max-width: calc(100vw - 78px); padding: 7px 11px 8px; }
+  .hh-now strong { font-size: 1.15rem; }
+  .hh-now div { font-size: 0.98rem; }
+  .hh-map { top: 112px; right: 10px; width: 132px; }
+  .hh-marks { top: 268px; width: 100%; }
+  .hh-gaits span { width: 62px; font-size: 0.95rem; }
+  .hh-foot { bottom: 10px; }
+  .hh-hint { font-size: 1rem; }
+  .hh-tap { top: 210px; right: 10px; }
+  .hh-horse p { min-height: 0; }
+}
+@media (max-height: 640px) {
+  [data-theme="hock"] .kit-panel { padding: 16px 24px 14px; }
+  [data-theme="hock"] .kit-title { font-size: 1.8rem; }
+  .hh-horse p { min-height: 0; }
+  .hh-marks { top: 84px; }
+  .hh-map { width: 150px; }
+}
+@media (max-height: 500px) {
+  .hh-now { padding: 5px 10px 6px; }
+  .hh-now strong { font-size: 1.05rem; }
+  .hh-now div { margin-top: 0; font-size: 0.92rem; }
+  .hh-map { width: 132px; padding: 4px; }
+  .hh-marks { top: 90px; }
+  .hh-mark { padding: 3px 12px 3px 4px; }
+  .hh-mark b { min-width: 34px; height: 34px; font-size: 1.05rem; }
+  .hh-gaits span { width: 62px; font-size: 0.92rem; padding: 3px 4px 8px; }
+  .hh-foot { bottom: 8px; gap: 5px; }
+  .hh-hint { min-height: 32px; font-size: 1rem; }
+  .hh-tap { top: 14px; right: 160px; }
+  .hh-pads { bottom: 14px; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .hh-mark { animation: none; } }

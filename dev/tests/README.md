@@ -55,6 +55,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-looks.cjs` | Every game with two looks (`kit.looks`): the default, switching, remembering, nothing left behind on leaving, and the same seeded round played in both. `node dev/tests/t-looks.cjs snake` runs one game |
 | `t-chess*.cjs` | Chess: the rules, the six levels and every puzzle in Node, then the page: a game with mouse and keyboard, clocks, the review, the puzzles, giving up on 3D, a phone |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
+| `t-hock-and-hoof-rules.cjs` | Hock and Hoof's rules in Node: the figures join up, tests differ, marks are fair, a better rider scores more, no horse goes through the fence, schooling can be felt. `node dev/tests/hock-rider.cjs [tests] [grade]` prints the marks by horse, help and skill |
+| `t-hock-and-hoof.cjs` | Hock and Hoof in the browser: a whole test ridden with the keys, the judge's sheet, saving, riding free, the cameras, pausing, and a phone both ways up |
 | `t-horse-moves.cjs` | The horse kit in Node: every gait at five ages (hooves reach the ground, stay put and stay out of it), changes of gait, turns, bumps, clearing fences, refusing, grazing, and coats inherited as often as the odds say |
 | `t-horse-viewer.cjs` | The horse viewer in the browser: every movement, age, outfit, coat and view paints a horse, the family view and its odds, the keys, and four window widths |
 | `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |

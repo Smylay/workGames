@@ -168,7 +168,7 @@ How bright the pictures are is one number, `LIFT` in `dev/art/brink/sprites.js` 
 
 ## The horse kit
 
-`games/_shared/horse/` holds a 3D horse that can be ridden, jumped, grown from a foal and bred. No game uses it yet. Double-click `dev/viewer/horse.html` to see all of it.
+`games/_shared/horse/` holds a 3D horse that can be ridden, jumped, grown from a foal and bred. Hock and Hoof uses it. Double-click `dev/viewer/horse.html` to see all of it.
 
 | File | What it does |
 | --- | --- |
@@ -176,7 +176,8 @@ How bright the pictures are is one number, `LIFT` in `dev/art/brink/sprites.js` 
 | `rig.js` | Joints, hair, reins, growing up. |
 | `moves.js` | Gaits, turning, jumping, refusing, grazing. It works out where every hoof goes. |
 | `coats.js` | Coat colours and how foals inherit them. |
-| `paint.js`, `face.js` | The Golden ink look, and the rider's face. |
+| `face.js`, `paint.js` | The rider's face, and the Golden ink look. `PARTS` in `paint.js` lists what it can draw, including sand, white boards, dashes on the ground and lettering (`paint.signs(canvas)`). |
+| `land.js` | The country round about: hills, trees, grass and the shapes to build fences from. Optional. |
 
 Load `vendor/three.min.js` first, then the files in the order above. The least a game needs:
 
@@ -215,6 +216,8 @@ This makes a ridden bay horse and canters it past an empty sky. Call `frame` fro
 The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/specimen/Kanit) (SIL Open Font License, see `KANIT-LICENSE.txt`), embedded in the file so nothing is downloaded.
 
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
+
+The lettering in Hock and Hoof (`games/hock-and-hoof/font.css`) is [Caprasimo](https://fonts.google.com/specimen/Caprasimo) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) (SIL Open Font License, see `FONTS-LICENSE.txt` beside it), embedded the same way.
 
 The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) in Number Merge, [B612 Mono](https://fonts.google.com/specimen/B612+Mono) in Mine Field, [Limelight](https://fonts.google.com/specimen/Limelight) in Memory Match, [IM Fell English SC](https://fonts.google.com/specimen/IM+Fell+English+SC) in Sliding Puzzle, [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng) in Sudoku, [Bungee](https://fonts.google.com/specimen/Bungee) in Four in a Row, [Baloo 2](https://fonts.google.com/specimen/Baloo+2) in Tic-Tac-Toe, [Lobster](https://fonts.google.com/specimen/Lobster) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Word Scramble, [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) in Space Rocks, [Grandstander](https://fonts.google.com/specimen/Grandstander) and [Delius Swash Caps](https://fonts.google.com/specimen/Delius+Swash+Caps) in Pip Roll, [Fredericka the Great](https://fonts.google.com/specimen/Fredericka+the+Great) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Daily Grind, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) and [Almendra](https://fonts.google.com/specimen/Almendra) in Chess. `dev/art/font.py` packs a font into a stylesheet.
 
