@@ -441,6 +441,7 @@ WorkGames.registerGame('launch-lab', {
       const band = BANDS.findIndex((b) => d.y >= b.lo && d.y < b.hi);
       if (band > bandReached) {
         bandReached = band;
+        floaters = floaters.filter((f) => !f.band); // on a fast climb the last one is still up, in the same place
         floaters.push({ text: BANDS[band].name.toUpperCase(), band: true, x: d.x, y: d.y, t: 0 }); // shown on the height gauge
       }
       if (!boomed && Math.hypot(d.vx, d.vy) > SOUND) {
