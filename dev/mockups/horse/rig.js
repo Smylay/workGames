@@ -9,7 +9,8 @@
     const V3 = THREE.Vector3;
     const data = window.HORSE_MESH;
     const warp = style.warp || ((x, y, z) => [x, y, z]);
-    const RIDER = new Set(['face', 'hands', 'shirt', 'vest', 'breeches', 'boots', 'cap']);
+    const RIDER = new Set(['face', 'hands', 'arms', 'top', 'breeches', 'boots', 'cap']);
+    const RY = data.anchors.rise; // how far the rider sits above the heights written in this file
     const group = new THREE.Group();
     const meshes = [];
 
@@ -76,7 +77,7 @@
         }
       }
       const t = new Uint16Array(raw(part.t));
-      const mid = new Uint16Array(raw(part.m));
+      const mid = new Uint32Array(raw(part.m));
       const idx = [];
       for (let i = 0; i < t.length; i += 3) idx.push(t[i], t[i + 1], t[i + 2], t[i] + n, t[i + 2] + n, t[i + 1] + n);
       for (let i = 0; i < mid.length; i++) idx.push(mid[i]);
@@ -103,8 +104,10 @@
     const A = JSON.parse(JSON.stringify(data.anchors));
     if (style.warp) {
       for (const k of ['eye', 'nostril', 'bit', 'ear']) A[k] = warp(...A[k], false);
+      for (const k of ['cheek', 'forelock']) A[k] = A[k].map((p) => warp(...p, false));
       for (const k of ['mane', 'tail']) for (const a of A[k]) a.p = warp(...a.p, false);
-      for (const a of A.scalp) a.p = warp(...a.p, true);
+      for (const l of A.locks) l.path = l.path.map((p) => warp(...p, true));
+      A.braid = A.braid.map((p) => warp(...p, true));
     }
     const Z = new V3(0, 0, 1);
     const Y = new V3(0, 1, 0);
@@ -251,20 +254,20 @@
       const nor = [];
       const idx = [];
       const form = [];
-      const [U, V] = [12, 10];
-      const base = new V3(A.ear[0] - 0.012, A.ear[1] - 0.018, A.ear[2] * m);
-      const up = new V3(0.2, 1, 0.2 * m).normalize();
-      const front = new V3(0.8, -0.2, 0.6 * m);
+      const [U, V] = [14, 12];
+      const base = new V3(A.ear[0] - 0.004, A.ear[1] - 0.02, A.ear[2] * m);
+      const up = new V3(0.3, 1, 0.16 * m).normalize();
+      const front = new V3(0.8, -0.2, 0.62 * m);
       front.addScaledVector(up, -front.dot(up)).normalize();
       const side = new V3().crossVectors(up, front);
       const size = style.ear || 1;
       for (let i = 0; i <= U; i++) for (let j = 0; j <= V; j++) {
         const u = i / U;
-        const f = ((j / V) * 2 - 1) * (2.15 - u * 0.5);
-        const w = 0.037 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.24 + u * 0.76)), 0.8) * size;
+        const f = ((j / V) * 2 - 1) * (2.3 - u * 0.75);
+        const w = 0.0325 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.27 + u * 0.73)), 0.72) * size;
         const dir = front.clone().multiplyScalar(-Math.cos(f)).addScaledVector(side, Math.sin(f));
-        const q = base.clone().addScaledVector(up, u * 0.17 * size).addScaledVector(front, 0.03 * u * u * size).addScaledVector(dir, w);
-        q.z -= 0.022 * m * u * u;
+        const q = base.clone().addScaledVector(up, u * 0.162 * size).addScaledVector(front, (0.034 * u * u - 0.01 * Math.sin(u * Math.PI)) * size).addScaledVector(dir, w);
+        q.z -= 0.024 * m * u * u;
         pos.push(q.x, q.y, q.z);
         nor.push(dir.x, dir.y, dir.z);
         form.push(1, 0.5 + 0.3 * Math.abs((j / V) * 2 - 1) ** 4);
@@ -275,22 +278,71 @@
       }
       solid('ear', pos, nor, idx, 'head', form);
     }
-    const tubeMesh = (part, bone, pts, r) => {
-      const c = new THREE.CatmullRomCurve3(pts);
-      const g = new THREE.TubeGeometry(c, 20, r, 6);
-      return solid(part, Array.from(g.attributes.position.array), Array.from(g.attributes.normal.array), Array.from(g.index.array), bone);
+    const tubeMesh = (part, bone, pts, r, { closed = false, steps = 20, tone = 0.5 } = {}) => {
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), steps, r, 6, closed);
+      const n = g.attributes.position.count;
+      return solid(part, Array.from(g.attributes.position.array), Array.from(g.attributes.normal.array), Array.from(g.index.array), bone, new Float32Array(n * 2).map((_, i) => (i % 2 ? tone : 1)));
+    };
+    const ball = (part, bone, p, r, tone = 0.5, long = 1, along) => {
+      const g = new THREE.SphereGeometry(r, 10, 8);
+      if (long !== 1) g.scale(1, long, 1);
+      if (along) g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, along.clone().normalize()));
+      g.translate(p.x, p.y, p.z);
+      const n = g.attributes.position.count;
+      return solid(part, Array.from(g.attributes.position.array), Array.from(g.attributes.normal.array), Array.from(g.index.array), bone, new Float32Array(n * 2).map((_, i) => (i % 2 ? tone : 1)));
     };
     for (const m of [1, -1]) {
       const s = m > 0 ? 'R' : 'L';
-      const at = (x, y, z) => new V3(x, y, z * m);
+      const at = (x, y, z) => new V3(x, y + RY, z * m);
       tubeMesh('metal', 'rfoot' + s, [at(0.33, 0.9, 0.3), at(0.33, 0.95, 0.298), at(0.33, 1.01, 0.325), at(0.33, 1.035, 0.35), at(0.33, 1.01, 0.378), at(0.33, 0.95, 0.402), at(0.33, 0.9, 0.398)], 0.0065);
       tubeMesh('metal', 'rfoot' + s, [at(0.33, 0.895, 0.298), at(0.33, 0.893, 0.35), at(0.33, 0.895, 0.4)], 0.009);
       const b = new V3(A.bit[0], A.bit[1], (A.bit[2] + 0.008) * m);
       const ring = [];
-      for (let i = 0; i <= 12; i++) ring.push(new V3(b.x + Math.cos((i / 6) * Math.PI) * 0.026, b.y - 0.012 + Math.sin((i / 6) * Math.PI) * 0.026, b.z));
-      tubeMesh('metal', 'head', ring, 0.0045);
+      for (let i = 0; i < 12; i++) ring.push(new V3(b.x + Math.cos((i / 6) * Math.PI) * 0.026, b.y - 0.012 + Math.sin((i / 6) * Math.PI) * 0.026, b.z));
+      tubeMesh('metal', 'head', ring, 0.0045, { closed: true });
       // cheekpiece: bit ring up to the headpiece
-      tubeMesh('bridle', 'head', [b.clone(), ...[[1.225, 1.79, 0.079], [1.15, 1.885, 0.0935], [1.075, 1.985, 0.088]].map((q) => { const w = warp(...q, false); return new V3(w[0], w[1], w[2] * m); })], 0.0065);
+      tubeMesh('bridle', 'head', [b.clone(), ...A.cheek.map((q) => new V3(q[0], q[1], (q[2] + 0.005) * m))], 0.006, { steps: 30 });
+    }
+
+    // ------------------------------------------------------------ what the rider wears: glasses, rings, beads
+    const [EX, EY] = A.eyes;
+    const onHead = (u, v, z) => new V3(...warp(EX + u, EY + v, z, true));
+    const lens = [0.0342, -0.0035, 0.0248]; // middle (sideways, up) and radius of a lens
+    const curve = (z) => 0.0865 - 5.2 * z * z; // the frame bends round the face
+    for (const m of [1, -1]) {
+      const s = m > 0 ? 'R' : 'L';
+      const rim = [];
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        const z = lens[0] + Math.cos(a) * lens[2];
+        rim.push(onHead(curve(z), lens[1] + Math.sin(a) * lens[2] * 0.97, z * m));
+      }
+      tubeMesh('glasses', 'rhead', rim, 0.00135, { closed: true, steps: 48, tone: 0 });
+      tubeMesh('glasses', 'rhead', [onHead(curve(0.058), 0.006, 0.0582 * m), onHead(0.066, 0.0065, 0.0655 * m), onHead(0.04, 0.006, 0.0715 * m), onHead(0.005, 0.004, 0.0745 * m), onHead(-0.012, -0.004, 0.0745 * m)], 0.0014, { tone: 1 });
+      // small hoops, seen when the wind lifts her hair
+      const hoop = [];
+      for (let i = 0; i < 10; i++) hoop.push(onHead(0.0 + Math.cos((i / 5) * Math.PI) * 0.0085, -0.049 + Math.sin((i / 5) * Math.PI) * 0.0085, (0.0705 + 0.002 * Math.sin((i / 5) * Math.PI)) * m));
+      tubeMesh('gold', 'rhead', hoop, 0.0011, { closed: true });
+    }
+    tubeMesh('glasses', 'rhead', [onHead(curve(0.01), 0.002, -0.0098), onHead(0.0895, 0.0068, -0.005), onHead(0.09, 0.0076, 0), onHead(0.0895, 0.0068, 0.005), onHead(curve(0.01), 0.002, 0.0098)], 0.0013, { tone: 1 });
+    ball('gold', 'rhead', onHead(0.084, -0.0375, -0.0155), 0.0012); // nose stud
+    {
+      const ring = [];
+      for (let i = 0; i < 10; i++) ring.push(onHead(0.0885 + 0.0012 * Math.cos((i / 5) * Math.PI), -0.0475 + Math.sin((i / 5) * Math.PI) * 0.0038, Math.cos((i / 5) * Math.PI) * 0.0042));
+      tubeMesh('gold', 'rhead', ring, 0.00075, { closed: true });
+      // a string of beads close round the neck
+      const both = (half) => [...half.map((p) => new V3(...p)), ...half.slice(1, -1).reverse().map(([x, y, z]) => new V3(x, y, -z))];
+      const round = both(data.anchors.beads);
+      round.forEach((p, i) => {
+        const dir = round[(i + 1) % round.length].clone().sub(round[(i + round.length - 1) % round.length]).normalize();
+        if (i % 3 === 0) ball('bead', 'rneck', p, 0.0052, 0);
+        else ball('bead', 'rneck', p, 0.0032, i % 6 < 3 ? 0.5 : 0.62, 1.7, dir);
+      });
+      // and a cord with a small charm
+      const cord = data.anchors.cord;
+      tubeMesh('bead', 'ribs', [...cord.map((p) => new V3(...p)), ...cord.slice(0, -1).reverse().map(([x, y, z]) => new V3(x, y, -z))], 0.0017, { steps: 48, tone: 0 });
+      const [cx, cy] = cord[cord.length - 1];
+      ball('bead', 'ribs', new V3(cx + 0.004, cy - 0.01, 0), 0.0052, 1, 1.5);
     }
 
     // ------------------------------------------------------------ hair
@@ -299,10 +351,11 @@
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const span = (a, b) => a + rnd() * (b - a);
     const systems = [];
+    const lines = []; // things redrawn every frame: braids, reins, stirrup leathers
     function hair(part, guides, { nodes = 7, steps = 12, stiff = 0.2, droop = 1, drag = 2.2, damp = 0.94, balls }) {
-      const list = guides.map((g) => ({ ...g, x: [], o: [], root: new V3(), rest: new V3() }));
+      const list = guides.map((g) => ({ ...g, x: [], o: [], root: new V3(), rest: new V3(), lead: (g.path || []).slice(0, -1).map(() => new V3()), line: [] }));
       const ribbons = [];
-      for (const g of list) for (let i = 0; i < g.ribbons; i++) ribbons.push({ g, a: span(-1, 1), b: span(-0.6, 1), len: span(0.72, 1), w: g.width * span(0.6, 1.15), wave: span(0, 6.28), curl: g.curl * span(0.5, 1.4), seed: rnd() });
+      for (const g of list) for (let i = 0; i < g.ribbons; i++) ribbons.push({ g, a: span(-1, 1), b: span(-0.6, 1), len: span(0.72, 1), w: g.width * span(0.6, 1.15), wave: span(0, 6.28), curl: g.curl * span(0.5, 1.4), seed: rnd(), up: g.path ? span(0, 0.0045) : 0 });
       const n = ribbons.length * (steps + 1) * 3;
       const pos = new Float32Array(n * 3);
       const nor = new Float32Array(n * 3);
@@ -332,6 +385,8 @@
         gd.root.set(0, 0, 0);
         for (const [b, k] of gd.at.w) gd.root.addScaledVector(carry(b, w.fromArray(gd.at.p), v), k);
         gd.rest.copy(gd.dir).applyQuaternion(Wq[gd.at.w[0][0]]);
+        // the part of a lock that lies on the head just goes where the head goes
+        gd.lead.forEach((q, i) => carry(gd.at.w[0][0], w.fromArray(gd.path[i]), q));
       };
       const reset = () => {
         for (const gd of list) {
@@ -383,17 +438,25 @@
       const T = new V3();
       const O = new V3();
       const S = new V3();
+      const out = new V3();
+      const hub = new V3();
+      const skull = () => carry('rhead', w.set(EX - 0.018, EY + 0.02, 0), hub);
       function build(time) {
         let k = 0;
         const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
         const along = (gd, t, out) => {
-          const u = Math.min(nodes - 1.0001, t * (nodes - 1));
+          const X = gd.line;
+          const n = X.length;
+          const u = Math.min(n - 1.0001, t * (n - 1));
           const i = u | 0;
-          const [a, b, c, d] = [gd.x[Math.max(0, i - 1)], gd.x[i], gd.x[i + 1], gd.x[Math.min(nodes - 1, i + 2)]];
+          const [a, b, c, d] = [X[Math.max(0, i - 1)], X[i], X[i + 1], X[Math.min(n - 1, i + 2)]];
           return out.set(cr(a.x, b.x, c.x, d.x, u - i), cr(a.y, b.y, c.y, d.y, u - i), cr(a.z, b.z, c.z, d.z, u - i));
         };
+        for (const gd of list) gd.line = [...gd.lead, ...gd.x];
         for (const r of ribbons) {
           const gd = r.g;
+          const held = gd.lead.length / gd.line.length;
+          if (held) skull(gd);
           for (let i = 0; i <= steps; i++) {
             const t = i / steps;
             along(gd, t * r.len, c1);
@@ -402,12 +465,18 @@
             if (T.lengthSq() < 1e-9) T.copy(gd.rest);
             T.normalize();
             O.copy(gd.out).applyQuaternion(Wq[gd.at.w[0][0]]);
+            if (held) {
+              // lie flat against the head, then turn to the way the free end faces
+              const k = Math.max(0, Math.min(1, (t * r.len - held * 0.5) / 0.6));
+              O.lerp(out.copy(c1).sub(hub).normalize(), 1 - k);
+            }
             O.addScaledVector(T, -O.dot(T)).normalize();
             S.crossVectors(T, O);
-            const open = gd.spread * (0.25 + 0.75 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5));
-            c1.addScaledVector(S, r.a * open + Math.sin(t * gd.waves + r.wave + time * 1.5) * r.curl * t);
-            c1.addScaledVector(O, r.b * open * 0.5 + Math.cos(t * gd.waves * 0.9 + r.wave) * r.curl * 0.5 * t);
-            const w1 = r.w * Math.pow(Math.sin(Math.PI * (0.16 + 0.84 * t)), 0.65) * (t > 0.999 ? 0 : 1);
+            const free = held ? Math.max(0, Math.min(1, (t * r.len - held * 0.6) / 0.45)) : 1;
+            const open = gd.spread * (0.25 + 0.75 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5)) * (held ? 0.55 + 0.45 * free : 1);
+            c1.addScaledVector(S, r.a * open + Math.sin(t * gd.waves + r.wave + time * 1.5) * r.curl * t * free);
+            c1.addScaledVector(O, r.up + r.b * open * (held ? 0.12 + 0.38 * free : 0.5) + Math.cos(t * gd.waves * 0.9 + r.wave) * r.curl * 0.5 * t * free);
+            const w1 = r.w * Math.pow(Math.sin(Math.PI * (gd.blunt ? 0.3 + 0.7 * Math.pow(t, 1.6) : 0.16 + 0.84 * t)), 0.65) * (t > 0.999 ? 0 : 1);
             for (let j = 0; j < 3; j++) {
               const e = j - 1;
               const h = j === 1 ? w1 * 0.4 : 0;
@@ -424,8 +493,8 @@
         g.attributes.position.needsUpdate = true;
         g.attributes.normal.needsUpdate = true;
       }
-      systems.push({ reset, step, build, part });
-      return mesh;
+      systems.push({ reset, step, build, part, list });
+      return { mesh, list };
     }
     const capsule = (a, pa, b, pb, r0, r1 = r0) => {
       const c = { a: new V3(), b: new V3(), r0, r1 };
@@ -438,32 +507,33 @@
       };
     };
     const neckBalls = [
-      capsule('chest', [0.44, 1.5, 0], 'neck2', [0.74, 1.76, 0], 0.1, 0.066),
-      capsule('neck2', [0.74, 1.76, 0], 'head', [0.95, 1.98, 0], 0.066, 0.05),
-      capsule('chest', [0.52, 1.36, 0], 'neck2', [0.77, 1.65, 0], 0.13, 0.08),
-      capsule('neck2', [0.77, 1.65, 0], 'neck2', [0.9, 1.86, 0], 0.08, 0.064),
-      capsule('head', [1.05, 1.96, 0], 'head', [1.25, 1.77, 0], 0.09, 0.07),
-      capsule('chest', [0.5, 1.4, 0.1], 'chest', [0.5, 1.2, 0.13], 0.09, 0.1),
+      capsule('chest', [0.42, 1.5, 0], 'neck2', [0.68, 1.725, 0], 0.115, 0.078),
+      capsule('neck2', [0.68, 1.725, 0], 'neck2', [0.8, 1.875, 0], 0.078, 0.066),
+      capsule('neck2', [0.8, 1.875, 0], 'head', [0.93, 1.98, 0], 0.066, 0.056),
+      capsule('chest', [0.55, 1.45, 0], 'neck2', [0.755, 1.675, 0], 0.14, 0.098),
+      capsule('neck2', [0.755, 1.675, 0], 'neck2', [0.9, 1.84, 0], 0.098, 0.08),
+      capsule('head', [1.01, 1.95, 0], 'head', [1.16, 1.76, 0], 0.1, 0.08),
+      capsule('chest', [0.45, 1.46, 0.08], 'chest', [0.58, 1.2, 0.13], 0.12, 0.11),
     ];
     const manes = [];
     const maneSize = style.mane || 1;
     A.mane.slice(1, 27).forEach((at, i, all) => {
       const f = i / (all.length - 1);
       for (const s of [0, 1]) manes.push({
-        at, dir: new V3(-0.25, 0.75 - s * 0.5, 0.55 + s * 0.45 + span(-0.2, 0.2)).normalize(), out: new V3(0, 0.25, 1).normalize(),
+        at, dir: new V3(-0.2, 0.55 - s * 0.45, 0.7 + s * 0.35 + span(-0.12, 0.12)).normalize(), out: new V3(0, 0.25, 1).normalize(),
         len: (0.3 + 0.1 * Math.sin(f * Math.PI)) * span(0.8, 1.1) * maneSize, width: 0.017 * maneSize, ribbons: 3, spread: 0.022, curl: 0.012, waves: 5, phase: span(0, 6.28), lift: 0.006 + s * 0.012,
       });
     });
     for (let i = 0; i < 7; i++) manes.push({
-      at: { p: warp(0.965 + i * 0.006, 2.082, (i - 3) * 0.009, false), w: [['head', 1]] }, dir: new V3(0.85, 0.35, (i - 3) * 0.12 + 0.1).normalize(), out: new V3(0.75, 0.65, 0.1).normalize(),
+      at: { p: A.forelock[i], w: [['head', 1]] }, dir: new V3(0.85, 0.3, (i - 3) * 0.12 + 0.1).normalize(), out: new V3(0.75, 0.65, 0.1).normalize(),
       len: span(0.17, 0.26) * maneSize, width: 0.013 * maneSize, ribbons: 3, spread: 0.014, curl: 0.01, waves: 5, phase: span(0, 6.28), lift: 0.008,
     });
     hair('mane', manes, { nodes: 7, stiff: 0.22, droop: 1.4, drag: 2.8, balls: () => neckBalls.map((f) => f()) });
 
     const tailBalls = [
-      capsule('hips', [-0.62, 1.32, 0.09], 'hips', [-0.62, 1.32, -0.09], 0.23),
-      capsule('thighR', [-0.62, 1.2, 0.12], 'gaskinR', [-0.5, 0.85, 0.15], 0.19, 0.1),
-      capsule('thighL', [-0.62, 1.2, -0.12], 'gaskinL', [-0.5, 0.85, -0.15], 0.19, 0.1),
+      capsule('hips', [-0.64, 1.35, 0.09], 'hips', [-0.64, 1.35, -0.09], 0.215),
+      capsule('thighR', [-0.67, 1.22, 0.12], 'gaskinR', [-0.67, 0.92, 0.15], 0.175, 0.1),
+      capsule('thighL', [-0.67, 1.22, -0.12], 'gaskinL', [-0.67, 0.92, -0.15], 0.175, 0.1),
     ];
     const tails = [];
     for (let i = 0; i < 26; i++) {
@@ -471,36 +541,131 @@
       const a = i * 2.4;
       tails.push({
         at: { p: [at.p[0], at.p[1], at.p[2] + Math.sin(a) * 0.018], w: at.w }, dir: new V3(-0.75, -0.3 + 0.2 * Math.cos(a), 0.3 * Math.sin(a)).normalize(), out: new V3(-0.5, 0.35 * Math.cos(a), Math.sin(a) + 0.4).normalize(),
-        len: span(0.72, 0.98) * (style.tail || 1), width: 0.021 * maneSize, ribbons: 5, spread: 0.045, curl: 0.026, waves: 6, phase: a, lift: 0.01,
+        len: span(0.76, 1.0) * (style.tail || 1), width: 0.021 * maneSize, ribbons: 5, spread: 0.045, curl: 0.026, waves: 6, phase: a, lift: 0.01,
       });
     }
     hair('tail', tails, { nodes: 9, steps: 16, stiff: 0.3, droop: 1.5, drag: 1.7, balls: () => tailBalls.map((f) => f()) });
 
+    const y = RY;
     const backBalls = [
-      capsule('rhead', [0.03, 2.385, 0], 'rhead', [0.04, 2.36, 0], 0.094),
-      capsule('rhead', [0.06, 2.33, 0], 'rneck', [0.03, 2.22, 0], 0.066, 0.05),
-      capsule('ribs', [0.02, 2.1, 0.11], 'ribs', [0.02, 2.1, -0.11], 0.075),
-      capsule('ribs', [0.03, 2.05, 0.03], 'waist', [0.03, 1.8, 0.02], 0.118, 0.105),
-      capsule('ribs', [0.03, 2.05, -0.03], 'waist', [0.03, 1.8, -0.02], 0.118, 0.105),
+      capsule('rhead', [EX - 0.012, EY + 0.03, 0], 'rhead', [EX - 0.02, EY - 0.01, 0], 0.079, 0.074),
+      capsule('rhead', [EX + 0.018, EY - 0.03, 0], 'rneck', [EX - 0.01, EY - 0.12, 0], 0.062, 0.05),
+      capsule('ribs', [0.02, 2.108 + y, 0.13], 'ribs', [0.02, 2.108 + y, -0.13], 0.056),
+      capsule('ribs', [0.022, 2.16 + y, 0.05], 'ribs', [0.022, 2.16 + y, -0.05], 0.05),
+      capsule('ribs', [0.022, 2.07 + y, 0.045], 'waist', [0.026, 1.8 + y, 0.025], 0.114, 0.104),
+      capsule('ribs', [0.022, 2.07 + y, -0.045], 'waist', [0.026, 1.8 + y, -0.025], 0.114, 0.104),
+      capsule('rarmR', [0.027, 2.088 + y, 0.156], 'rarmR', [0.062, 1.905 + y, 0.202], 0.045, 0.036),
+      capsule('rarmL', [0.027, 2.088 + y, -0.156], 'rarmL', [0.062, 1.905 + y, -0.202], 0.045, 0.036),
     ];
+    const hairSize = style.hair || 1;
     const locks = [];
-    for (const a of A.scalp) for (const m of a.side === 0 || (a.side === 8 && a.ring < 5) ? [1] : [1, -1]) {
-      const d = new V3(a.d[0], a.d[1], a.d[2] * m);
-      if (a.ring > 0 && a.ring < 5 && a.side > 7) continue;
-      const edge = a.ring === 5;
-      const long = [0.4, 0.44, 0.46, 0.44, 0.4, 0.43][a.ring] * (style.hair || 1);
+    const flip = (p, m) => [p[0], p[1], p[2] * m];
+    for (const l of A.locks) for (const m of [1, -1]) {
+      const path = l.path.map((p) => flip(p, m));
+      const end = path[path.length - 1];
+      const out = new V3(end[0] - EX + 0.02, 0.05, end[2]).normalize();
       locks.push({
-        at: { p: [a.p[0], a.p[1], a.p[2] * m], w: a.w }, out: d.clone(),
-        // combed back from a side parting
-        dir: edge ? new V3(-1, 0.36 * d.y, 0.42 * d.z).normalize() : new V3(d.x - 1.1, d.y * 0.3 - 0.35, d.z * 0.55).addScaledVector(d, 0.12).normalize(),
-        len: long * span(0.85, 1.1), width: edge ? 0.013 : 0.0165, ribbons: 4, spread: edge ? 0.014 : 0.02, curl: 0.017, waves: 9, phase: span(0, 6.28), lift: edge ? 0.013 : 0.008, tone: a.ring / 5,
+        path, at: { p: end, w: [['rhead', 1]] }, out, dir: new V3(out.x * 0.12, -1, out.z * 0.12).normalize(),
+        len: (l.fringe ? 0.15 : 0.27 + 0.07 * l.f) * span(0.84, 1.1) * hairSize, width: l.fringe ? 0.0062 : 0.0098, ribbons: l.fringe ? 5 : l.layer ? 7 : 6, spread: l.fringe ? 0.007 : 0.0155, curl: 0.009, waves: 5, phase: span(0, 6.28), lift: 0.006 + l.layer * 0.006, tone: l.layer, blunt: true,
       });
     }
-    hair('hair', locks, { nodes: 9, steps: 16, stiff: 0.26, droop: 1.5, drag: 2.1, balls: () => backBalls.map((f) => f()) });
+    hair('hair', locks, { nodes: 8, steps: 20, stiff: 0.05, droop: 1.2, drag: 2.0, balls: () => backBalls.map((f) => f()) });
+
+    // A thin braid each side, over the loose hair: three strands wound round a hanging line, with two gold cuffs.
+    {
+      const guides = [1, -1].map((m) => {
+        const path = A.braid.map((p) => flip(p, m));
+        return { path, at: { p: path[path.length - 1], w: [['rhead', 1]] }, out: new V3(0.2, 0, m).normalize(), dir: new V3(0.05, -1, 0.1 * m).normalize(), len: 0.23 * hairSize, width: 0, ribbons: 1, spread: 0, curl: 0, waves: 0, phase: m, lift: 0.021, tone: 0 };
+      });
+      const { mesh: ghost, list } = hair('hair', guides, { nodes: 8, steps: 2, stiff: 0.05, droop: 1.2, drag: 1.5, balls: () => backBalls.map((f) => f()) });
+      ghost.visible = false;
+      ghost.ghost = true;
+      const [K, J] = [84, 5];
+      const n = list.length * 3 * (K + 1) * (J + 1);
+      const pos = new Float32Array(n * 3);
+      const nor = new Float32Array(n * 3);
+      const strand = new Float32Array(n * 4);
+      const idx = [];
+      const cuffs = [0.5, 0.78];
+      const goldPos = [];
+      let v = 0;
+      list.forEach((g, gi) => { for (let q = 0; q < 3; q++) for (let i = 0; i <= K; i++) for (let j = 0; j <= J; j++, v++) {
+        strand.set([(i / K) * 0.6, j / J, 0.2 + q * 0.25 + gi * 0.07, 2], v * 4);
+        if (i < K && j < J) idx.push(v, v + J + 1, v + 1, v + 1, v + J + 1, v + J + 2);
+      } });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('strand', new THREE.BufferAttribute(strand, 4));
+      g.setIndex(idx);
+      const mesh = new THREE.Mesh(g);
+      mesh.frustumCulled = false;
+      mesh.part = 'hair';
+      group.add(mesh);
+      meshes.push(mesh);
+      for (const gd of list) for (const at of cuffs) {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.011, 10, 1, true));
+        c.frustumCulled = false;
+        c.part = 'gold';
+        c.geometry.setAttribute('form', new THREE.Float32BufferAttribute(new Float32Array(c.geometry.attributes.position.count * 2).map((_, i) => (i % 2 ? 0.5 : 1)), 2));
+        group.add(c);
+        meshes.push(c);
+        goldPos.push([c, gd, at]);
+      }
+      const [c, d, t, o, sd, hub, w] = [0, 0, 0, 0, 0, 0, 0].map(() => new V3());
+      const spine = (gd, u, into) => {
+        const X = gd.line;
+        const f = Math.min(X.length - 1.0001, u * (X.length - 1));
+        const i = f | 0;
+        const k = f - i;
+        const [p0, p1, p2, p3] = [X[Math.max(0, i - 1)], X[i], X[i + 1], X[Math.min(X.length - 1, i + 2)]];
+        for (const a of ['x', 'y', 'z']) into[a] = 0.5 * (2 * p1[a] + (p2[a] - p0[a]) * k + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * k * k + (3 * p1[a] - p0[a] - 3 * p2[a] + p3[a]) * k * k * k);
+        return into;
+      };
+      const frameAt = (gd, u) => {
+        spine(gd, u, c);
+        spine(gd, Math.min(1, u + 0.02), d);
+        t.copy(d).sub(c);
+        if (t.lengthSq() < 1e-10) t.copy(c).sub(spine(gd, u - 0.02, d));
+        t.normalize();
+        o.copy(gd.out).applyQuaternion(Wq.rhead).lerp(w.copy(c).sub(hub).normalize(), Math.max(0, 1 - u * 1.6));
+        o.addScaledVector(t, -o.dot(t)).normalize();
+        sd.crossVectors(t, o);
+      };
+      lines.push(() => {
+        carry('rhead', w.set(EX - 0.018, EY + 0.02, 0), hub);
+        let k = 0;
+        for (const gd of list) for (let q = 0; q < 3; q++) for (let i = 0; i <= K; i++) {
+          const u = i / K;
+          frameAt(gd, u);
+          const a = u * 62 + (q * Math.PI * 2) / 3;
+          const size = 0.0042 * (1 - 0.35 * u) * hairSize;
+          const [ox, oy] = [Math.sin(a) * size, Math.sin(2 * a) * size * 0.42];
+          for (let j = 0; j <= J; j++) {
+            const e = (j / J) * Math.PI * 2;
+            const [cs, sn] = [Math.cos(e), Math.sin(e)];
+            const thick = size * 0.78 * (i === K ? 0.2 : 1);
+            for (const [n, ax] of [[0, 'x'], [1, 'y'], [2, 'z']]) {
+              nor[k + n] = sd[ax] * cs + o[ax] * sn;
+              pos[k + n] = c[ax] + sd[ax] * (ox + cs * thick) + o[ax] * (oy + sn * thick);
+            }
+            k += 3;
+          }
+        }
+        g.attributes.position.needsUpdate = true;
+        g.attributes.normal.needsUpdate = true;
+        for (const [m, gd, u] of goldPos) {
+          frameAt(gd, u);
+          m.position.copy(c);
+          m.quaternion.setFromUnitVectors(Y, t);
+          m.updateMatrixWorld(true);
+        }
+      });
+    }
 
     // ------------------------------------------------------------ reins and stirrup leathers
-    const lines = [];
-    function strapLine(part, from, to, sag, r) {
+    // over: capsules the line is pulled tight round, on the side m (1 right, -1 left).
+    function strapLine(part, from, to, sag, r, over, m_) {
       const N = 18;
       const pos = new Float32Array((N + 1) * 5 * 3);
       const nor = new Float32Array((N + 1) * 5 * 3);
@@ -526,17 +691,36 @@
       const t = new V3();
       const u = new V3();
       const v = new V3();
+      const run = Array.from({ length: N + 1 }, () => new V3());
+      const least = new Float32Array(N + 1);
       lines.push(() => {
         from(a);
         to(b);
-        for (let i = 0; i <= N; i++) {
+        run.forEach((q, i) => {
           const f = i / N;
-          p.copy(a).lerp(b, f);
-          const drop = 4 * f * (1 - f) * sag;
-          p.y -= drop;
-          t.copy(b).sub(a);
-          t.y -= 4 * (1 - 2 * f) * sag;
-          t.normalize();
+          q.copy(a).lerp(b, f);
+          q.y -= 4 * f * (1 - f) * sag;
+          least[i] = -1;
+        });
+        if (over) {
+          // how far out each point has to be to clear the neck, then a tight line through those
+          for (const c of over()) {
+            u.copy(c.b).sub(c.a);
+            const ll = u.lengthSq();
+            run.forEach((q, i) => {
+              if (!i || i === N) return;
+              const e = Math.max(0, Math.min(1, v.copy(q).sub(c.a).dot(u) / ll));
+              v.copy(c.a).addScaledVector(u, e);
+              const R = c.r0 + (c.r1 - c.r0) * e + 0.014;
+              const d = R * R - (q.x - v.x) ** 2 - (q.y - v.y) ** 2;
+              if (d > 0) least[i] = Math.max(least[i], v.z * m_ + Math.sqrt(d));
+            });
+          }
+          for (let k = 0; k < 80; k++) for (let i = 1; i < N; i++) run[i].z = m_ * Math.max(least[i], ((run[i - 1].z + run[i + 1].z) / 2) * m_);
+        }
+        for (let i = 0; i <= N; i++) {
+          p.copy(run[i]);
+          t.copy(run[Math.min(N, i + 1)]).sub(run[Math.max(0, i - 1)]).normalize();
           u.crossVectors(t, Z).normalize();
           v.crossVectors(t, u);
           for (let j = 0; j < 5; j++) {
@@ -555,10 +739,10 @@
     for (const m of [1, -1]) {
       const s = m > 0 ? 'R' : 'L';
       const bit = new V3(A.bit[0], A.bit[1] - 0.03, (A.bit[2] + 0.01) * m);
-      const palm = new V3(0.392, 1.735, 0.07 * m);
-      strapLine('rein', (o) => carry('head', bit, o), (o) => carry('rhand' + s, palm, o), 0.035, [0.009, 0.004]);
-      const bar = new V3(0.2, 1.44, 0.292 * m);
-      const eye = new V3(0.33, 1.035, 0.35 * m);
+      const palm = new V3(0.385, 1.745 + RY, 0.066 * m);
+      strapLine('rein', (o) => carry('head', bit, o), (o) => carry('rhand' + s, palm, o), 0.035, [0.009, 0.004], () => neckBalls.slice(0, 5).map((f) => f()), m);
+      const bar = new V3(0.2, 1.44 + RY, 0.3 * m);
+      const eye = new V3(0.33, 1.035 + RY, 0.35 * m);
       strapLine('leather', (o) => carry('back', bar, o), (o) => carry('rfoot' + s, eye, o), 0, [0.013, 0.003]);
     }
 
@@ -581,7 +765,7 @@
     }
     // How high the body has to ride through one canter stride so that no hoof goes through the ground.
     const soles = [];
-    for (const s of ['R', 'L']) for (const [b, x0, x1] of [['hhoof', -0.655, -0.545], ['hoof', 0.535, 0.655]]) for (const x of [x0, x1]) soles.push([b + s, new V3(x, 0, s === 'R' ? 0.14 : -0.14)]);
+    for (const s of ['R', 'L']) for (const [b, x0, x1] of [['hhoof', -0.753, -0.64], ['hoof', 0.532, 0.65]]) for (const x of [x0, x1]) soles.push([b + s, new V3(x, 0, s === 'R' ? 0.14 : -0.14)]);
     const N = 40;
     const need = [];
     for (let i = 0; i < N; i++) {
@@ -600,8 +784,8 @@
       return q;
     }
     const show = (rider) => {
-      const mine = new Set(['face', 'hands', 'shirt', 'vest', 'breeches', 'boots', 'cap', 'hair']);
-      for (const m of meshes) if (mine.has(m.part)) m.visible = rider;
+      const mine = new Set(['face', 'hands', 'arms', 'top', 'breeches', 'boots', 'cap', 'hair', 'glasses', 'gold', 'bead']);
+      for (const m of meshes) if (mine.has(m.part) && !m.ghost) m.visible = rider;
     };
     return { group, meshes, bones: byName, skeleton, bind, pose, canter, lift, flow, finish, settle, show, carry, at: Wp, anchors: A };
   };
@@ -654,7 +838,7 @@
       return {
         at: [0, 0.02 + 0.05 * wave(p, 1, -0.42)],
         pitch: 4 * wave(p, 1, 0.22), loin: 3 * up, back: 1.5 * up, chest: 0,
-        neck1: 3 + 6 * wave(p, 1, 0.2), neck2: -2 + 7 * wave(p, 1, 0.18), head: 2 + 6 * wave(p, 1, 0.13),
+        neck1: 3 + 6 * wave(p, 1, 0.2), neck2: -2 + 7 * wave(p, 1, 0.18), head: 7 + 6 * wave(p, 1, 0.13),
         dock: 38 + 6 * wave(p, 1, 0.3),
         HL: cyc(BACK, p), HR: cyc(BACK, p - 0.17), FL: cyc(FORE, p - 0.2), FR: cyc(FORE, p - 0.38),
         rider: { rise: [0.0, -0.02 + 0.01 * wave(p, 1, 0.3)], pelvis: -4 + 4 * up, waist: -4 + 2 * up, ribs: -6, neck: -8, head: -4, hands: [0.05, -0.03 + 0.012 * up], feet: [-0.02, -0.045], toe: 8 },
@@ -662,13 +846,13 @@
     },
     jump: () => ({
       at: [0, 0.74], pitch: 9, loin: -7, back: -6, chest: -4,
-      neck1: -20, neck2: -22, head: 4, dock: 30,
+      neck1: -20, neck2: -22, head: 11, dock: 30,
       FR: [-10, 82, -62, -118, -128], FL: [-17, 72, -72, -126, -136],
       HR: [8, -84, -50, -104, -112], HL: [16, -77, -40, -96, -104],
       rider: { rise: [-0.1, 0.1], pelvis: -50, waist: -54, ribs: -50, neck: -22, head: -8, hands: [0.17, -0.03], feet: [-0.01, 0.0], toe: 4 },
     }),
     stand: () => ({
-      at: [0, 0], pitch: 0, neck1: 2, neck2: 2, head: -4, yaw: [-6, -12, -18], dock: 4,
+      at: [0, 0], pitch: 0, neck1: 2, neck2: 2, head: 3, yaw: [-6, -12, -18], dock: 4,
       FR: [-45, 3, -1, 26, 17], FL: [-42, 9, 5, 30, 17], HR: [22, -41, 2, 27, 17], HL: [28, -34, 8, 32, 17],
       rider: { pelvis: 0, waist: 0, ribs: -2, neck: -2, head: 0, look: -32, twist: -8, hands: [0.03, -0.05], feet: [-0.02, -0.03], toe: 6 },
     }),
