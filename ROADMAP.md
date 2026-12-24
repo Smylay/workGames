@@ -2,22 +2,83 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
-## Horse game (assets first, no game yet)
+## Horse game (assets made, game planned, not started)
+
+Working title: Long Rein.
 
 Decided by the owner:
 
-- 3D, so the camera can be chosen later. The assets should serve show jumping, open riding, and a stable with breeding. Racing is not a target.
+- 3D, so the camera can be chosen later. Racing is not a target.
 - The look sits between watercolour, realism and cartoon: Golden ink, below. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
 - The horse is a Quarter Horse and Thoroughbred cross, shaped to measured proportions. The rider has round wire glasses, a small braid each side, a beaded choker, a ribbed vest top and a line tattoo of clouds on her left arm.
-- First batch: horse, rider, tack and a viewer. Scenery waits until there is a game.
+- The game is a set of mini-games, tied together by a stable you run.
+- It is gentle: nobody fails or goes broke, and no horse suffers. A neglected horse only performs below its best.
+- Foals grow up, compete, then retire to the field, where they can still be visited and bred from. No horse dies.
+- The mini-games are grooming, training, riding, shows and breeding, plus winning a foal's trust, designing your own course, and riding to music.
+- No more art until the plan is agreed.
 
-Open:
+### How it fits together
+
+A day is about 5 minutes: pick three jobs out of those on offer. Each job is a mini-game of 1 to 3 minutes. Every third day is a show, which uses what the jobs built up. Two shows make a year, so a foal can be ridden after about two hours of play. These numbers are first guesses, to be set with a scripted player in Node, as Boomtown's were.
+
+Each horse carries four things a player can change. Every one has to be felt in the saddle, not only read off a bar:
+
+| | Raised by | What it changes |
+| --- | --- | --- |
+| Trust | Grooming, a foal's early days | Fewer refusals, and a horse that settles sooner |
+| Schooling | Training, riding to music | Tighter turns, and how far it can stretch or shorten a stride to meet a fence |
+| Fitness | Riding out, jumping | It keeps its speed and its jump to the end of the course |
+| Shine | Grooming. Fades in a few days | Marks for turnout at shows |
+
+What a horse is born with comes from its parents: coat, how high it can jump, how fast it is, how bold it is.
+
+### The mini-games
+
+| | What the player does | Already made | Still to make |
+| --- | --- | --- | --- |
+| Training | Ride circles, bends and changes of pace at markers; marked on how true they are | All of it but the ring | A ring and markers |
+| Show jumping | Choose the line and the pace; the horse does as much of the rest as its schooling allows | Jumping, refusing | Fences with poles that fall, a jump that can go wrong |
+| Breeding | Pick a pair, read the odds, raise the foal | Genetics, foals, growing up | Inherited talent, a page for the pair |
+| Grooming | Brush off mud and find the spots it likes, by watching its ears | The horse, moving ears | Mud that brushes off, brushes |
+| A foal's trust | Come closer while it is calm, stop when it tenses | Foals, moving ears, grazing | Stepping back, sniffing a hand |
+| Design a course | Lay out fences, ride it, copy a code to share it | The jumping | An editor seen from above, codes |
+| Ride to music | Change pace and turn on the beat. The tune is written to fit the horse's stride, not the other way round | Exact stride times, hoof beats | Tunes made in code |
+| Riding out | A short trail: small jumps, a stream, things to spot | Slopes, uneven ground | A landscape. By far the most art |
+
+Shows are not a ninth mini-game. A show is a day of two or three of these under show rules, against rivals, for rosettes. Four levels, with fences from 0.6 m to 1.3 m, which is the range the kit is tested for.
+
+### Rules for keeping it good
+
+- Riding comes first. If the ring is not fun by itself, stop there and fix it, because everything else rests on it.
+- No chores: no mucking out, feed bills, hoof picking or lunging. Players of horse games complain about these most.
+- A job is never compulsory, and never the same twice in a row: a new pattern, a different coat of mud, another mood.
+- Grooming a well-kept horse takes less time, not more.
+- There is no money. Rosettes open bigger shows, more stalls (2 at first, 6 at most) and new tack colours.
+- In the yard the player looks through her eyes, so she need not be drawn walking, bending or holding a brush. She is seen whenever she rides.
+- Up to about three horses on screen in full detail. More need the simpler model below.
+
+### Order of work
+
+One pull request each, and each can be played when it is done.
+
+- [ ] 0. Try `dev/viewer/horse.html` on an office PC. So far it has only run on a software renderer. If it is too slow, making it faster comes before everything else.
+- [ ] 1. The ring: steering, pace, camera, and training patterns. Decides whether riding is fun.
+- [ ] 2. Show jumping: poles that fall, faults, time, six courses.
+- [ ] 3. The yard: days, jobs, two horses, saving, and the first shows. **The game goes in the menu here.**
+- [ ] 4. Grooming, and turnout marks at shows.
+- [ ] 5. Breeding, growing up and retiring, with a book of every coat you have bred.
+- [ ] 6. A foal's trust.
+- [ ] 7. Design a course.
+- [ ] 8. Ride to music.
+- [ ] 9. Riding out, starting with one trail of about two minutes.
+
+Ideas for later, not agreed: rivals who ride the same horses each year, classes for youngsters led in hand, cross-country (after riding out), other light than evening, a second outfit.
+
+### The assets
 
 - [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light. The other three looks and the page that compared them are gone; they are in the history up to commit `94899a9`.
 - [x] Foals inherit their coat colour, by simple genetics (`coats.js`). One real gene is left out on purpose: frame overo, because two copies of it kill the foal.
 - [x] The kit in `games/_shared/horse/`: the finished model; walk, trot, canter, gallop, jumping, refusing, grazing and standing; saddle, bridle and headcollar; 13 stock coats and all that breeding makes of them; a horse of any age from newborn to grown. The viewer is `dev/viewer/horse.html`.
-- [ ] Try the viewer on an office PC. So far it has only run on a software renderer.
-- [ ] Pick the game. Until then these stay unmade: getting on and off, walking and leading on foot, grooming, a second outfit, real scenery, and light other than evening.
 - [ ] A simpler model for horses far away. One ridden horse is 306,000 triangles, a loose one 141,000, which is fine for a few and too much for a herd.
 
 ## The Shipyards (once called Atom Works)
