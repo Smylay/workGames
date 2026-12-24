@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Horse game: three looks</title>
-<meta name="claude:search" content="Three proposed art styles for a horse riding game, shown on the same 3D horse and rider. Visitors watch her canter, stand, jump a fence or sit for a close-up in watercolour, oil paint or ink and wash, change the horse's coat, turn the camera, and compare the styles side by side.">
+<title>Horse game: the look</title>
+<meta name="claude:search" content="The chosen art style for a horse riding game: ink lines and flat washes in warm evening light, on a 3D horse and rider. Visitors watch her canter, stand, jump a fence or sit for a close-up, change the horse's coat, turn the camera, and compare the look with the earlier ones it was mixed from.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14201d); --ink: light-dark(#1c2a27, #edf2ee); --soft: light-dark(#51625d, #a9bab4); --band: light-dark(#1f5a55, #173f3c); --line: light-dark(#d5dedb, #2c403b); --hot: light-dark(#a8481f, #f0a070); }
@@ -31,15 +31,13 @@
   .lead { margin: 0 0 14px; max-width: 70ch; color: var(--soft); }
   .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .shots canvas { display: block; width: 100%; height: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--line); border-radius: 4px; }
-  .notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 32px; margin-top: 14px; }
-  .notes h3 { margin: 0; font-size: 16px; }
-  .notes p { margin: 0; }
-  .pick { color: var(--hot); }
+  figure { margin: 0; }
+  .shots figure canvas { height: auto; }
+  figcaption { margin-top: 4px; color: var(--soft); }
   .end { padding-bottom: 60px; }
   .end ul { margin: 8px 0 0; padding-left: 20px; max-width: 75ch; }
   .end li { margin: 4px 0; }
   @media (max-width: 720px) {
-    .notes { grid-template-columns: minmax(0, 1fr); }
     button { padding: 0 12px; }
   }
 </style>
@@ -47,8 +45,8 @@
 <body>
 <header>
   <div class="wrap">
-    <h1>Horse game: three looks</h1>
-    <p>One 3D horse and rider, painted three ways. The horse is a Quarter Horse and Thoroughbred cross. Drag the picture to walk round them.</p>
+    <h1>Horse game: the look</h1>
+    <p>Golden ink: the drawing of Ink and wash, in the light and colours of Painted light. Drag the picture to walk round the horse.</p>
     <div class="stage"><canvas id="live" aria-label="Live view of the horse and rider"></canvas><div id="wait">Painting…</div></div>
     <div class="bar">
       <fieldset id="look"><legend>Look</legend></fieldset>
@@ -58,11 +56,20 @@
     </div>
   </div>
 </header>
-<main class="wrap" id="cards"></main>
-<div class="wrap end">
+<main class="wrap end">
+  <section>
+    <h2>Golden ink</h2>
+    <p class="lead">Low evening sun, cool shadows and a warm sky, laid down as flat washes with pen lines. Grass and leaves are a step lighter than in Painted light, so the horse's legs stay easy to see.</p>
+    <div class="shots" id="chosen"></div>
+  </section>
+  <section>
+    <h2>What it is mixed from</h2>
+    <p class="lead">The drawing comes from the first, the colour from the second. Both are still in the Look buttons above, with Wet wash.</p>
+    <div class="shots" id="from"></div>
+  </section>
   <section>
     <h2>What is not done yet</h2>
-    <p class="lead">This page is for choosing a look. The full build would add:</p>
+    <p class="lead">This page settles the look. The full build would add:</p>
     <ul>
       <li>The horse has a canter, one held jump and a halt. Walk, trot, gallop, take-off, landing, refusals, grazing and the foal are not made yet.</li>
       <li>Her face is drawn on and does not move: no blinking, talking or change of expression.</li>
@@ -70,7 +77,7 @@
       <li>The field, trees and fence are stand-ins, there to judge the style.</li>
     </ul>
   </section>
-</div>
+</main>
 
 <script src="../../games/_shared/vendor/three.min.js"></script>
 <script src="horse/mesh.js"></script>
@@ -81,20 +88,7 @@
 <script>
 {
   const $ = (id) => document.getElementById(id);
-  const INFO = [
-    { id: 'wash', name: 'Wet wash', lead: 'Watercolour first. Colour pools and dries at the edges, the paper shows through, and the picture stops before the edge of the sheet.',
-      good: 'The prettiest still. It feels calm, so it suits open riding and time in the stable.',
-      bad: 'The softest to read. At speed, the paper grain stays put while the horse moves through it, and a fence is harder to judge.',
-      cost: 'Middling. Two blurs and a finishing pass on top of the scene.' },
-    { id: 'light', name: 'Painted light', lead: 'Realism first. Real light and shadow with low sun, then brush strokes that follow the shapes.',
-      good: 'The most lifelike horse: muscle, coat and evening light do the work.',
-      bad: 'It asks the most of the model. Any stiffness or simple shape shows here before it shows anywhere else.',
-      cost: 'The heaviest on an office PC, because every pixel is repainted as a brush stroke.' },
-    { id: 'ink', name: 'Ink and wash', pick: true, lead: 'Cartoon first, on real proportions. Pen lines, flat washes with a dried edge, slightly bigger heads, eyes and manes.',
-      good: 'The clearest in motion. Legs, poles and take-off points stay sharp, which show jumping depends on.',
-      bad: 'The least realistic, and nearest to the comic look the two racing games already have.',
-      cost: 'About the same as Wet wash, and the most forgiving of a simple model.' },
-  ];
+  const LOOKS = [['gold', 'Golden ink'], ['ink', 'Ink and wash'], ['light', 'Painted light'], ['wash', 'Wet wash']];
   const POSES = [['canter', 'Canter'], ['jump', 'Jump (held)'], ['stand', 'Standing'], ['portrait', 'Close-up']];
   const SHOTS = {
     canter: { p: [2.9, 1.3, 6.1], t: [0.12, 1.28, 0], fov: 28, wind: [-6.5, 0, 0.5], trees: 0, coat: 'bay' },
@@ -103,18 +97,10 @@
     portrait: { does: 'stand', p: [1.35, 2.47, 1.0], t: [0.05, 2.32, 0], fov: 19, wind: [-1.3, 0, 0.1], trees: -9, sunX: 0.25, coat: 'palomino' },
   };
 
-  $('cards').innerHTML = INFO.map((l) => `<section><h2>${l.name}${l.pick ? ' <span class="pick">(recommended)</span>' : ''}</h2><p class="lead">${l.lead}</p>
-    <div class="shots">${Object.keys(SHOTS).map((s) => `<canvas width="1280" height="720" data-look="${l.id}" data-shot="${s}" role="img" aria-label="${l.name}: ${s}"></canvas>`).join('')}</div>
-    <div class="notes"><h3>Good for</h3><h3>Weak at</h3><h3>Cost to draw</h3><p>${l.good}</p><p>${l.bad}</p><p>${l.cost}</p></div></section>`).join('');
-  // On a phone the three notes stack, so put each heading with its text.
-  for (const n of document.querySelectorAll('.notes')) {
-    const k = [...n.children];
-    n.replaceChildren(...[0, 1, 2].map((i) => {
-      const d = document.createElement('div');
-      d.append(k[i], k[i + 3]);
-      return d;
-    }));
-  }
+  const NAMES = { canter: 'canter', jump: 'over a jump', stand: 'standing', portrait: 'close-up of the rider' };
+  const still = (look, shot) => `<canvas width="1280" height="720" data-look="${look}" data-shot="${shot}" role="img" aria-label="${Object.fromEntries(LOOKS)[look]}: ${NAMES[shot]}"></canvas>`;
+  $('chosen').innerHTML = Object.keys(SHOTS).map((s) => still('gold', s)).join('');
+  $('from').innerHTML = ['ink', 'light'].map((l) => `<figure>${still(l, 'jump')}<figcaption>${Object.fromEntries(LOOKS)[l]}</figcaption></figure>`).join('');
 
   const start = () => {
     const live = $('live');
@@ -148,7 +134,7 @@
     };
 
     // ---------------------------------------------------------------- the stills
-    const still = (look, shot, w, h, phase = 0.78) => {
+    const paintStill = (look, shot, w, h, phase = 0.78) => {
       const s = SHOTS[shot];
       const rig = rigFor(look);
       const pose = shot === 'canter' ? rig.canter(phase) : HorsePoses[s.does || shot]();
@@ -163,11 +149,11 @@
       paint.size(w, h);
       draw(look, s.coat, shot, pose, 1, 0);
     };
-    window.horseStill = still;
+    window.horseStill = paintStill;
 
     // ---------------------------------------------------------------- the live view
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const S = { look: 'ink', pose: 'canter', coat: 'bay', yaw: 0, tilt: 0, zoom: 1, held: calm, time: 0, gone: 0, phase: 0.78, scale: 1, dirty: true };
+    const S = { look: 'gold', pose: 'canter', coat: 'bay', yaw: 0, tilt: 0, zoom: 1, held: calm, time: 0, gone: 0, phase: 0.78, scale: 1, dirty: true };
     window.horseLive = S;
     const choose = (id, list, key) => {
       for (const [v, label] of list) {
@@ -189,7 +175,7 @@
       $('hold').setAttribute('aria-pressed', S.held);
       S.dirty = true;
     };
-    choose('look', INFO.map((l) => [l.id, l.name]), 'look');
+    choose('look', LOOKS, 'look');
     choose('pose', POSES, 'pose');
     choose('coat', Object.entries(paint.coats).map(([k, c]) => [k, c.name]), 'coat');
     $('near').onclick = () => { S.zoom = Math.max(0.4, S.zoom / 1.25); S.dirty = true; };
@@ -268,7 +254,7 @@
       if (queue.length) {
         // one still per frame, copied from the live canvas
         const c = queue.shift();
-        still(c.dataset.look, c.dataset.shot, c.width * 1.5, c.height * 1.5);
+        paintStill(c.dataset.look, c.dataset.shot, c.width * 1.5, c.height * 1.5);
         const g = c.getContext('2d');
         g.imageSmoothingQuality = 'high';
         g.drawImage(live, 0, 0, c.width, c.height);

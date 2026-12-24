@@ -1,4 +1,5 @@
-// Three ways of painting the same scene.
+// Four ways of painting the same scene. Golden ink is the chosen one: the drawing of Ink and wash in
+// the light and colours of Painted light.
 //
 // The scene is drawn once into three plain pictures: the bare colour of things, which way they face,
 // and how the sun falls on them. Each look then paints the final image from those, so a look is only
@@ -49,7 +50,7 @@
       top: '#f5f2ea', trim: '#3f9c98', breeches: '#e6cda0', boots: '#7e4726', leather: '#94522a', pad: '#ffffff', skin: '#f8c6a2', hair: ['#94632f', '#dfae5e', '#fbdc9c'],
     },
   };
-  // Cartoon proportions for the third look: a bigger head and eye, finer legs, broader hooves.
+  // Cartoon proportions for the ink looks: a bigger head and eye, finer legs, broader hooves.
   LOOKS.ink.style = {
     mane: 1.28, tail: 1.08, hair: 1.12, ear: 1.08,
     warp(x, y, z, rider) {
@@ -80,6 +81,11 @@
       }
       return [x, y, z];
     },
+  };
+  // The chosen mix. Grass and leaves are a step lighter than in Painted light, so dark legs stay clear of them.
+  LOOKS.gold = {
+    ...LOOKS.light, id: 3, name: 'Golden ink', paper: '#fbf0d8', style: LOOKS.ink.style,
+    grass: ['#66752f', '#bfa54c'], ground: '#87883f', leaf: ['#4d6c33', '#b8a447'], skin: '#eab79a', hair: ['#77522c', '#c4965a', '#e8c890'], breeches: '#c8b096', hill1: '#86a6c6', hill2: '#5f8a70',
   };
 
   window.HorsePaint = function (THREE, renderer) {
@@ -387,7 +393,7 @@
           lit += step(sp.z - 0.0012, texture(uShadow, sp.xy + o).r);
         }
         lit = any(greaterThan(abs(sp.xy - 0.5), vec2(0.495))) ? 1.0 : lit / 6.0;
-        if (is(21.0)) lit = mix(1.0, lit, mix(0.22, 0.9, smoothstep(-0.08, -0.115, p.y - uHead.y))); // no hard blots of shadow on her face
+        if (is(21.0)) lit = mix(1.0, lit, mix(0.22, 0.34, smoothstep(-0.08, -0.115, p.y - uHead.y))); // no hard blots of shadow on her face or neck: the shade under the jaw is painted
         if (soft > 0.5) nl = nl * 0.6 + 0.35;
         else if (soft > 0.0) nl = nl * 0.7 + 0.24;
         vec3 h = normalize(uSun + toEye);
@@ -544,6 +550,75 @@
           c = c / (1.0 + c * 0.22) * 1.12;
           o = vec4(sqrt(max(c, 0.0)), id < 0.5 ? 0.0 : id < 7.5 ? 0.5 : 1.0);
         }`, G),
+      gold: pass(`${READ}
+        vec3 lin(vec3 c) { return c * c; }
+        vec3 tone(vec3 c) { c = max(c, 0.0); return sqrt(c / (1.0 + c * 0.22) * 1.12); }
+        void main() {
+          vec2 q = sheet(vUv);
+          vec2 wob = (vec2(cloudAt(q, 0.2), cloudAt(q + 200.0, 0.2)) - 0.5) * 3.2 * uPx / uRes;
+          float was = idAt(vUv);
+          if (was > 2.5 && was < 3.5) wob *= 3.0;
+          vec2 uv = vUv + wob + vec2(1.1, -0.9) * uPx / uRes; // the wash misses its lines by a hair
+          vec4 a = texture(tColor, uv);
+          float id = floor(a.a * 32.0);
+          vec4 l = texture(tLight, uv);
+          vec4 f = texture(tFacing, uv);
+          float big = cloudAt(q, 0.9);
+          float mid = cloudAt(q + 77.0, 0.36);
+          // Painted light's sun, a little weaker on coats and hair and less yellow on skin: flat paint shows it all
+          vec3 sunC = id == 21.0 ? vec3(1.34, 1.14, 0.93) : id == 10.0 || id == 27.0 ? vec3(1.4, 1.16, 0.88) : vec3(1.62, 1.3, 0.92);
+          float near = exp(-3.2 * length((vUv - uSunAt) * vec2(uRes.x / uRes.y, 1.15)));
+          vec3 c;
+          if (id < 0.5) {
+            // the evening sky, with cut-out clouds: cream where the sun reaches, mauve below
+            float h = clamp((vUv.y - uHorizon) / (1.0 - uHorizon), 0.0, 1.0);
+            vec3 sky = lin(mix(cSky[2], mix(cSky[1], cSky[0], smoothstep(0.1, 0.85, h)), smoothstep(-0.02, 0.4, h)));
+            sky = tone(sky * (0.94 + 0.16 * big) + vec3(1.0, 0.62, 0.24) * near * 0.6);
+            float cloud = wideAt(q * vec2(0.6, 1.35) + vec2(40.0, 0.0)) + 0.22 * cloudAt(q, 0.3) - 0.1;
+            float lift = wideAt((q + vec2(-14.0, 24.0)) * vec2(0.6, 1.35) + vec2(40.0, 0.0)) + 0.22 * cloudAt(q, 0.3) - 0.1;
+            float body = smoothstep(0.55, 0.565, cloud - h * 0.05) * smoothstep(0.0, 0.12, h);
+            float sunlit = smoothstep(0.56, 0.6, lift - h * 0.05);
+            vec3 puff = mix(tone(vec3(0.52, 0.46, 0.5) + vec3(0.5, 0.26, 0.08) * near), tone(vec3(1.0, 0.78, 0.52) + 0.2 * near), sunlit);
+            c = mix(sky, puff, body * 0.86);
+          } else {
+            float spec = mod(l.a, 4.0);
+            float rim = floor(l.a / 4.0) / 50.0;
+            bool hero = id > 7.5;
+            float edge = (mid - 0.5) * (id == 10.0 ? 0.08 : 0.16);
+            float n = min(l.g, smoothstep(-0.06, 0.5, l.r + 0.06)) * (0.4 + 0.6 * l.b);
+            float t = smoothstep(0.36, 0.42, n + edge);
+            float t2 = smoothstep(0.80, 0.9, n + edge * 1.3);
+            // three flat paints for each thing, mixed by the light: in shadow, in sun, and full in the sun
+            vec3 al = lin(a.rgb);
+            if (hero) al = mix(vec3(lum(al)), al, id == 10.0 ? 0.84 : 0.9);
+            vec3 amb = mix(vec3(0.34, 0.27, 0.19), vec3(0.4, 0.46, 0.64), f.y * 0.5 + 0.5) * (0.62 + 0.38 * l.b);
+            vec3 sunny = tone(al * (sunC * 0.86 + amb) * (0.95 + 0.16 * (big - 0.5)));
+            vec3 shady = tone(al * (amb * 1.2 + vec3(0.1, 0.04, 0.02)));
+            vec3 blaze = tone(al * (sunC * 1.3 + amb) + vec3(0.12, 0.08, 0.035) * lum(al));
+            float dry = smoothstep(0.26, 0.37, n + edge) * (1.0 - t);
+            shady *= (1.0 - 0.12 * dry) * (0.92 + 0.12 * mid);
+            if (id == 21.0) shady = mix(shady, sunny * vec3(0.8, 0.66, 0.64), 0.55); // her skin keeps its warmth in the shade
+            c = mix(shady, sunny, t);
+            c = mix(c, blaze, t2 * (id == 21.0 ? 0.2 : id == 27.0 ? 0.6 : 0.8));
+            if (hero) {
+              if (spec > 0.1) c = mix(c, vec3(1.0, 0.89, 0.68), smoothstep(0.13, 0.2, spec + edge * 0.4) * (id == 10.0 ? 0.34 : 0.45));
+              // the low sun catches the edge that faces it
+              float side = l.g * smoothstep(-0.3, 0.5, dot(normalize(f.xz + 1e-4), normalize(uSun.xz)));
+              c = mix(c, tone(al * 2.0 + vec3(0.4, 0.26, 0.12)), smoothstep(0.3, 0.36, rim * side + edge * 0.3) * (id == 21.0 ? 0.3 : 0.55));
+            }
+            float far = 1.0 - exp(-max(0.0, f.a - 8.0) * 0.0085);
+            vec3 air = tone(lin(mix(mix(cSky[2], cSky[1], 0.5), vec3(0.6, 0.7, 0.76), 0.5)) * 0.92 + vec3(1.0, 0.6, 0.25) * near * 0.4);
+            if (id == 5.0) {
+              float band = cloudAt(q * vec2(0.45, 1.7) + 60.0, 1.3);
+              vec3 straw = tone(lin(vec3(0.8, 0.68, 0.34)) * (sunC * 0.8 + 0.3));
+              c = mix(sunny * vec3(0.88, 0.93, 0.9), straw, 0.34 * smoothstep(0.42, 0.72, band) + 0.03);
+              c = mix(c, air, clamp(far * 1.1, 0.0, 0.7));
+              c = mix(c * vec3(0.5, 0.58, 0.72), c, smoothstep(0.3, 0.6, l.g + edge));
+            } else if (id == 3.0) c = mix(mix(shady, tone(al * (sunC * 0.8 + amb)), smoothstep(0.38, 0.46, l.r + edge * 2.0)), air, clamp(far, 0.0, 0.6));
+            else if (id < 2.5) c = mix(c, air, clamp(far * 0.8 + 0.12 * big, 0.0, 0.66));
+          }
+          o = vec4(c, id < 0.5 ? 0.0 : id < 3.5 ? 0.3 : id < 7.5 ? 0.55 : 1.0);
+        }`, G),
       ink: pass(`${READ}
         void main() {
           vec2 q = sheet(vUv);
@@ -660,7 +735,7 @@
           o = vec4(ink * sheetC, 1.0);
         }`, { ...G, tIn: T(), tSoft: T() }),
       ink: pass(`${READ} ${LINES}
-        uniform sampler2D tIn, tSoft;
+        uniform sampler2D tIn, tSoft; uniform float uGold;
         void main() {
           vec2 q = sheet(vUv);
           vec4 s = texture(tIn, vUv);
@@ -685,8 +760,15 @@
           float d = texture(tFacing, uv).a;
           bool nearHero = max(e.x, 0.0) > 0.0 && (hero > 0.5 || d < 11.0);
           c = mix(c, nearHero ? inkC : far, clamp(pen, 0.0, 1.0) * (nearHero ? 0.9 : 0.5));
-          o = vec4(c * cPaper * (1.0 + grain * 0.045), 1.0);
-        }`, { ...G, tIn: T(), tSoft: T() }),
+          c *= cPaper * (1.0 + grain * 0.045);
+          // the grade of Painted light: cooler darks, a little more colour, corners held back
+          float L = lum(c);
+          vec3 g = mix(c, c * vec3(0.9, 0.97, 1.14) + vec3(0.0, 0.004, 0.016), smoothstep(0.42, 0.05, L) * 0.6);
+          g = mix(vec3(lum(g)), g, 1.1);
+          vec2 m = vUv - 0.5;
+          c = mix(c, g * (1.0 - dot(m, m) * 0.34), uGold);
+          o = vec4(c, 1.0);
+        }`, { ...G, tIn: T(), tSoft: T(), uGold: { value: 0 } }),
       // Which way the brush should run, from the way the colours change.
       flow: pass(`uniform sampler2D tIn;
         void main() {
@@ -802,8 +884,9 @@
       look = LOOKS[name];
       const c = look;
       shared.cA.value = [c.grass[0], c.grass[1], c.ground, c.hill1, c.hill2, c.flower[0], c.flower[1], c.flower[2], c.top, c.trim, c.breeches, c.boots, c.leather, c.skin, c.hair[0], c.hair[1], c.hair[2], c.pad, c.leaf[0], c.leaf[1], c.trunk, c.pole[0], c.pole[1], c.post].map(col);
-      shared.uCartoon.value = name === 'ink' ? 1 : 0;
-      shared.tFace.value = name === 'ink' ? faces.cartoon : faces.plain;
+      shared.uCartoon.value = c.style ? 1 : 0;
+      shared.tFace.value = c.style ? faces.cartoon : faces.plain;
+      finish.ink.uniforms.uGold.value = name === 'gold' ? 1 : 0;
       shared.uSun.value.fromArray(c.sun).normalize();
       G.cPaper.value = col(c.paper);
       G.cSky.value = c.sky.map(col);
@@ -861,7 +944,7 @@
       const horizon = 0.5 - (Math.tan(Math.asin(v.y)) / Math.tan((camera.fov * Math.PI) / 360)) * 0.5;
       v.copy(camera.position).addScaledVector(s, 100).project(camera);
       const g = { tColor: gbuf.texture[0], tFacing: gbuf.texture[1], tLight: gbuf.texture[2], uHorizon: horizon, uSunAt: new THREE.Vector2(0.16, horizon + 0.22) };
-      const name = look === LOOKS.wash ? 'wash' : look === LOOKS.ink ? 'ink' : 'light';
+      const name = Object.keys(LOOKS).find((k) => LOOKS[k] === look);
       const A = target('a');
       run(lay[name], A, g);
       if (name === 'light') {
@@ -874,7 +957,7 @@
         const k = name === 'wash' ? 1.25 : 0.8;
         run(blur, target('b'), { tIn: A.texture, uDir: new THREE.Vector2(k, 0) });
         run(blur, target('c'), { tIn: rts.b.texture, uDir: new THREE.Vector2(0, k) });
-        run(finish[name], out, { ...g, tIn: A.texture, tSoft: rts.c.texture });
+        run(finish[name === 'gold' ? 'ink' : name], out, { ...g, tIn: A.texture, tSoft: rts.c.texture });
       }
       renderer.setRenderTarget(null);
     }

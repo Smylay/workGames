@@ -7,16 +7,16 @@ Ideas raised so far, so they don't get lost between sessions. Tick items off in 
 Decided by the owner:
 
 - 3D, so the camera can be chosen later. The assets should serve show jumping, open riding, and a stable with breeding. Racing is not a target.
-- The look sits between watercolour, realism and cartoon. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
+- The look sits between watercolour, realism and cartoon: Golden ink, below. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
 - The horse is a Quarter Horse and Thoroughbred cross, shaped to measured proportions. The rider has round wire glasses, a small braid each side, a beaded choker, a ribbed vest top and a line tattoo of clouds on her left arm.
 - First batch: horse, rider, tack and a viewer. Scenery waits until there is a game.
 
 Open:
 
-- [ ] Pick a look from `dev/mockups/horse-looks.html`: Wet wash, Painted light or Ink and wash. All three draw the same model. `dev/mockups/horse/bake.cjs` makes it from `shape-horse.cjs` and `shape-rider.cjs` and writes `mesh.js`; `face.js` draws her face and tattoo.
+- [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light (`gold` in `dev/mockups/horse/paint.js`; see `dev/mockups/horse-looks.html`). `dev/mockups/horse/bake.cjs` makes the model from `shape-horse.cjs` and `shape-rider.cjs` and writes `mesh.js`; `face.js` draws her face and tattoo.
 - [ ] Decide whether foals inherit their coat colour. If so, coats are built on simple genetics from the start.
 - [ ] Then build the real assets in `games/_shared/`: the finished model; walk, trot, canter, gallop, take-off, flight, landing, refusal, grazing and idle; coat colours that can be inherited; a foal; and the viewer.
-- [ ] Try the chosen look on an office PC. So far it has only run on a software renderer.
+- [ ] Try Golden ink on an office PC. So far it has only run on a software renderer.
 
 ## The Shipyards (once called Atom Works)
 
