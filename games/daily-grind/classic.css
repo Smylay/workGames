@@ -1,5 +1,6 @@
-/* Daily Grind. Everything is scoped under dg- classes. */
-.dg {
+/* Daily Grind, Classic look: how the game looked before Chalkboard. Everything is scoped to
+   [data-theme="daily-grind-classic"]. */
+[data-theme='daily-grind-classic'] .dg {
   position: absolute;
   inset: 0;
   display: grid;
@@ -12,7 +13,7 @@
   overflow: hidden;
 }
 
-.dg-left {
+[data-theme='daily-grind-classic'] .dg-left {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -23,24 +24,24 @@
   min-width: 0;
 }
 
-.dg-count {
+[data-theme='daily-grind-classic'] .dg-count {
   font-size: clamp(1.6rem, 3.6vw, 2.8rem);
   font-weight: 900;
   text-align: center;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-.dg-rate {
+[data-theme='daily-grind-classic'] .dg-rate {
   color: #e8c9a6;
   font-weight: 700;
 }
 
-.dg-cupwrap {
+[data-theme='daily-grind-classic'] .dg-cupwrap {
   position: relative;
   margin: 1rem 0;
 }
 
-.dg-cup {
+[data-theme='daily-grind-classic'] .dg-cup {
   display: block;
   width: min(320px, 38vh, 70vw);
   aspect-ratio: 1;
@@ -51,34 +52,34 @@
   transition: transform 0.08s;
 }
 
-.dg-cup:hover {
+[data-theme='daily-grind-classic'] .dg-cup:hover {
   transform: scale(1.04);
 }
 
-.dg-cup.is-pressed {
+[data-theme='daily-grind-classic'] .dg-cup.is-pressed {
   animation: dg-press 0.12s ease;
 }
 
-.dg-cup svg {
+[data-theme='daily-grind-classic'] .dg-cup svg {
   width: 100%;
   height: 100%;
   filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
 }
 
-.dg-steam path {
+[data-theme='daily-grind-classic'] .dg-steam path {
   animation: dg-steam 2.4s ease-in-out infinite;
 }
 
-.dg-steam path:nth-child(2) { animation-delay: 0.6s; }
-.dg-steam path:nth-child(3) { animation-delay: 1.2s; }
+[data-theme='daily-grind-classic'] .dg-steam path:nth-child(2) { animation-delay: 0.6s; }
+[data-theme='daily-grind-classic'] .dg-steam path:nth-child(3) { animation-delay: 1.2s; }
 
-.dg-fx {
+[data-theme='daily-grind-classic'] .dg-fx {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.dg-float {
+[data-theme='daily-grind-classic'] .dg-float {
   position: absolute;
   color: #fff;
   font-weight: 900;
@@ -88,7 +89,7 @@
   animation: dg-float 0.9s ease-out forwards;
 }
 
-.dg-bean {
+[data-theme='daily-grind-classic'] .dg-bean {
   position: absolute;
   width: 12px;
   height: 16px;
@@ -98,7 +99,7 @@
   animation: dg-bean 0.8s ease-in forwards;
 }
 
-.dg-buffs {
+[data-theme='daily-grind-classic'] .dg-buffs {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -106,7 +107,7 @@
   min-height: 1.8rem;
 }
 
-.dg-buff {
+[data-theme='daily-grind-classic'] .dg-buff {
   display: inline-flex;
   gap: 0.5em;
   padding: 0.25em 0.7em;
@@ -117,22 +118,22 @@
   font-weight: 800;
 }
 
-.dg-buff--click {
+[data-theme='daily-grind-classic'] .dg-buff--click {
   background: #f72585;
   color: #fff;
 }
 
-.dg-buff__time {
+[data-theme='daily-grind-classic'] .dg-buff__time {
   opacity: 0.7;
 }
 
-.dg-stats {
+[data-theme='daily-grind-classic'] .dg-stats {
   color: rgba(255, 255, 255, 0.55);
   font-size: 0.8rem;
   text-align: center;
 }
 
-.dg-store {
+[data-theme='daily-grind-classic'] .dg-store {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -142,23 +143,23 @@
   border-left: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.dg-store__head {
+[data-theme='daily-grind-classic'] .dg-store__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.dg-store__head h2 {
+[data-theme='daily-grind-classic'] .dg-store__head h2 {
   margin: 0;
   font-size: 1.3rem;
 }
 
-.dg-amounts {
+[data-theme='daily-grind-classic'] .dg-amounts {
   display: flex;
   gap: 4px;
 }
 
-.dg-amount {
+[data-theme='daily-grind-classic'] .dg-amount {
   padding: 0.2em 0.6em;
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 999px;
@@ -167,13 +168,13 @@
   font-weight: 700;
 }
 
-.dg-amount[aria-pressed="true"] {
+[data-theme='daily-grind-classic'] .dg-amount[aria-pressed="true"] {
   border-color: #fff;
   background: #fff;
   color: #000;
 }
 
-.dg-sub {
+[data-theme='daily-grind-classic'] .dg-sub {
   margin: 0.4rem 0 0;
   color: var(--text-muted);
   font-size: 0.7rem;
@@ -182,19 +183,19 @@
   text-transform: uppercase;
 }
 
-.dg-empty {
+[data-theme='daily-grind-classic'] .dg-empty {
   margin: 0;
   color: rgba(255, 255, 255, 0.4);
   font-size: 0.8rem;
 }
 
-.dg-upgrades {
+[data-theme='daily-grind-classic'] .dg-upgrades {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.dg-upgrade {
+[data-theme='daily-grind-classic'] .dg-upgrade {
   display: grid;
   place-items: center;
   width: 44px;
@@ -207,32 +208,32 @@
   transition: transform 0.1s, opacity 0.15s;
 }
 
-.dg-upgrade:hover {
+[data-theme='daily-grind-classic'] .dg-upgrade:hover {
   transform: translateY(-2px);
 }
 
-.dg-upgrade--t0 { --tier: #c9a27a; }
-.dg-upgrade--t1 { --tier: #b8c0d0; }
-.dg-upgrade--t2 { --tier: #ffd166; }
-.dg-upgrade--t3 { --tier: #4cc9f0; }
-.dg-upgrade--t4 { --tier: #f72585; }
+[data-theme='daily-grind-classic'] .dg-upgrade--t0 { --tier: #c9a27a; }
+[data-theme='daily-grind-classic'] .dg-upgrade--t1 { --tier: #b8c0d0; }
+[data-theme='daily-grind-classic'] .dg-upgrade--t2 { --tier: #ffd166; }
+[data-theme='daily-grind-classic'] .dg-upgrade--t3 { --tier: #4cc9f0; }
+[data-theme='daily-grind-classic'] .dg-upgrade--t4 { --tier: #f72585; }
 
-.dg-upgrade .dg-icon svg {
+[data-theme='daily-grind-classic'] .dg-upgrade .dg-icon svg {
   width: 26px;
   height: 26px;
 }
 
-.dg-upgrade.is-poor,
-.dg-prod.is-poor {
+[data-theme='daily-grind-classic'] .dg-upgrade.is-poor,
+[data-theme='daily-grind-classic'] .dg-prod.is-poor {
   opacity: 0.45;
 }
 
-.dg-producers {
+[data-theme='daily-grind-classic'] .dg-producers {
   display: grid;
   gap: 6px;
 }
 
-.dg-prod {
+[data-theme='daily-grind-classic'] .dg-prod {
   display: grid;
   grid-template-columns: 44px 1fr auto;
   align-items: center;
@@ -245,19 +246,19 @@
   transition: background-color 0.15s, transform 0.1s;
 }
 
-.dg-prod:hover:not(.is-poor) {
+[data-theme='daily-grind-classic'] .dg-prod:hover:not(.is-poor) {
   border-color: rgba(255, 209, 102, 0.6);
 }
 
-.dg-prod:active:not(.is-poor) {
+[data-theme='daily-grind-classic'] .dg-prod:active:not(.is-poor) {
   transform: translateY(1px);
 }
 
-.dg-prod.is-locked {
+[data-theme='daily-grind-classic'] .dg-prod.is-locked {
   filter: grayscale(1) brightness(0.6);
 }
 
-.dg-prod .dg-icon {
+[data-theme='daily-grind-classic'] .dg-prod .dg-icon {
   display: grid;
   place-items: center;
   width: 44px;
@@ -267,44 +268,44 @@
   color: #ffd9a8;
 }
 
-.dg-prod .dg-icon svg {
+[data-theme='daily-grind-classic'] .dg-prod .dg-icon svg {
   width: 28px;
   height: 28px;
 }
 
-.dg-prod__text,
-.dg-prod__right {
+[data-theme='daily-grind-classic'] .dg-prod__text,
+[data-theme='daily-grind-classic'] .dg-prod__right {
   display: flex;
   flex-direction: column;
 }
 
-.dg-prod__right {
+[data-theme='daily-grind-classic'] .dg-prod__right {
   align-items: flex-end;
 }
 
-.dg-prod__name {
+[data-theme='daily-grind-classic'] .dg-prod__name {
   font-weight: 800;
 }
 
-.dg-prod__price {
+[data-theme='daily-grind-classic'] .dg-prod__price {
   color: #ffd166;
   font-size: 0.85rem;
   font-weight: 700;
 }
 
-.dg-prod__owned {
+[data-theme='daily-grind-classic'] .dg-prod__owned {
   font-size: 1.5rem;
   font-weight: 900;
   line-height: 1;
   color: rgba(255, 255, 255, 0.85);
 }
 
-.dg-prod__rate {
+[data-theme='daily-grind-classic'] .dg-prod__rate {
   color: var(--text-muted);
   font-size: 0.72rem;
 }
 
-.dg-golden {
+[data-theme='daily-grind-classic'] .dg-golden {
   position: absolute;
   z-index: 5;
   display: grid;
@@ -320,13 +321,13 @@
   transition: opacity 0.5s;
 }
 
-.dg-golden svg {
+[data-theme='daily-grind-classic'] .dg-golden svg {
   width: 44px;
   height: 44px;
   filter: drop-shadow(0 0 10px #ffd700);
 }
 
-.dg-golden.is-fading {
+[data-theme='daily-grind-classic'] .dg-golden.is-fading {
   opacity: 0.4;
 }
 
@@ -352,17 +353,17 @@
 }
 
 @media (max-width: 760px) {
-  .dg {
+  [data-theme='daily-grind-classic'] .dg {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
     overflow-y: auto;
   }
 
-  .dg-left {
+  [data-theme='daily-grind-classic'] .dg-left {
     padding-bottom: 8px;
   }
 
-  .dg-store {
+  [data-theme='daily-grind-classic'] .dg-store {
     padding-top: 12px;
     border-left: 0;
     overflow: visible;

@@ -187,6 +187,28 @@ const ROUNDS = {
     },
     state: () => { const { rack, picked, found, score } = __wordScramble.G; return JSON.stringify([rack, picked, found, score]); },
   },
+  'daily-grind': {
+    back: 'Keep brewing',
+    async play(page) {
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        __seed(3);
+        for (let i = 0; i < 60; i++) document.querySelector('.dg-cup').click();
+        document.querySelector('.dg-prod').click();
+        __frames(120);
+        Object.assign(__dailyGrind.s, { cups: 4e5, total: 4e5 });
+        __frames(30);
+        for (const n of [0, 1, 1, 2, 3, 3, 4]) document.querySelectorAll('.dg-prod')[n].click();
+        document.querySelectorAll('.dg-upgrade')[1].click();
+        __dailyGrind.spawnGolden();
+        __frames(20);
+        __dailyGrind.catchGolden();
+        __frames(200);
+        window.__brewed = [__dailyGrind.s.cups, __dailyGrind.s.total]; // the team goes on brewing behind the menu
+      });
+    },
+    state: () => { const { s, cps, clickValue } = __dailyGrind; return JSON.stringify([__brewed, s.clicks, s.owned, s.upgrades, s.goldenClicks, cps(), clickValue()]); },
+  },
   'pip-roll': {
     async play(page) {
       // Level 4 has spikes, a spring and a drop: run, jump, and die at least once.

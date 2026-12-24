@@ -233,6 +233,7 @@ WorkGames.games = [
     controls: 'Mouse, Space to brew',
     isNew: true,
     trending: true,
+    cover: 'games/daily-grind/cover.webp',
   },
   {
     id: 'number-merge',
