@@ -1,6 +1,7 @@
 // Hock and Hoof: the ring on paper, seen from above. The small plan while riding, and the big one on the judge's sheet.
 //
 //   HockAndHoof.plan(canvas, { test, from, to, trail, horse: { x, z, heading } })
+//   HockAndHoof.plan(canvas, { fences, next, path, trail, marks, horse })          a course
 (function () {
   'use strict';
   const H = (window.HockAndHoof = window.HockAndHoof || {});
@@ -9,7 +10,7 @@
   const GAIT = { halt: '#3a2a24', walk: '#3f78a8', trot: '#8d7f68', canter: '#c8452a', gallop: '#5a2d6e' };
   H.GAIT_COLOURS = GAIT;
 
-  H.plan = function (canvas, { test = null, from = 0, to = 1e9, trail = null, horse = null } = {}) {
+  H.plan = function (canvas, { test = null, from = 0, to = 1e9, trail = null, horse = null, fences = null, next = -1, path = null, marks = [], picked = -1 } = {}) {
     const { long: L, wide: W } = H.RING;
     const box = canvas.getBoundingClientRect();
     const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -63,6 +64,21 @@
       };
       run(from, end, trail ? 0.55 : 1, trail ? [0.8, 1.1] : []);
     }
+    if (path) {
+      pen.strokeStyle = INK;
+      pen.globalAlpha = 0.45;
+      pen.lineWidth = thin;
+      pen.setLineDash([0.8, 1.1]);
+      pen.beginPath();
+      for (let s = 0; s <= path.length; s += 0.8) {
+        const p = path.at(s);
+        if (s) pen.lineTo(p.x, p.z);
+        else pen.moveTo(p.x, p.z);
+      }
+      pen.stroke();
+      pen.setLineDash([]);
+      pen.globalAlpha = 1;
+    }
     if (trail) {
       pen.lineWidth = thin * 1.1;
       for (let i = 1; i < trail.length; ) {
@@ -73,6 +89,30 @@
         while (i < trail.length && trail[i][2] === gait) pen.lineTo(trail[i][0], trail[i++][1]);
         pen.stroke();
       }
+    }
+    if (fences) {
+      const size = Math.max(2.1, (11 * dpr) / k);
+      fences.forEach((f, i) => {
+        const [s, c] = [Math.sin(f.turn), Math.cos(f.turn)];
+        const half = 1.9;
+        const now = i === next || i === picked;
+        const m = marks.find((q) => q.fence === i);
+        pen.strokeStyle = now || (m && (m.kind === 'knock' || m.stops)) ? '#b93f26' : i < next ? '#a39372' : INK;
+        pen.lineWidth = thin * (f.type === 'oxer' || f.type === 'wall' ? 3 : 2);
+        pen.beginPath();
+        pen.moveTo(f.x - s * half, f.z - c * half);
+        pen.lineTo(f.x + s * half, f.z + c * half);
+        pen.stroke();
+        // its number, on the side it is jumped from
+        const [x, z] = [f.x - c * size * 0.95, f.z + s * size * 0.95];
+        pen.fillStyle = now ? '#b93f26' : i < next ? '#a39372' : INK;
+        pen.beginPath();
+        pen.arc(x, z, size * 0.62, 0, 7);
+        pen.fill();
+        pen.fillStyle = '#fdf3dc';
+        pen.font = `800 ${size}px "Hoof Text", sans-serif`;
+        pen.fillText(i + 1, x, z + size * 0.06);
+      });
     }
     if (horse) {
       pen.save();

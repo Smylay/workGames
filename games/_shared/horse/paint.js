@@ -19,9 +19,11 @@
     face: 21, hands: 22, top: 23, arms: 24, breeches: 25, boots: 26, cap: 27, hair: 28, glasses: 29, gold: 30, bead: 31, collar: 32, buckle: 19,
     // a riding ring: sand, painted boards, boards with a letter, hoofprints, a line to follow and clods of sand
     sand: 33, board: 34, sign: 35, print: 36, guide: 37, clod: 38,
+    // painted timber, brick, straw and so on: form.x picks a colour from COLOURS.paint, form.y is how open to the sky it is
+    wood: 39,
   };
   // Neighbours that should not get a hard line between them share a number.
-  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17, sand: 6, board: 11, sign: 22, print: 6, guide: 6, clod: 6 };
+  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17, sand: 6, board: 11, sign: 22, print: 6, guide: 6, clod: 6, wood: 11 };
 
   const NOISE = `
     uniform sampler2D tNoise; // r: clouds, g: paper, b: fine, a: speckle. Tiles.
@@ -36,7 +38,9 @@
     // grass and leaves are kept a step lighter than dark legs, so those stay easy to see
     grass: ['#66752f', '#bfa54c'], ground: '#87883f', hill1: '#86a6c6', hill2: '#5f8a70', leaf: ['#4d6c33', '#b8a447'], trunk: '#4a3a2c', flower: ['#f1c24e', '#d8694a', '#f2e6c8'],
     pole: ['#b23a2c', '#f0e6d2'], post: '#8a6a48',
-    sand: ['#cfb489', '#a88a5e'], board: '#efe8da', guide: ['#3f78a8', '#fffdf4', '#cf4a2c', '#5a2d6e', '#3a2a24'], // guide: walk, trot, canter, gallop, halt
+    sand: ['#cfb489', '#a88a5e'], board: '#efe8da', guide: ['#3f78a8', '#fffdf4', '#cf4a2c', '#5a2d6e', '#3a2a24', '#3f8f4e', '#e8a127', '#fff6dc'], // guide: walk, trot, canter, gallop, halt, good, nearly, a plain mark
+    //      white      red        blue       green      yellow     dark wood  pale wood  black      brick      stone      straw      slate      teal       orange     plum       shade inside
+    paint: ['#f1e9da', '#b8402a', '#35638c', '#3f6b4a', '#e2b04a', '#5b4030', '#b48a5a', '#2f2826', '#a8583f', '#a59a8a', '#d9b468', '#5d6470', '#2f6b66', '#cf7a35', '#6b4668', '#3a2c28'],
     top: '#f5f2ea', trim: '#3f6a62', breeches: '#c8b096', boots: '#4a2a1a', leather: '#6b3a1e', pad: '#e8e4d8', skin: '#eab79a', hair: ['#77522c', '#c4965a', '#e8c890'],
   };
 
@@ -45,7 +49,7 @@
     const shared = {
       tNoise: { value: null }, uSun: { value: new THREE.Vector3() }, uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uSlide: { value: new THREE.Vector2() },
       cA: { value: null }, uEye: { value: new THREE.Vector3() }, uNostril: { value: new THREE.Vector3() }, uMuzzle: { value: new THREE.Vector2() }, uMouth: { value: new THREE.Vector4() }, uPoll: { value: new THREE.Vector4() }, uHead: { value: new THREE.Vector2() },
-      tFace: { value: null }, tShut: { value: null }, tTattoo: { value: null }, tSign: { value: null }, cSand: { value: null }, cBoard: { value: null }, cGuide: { value: null },
+      tFace: { value: null }, tShut: { value: null }, tTattoo: { value: null }, tSign: { value: null }, cSand: { value: null }, cBoard: { value: null }, cGuide: { value: null }, cPaint: { value: null },
     };
 
     // ------------------------------------------------------------ tiling noise
@@ -168,7 +172,7 @@
       uniform float uEyeBig;
       uniform vec3 uEye, uNostril; uniform vec4 uMouth, uPoll; uniform vec2 uMuzzle, uHead;
       uniform sampler2D tFace, tShut, tTattoo, tSign;
-      uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[5];
+      uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[8]; uniform vec3 cPaint[16];
       uniform vec3 cA[24];
       ${NOISE}
       bool is(float p) { return abs(uPart - p) < 0.5; }
@@ -389,6 +393,7 @@
           c = mix(cSand[0], cSand[1], clamp(vForm.y * (0.62 + k * 0.9) + rake * 0.55 * fine + k * 0.5, 0.0, 1.0));
         }
         else if (is(34.0)) { c = cBoard * (0.95 + 0.1 * n3(p * 2.0)); soft = 0.3; }
+        else if (is(39.0)) { c = cPaint[int(vForm.x + 0.5)] * (0.93 + 0.14 * n3(p * vec3(2.0, 5.0, 2.0))); ao = vForm.y; soft = 0.3; }
         else if (is(35.0)) c = texture(tSign, vForm).rgb;
         else if (is(36.0)) {
           // a hoofprint: a crescent, open at the heel
@@ -680,6 +685,7 @@
       shared.cSand.value = c.sand.map(col);
       shared.cBoard.value = col(c.board);
       shared.cGuide.value = c.guide.map(col);
+      shared.cPaint.value = c.paint.map(col);
       for (const m of [lay, finish]) {
         m.uniforms.cPaper.value = col(c.paper);
         m.uniforms.cSky.value = c.sky.map(col);

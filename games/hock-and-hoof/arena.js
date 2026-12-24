@@ -17,42 +17,9 @@
     const { long: L, wide: W } = RING;
     const EDGE = 0.35; // the sand goes on a little under the fence
 
-    const S = window.HorsePaint.COLOURS.sun;
-    const SHADE = [-S[0] / S[1], -S[2] / S[1]]; // how far a shadow falls for each metre of height
 
-    // ================================================================ lists of points, joined into few meshes
-    const heap = () => ({ pos: [], nor: [], idx: [], form: [] });
-    const box = (h, [x, y, z], [a, b, c], form = [1, 0]) => {
-      const P = [x, y, z];
-      const R = [a / 2, b / 2, c / 2];
-      for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) {
-        const o = h.pos.length / 3;
-        const [u, v] = [(ax + 1) % 3, (ax + 2) % 3];
-        for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-          const q = [0, 0, 0];
-          const n = [0, 0, 0];
-          q[ax] = P[ax] + s * R[ax];
-          q[u] = P[u] + i * R[u];
-          q[v] = P[v] + j * R[v];
-          n[ax] = s;
-          h.pos.push(...q);
-          h.nor.push(...n);
-          h.form.push(...form);
-        }
-        h.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
-      }
-    };
-    /** A flat piece lying on the ground: a list of [x, z] round its edge. */
-    const flat = (h, ring, y, form) => {
-      const o = h.pos.length / 3;
-      for (const [x, z] of ring) {
-        h.pos.push(x, y, z);
-        h.nor.push(0, 1, 0);
-        h.form.push(...form);
-      }
-      for (let i = 2; i < ring.length; i++) h.idx.push(o, o + i - 1, o + i);
-    };
-    const make = (part, h, to = group) => land.mesh(part, h.pos, h.nor, h.idx, h.form, to);
+    const { heap, box, flat, shadeRing, make: put, drop, SHADE } = H.Shapes(land);
+    const make = (part, h, to = group) => put(part, h, to);
 
     // ================================================================ country
     land.disc(group);
@@ -108,12 +75,7 @@
     const shade = (a, b, low, high, thick = 0.05) => {
       const inside = ([x, z]) => Math.abs(x) < L + EDGE && Math.abs(z) < W + EDGE;
       const at = (p, y) => [p[0] + SHADE[0] * y, p[1] + SHADE[1] * y];
-      const ring = [at(a, low), at(b, low), at(b, high), at(a, high)];
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.02) {
-        // a post: a thin strip along its shadow
-        const [nx, nz] = [SHADE[1], -SHADE[0]].map((v) => (v / Math.hypot(...SHADE)) * thick);
-        ring.splice(0, 4, [ring[0][0] - nx, ring[0][1] - nz], [ring[0][0] + nx, ring[0][1] + nz], [ring[2][0] + nx, ring[2][1] + nz], [ring[2][0] - nx, ring[2][1] - nz]);
-      }
+      const ring = shadeRing(a, b, low, high, thick);
       flat(inside(at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], (low + high) / 2)) ? shadeIn : shadeOut, ring, 0.011, [0, 0]);
     };
     const RAILS = [[0.5, 0.13], [0.84, 0.13], [1.18, 0.13]];
@@ -135,21 +97,21 @@
     // the letters, one picture for all of them
     {
       const names = Object.keys(LETTERS);
-      const c = document.createElement('canvas');
+      const c = document.createElement('canvas'); // four across and six down: the letters, then the numbers of fences
       c.width = 1024;
-      c.height = 512;
+      c.height = 1536;
       const pen = c.getContext('2d');
       pen.fillStyle = '#f4eddd';
-      pen.fillRect(0, 0, 1024, 512);
+      pen.fillRect(0, 0, 1024, 1536);
       pen.textAlign = 'center';
       pen.textBaseline = 'middle';
-      names.forEach((name, i) => {
+      names.concat(Array.from({ length: 12 }, (_, i) => String(i + 1))).forEach((name, i) => {
         const [x, y] = [(i % 4) * 256, Math.floor(i / 4) * 256];
         pen.strokeStyle = '#2f5a52';
         pen.lineWidth = 12;
         pen.strokeRect(x + 14, y + 14, 228, 228);
         pen.fillStyle = '#2b2320';
-        pen.font = '900 190px "Hoof Display", Georgia, serif';
+        pen.font = `900 ${name.length > 1 ? 150 : 190}px "Hoof Display", Georgia, serif`;
         pen.fillText(name, x + 128, y + 138);
       });
       paint.signs(c);
@@ -162,7 +124,7 @@
         const n = end ? [-Math.sign(x), 0] : [0, -Math.sign(z)]; // into the ring
         const r = [n[1], -n[0]]; // to the right of someone who reads it
         const at = [x + n[0] * 0.09, z + n[1] * 0.09];
-        const [u, v] = [(i % 4) / 4, 1 - Math.floor(i / 4) / 2];
+        const [u, v] = [(i % 4) / 4, 1 - Math.floor(i / 4) / 6];
         const half = 0.42;
         for (const back of [0, 1]) {
           // read from either side
@@ -172,7 +134,7 @@
             const w = back ? -p : p;
             h.pos.push(at[0] + n[0] * off + r[0] * half * w, 0.98 + q * half * 2, at[1] + n[1] * off + r[1] * half * w);
             h.nor.push(back ? -n[0] : n[0], 0, back ? -n[1] : n[1]);
-            h.form.push(u + ((p + 1) / 2) * 0.25, v - 0.5 + q * 0.5);
+            h.form.push(u + ((p + 1) / 2) * 0.25, v - 1 / 6 + q / 6);
           }
           h.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
         }
@@ -216,9 +178,7 @@
     let dashes = null; // { mesh, starts: metres where each dash begins, first index }
     function setTest(test) {
       if (dashes) {
-        line.remove(dashes.mesh);
-        dashes.mesh.geometry.dispose();
-        land.meshes.splice(land.meshes.indexOf(dashes.mesh), 1);
+        drop(dashes.mesh);
         dashes = null;
       }
       if (!test) return;
@@ -251,10 +211,11 @@
         strip(s, Math.min(s + len, test.halt - 0.2), 0.1, colourOf(p.gait), 0.016);
         s += len + 0.35 + len * 0.28;
       }
+      if (!test.changes.length) test = { ...test, open: true };
       // X: a square to stop in
-      for (const [a, b] of [[-1.35, -1.2], [1.2, 1.35]]) strip(test.halt + a, test.halt + b, 0.8, 4, 0.019);
+      for (const [a, b] of test.open ? [] : [[-1.35, -1.2], [1.2, 1.35]]) strip(test.halt + a, test.halt + b, 0.8, 4, 0.019);
       const X = test.path.at(test.halt);
-      for (const side of [-0.8, 0.8]) {
+      for (const side of test.open ? [] : [-0.8, 0.8]) {
         const c = [X.x - Math.sin(X.h) * side, X.z - Math.cos(X.h) * side];
         const [fx, fz] = [Math.cos(X.h) * 1.35, -Math.sin(X.h) * 1.35];
         const [nx, nz] = [-Math.sin(X.h) * 0.07, -Math.cos(X.h) * 0.07];
@@ -347,6 +308,6 @@
     }
 
     paint.scenery(land.meshes);
-    return { group, meshes: land.meshes, setTest, showLine, hoof, step, rake };
+    return { group, land, meshes: land.meshes, setTest, showLine, hoof, step, rake };
   };
 })();

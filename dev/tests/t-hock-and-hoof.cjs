@@ -2,71 +2,7 @@
 // saved, riding free, pausing, the cameras, every horse and grade, and a phone both ways up.
 const assert = require('assert');
 const { run, sleep } = require('./harness.cjs');
-const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-
-const open = async (page) => {
-  await page.evaluate(() => (location.hash = '/play/hock-and-hoof'));
-  await page.waitForFunction(() => window.__hockAndHoof, null, { timeout: 60000 });
-  await page.evaluate(() => {
-    const G = (window.G = window.__hockAndHoof);
-    G.loop.stop(); // the software renderer is slow, so the test moves time on and paints only when it looks
-    const send = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }));
-    window.tap = (code) => (send('keydown', code), send('keyup', code));
-    window.go = (secs) => {
-      for (let t = 0; t < secs; t += 1 / 60) G.step(1 / 60, false);
-    };
-    window.look = () => G.view.frame(1 / 60);
-    /** Ride the test with the keys, as well as a careful person would. */
-    window.rideOn = (secs) => {
-      const { H } = G;
-      const held = { steer: '', stride: '' };
-      const hold = (what, code) => {
-        if (held[what] === code) return;
-        if (held[what]) send('keyup', held[what]);
-        if (code) send('keydown', code);
-        held[what] = code;
-      };
-      let wait = 0;
-      let t = 0;
-      for (; t < secs && G.mode === 'ride' && !G.judge.done; t += 1 / 60) {
-        const { judge, test, rider } = G;
-        const horse = G.view.horse;
-        const q = test.path.at(judge.s + 1.8 + horse.speed * 0.7);
-        const a = H.near(Math.atan2(-(q.z - horse.at.z), q.x - horse.at.x) - horse.at.heading);
-        hold('steer', Math.abs(a) < 0.06 ? '' : a > 0 ? 'ArrowLeft' : 'ArrowRight');
-        const next = test.changes.find((c) => c.s > judge.s - 0.5);
-        const want = test.paceAt(judge.s);
-        const gait = next && next.s - judge.s < (next.to === 'halt' ? horse.speed ** 2 / 5 + 1 : horse.speed * 0.5) ? next.to : want.gait;
-        const by = H.GAITS.indexOf(gait) - rider.gait;
-        if ((wait -= 1 / 60) <= 0 && by) tap(by > 0 ? 'ArrowUp' : 'ArrowDown'), (wait = 0.12);
-        hold('stride', want.stride > 0 ? 'KeyE' : want.stride < 0 ? 'KeyQ' : '');
-        G.step(1 / 60, false);
-      }
-      hold('steer', '');
-      hold('stride', '');
-      return t;
-    };
-    /** How many colours the picture has: 1 is an empty canvas. */
-    window.colours = () => {
-      look();
-      const s = document.createElement('canvas');
-      [s.width, s.height] = [64, 36];
-      const g = s.getContext('2d');
-      g.drawImage(document.querySelector('.hh-view'), 0, 0, 64, 36);
-      const d = g.getImageData(0, 0, 64, 36).data;
-      const seen = new Set();
-      for (let i = 0; i < d.length; i += 4) seen.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
-      return seen.size;
-    };
-  });
-};
-const button = (page, name) => page.click(`.kit-btn:text-is("${name}")`);
-const pick = (page, name) => page.click(`.kit-seg__btn:text-is("${name}")`);
-const text = (page, css) => page.textContent(css);
-const saved = (page, key) => page.evaluate((k) => {
-  const raw = Object.entries(localStorage).find(([n]) => n.includes('hock-and-hoof') && n.endsWith(k));
-  return raw ? JSON.parse(raw[1]) : null;
-}, key);
+const { args, open, button, pick, text, saved } = require('./hock-page.cjs');
 
 const whole = run('hock-ride', async (page, { shot }) => {
   await open(page);
@@ -137,7 +73,7 @@ const free = run('hock-free', async (page, { shot }) => {
   const turned = await page.evaluate(() => {
     for (let i = 0; i < 3; i++) tap('ArrowDown');
     G.view.place(0, 0, 0);
-    G.begin({ free: true });
+    G.begin('ring', { free: true });
     tap('ArrowUp');
     go(1.5);
     const from = G.view.horse.at.heading;
@@ -161,7 +97,7 @@ const free = run('hock-free', async (page, { shot }) => {
   await open(page);
   assert.strictEqual((await saved(page, 'prefs')).camera, 'above');
   // the real loop, for a moment
-  await page.evaluate(() => (G.begin({ free: true }), tap('ArrowUp'), G.loop.start()));
+  await page.evaluate(() => (G.begin('ring', { free: true }), tap('ArrowUp'), G.loop.start()));
   await page.waitForFunction(() => G.view.horse.speed > 0.5, null, { timeout: 25000 }); // a few frames are enough
   await page.evaluate(() => G.loop.stop());
 }, { args, query: '?debug' });

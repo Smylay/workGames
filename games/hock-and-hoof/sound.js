@@ -72,6 +72,22 @@
       tone(t, 0.35, f, f, 0.09, 'triangle');
       if (mark >= 7) tone(t + 0.11, 0.45, f * 1.5, f * 1.5, 0.08, 'triangle');
     };
+    /** Landing after a fence: heavier than a stride. */
+    me.land = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      tone(t, 0.16, 120, 48, 0.8);
+      noise(t, 0.16, 380, 0.7, 0.34);
+    };
+    /** A pole coming down: wood on wood, then on sand. */
+    me.pole = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      for (const [at, f, g] of [[0, 640, 0.5], [0.07, 520, 0.34], [0.42, 300, 0.4], [0.55, 330, 0.18]]) {
+        tone(t + at, 0.09, f, f * 0.82, g * 0.35, 'triangle');
+        noise(t + at, 0.06, f * 1.9, 3, g * 0.6);
+      }
+    };
     me.close = () => audio && audio.close();
     return me;
   };

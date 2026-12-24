@@ -67,7 +67,7 @@ Each step can be played when it is done.
 - [x] 0. Try `dev/viewer/horse.html` on a real machine. The owner says it runs well, even on a phone.
 - [x] 1. The ring: a sandy school with letters, steering, five gaits and longer or steadier strides, three cameras, and tests in three grades, made fresh each time out of eight figures and marked out of 10. Three horses for now (green Bracken, steady Pewter, wise Honey). Schooling can be felt, and good tests raise it.
   - [ ] The owner tries it. If riding is not fun, fix that before step 2.
-- [ ] 2. Show jumping: poles that fall, faults, time, six courses.
+- [x] 2. Show jumping: seven kinds of fence with poles that fall, faults, time, and six courses from 0.55 to 1.3 m (`makeCourse` makes any number more). The player steers and sets the stride; marks on the sand show where the strides will fall. How a jump goes follows from stride, pace, angle and what the horse can do, with only a little luck. Numbers checked with a scripted rider: a good one goes clear round the small courses on any horse, and needs a schooled horse for the big ones.
 - [ ] 3. The yard: days, jobs, two horses, saving, and the first shows. The ring's three horses and what is saved about them (`horses`) move in here.
 - [ ] 4. Riding out: one trail of about two minutes, with small jumps, a stream and things to spot.
 - [ ] 5. Grooming, and turnout marks at shows.
