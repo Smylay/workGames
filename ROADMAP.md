@@ -510,7 +510,7 @@ Games:
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
 - [x] Launch Lab: on a fast climb two height labels printed over each other. Only the last one shows now.
 - [x] Blackseam's menus: the title is a cutaway of the mine with a working for each level, and the cage rides to the one you pick. The other panels are riveted plates in the game's own pixel lettering.
-- [ ] Copy That: a new look has been proposed (the whole game as a two-ink print, with its own room and inks for each floor). Waiting for the owner's answer.
+- [ ] Copy That: a new look has been proposed: every floor is a two-ink office print, but each is its own design (printing method, room, camera angle, ink creatures, paper people, boss and lettering). Waiting for the owner's answer.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
