@@ -50,7 +50,7 @@ run(
     await page.waitForSelector('.hero');
     await page.evaluate(() => (location.hash = '/play/fast-lane'));
     await page.waitForSelector('.kit-overlay:not([hidden]) >> text=Fast Lane');
-    await page.getByRole('radio', { name: 'Cockpit' }).click();
+    await page.evaluate(() => window.__fastLane.setView('cockpit'));
     await page.click('.fl-edit');
     await page.waitForSelector('.fl-editor');
     await page.getByRole('combobox', { name: 'Art style' }).selectOption('manga');

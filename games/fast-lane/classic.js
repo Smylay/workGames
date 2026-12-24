@@ -944,16 +944,18 @@
       const s1 = s0 + CHUNK;
       const o = at(s0, 0, 0);
       const B = builder(o[0], o[1], o[2]);
+      const over = builder(o[0], o[1], o[2]); // what spans the road: hidden from the camera above it
       const rnd = mulberry((G.runSeed * 9973 + k * 7919) >>> 0);
       const group = new THREE.Group();
       group.position.set(o[0], o[1], o[2]);
-      const extras = [];
-      const extra = (mesh, s, u, up, yawOff = 0) => {
+      const overhead = new THREE.Group();
+      const extra = (mesh, s, u, up, yawOff = 0, into = group) => {
         const p = at(s, u, up);
         mesh.position.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]);
         mesh.rotation.y = yawAt(s) + yawOff;
-        extras.push(mesh);
+        into.add(mesh);
       };
+      const above = (mesh, s, u, up) => extra(mesh, s, u, up, 0, overhead);
       // Ground texture runs along s; restart it every kilometre (a whole number of tiles) so the
       // coordinates stay small.
       const tBase = Math.floor(s0 / 1000) * 1000;
@@ -1026,7 +1028,7 @@
       const kb0 = Math.max(0, Math.floor((s0 - 1500) / 2100) - 1);
       for (let kb = kb0; kb < kb0 + 3; kb++) {
         const sb = bridgeS(kb);
-        if (sb >= s0 && sb < s1 && !inTunnel(sb, 60) && !inFork(sb, 60)) overpass(B, sb);
+        if (sb >= s0 && sb < s1 && !inTunnel(sb, 60) && !inFork(sb, 60)) overpass(over, sb);
       }
       // Marker posts every 50 m (a cheap but strong cue for speed).
       if (!city) {
@@ -1037,7 +1039,7 @@
           addGeo(B, 'glow', T.box, p[0], p[1] + 0.95, p[2] + 0.075, 0.08, 0.14, 0.02, yawAt(s), C(0xff8a1a));
         }
       }
-      buildTunnels(B, s0, s1);
+      buildTunnels(B, over, s0, s1);
       THEME.decor(B, s0, s1, rnd, dens());
       // Overhead sign gantries every kilometre.
       for (let s = Math.ceil((s0 - 640) / 1000) * 1000 + 640; s < s1; s += 1000) {
@@ -1046,13 +1048,13 @@
         const uB = X.uR + 0.4;
         for (const u of [uA, uB]) {
           const p = at(s, u, 0);
-          box(B, 'solid', p[0], p[1] + 3.7, p[2], 0.35, 7.4, 0.35, C(0x8a8f97), yawAt(s));
+          box(over, 'solid', p[0], p[1] + 3.7, p[2], 0.35, 7.4, 0.35, C(0x8a8f97), yawAt(s));
         }
         const m = at(s, (uA + uB) / 2, 6.5);
-        box(B, 'solid', m[0], m[1], m[2], uB - uA, 0.5, 0.5, C(0x8a8f97), yawAt(s));
+        box(over, 'solid', m[0], m[1], m[2], uB - uA, 0.5, 0.5, C(0x8a8f97), yawAt(s));
         const back = at(s + 0.12, 0, 8.4);
-        box(B, 'solid', back[0], back[1], back[2], 7.8, 4.0, 0.15, C(0x2b2f36), yawAt(s));
-        extra(new THREE.Mesh(PLANE.sign, MAT.signs[Math.floor(s / 1000) % MAT.signs.length]), s, 0, 8.4);
+        box(over, 'solid', back[0], back[1], back[2], 7.8, 4.0, 0.15, C(0x2b2f36), yawAt(s));
+        above(new THREE.Mesh(PLANE.sign, MAT.signs[Math.floor(s / 1000) % MAT.signs.length]), s, 0, 8.4);
       }
       // Forks: warning signs, then the gap, island and cushion.
       for (const f of G.forks) {
@@ -1086,10 +1088,10 @@
         box(B, 'solid', p[0], p[1] + 13, p[2], 0.5, 26, 0.5, C(0x2a2c33));
         extra(new THREE.Mesh(PLANE.neon, MAT.neon[Math.floor(rnd() * MAT.neon.length)]), s, u, 11, -side * 0.45);
       }
-      const geos = meshesFrom(B, group);
-      for (const e of extras) group.add(e);
+      const geos = [...meshesFrom(B, group), ...meshesFrom(over, overhead)];
+      group.add(overhead);
       scene.add(group);
-      return { group, geos };
+      return { group, geos, overhead };
     }
     const STUD = { white: C(0xe6ebef), red: C(0xff3a30), amber: C(0xffa62a) };
     function overpass(B, s) {
@@ -1305,7 +1307,7 @@
         } else addGeo(B, 'solid', T.ico, p[0], p[1] + 0.4, p[2], 1.2 + rnd(), 0.8, 1.2 + rnd(), rnd() * 3, rnd() < 0.4 ? C(0xc8b23a) : C(0x4f7a37));
       }
     }
-    function buildTunnels(B, s0, s1) {
+    function buildTunnels(B, over, s0, s1) {
       for (const t of G.tunnels) {
         const a = Math.max(s0, t.s0);
         const b = Math.min(s1, t.s1);
@@ -1322,15 +1324,15 @@
           ]) {
             quad(B, 'solid', at(s, u, 0), at(sn, u, 0), at(sn, u, 2.6), at(s, u, 2.6), tile);
             quad(B, 'solid', at(s, u, 2.6), at(sn, u, 2.6), at(sn, u, 5.6), at(s, u, 5.6), dark);
-            quad(B, 'solid', at(s, u, 5.6), at(sn, u, 5.6), at(sn, u + dir * 1.6, 6.7), at(s, u + dir * 1.6, 6.7), dark);
+            quad(over, 'solid', at(s, u, 5.6), at(sn, u, 5.6), at(sn, u + dir * 1.6, 6.7), at(s, u + dir * 1.6, 6.7), dark);
           }
-          quad(B, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), C(0x2c2e33));
-          quad(B, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), C(0xeef2f6));
+          quad(over, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), C(0x2c2e33));
+          quad(over, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), C(0xeef2f6));
         }
         for (let s = Math.ceil(a / 7) * 7; s < b; s += 7) {
           for (const u of [uA + 0.9, uB - 0.9]) {
             const p = at(s, u, 6.05);
-            box(B, 'glow', p[0], p[1], p[2], 0.5, 0.12, 1.8, C(0xffcf7a), yawAt(s));
+            box(over, 'glow', p[0], p[1], p[2], 0.5, 0.12, 1.8, C(0xffcf7a), yawAt(s));
           }
         }
         for (const s of [t.s0, t.s1]) {
@@ -1338,9 +1340,9 @@
           const rock = C(0x6d6a66);
           quad(B, 'solid', at(s, uA - 26, -2), at(s, uA, -2), at(s, uA, 15), at(s, uA - 26, 15), rock);
           quad(B, 'solid', at(s, uB, -2), at(s, uB + 26, -2), at(s, uB + 26, 15), at(s, uB, 15), rock);
-          quad(B, 'solid', at(s, uA, 6.7), at(s, uB, 6.7), at(s, uB, 15), at(s, uA, 15), rock);
+          quad(over, 'solid', at(s, uA, 6.7), at(s, uB, 6.7), at(s, uB, 15), at(s, uA, 15), rock);
           const fr = C(0xa9a59b);
-          quad(B, 'solid', at(s, uA - 0.8, 6.7), at(s, uB + 0.8, 6.7), at(s, uB + 0.8, 7.6), at(s, uA - 0.8, 7.6), fr);
+          quad(over, 'solid', at(s, uA - 0.8, 6.7), at(s, uB + 0.8, 6.7), at(s, uB + 0.8, 7.6), at(s, uA - 0.8, 7.6), fr);
         }
       }
     }
@@ -1798,6 +1800,9 @@
       if (backdrop) backdrop.position.set(camera.position.x, 0, camera.position.z);
       if (sea) sea.position.set(camera.position.x, sea.userData.follow != null ? G.floorY(r.s, sea.userData.follow) : SEA_Y, camera.position.z);
       if (sunSprite) sunSprite.position.copy(camera.position).addScaledVector(sunSprite.userData.dir, 2000);
+      // From high above, the haze starts at the ground rather than at the camera.
+      scene.fog.near = G.map.look.fogNear + G.fogLift;
+      scene.fog.far = G.map.look.fogFar + G.fogLift;
       // Tunnels dim the daylight; night roads and tunnels switch the headlights on.
       const L = LOOK[G.map.theme];
       hemi.intensity = L.hemi * (1 - fade * 0.55);
@@ -1822,11 +1827,13 @@
       canvas,
       interior: cockpit,
       camera,
-      // How each camera sits: field of view at rest, and how much speed adds to it.
+      // Where this look differs from the cameras in game.js (CAM_BASE), in the units of the camera menu.
+      // `pull` is how far speed draws the chase camera in and down.
       cam: {
-        cockpit: { fov: 72, gain: 20, side: 0.32 },
-        bumper: { fov: 74, gain: 22 },
-        chase: { fov: 64, gain: 18, back: [6.2, 0.6], up: [2.05, 0.25], aim: 0.85, roll: 0 },
+        cockpit: { fov: 72, widen: 20, side: 0.32 },
+        roof: { fov: 74, widen: 22 },
+        bumper: { fov: 74, widen: 22 },
+        chase: { fov: 64, widen: 18, back: 6.2, height: 2.05, aim: 0.85, lean: 0, pull: [0.6, 0.25] },
       },
       vignette: [220, 0.75], // km/h over 150 at which the edges are darkest, and how dark
       paints: { car: CAR_PAINT.length, cab: CAB_PAINT.length, box: BOX_PAINT.length },

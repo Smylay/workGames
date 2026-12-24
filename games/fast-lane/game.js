@@ -426,7 +426,85 @@ WorkGames.registerGame('fast-lane', {
 
     // Some people get motion sick from the blur and flashing lines; respect the system setting.
     const calm = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const VIEWS = ['cockpit', 'chase', 'bumper'];
+    // The cameras, in the order C goes through them, and where each one sits by default. A look can
+    // differ (its `cam`), and the camera menu changes them for good (prefs.cams).
+    const VIEW_NAMES = { cockpit: 'Cockpit', roof: 'Roof', bumper: 'Bumper', chase: 'Chase', top: 'Top-down' };
+    const VIEWS = Object.keys(VIEW_NAMES);
+    const DEG = Math.PI / 180;
+    const CAM_BASE = {
+      cockpit: { height: 1.02, ahead: -0.1, side: 0, tilt: 0, lean: 0.03 / DEG, shake: 100 },
+      roof: { height: 1.7, ahead: 0.45, tilt: -6, shake: 100 },
+      bumper: { height: 0.55, ahead: 1.9, tilt: 0, lean: 0.02 / DEG, shake: 100 },
+      chase: { tilt: 0, lag: 0.2, shake: 100 },
+      top: { reach: 70, widen: 130, place: 18, tilt: 0, turn: 100, fov: 30, shake: 100 },
+    };
+    // What the camera menu offers for each camera: [setting, label, unit, least, most, step, note].
+    const CAM_SHAKE = ['shake', 'Shake', '%', 0, 200, 5, 'Road buzz and knocks', true];
+    const CAM_WIDEN = ['widen', 'Widen with speed', '°', 0, 50, 1, 'How much the view opens up between 100 and 360 km/h', true];
+    const CAM_FIELDS = {
+      cockpit: [
+        ['fov', 'Field of view', '°', 45, 115, 1],
+        ['height', 'Height', 'm', 0.8, 1.4, 0.01],
+        ['ahead', 'Forward', 'm', -0.5, 0.8, 0.05],
+        ['side', 'Left or right', 'm', -0.6, 0.6, 0.02],
+        ['tilt', 'Tilt', '°', -15, 15, 0.5],
+        CAM_WIDEN,
+        ['lean', 'Lean in turns', '°', 0, 10, 0.1],
+        CAM_SHAKE,
+      ],
+      roof: [
+        ['fov', 'Field of view', '°', 45, 115, 1],
+        ['height', 'Height', 'm', 1.35, 2.5, 0.05],
+        ['ahead', 'Forward', 'm', -1, 1, 0.05],
+        ['tilt', 'Tilt', '°', -30, 15, 0.5],
+        CAM_WIDEN,
+        CAM_SHAKE,
+      ],
+      bumper: [
+        ['fov', 'Field of view', '°', 45, 115, 1],
+        ['height', 'Height', 'm', 0.25, 1.2, 0.05],
+        ['tilt', 'Tilt', '°', -15, 15, 0.5],
+        CAM_WIDEN,
+        ['lean', 'Lean in turns', '°', 0, 10, 0.1],
+        CAM_SHAKE,
+      ],
+      chase: [
+        ['fov', 'Field of view', '°', 40, 110, 1],
+        ['back', 'Distance', 'm', 3.5, 16, 0.1],
+        ['height', 'Height', 'm', 0.9, 8, 0.05],
+        ['tilt', 'Tilt', '°', -20, 20, 0.5],
+        ['lag', 'Swing', 's', 0, 0.6, 0.02, 'How late the camera follows the car round. 0 is fixed behind it'],
+        CAM_WIDEN,
+        ['lean', 'Lean in turns', '°', 0, 10, 0.1],
+        CAM_SHAKE,
+      ],
+      top: [
+        ['reach', 'Road in view', 'm', 40, 250, 5, 'How many metres of road fit from the bottom of the screen to the top'],
+        ['widen', 'Zoom out with speed', '%', 0, 200, 5, 'How much more road you see at 360 km/h', true],
+        ['place', 'Car position', '%', 10, 50, 1, 'How far up the screen the car sits'],
+        ['tilt', 'Tilt', '°', 0, 50, 1, '0 looks straight down'],
+        ['turn', 'Turn with the road', '%', 0, 100, 5, '0 keeps the same way up through every bend'],
+        ['fov', 'Depth', '°', 8, 70, 1, 'Low is flat, like a drawn 2D game. High makes tall things lean outwards'],
+      ],
+    };
+    /** Saved camera settings with anything unknown or out of range put right. */
+    function cleanCams(raw) {
+      const out = {};
+      for (const v of VIEWS) {
+        out[v] = {};
+        for (const [id, , , min, max] of CAM_FIELDS[v]) {
+          const x = raw && raw[v] && raw[v][id];
+          if (typeof x === 'number' && Number.isFinite(x)) out[v][id] = clamp(x, min, max);
+        }
+      }
+      return out;
+    }
+    prefs.cams = cleanCams(prefs.cams);
+    // Every camera as it is right now: the defaults, then the look's, then the player's.
+    let cams = {};
+    function tuneCams() {
+      cams = Object.fromEntries(VIEWS.map((v) => [v, { ...CAM_BASE[v], ...art.cam[v], ...prefs.cams[v] }]));
+    }
     if (prefs.map !== 'custom' && !MAPS.some((m) => m.id === prefs.map)) prefs.map = MAPS[0].id;
     if (!VIEWS.includes(prefs.view)) prefs.view = 'cockpit';
     const bests = storage.get('bests', {});
@@ -1227,7 +1305,8 @@ WorkGames.registerGame('fast-lane', {
       if (event.repeat) return;
       const k = event.code;
       if (k === 'Escape' || k === 'KeyP') {
-        if (state === 'running') pause();
+        if (camMenu) camMenu.close();
+        else if (state === 'running') pause();
         else if (state === 'paused') resume();
         return;
       }
@@ -1242,7 +1321,7 @@ WorkGames.registerGame('fast-lane', {
       if (k === 'KeyC') {
         prefs.view = VIEWS[(VIEWS.indexOf(prefs.view) + 1) % VIEWS.length];
         storage.set('prefs', prefs);
-        toast(`Camera: ${prefs.view}`);
+        toast(`Camera: ${VIEW_NAMES[prefs.view]}`);
       }
     });
     kit.onHide(signal, () => state === 'running' && pause());
@@ -2070,13 +2149,13 @@ WorkGames.registerGame('fast-lane', {
         text: 'Speed only climbs. Skim traffic for near-miss points. Scrapes cost speed; a square hit ends the run, and so does crawling until the traffic behind runs into you.',
         content: mapPicker(),
         options: [
-          { id: 'view', label: 'Camera', value: prefs.view, choices: [{ value: 'cockpit', label: 'Cockpit' }, { value: 'chase', label: 'Chase' }, { value: 'bumper', label: 'Bumper' }] },
           { id: 'sound', label: 'Sound', value: prefs.sound, choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }] },
           { id: 'quality', label: 'Graphics', value: prefs.quality, choices: [{ value: 'high', label: 'High' }, { value: 'low', label: 'Low' }] },
           { id: 'look', label: 'Look', value: prefs.look, choices: LOOK_IDS.map((id) => ({ value: id, label: LOOK_FILES[id].name })) },
         ],
         buttons: [
           { label: 'Drive', primary: true, onClick: (values) => start(values) },
+          { label: `Camera: ${VIEW_NAMES[prefs.view]}`, onClick: (values) => (keepOptions(values), showCameras(showStart)) },
           { label: 'Menu', onClick: exit },
         ],
       });
@@ -2084,14 +2163,97 @@ WorkGames.registerGame('fast-lane', {
       lookButtons().forEach((btn, i) => btn.addEventListener('click', () => LOOK_IDS[i] !== prefs.look && setLook(LOOK_IDS[i])));
     }
 
-    function start(values) {
-      if (values) {
-        const qualityChanged = values.quality && values.quality !== prefs.quality;
-        // The look is not taken from here: it was already changed, or failed to load, when picked.
-        prefs = { ...prefs, ...values, look: prefs.look };
+    /** Save what is picked on the start screen. */
+    function keepOptions(values) {
+      const qualityChanged = values.quality && values.quality !== prefs.quality;
+      // The look is not taken from here: it was already changed, or failed to load, when picked.
+      prefs = { ...prefs, ...values, look: prefs.look };
+      storage.set('prefs', prefs);
+      if (qualityChanged) applyQuality();
+    }
+
+    // ---------------------------------------------------------------- camera menu
+    // A panel at the side, with the road in full view beside it through the camera being changed. From
+    // the start screen the demo car keeps driving behind it; from the pause screen it is your own run,
+    // stopped where it was.
+    let camMenu = null; // { back, fast }: open when set. `fast` shows the view as at top speed
+    function showCameras(back) {
+      camMenu = { back, fast: false };
+      const close = () => {
+        camMenu = null;
+        back();
+      };
+      const sliders = h('div', { class: 'fl-cam-rows' });
+      const note = h('p', { class: 'fl-cam-note', role: 'status' });
+      const reset = h('button', {
+        type: 'button',
+        class: 'fl-ed-chip',
+        onclick: () => {
+          prefs.cams[prefs.view] = {};
+          changed(false);
+          fill();
+        },
+      });
+      const tabs = VIEWS.map((v) =>
+        h('button', {
+          type: 'button',
+          class: 'kit-seg__btn',
+          role: 'radio',
+          onclick: () => {
+            prefs.view = v;
+            changed(false);
+            fill();
+          },
+        }, VIEW_NAMES[v]),
+      );
+      function changed(fast) {
+        camMenu.fast = fast;
+        note.textContent = fast ? 'Shown as at 360 km/h' : '';
+        tuneCams();
         storage.set('prefs', prefs);
-        if (qualityChanged) applyQuality();
+        reset.disabled = !Object.keys(prefs.cams[prefs.view]).length;
       }
+      function fill() {
+        const view = prefs.view;
+        tabs.forEach((tab, i) => tab.setAttribute('aria-checked', String(VIEWS[i] === view)));
+        reset.textContent = `Reset ${VIEW_NAMES[view]}`;
+        sliders.replaceChildren(
+          ...CAM_FIELDS[view].map(([id, label, unit, min, max, step, hint, fast]) => {
+            const digits = (String(step).split('.')[1] || '').length;
+            const show = () => {
+              const x = +cams[view][id].toFixed(digits);
+              range.value = x;
+              num.value = x;
+            };
+            const set = (value) => {
+              if (!Number.isFinite(value)) return show();
+              prefs.cams[view][id] = clamp(value, min, max);
+              changed(!!fast);
+              show();
+            };
+            const range = h('input', { type: 'range', min, max, step, 'aria-label': label, oninput: () => set(+range.value) });
+            const num = h('input', { type: 'number', min, max, step, 'aria-label': `${label} value`, onchange: () => set(num.value === '' ? NaN : +num.value) });
+            show();
+            return h('label', { class: 'fl-ed-row', 'data-field': id, title: hint || null }, h('span', {}, label, h('small', {}, ` ${unit}`)), num, range);
+          }),
+        );
+      }
+      const content = h('div', { class: 'fl-cams' }, h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': 'Camera' }, tabs), sliders, h('div', { class: 'fl-cam-foot' }, reset, note));
+      // The keyboard helper leaves form fields alone, so Esc has to be caught here as well.
+      content.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        close();
+      });
+      camMenu.close = close;
+      changed(false);
+      fill();
+      overlay.show({ title: 'Camera', content, buttons: [{ label: 'Done', primary: true, onClick: close }] });
+    }
+
+    function start(values) {
+      camMenu = null;
+      if (values) keepOptions(values);
       const m = mapById(prefs.map);
       newRun(m);
       overlay.hide();
@@ -2112,12 +2274,16 @@ WorkGames.registerGame('fast-lane', {
       if (state !== 'running') return;
       state = 'paused';
       audio.set(false);
+      showPaused();
+    }
+    function showPaused() {
       overlay.show({
         title: 'Paused',
         text: `${map.name} · ${(run.s / 1000).toFixed(2)} km · ${fmt(run.score)} points`,
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart', onClick: () => start() },
+          { label: `Camera: ${VIEW_NAMES[prefs.view]}`, onClick: () => showCameras(showPaused) },
           { label: 'Change road', onClick: showStart },
           { label: 'Menu', onClick: exit },
         ],
@@ -2234,51 +2400,91 @@ WorkGames.registerGame('fast-lane', {
       art.coneMesh.instanceMatrix.needsUpdate = true;
     }
 
-    /** The camera moves are the same in both looks; how far back, how high and how wide are the look's (`art.cam`). */
+    /** The camera moves are the same in both looks; the numbers behind them are in `cams`. */
     function placeCamera(dt) {
       const r = run;
-      const { camera, cam } = art;
+      const { camera } = art;
       let view = prefs.view;
-      if (state === 'menu') view = 'attract';
+      if (state === 'menu') view = camMenu ? prefs.view : 'attract';
       else if (r.crash && r.crash.t > 0.15) view = 'crash';
       app.dataset.view = view;
+      const cam = cams[view];
       const kmh = r.speed * 3.6;
-      const sr = clamp((kmh - 100) / 260, 0, 1);
-      const shake = r.shake * 0.09 + sr * 0.012;
+      const sr = camMenu && camMenu.fast ? 1 : clamp((kmh - 100) / 260, 0, 1);
+      const rough = cam ? cam.shake / 100 : 1;
+      const shake = (r.shake * 0.09 + sr * 0.012) * rough;
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
-      camU += (r.u - camU) * (1 - Math.exp(-6 * dt || 0));
-      camHead += (r.head - camHead) * (1 - Math.exp(-5 * dt || 0));
+      // How late the camera follows; the same as the chase camera's default everywhere else.
+      const quick = view === 'chase' ? 0.2 / Math.max(0.001, cam.lag) : 1;
+      camU += (r.u - camU) * (1 - Math.exp(-6 * quick * dt || 0));
+      camHead += (r.head - camHead) * (1 - Math.exp(-5 * quick * dt || 0));
       // A fast, fine road buzz on top of the impact shake.
-      const buzz = sr * 0.006 * Math.sin(clock * 53) + sr * 0.004 * Math.sin(clock * 31 + 1);
+      const buzz = (sr * 0.006 * Math.sin(clock * 53) + sr * 0.004 * Math.sin(clock * 31 + 1)) * rough;
       let fov = 64;
+      let near = camera.userData.near;
+      fogLift = 0;
       camera.up.set(0, 1, 0);
       const F = carDir(r.s, r.head, fwd);
       if (view === 'cockpit') {
-        fov = cam.cockpit.fov + sr * cam.cockpit.gain;
-        const p = at(r.s - 0.1, r.u + cam.cockpit.side, 1.02, tmp);
+        fov = cam.fov + sr * cam.widen;
+        const p = at(r.s + cam.ahead, r.u + cam.side, cam.height, tmp);
         camera.position.set(p[0] + jx, p[1] + jy + buzz, p[2]);
         look.set(p[0] + F[0] * 40, p[1] + F[1] * 40 - 0.3, p[2] + F[2] * 40);
         camera.lookAt(look);
-        camera.rotateZ(-r.steer * 0.03);
+        camera.rotateX(cam.tilt * DEG);
+        camera.rotateZ(-r.steer * cam.lean * DEG);
+      } else if (view === 'roof') {
+        // Bolted to the bodywork: it pitches, dives and rolls with the car instead of smoothing it out.
+        const { group, body } = art.player;
+        fov = cam.fov + sr * cam.widen;
+        camera.quaternion.copy(group.quaternion).multiply(body.quaternion);
+        camera.position.set(jx, cam.height + jy + buzz, -cam.ahead).applyQuaternion(camera.quaternion).add(group.position);
+        camera.rotateX(cam.tilt * DEG);
       } else if (view === 'bumper') {
-        fov = cam.bumper.fov + sr * cam.bumper.gain;
-        const p = at(r.s, r.u, 0.55, tmp);
-        camera.position.set(p[0] + F[0] * 1.9 + jx, p[1] + F[1] * 1.9 + jy + buzz, p[2] + F[2] * 1.9);
+        fov = cam.fov + sr * cam.widen;
+        const p = at(r.s, r.u, cam.height, tmp);
+        camera.position.set(p[0] + F[0] * cam.ahead + jx, p[1] + F[1] * cam.ahead + jy + buzz, p[2] + F[2] * cam.ahead);
         look.set(camera.position.x + F[0] * 40, camera.position.y + F[1] * 40 - 0.15, camera.position.z + F[2] * 40);
         camera.lookAt(look);
-        camera.rotateZ(-r.steer * 0.02);
+        camera.rotateX(cam.tilt * DEG);
+        camera.rotateZ(-r.steer * cam.lean * DEG);
       } else if (view === 'chase') {
-        const { back: [far, closer], up: [high, lower], aim, roll } = cam.chase;
-        fov = cam.chase.fov + sr * cam.chase.gain;
+        const [closer, lower] = cam.pull;
+        fov = cam.fov + sr * cam.widen;
         // Low and close behind the car, swinging round with its heading a little late.
-        const back = far - sr * closer;
-        const p = at(r.s - back * Math.cos(camHead), camU - back * Math.sin(camHead), high - sr * lower, tmp);
+        const back = cam.back - sr * closer * (cam.back / art.cam.chase.back);
+        const p = at(r.s - back * Math.cos(camHead), camU - back * Math.sin(camHead), cam.height - sr * lower, tmp);
         camera.position.set(p[0] + jx, p[1] + jy + buzz * 0.5, p[2]);
-        const c = at(r.s, r.u, aim, tmp2);
+        const c = at(r.s, r.u, cam.aim, tmp2);
         look.set(c[0] + F[0] * 14, c[1] + F[1] * 14, c[2] + F[2] * 14);
         camera.lookAt(look);
-        camera.rotateZ(-r.steer * roll);
+        camera.rotateX(cam.tilt * DEG);
+        camera.rotateZ(-r.steer * cam.lean * DEG);
+      } else if (view === 'top') {
+        fov = cam.fov;
+        near = 2;
+        // Metres of road from the bottom of the screen to the top, within what has been built.
+        const up = cam.place / 100;
+        const reach = Math.min(cam.reach * (1 + (sr * cam.widen) / 100), (BEHIND - 5) / up, map.look.fogFar);
+        const half = Math.tan((fov * DEG) / 2);
+        const high = reach / 2 / half;
+        const ct = Math.cos(cam.tilt * DEG);
+        const st = Math.sin(cam.tilt * DEG);
+        // How far ahead of the car to look, so that it sits `up` the screen at any tilt.
+        const low = 1 - 2 * up;
+        const lead = (low * reach) / 2 / (ct + low * half * st);
+        // Which way is up: along the road from here to that point, or always the same.
+        const p = at(r.s, camU, 0, tmp);
+        const q = at(r.s + lead * 1.5 + 20, camU, 0, tmp2);
+        const turn = Math.atan2(q[0] - p[0], p[2] - q[2]) * (cam.turn / 100);
+        const fx = Math.sin(turn);
+        const fz = -Math.cos(turn);
+        look.set(p[0] + fx * lead + jx * reach * 0.05, p[1], p[2] + fz * lead + jy * reach * 0.05);
+        camera.position.set(look.x - fx * st * high, look.y + ct * high, look.z - fz * st * high);
+        camera.up.set(fx, 0, fz);
+        camera.lookAt(look);
+        fogLift = camera.position.distanceTo(art.player.group.position);
       } else if (view === 'attract') {
         fov = 58;
         const a = clock * 0.12;
@@ -2296,18 +2502,22 @@ WorkGames.registerGame('fast-lane', {
         look.set(p[0], p[1] + 0.8, p[2]);
         camera.lookAt(look);
       }
-      fov += r.fovKick * 4;
-      if (Math.abs(camera.fov - fov) > 0.01) {
+      fov += r.fovKick * (view === 'top' ? 0.6 : 4);
+      if (Math.abs(camera.fov - fov) > 0.01 || camera.near !== near) {
         camera.fov = fov;
+        camera.near = near;
         camera.updateProjectionMatrix();
       }
       const inside = view === 'cockpit' || view === 'bumper';
       art.player.group.visible = !inside;
+      // From above, bridges, sign gantries and tunnel roofs would hide the road.
+      for (const c of chunks.values()) c.overhead.visible = view !== 'top';
       art.dash(view, kmh, sr, dt);
       speedoNum.textContent = String(Math.round(kmh));
       speedoBar.style.transform = `scaleX(${clamp(kmh / (map.maxKmh * 1.02), 0, 1).toFixed(3)})`;
       return view;
     }
+    let fogLift = 0; // how much further off the haze starts, for a camera high above the road
 
     /**
      * The rear-view mirror: render backwards into a small target, then draw it flipped in the frame.
@@ -2355,8 +2565,8 @@ WorkGames.registerGame('fast-lane', {
       const view = placeCamera(dt);
       const tun = inTunnel(r.s, 10) ? 1 : 0;
       tunnelFade += (tun - tunnelFade) * (1 - Math.exp(-4 * dt));
-      // The speed to show: nothing rushes past while the car is crashing or on the menu.
-      const v = (state === 'running' || state === 'menu') && view !== 'attract' ? r.speed : 0;
+      // The speed to show: nothing rushes past while the car is crashing or on the menu, nor seen from above.
+      const v = (state === 'running' || state === 'menu') && view !== 'attract' && view !== 'top' ? r.speed : 0;
       const [darkAt, dark] = art.vignette;
       vignette.style.opacity = String(clamp((v * 3.6 - 150) / darkAt, 0, dark));
       brakeEl.classList.toggle('is-on', state === 'running' && r.brake);
@@ -2423,7 +2633,7 @@ WorkGames.registerGame('fast-lane', {
     const G = {
       THREE, h, root, app, mirrorEl, artOf, calm, adapt: ADAPT,
       CHUNK, STEP, DASH, ROAD_TEX, EDGE, SEA_Y, GRIP, MAX_CONES, VEH, X,
-      clamp, lerp, mulberry, hash2, noise2,
+      DEG, clamp, lerp, mulberry, hash2, noise2,
       at, yawAt, rdx, ry, bridgeS, forkAt, forkO, inFork, inTunnel, floorY,
       newRenderer, mirror, applyQuality,
       get map() {
@@ -2453,6 +2663,9 @@ WorkGames.registerGame('fast-lane', {
       get tunnelFade() {
         return tunnelFade;
       },
+      get fogLift() {
+        return fogLift;
+      },
       get warp() {
         return warp;
       },
@@ -2471,6 +2684,8 @@ WorkGames.registerGame('fast-lane', {
         art.interior.remove();
       }
       art = next;
+      art.camera.userData.near = art.camera.near;
+      tuneCams();
       for (const look of Object.values(LOOK_FILES)) {
         const link = document.head.querySelector(`link[href="${look.css}"]`);
         if (link && link.sheet) link.sheet.disabled = look !== LOOK_FILES[id];
@@ -2563,6 +2778,11 @@ WorkGames.registerGame('fast-lane', {
         get chunks() {
           return chunks.size;
         },
+        /** Built stretches of road with something over them, and how many of those are showing it. */
+        get overheads() {
+          const over = [...chunks.values()].filter((c) => c.overhead.children.length);
+          return { built: over.length, shown: over.filter((c) => c.overhead.visible).length };
+        },
         get X() {
           return X;
         },
@@ -2647,6 +2867,23 @@ WorkGames.registerGame('fast-lane', {
         },
         setView(v) {
           prefs.view = v;
+        },
+        /** Put the camera where it belongs without drawing anything. */
+        aim(dt = 0) {
+          placeAll(dt);
+          placeCamera(dt);
+        },
+        views: VIEWS,
+        camFields: CAM_FIELDS,
+        /** Every camera as it is now, and the picture's own camera. */
+        get cams() {
+          return cams;
+        },
+        get camera() {
+          return art.camera;
+        },
+        get player() {
+          return art.player;
         },
         clearTraffic() {
           for (const t of traffic) removeTraffic(t);
