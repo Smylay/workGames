@@ -187,6 +187,21 @@ const ROUNDS = {
     },
     state: () => { const { rack, picked, found, score } = __wordScramble.G; return JSON.stringify([rack, picked, found, score]); },
   },
+  chess: {
+    async play(page) {
+      await page.getByRole('radio', { name: '2 players' }).click();
+      await page.keyboard.press('Enter');
+      // Both ways of taking, castling, a move taken back, and a pawn that gets to the end.
+      const moves = 'e2e4 d7d5 e4e5 f7f5 e5f6 b8c6 f6g7 c8g4 g1f3 d8d6 f1e2 e8c8 e1g1 g4f3 g7h8q f3e2'.split(' ');
+      await page.evaluate((list) => { for (const m of list) __chess.play(m); }, moves);
+      await page.keyboard.press('KeyU');
+      // The queen from h8 to g8, by the arrow keys: they start at the king on c8.
+      await page.evaluate(() => __chess.play('f3e4'));
+      for (const key of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'Enter', 'ArrowLeft', 'Enter']) await page.keyboard.press(key);
+      await page.evaluate(() => __frames(10));
+    },
+    state: () => JSON.stringify([__chess.fen(), __chess.game.sans]),
+  },
   'daily-grind': {
     back: 'Keep brewing',
     async play(page) {

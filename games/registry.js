@@ -33,6 +33,19 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'chess',
+    title: 'Chess',
+    description:
+      'An army of ice against an army of embers, on a board where the frozen sea meets the lava field. Play the computer at six levels, or a friend at the same PC, with or without a clock. Ask for a hint, look back over a finished game to see where it was lost, or solve more than a hundred checkmate puzzles. The flat Classic board is one click away.',
+    genre: 'board',
+    tags: ['Strategy', 'Versus', '3D'],
+    players: '1–2 Players',
+    playtime: '10–30 min',
+    controls: 'Click a piece and then a square, or drag it. Arrow keys and Enter, U take back, H hint, F turn the board, Esc menu',
+    isNew: true,
+    cover: 'games/chess/cover.webp',
+  },
+  {
     id: 'copy-that',
     title: 'Copy That',
     description:

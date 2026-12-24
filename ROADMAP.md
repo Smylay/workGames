@@ -534,7 +534,8 @@ The rest, after the owner liked those:
 - [x] Space Rocks, **Tin Toys**: 1950s tin toys: a wind-up rocket whose key turns, printed tin rocks that burst into cogs and springs, a tin saucer
 - [x] Pip Roll, **Pop-Up Book**: a paper pop-up book. Every level is a different spread, trees and castles fold up as Pip comes near, and the page turns between levels
 - [x] Daily Grind, **Chalkboard**: a framed blackboard with the shop written up as a menu. Every worker and machine you buy is drawn round the cup in chalk, stroke by stroke
-- [ ] **Chess**, a new game: frost army against ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent with several levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game, and checkmate puzzles (mate in 1, 2 and 3) checked by the engine
+- [x] **Chess**, a new game, **Frost & Ember**: an ice army against an ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent at six levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game with the mistakes marked, and 115 checkmate puzzles (mate in 1, 2 and 3), each checked by the engine. Level against level over 80 to 1,000 games: Easy beats Beginner 9 times in 10, and each level up to Expert beats the one before it 8 to 9 times in 10
+- [ ] Try the new looks on a slow office PC, Chess first: it is the only one in 3D. Without a graphics card it draws fewer dots, then stops the snow and sparks, then hands over to Classic.
 
 ## Housekeeping
 
