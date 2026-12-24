@@ -146,6 +146,18 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([{ ...__sudoku.G.game, elapsed: 0 }, __sudoku.selected]),
   },
+  'four-in-a-row': {
+    async play(page) {
+      await page.evaluate(() => __seed(3));
+      await page.getByRole('radio', { name: '2 Players' }).click();
+      await page.keyboard.press('Enter');
+      for (const key of ['4', '4', '3', '5', '2', '3', '6']) {
+        await page.keyboard.press(key);
+        await sleep(450); // a lantern or a disc comes down by the clock, not by frames
+      }
+    },
+    state: () => JSON.stringify([__fourInARow.G.board, __fourInARow.G.tally, __fourInARow.G.turn]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

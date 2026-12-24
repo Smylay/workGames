@@ -1,9 +1,20 @@
 // Four in a Row: drop discs, line up four across, down or diagonally.
+//
+// This file is the rules, the controls and the menus. market.js and market.css draw the main look,
+// classic.css how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('four-in-a-row', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/four-in-a-row/style.css');
+    let art = null; // the look's own parts; Classic has none
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'four-in-a-row',
+      name: 'Night Market',
+      load: () => Promise.all([kit.css('games/four-in-a-row/market.css'), kit.script('games/four-in-a-row/market.js')]).then(() => WorkGames.fourInARow.loadMarket()),
+      loadClassic: () => kit.css('games/four-in-a-row/classic.css'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const COLS = 7;
     const ROWS = 6;
@@ -64,6 +75,22 @@ WorkGames.registerGame('four-in-a-row', {
     const next = h('button', { class: 'btn btn--primary c4-next', type: 'button', hidden: true, onclick: () => newRound() }, 'Next round');
     kit.screen(root, h('div', { class: 'c4' }, h('div', { class: 'c4-scores' }, blocks[1], blocks.draw, blocks[2]), boardEl, status, next));
     const overlay = kit.overlay(root);
+
+    // What a look may use. Looks never change the game.
+    const G = {
+      root,
+      boardEl,
+      get board() { return board; },
+      get tally() { return tally; },
+      get turn() { return turn; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.fourInARow.market(G) : null;
+      if (art && result && result.player) art.on('win', result.player);
+    }
+    const tell = (name, data) => art && art.on(name, data);
 
     // ---------------------------------------------------------------- rules
     function winningLine(c, r, p) {
@@ -190,7 +217,7 @@ WorkGames.registerGame('four-in-a-row', {
         turn = 3 - turn;
         render();
         if (isCpu(turn)) scheduleCpu();
-      }, 150 + (ROWS - r) * 35); // matches the fall animation in style.css
+      }, 150 + (ROWS - r) * 35); // matches the fall animation of both looks
     }
 
     function scheduleCpu() {
@@ -208,6 +235,7 @@ WorkGames.registerGame('four-in-a-row', {
         tally[result.player] += 1;
         for (const [c, r] of result.line) slots[c][r].firstChild.classList.add('is-win');
         boardEl.classList.add('has-winner');
+        tell('win', result.player);
       } else tally.draw += 1;
       render();
       next.hidden = false;
@@ -220,6 +248,7 @@ WorkGames.registerGame('four-in-a-row', {
       heights = Array(COLS).fill(0);
       for (const col of slots) for (const slot of col) slot.replaceChildren();
       boardEl.classList.remove('has-winner');
+      tell('new');
       result = null;
       busy = false;
       turn = starter;
@@ -284,6 +313,7 @@ WorkGames.registerGame('four-in-a-row', {
         options: [
           { id: 'mode', label: 'Opponent', value: prefs.mode, choices: [{ value: 'cpu', label: 'Computer' }, { value: '2p', label: '2 Players' }] },
           { id: 'level', label: 'Computer', value: prefs.level, choices: Object.entries(LEVELS).map(([value, l]) => ({ value, label: l.label })) },
+          looks.option(),
         ],
         buttons: [
           { label: 'Play', primary: true, onClick: newMatch },
@@ -298,6 +328,7 @@ WorkGames.registerGame('four-in-a-row', {
       overlay.show({
         title: 'Paused',
         stats: [[nameOf(1), tally[1]], ['Draws', tally.draw], [nameOf(2), tally[2]]],
+        options: [looks.option()],
         buttons: [
           {
             label: 'Resume',
@@ -332,7 +363,13 @@ WorkGames.registerGame('four-in-a-row', {
     board = Array.from({ length: COLS }, () => Array(ROWS).fill(0));
     heights = Array(COLS).fill(0);
     setCursor(3);
+    wear();
     showStart();
-    return () => clearTimeout(cpuTimer);
+    if (/[?&]debug\b/.test(location.search)) window.__fourInARow = { G, looks, drop };
+    return () => {
+      clearTimeout(cpuTimer);
+      if (art) art.remove();
+      delete window.__fourInARow;
+    };
   },
 });

@@ -324,6 +324,7 @@ WorkGames.games = [
     players: '1–2 Players',
     playtime: '3–5 min',
     controls: 'Mouse or 1–7 keys',
+    cover: 'games/four-in-a-row/cover.webp',
     trending: true,
   },
   {

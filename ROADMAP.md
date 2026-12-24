@@ -491,7 +491,7 @@ To do:
 
 Covers: replace the art on the menu for every game. Keep the subject in the middle 40% (the Top 5 row and The Stacks crop to portrait) and put no text in the art.
 
-- [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
+- [x] Four in a Row: the first rendered cover, made with Blender, since replaced by one in its new look (`dev/art/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
 - [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
 - [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
@@ -528,10 +528,12 @@ The rest, after the owner liked those:
 - [x] Memory Match, **Night Garden**: gold-foil cards laid out in a garden after dark, with fireflies
 - [x] Sliding Puzzle, **Clockwork**: engraved brass plates over working gears, with the dial completed when you solve it
 - [x] Sudoku, **Ink**: digits brushed on handmade paper, a red circle round each finished box, a seal with the time
-- [ ] Four in a Row: paper lanterns in a night-market frame
+- [x] Four in a Row, **Night Market**: lit paper lanterns in a lacquered rack, a market street behind it, fireworks for a win
 - [ ] Tic-Tac-Toe: felt, with a cross-stitch X and a sewn-button O
 - [ ] Word Scramble: alphabet soup in a diner bowl
-- [ ] Space Rocks, Pip Roll and Daily Grind: styles still to be agreed with the owner
+- [ ] Space Rocks: 1950s tin toys
+- [ ] Pip Roll: a paper pop-up storybook
+- [ ] Daily Grind: a chalk-drawn café menu board
 - [ ] **Chess**, a new game: frost army against ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent with several levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game, and checkmate puzzles (mate in 1, 2 and 3) checked by the engine
 
 ## Housekeeping
