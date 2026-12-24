@@ -187,6 +187,23 @@ const ROUNDS = {
     },
     state: () => { const { rack, picked, found, score } = __wordScramble.G; return JSON.stringify([rack, picked, found, score]); },
   },
+  'space-rocks': {
+    async play(page) {
+      await page.evaluate(() => __seed(21));
+      await page.keyboard.press('Enter');
+      const hold = { 0: ['ArrowUp', 'Space'], 60: ['ArrowUp', 'ArrowLeft', 'Space'], 120: ['ArrowRight', 'Space'], 260: ['ArrowUp', 'Space'], 300: ['ArrowLeft', 'Space'] };
+      let down = [];
+      for (let i = 0; i < 600; i += 20) {
+        if (hold[i]) {
+          for (const key of down) await page.keyboard.up(key);
+          for (const key of (down = hold[i])) await page.keyboard.down(key);
+        }
+        await page.evaluate(() => __frames(20));
+      }
+      for (const key of down) await page.keyboard.up(key);
+    },
+    state: () => { const { ship, rocks, score, lives, wave } = __spaceRocks; return JSON.stringify([ship, rocks.map((r) => [r.x, r.y, r.size, r.rot]), score, lives, wave]); },
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

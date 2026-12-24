@@ -191,6 +191,7 @@ WorkGames.games = [
     controls: 'Arrow keys to fly, Space to fire',
     isNew: true,
     trending: true,
+    cover: 'games/space-rocks/cover.webp',
   },
   {
     id: 'pip-roll',

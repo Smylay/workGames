@@ -1,8 +1,20 @@
 // Space Rocks: fly a small ship through a field of drifting rocks. Shoot big rocks into
 // smaller ones, dodge the saucers, survive the waves.
+//
+// This file is the rules, the controls and the menus, and draws nothing. tin.js and tin.css draw the main
+// look, classic.js how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('space-rocks', {
-  mount(root, { signal, storage, exit }) {
+  async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
+    let art = null; // the look: tin.js or classic.js
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'space-rocks',
+      name: 'Tin Toys',
+      load: () => Promise.all([kit.css('games/space-rocks/tin.css'), kit.script('games/space-rocks/tin.js')]).then(() => WorkGames.spaceRocks.loadTin()),
+      loadClassic: () => kit.script('games/space-rocks/classic.js'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const W = 960;
     const H = 540;
@@ -58,9 +70,6 @@ WorkGames.registerGame('space-rocks', {
     ]);
     const overlay = kit.overlay(root);
 
-    // Background stars, generated once.
-    const stars = Array.from({ length: 140 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 0.4 + Math.random() * 1.3, a: 0.3 + Math.random() * 0.7, tw: Math.random() * 6 }));
-
     // ---------------------------------------------------------------- helpers
     const rand = (a, b) => a + Math.random() * (b - a);
     const wrap = (o) => {
@@ -111,11 +120,11 @@ WorkGames.registerGame('space-rocks', {
       bannerFor = seconds;
     }
 
-    function explode(x, y, color, count = 16, speed = 160) {
+    function explode(x, y, kind, count = 16, speed = 160) {
       for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = rand(0.3, 1) * speed;
-        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 0.9), color });
+        particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 0.9), kind });
       }
     }
 
@@ -155,8 +164,8 @@ WorkGames.registerGame('space-rocks', {
 
     function shipHit() {
       if (!ship || ship.invulnerable > 0) return;
-      explode(ship.x, ship.y, '#ffffff', 30, 220);
-      explode(ship.x, ship.y, '#ff9f1c', 20, 140);
+      explode(ship.x, ship.y, 'ship', 30, 220);
+      explode(ship.x, ship.y, 'fire', 20, 140);
       shake = 0.5;
       ship = null;
       lives -= 1;
@@ -178,6 +187,7 @@ WorkGames.registerGame('space-rocks', {
           ['Wave', wave],
           ['Best', record.best],
         ],
+        options: [looks.option()],
         buttons: [
           { label: 'Play again', primary: true, onClick: start },
           { label: 'Menu', onClick: exit },
@@ -190,6 +200,7 @@ WorkGames.registerGame('space-rocks', {
       overlay.show({
         title: 'Paused',
         stats: [['Score', score], ['Wave', wave]],
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: () => { state = 'play'; overlay.hide(); } },
           { label: 'Restart', onClick: start },
@@ -212,7 +223,7 @@ WorkGames.registerGame('space-rocks', {
 
     function hyperspace() {
       if (!ship) return;
-      explode(ship.x, ship.y, '#7cf6ff', 12, 90);
+      explode(ship.x, ship.y, 'jump', 12, 90);
       ship.x = rand(40, W - 40);
       ship.y = rand(40, H - 40);
       ship.vx = ship.vy = 0;
@@ -220,7 +231,7 @@ WorkGames.registerGame('space-rocks', {
       if (rocks.some((r) => Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + SHIP_R)) {
         ship.invulnerable = 0;
         shipHit();
-      } else explode(ship.x, ship.y, '#7cf6ff', 12, 90);
+      } else explode(ship.x, ship.y, 'jump', 12, 90);
     }
 
     // ---------------------------------------------------------------- update
@@ -242,7 +253,7 @@ WorkGames.registerGame('space-rocks', {
         ship.vy += Math.sin(ship.angle) * THRUST * dt;
         if (Math.random() < 0.6) {
           const back = ship.angle + Math.PI + rand(-0.3, 0.3);
-          particles.push({ x: ship.x - Math.cos(ship.angle) * 10, y: ship.y - Math.sin(ship.angle) * 10, vx: Math.cos(back) * 120 + ship.vx, vy: Math.sin(back) * 120 + ship.vy, life: 0.25, color: '#ff9f1c' });
+          particles.push({ x: ship.x - Math.cos(ship.angle) * 10, y: ship.y - Math.sin(ship.angle) * 10, vx: Math.cos(back) * 120 + ship.vx, vy: Math.sin(back) * 120 + ship.vy, life: 0.25, kind: 'fire' });
         }
       }
       const keep = Math.pow(DRAG, dt);
@@ -311,11 +322,11 @@ WorkGames.registerGame('space-rocks', {
     function splitRock(rock, index) {
       rocks.splice(index, 1);
       addScore(SIZES[rock.size].points);
-      explode(rock.x, rock.y, '#d7dcff', 6 + rock.size * 5, 60 + rock.size * 40);
+      explode(rock.x, rock.y, 'rock', 6 + rock.size * 5, 60 + rock.size * 40);
       shake = Math.max(shake, 0.05 * rock.size);
       if (rock.size > 1) {
         const boost = 1 + (wave - 1) * 0.07;
-        for (let k = 0; k < 2; k++) rocks.push(makeRock(rock.size - 1, rock.x, rock.y, boost));
+        for (let k = 0; k < 2; k++) rocks.push({ ...makeRock(rock.size - 1, rock.x, rock.y, boost), from: rock });
       }
     }
 
@@ -333,7 +344,7 @@ WorkGames.registerGame('space-rocks', {
         }
         if (!hit && saucer && dist2(bullet, saucer) < (saucer.r + 3) ** 2) {
           addScore(saucer.small ? 1000 : 200);
-          explode(saucer.x, saucer.y, '#ff4d6d', 26, 200);
+          explode(saucer.x, saucer.y, 'saucer', 26, 200);
           saucer = null;
           hit = true;
         }
@@ -345,7 +356,7 @@ WorkGames.registerGame('space-rocks', {
           if (dist2(enemyBullets[b], rocks[i]) < rocks[i].r * rocks[i].r) {
             const rock = rocks[i];
             rocks.splice(i, 1);
-            explode(rock.x, rock.y, '#d7dcff', 8, 80);
+            explode(rock.x, rock.y, 'rock', 8, 80);
             if (rock.size > 1) for (let k = 0; k < 2; k++) rocks.push(makeRock(rock.size - 1, rock.x, rock.y));
             enemyBullets.splice(b, 1);
             break;
@@ -355,7 +366,7 @@ WorkGames.registerGame('space-rocks', {
       if (saucer) {
         for (let i = rocks.length - 1; i >= 0; i--) {
           if (dist2(saucer, rocks[i]) < (rocks[i].r + saucer.r) ** 2) {
-            explode(saucer.x, saucer.y, '#ff4d6d', 20, 160);
+            explode(saucer.x, saucer.y, 'saucer', 20, 160);
             saucer = null;
             break;
           }
@@ -366,7 +377,7 @@ WorkGames.registerGame('space-rocks', {
         if (dist2(ship, rock) < (rock.r * 0.88 + SHIP_R * 0.8) ** 2) return shipHit();
       }
       if (saucer && dist2(ship, saucer) < (saucer.r + SHIP_R) ** 2) {
-        explode(saucer.x, saucer.y, '#ff4d6d', 20, 160);
+        explode(saucer.x, saucer.y, 'saucer', 20, 160);
         saucer = null;
         return shipHit();
       }
@@ -421,154 +432,41 @@ WorkGames.registerGame('space-rocks', {
       }
     }
 
-    // ---------------------------------------------------------------- drawing
-    /** Draw `fn` at the position and, near edges, at the wrapped positions too. */
-    function drawWrapped(x, y, r, fn) {
-      for (const dx of [0, -W, W]) {
-        for (const dy of [0, -H, H]) {
-          if (dx && (x + dx < -r || x + dx > W + r)) continue;
-          if (dy && (y + dy < -r || y + dy > H + r)) continue;
-          if ((dx || dy) && !(x < r || x > W - r || y < r || y > H - r)) continue;
-          fn(x + dx, y + dy);
+    // ---------------------------------------------------------------- looks
+    // What a look may use. Looks never change the game.
+    const G = {
+      view, W, H, SHIP_R,
+      get ship() { return ship; },
+      get rocks() { return rocks; },
+      get bullets() { return bullets; },
+      get enemyBullets() { return enemyBullets; },
+      get particles() { return particles; },
+      get saucer() { return saucer; },
+      get shake() { return shake; },
+      get time() { return time; },
+      get banner() { return bannerFor > 0 ? { text: bannerText, left: bannerFor } : null; },
+      /** Call fn at the position and, near the edges, where it comes in again on the other side. */
+      wrapped(x, y, r, fn) {
+        for (const dx of [0, -W, W]) {
+          for (const dy of [0, -H, H]) {
+            if (dx && (x + dx < -r || x + dx > W + r)) continue;
+            if (dy && (y + dy < -r || y + dy > H + r)) continue;
+            if ((dx || dy) && !(x < r || x > W - r || y < r || y > H - r)) continue;
+            fn(x + dx, y + dy);
+          }
         }
-      }
+      },
+    };
+
+    function wear() {
+      art = looks.id === 'new' ? WorkGames.spaceRocks.tin(G) : WorkGames.spaceRocks.classic(G);
+      view.setMargin(art.margin);
     }
-
-    function drawShip(x, y, angle, flame) {
-      g.save();
-      g.translate(x, y);
-      g.rotate(angle);
-      if (flame) {
-        g.strokeStyle = '#ff9f1c';
-        g.lineWidth = 2.5;
-        g.beginPath();
-        g.moveTo(-8, -5);
-        g.lineTo(-16 - Math.random() * 8, 0);
-        g.lineTo(-8, 5);
-        g.stroke();
-      }
-      g.strokeStyle = '#ffffff';
-      g.fillStyle = '#0b0620';
-      g.lineWidth = 2.6;
-      g.beginPath();
-      g.moveTo(16, 0);
-      g.lineTo(-11, -10);
-      g.lineTo(-6, 0);
-      g.lineTo(-11, 10);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.restore();
-    }
-
-    function draw() {
-      view.begin();
-      g.save();
-      if (shake > 0) g.translate((Math.random() - 0.5) * 14 * shake, (Math.random() - 0.5) * 14 * shake);
-      const bg = g.createRadialGradient(W * 0.6, H * 0.4, 20, W * 0.6, H * 0.4, W * 0.8);
-      bg.addColorStop(0, '#1c0f45');
-      bg.addColorStop(0.6, '#0b061f');
-      bg.addColorStop(1, '#030109');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-      for (const s of stars) {
-        g.globalAlpha = s.a * (0.7 + 0.3 * Math.sin(time * 2 + s.tw));
-        g.fillStyle = '#fff';
-        g.beginPath();
-        g.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.globalAlpha = 1;
-      g.beginPath();
-      g.rect(0, 0, W, H);
-      g.clip();
-
-      g.save();
-      g.shadowColor = '#b8c0ff';
-      g.shadowBlur = 10;
-      g.strokeStyle = '#d7dcff';
-      g.lineWidth = 2.4;
-      g.lineJoin = 'round';
-      for (const r of rocks) {
-        drawWrapped(r.x, r.y, r.r, (x, y) => {
-          g.save();
-          g.translate(x, y);
-          g.rotate(r.rot);
-          g.beginPath();
-          r.shape.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py)));
-          g.closePath();
-          g.fillStyle = 'rgba(255,255,255,0.04)';
-          g.fill();
-          g.stroke();
-          g.restore();
-        });
-      }
-      g.restore();
-
-      if (saucer) {
-        g.save();
-        g.translate(saucer.x, saucer.y);
-        const s = saucer.r / 18;
-        g.scale(s, s);
-        g.shadowColor = '#ff4d6d';
-        g.shadowBlur = 14;
-        g.strokeStyle = '#ff8fa3';
-        g.lineWidth = 2.2 / s;
-        g.beginPath();
-        g.ellipse(0, 2, 20, 7, 0, 0, Math.PI * 2);
-        g.moveTo(-9, -3);
-        g.quadraticCurveTo(0, -16, 9, -3);
-        g.stroke();
-        g.restore();
-      }
-
-      g.save();
-      g.shadowColor = '#7cf6ff';
-      g.shadowBlur = 10;
-      g.fillStyle = '#7cf6ff';
-      for (const b of bullets) {
-        g.beginPath();
-        g.arc(b.x, b.y, 2.4, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.shadowColor = '#ff4d6d';
-      g.fillStyle = '#ff8fa3';
-      for (const b of enemyBullets) {
-        g.beginPath();
-        g.arc(b.x, b.y, 2.6, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.restore();
-
-      if (ship && (ship.invulnerable <= 0 || Math.floor(ship.invulnerable * 8) % 2 === 0)) {
-        g.save();
-        g.shadowColor = '#ffffff';
-        g.shadowBlur = 10;
-        drawWrapped(ship.x, ship.y, SHIP_R + 4, (x, y) => drawShip(x, y, ship.angle, ship.thrusting));
-        g.restore();
-      }
-
-      for (const p of particles) {
-        g.globalAlpha = Math.min(1, p.life * 1.8);
-        g.fillStyle = p.color;
-        g.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
-      }
-      g.globalAlpha = 1;
-
-      if (bannerFor > 0) {
-        g.globalAlpha = Math.min(1, bannerFor * 2);
-        g.fillStyle = '#fff';
-        g.font = '900 36px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.fillText(bannerText, W / 2, H * 0.3);
-        g.globalAlpha = 1;
-      }
-      g.restore();
-    }
+    wear();
 
     kit.loop(signal, (dt) => {
       update(dt);
-      draw();
+      art.draw(dt);
     }).start();
 
     // Idle rocks drift behind the start screen.
@@ -577,6 +475,7 @@ WorkGames.registerGame('space-rocks', {
     overlay.show({
       title: 'Space Rocks',
       text: '← → to turn, ↑ to thrust, Space to fire, H for hyperspace (risky). Big rocks split into smaller, faster ones. Watch out for saucers from wave 2.',
+      options: [looks.option()],
       buttons: [
         { label: 'Play', primary: true, onClick: start },
         { label: 'Menu', onClick: exit },
@@ -597,6 +496,8 @@ WorkGames.registerGame('space-rocks', {
 
     if (/[?&]debug\b/.test(location.search)) {
       window.__spaceRocks = {
+        G, looks,
+        pose(what) { if (what.saucer) saucer = what.saucer; if (what.ship) Object.assign(ship, what.ship); if (what.boom) explode(...what.boom); },
         get state() { return state; },
         get ship() { return ship; },
         get rocks() { return rocks; },
