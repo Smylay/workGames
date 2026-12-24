@@ -90,9 +90,11 @@ WorkGames.registerGame('my-game', {
 
 | Helper | What it does |
 | --- | --- |
-| `kit.overlay(root)` | Start, pause and game-over panel with buttons, stats and option pickers (mode, difficulty) |
+| `kit.overlay(root)` | Start, pause and game-over panel with buttons, stats and option pickers (mode, difficulty). An option with `onChange` acts as soon as it is picked |
 | `kit.hud(root, items)` | Score / time readouts in the top-right corner |
-| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen. `fit: 'height'` shows a wider slice on wide screens (for scrolling games); `insetBottom` leaves room for a control bar |
+| `kit.viewport(root, signal, { width, height })` | Canvas with a fixed-size world scaled to fit any screen. `fit: 'height'` shows a wider slice on wide screens (for scrolling games); `insetBottom` leaves room for a control bar, and `view.setMargin(units)` for a drawn frame |
+| `kit.looks(root, { signal, storage }, opts)` | Two ways to draw one game, a new look and Classic, with a Look option for the menus (see "Games with two looks") |
+| `kit.images({ name: 'games/my-game/x.webp' })` | Load pictures (`await` it in `mount`) |
 | `kit.loop(signal, step)` | Animation loop that calls `step(dt)` every frame and stops when the game closes |
 | `kit.keyboard(signal, onKey)` / `kit.swipe(el, signal, fn)` | Keyboard and touch input |
 | `kit.screen(root, ...children)` | Centred layout for board/card games built from HTML |
@@ -122,6 +124,20 @@ Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js g
 
 `node dev/covers/racers.cjs` photographs both games' menu covers.
 
+## Games with two looks
+
+Snake, Paddle Ball and Word Guess can each be drawn in two ways: a new look, and Classic, which is how the game looked before. The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both.
+
+| Game | New look | Drawn by |
+| --- | --- | --- |
+| Snake | Jade Temple: a jade serpent on a torchlit temple floor | `jade.js`, with pictures rendered in Blender by `dev/art/snake.py` |
+| Paddle Ball | Centre Court: a 1970s tennis poster | `court.js`, all drawn on the canvas |
+| Word Guess | Departures: a split-flap board in a railway station | `station.js`, with the hall behind it rendered by `dev/art/word-guess.py` |
+
+In each game's folder, `game.js` has the rules, controls and menus and draws nothing. `classic.js` draws the old look and the file above the new one. Both read the game through the object `G` and hear about events through `on(name, data)`. `kit.looks` puts `data-theme="snake-new"` or `"snake-classic"` on the page, so each look's stylesheet can restyle the menus, score and top bar as well.
+
+`dev/covers/paddle-ball.cjs` prints Paddle Ball's cover. The two Blender scripts make the other covers. They need Blender's Python module; the top of each script says how to run it.
+
 ## The painted look
 
 Brinkhold and Swarmbreak share one world and one set of painted pictures. `node dev/art/brink.cjs` paints them ahead of time (the painters are in `dev/art/brink/`) and packs them into plain scripts, so the games only place, tint and light them.
@@ -144,6 +160,8 @@ How bright the pictures are is one number, `LIFT` in `dev/art/brink/sprites.js` 
 The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/specimen/Kanit) (SIL Open Font License, see `KANIT-LICENSE.txt`), embedded in the file so nothing is downloaded.
 
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
+
+The new looks of three games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball and [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess. `dev/art/font.py` packs a font into a stylesheet.
 
 ## Saved data
 

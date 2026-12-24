@@ -1,10 +1,27 @@
 // Word Guess: find the hidden five-letter word in six tries.
 // Daily mode gives everyone the same word each day; Practice is unlimited.
+//
+// This file is the rules, the page and the menus. How the tiles and keys show letters is in
+// station.js (the main look) and classic.js (how the game looked before that), and Look in the menus
+// swaps one for the other.
 WorkGames.registerGame('word-guess', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/word-guess/style.css'), kit.script('games/word-guess/words.js')]);
+    let art = null; // the look that is drawing
+    const [looks] = await Promise.all([
+      kit.looks(root, { signal, storage }, {
+        theme: 'word-guess',
+        name: 'Departures',
+        load: () => Promise.all([kit.css('games/word-guess/station.css'), kit.script('games/word-guess/station.js')]).then(() => WorkGames.wordGuess.loadStation()),
+        loadClassic: () => Promise.all([kit.css('games/word-guess/classic.css'), kit.script('games/word-guess/classic.js')]),
+        onSwitch: () => {
+          wear();
+          if (game) renderAll();
+        },
+      }),
+      kit.script('games/word-guess/words.js'),
+    ]);
     if (signal.aborted) return null;
 
     const LENGTH = 5;
@@ -81,25 +98,32 @@ WorkGames.registerGame('word-guess', {
     );
     keyboard.addEventListener('mousedown', (e) => e.preventDefault());
     const modeTag = h('p', { class: 'wg-mode' });
-    kit.screen(root, h('div', { class: 'wg' }, modeTag, board, keyboard));
+    const page = h('div', { class: 'wg' }, modeTag, board, keyboard);
+    const screen = kit.screen(root, page);
     const overlay = kit.overlay(root);
 
-    // ---------------------------------------------------------------- rendering
-    function paintRow(r, guess, statuses, animate) {
-      rows[r].tiles.forEach((tile, i) => {
-        tile.textContent = guess[i] || '';
-        tile.classList.toggle('is-filled', Boolean(guess[i]));
-        tile.className = 'wg-tile' + (guess[i] ? ' is-filled' : '');
-        if (statuses) {
-          if (animate) {
-            tile.style.animationDelay = `${i * FLIP_MS}ms`;
-            tile.classList.add('is-flipping');
-            setTimeout(() => tile.classList.add(`is-${statuses[i]}`), i * FLIP_MS + FLIP_MS / 2);
-          } else tile.classList.add(`is-${statuses[i]}`);
-        }
-      });
-    }
+    // What a look may use. Looks never change the game.
+    const G = {
+      kit, signal, screen, page, modeTag, board, rows, keyboard, keyEls, LENGTH, TRIES, FLIP_MS,
+      get game() { return game; },
+      get mode() { return mode; },
+    };
 
+    function wear() {
+      if (art) art.remove();
+      for (const { el, tiles } of rows) {
+        el.className = 'wg-row';
+        for (const tile of tiles) {
+          tile.className = 'wg-tile';
+          tile.removeAttribute('style');
+          tile.replaceChildren();
+        }
+      }
+      art = looks.id === 'new' ? WorkGames.wordGuess.station(G) : WorkGames.wordGuess.classic(G);
+    }
+    wear();
+
+    // ---------------------------------------------------------------- rendering
     function paintKeyboard() {
       const best = {};
       for (const guess of game.guesses) {
@@ -114,11 +138,12 @@ WorkGames.registerGame('word-guess', {
     function renderAll() {
       rows.forEach((_, r) => {
         const guess = game.guesses[r];
-        if (guess) paintRow(r, guess, score(guess, game.answer), false);
-        else paintRow(r, r === game.guesses.length ? current : '', null, false);
+        if (guess) art.paintRow(r, guess, score(guess, game.answer), false);
+        else art.paintRow(r, r === game.guesses.length ? current : '', null, false);
       });
       paintKeyboard();
       modeTag.textContent = mode === 'daily' ? `Daily word · ${dayLabel(game.day)}` : 'Practice';
+      art.on('open');
     }
 
     function shakeRow(r) {
@@ -135,12 +160,9 @@ WorkGames.registerGame('word-guess', {
       if (key === 'Backspace') current = current.slice(0, -1);
       else if (/^[a-z]$/.test(key) && current.length < LENGTH) {
         current += key;
-        const tile = rows[r].tiles[current.length - 1];
-        tile.classList.remove('is-pop');
-        void tile.offsetWidth;
-        tile.classList.add('is-pop');
+        art.on('type', { r, i: current.length - 1 });
       }
-      paintRow(r, current, null, false);
+      art.paintRow(r, current, null, false);
     }
 
     function submit() {
@@ -163,16 +185,21 @@ WorkGames.registerGame('word-guess', {
       game.done = game.won || game.guesses.length === TRIES;
       save();
       busy = true;
-      paintRow(r, guess, statuses, true);
+      art.paintRow(r, guess, statuses, true);
       setTimeout(() => {
         busy = false;
         paintKeyboard();
+        art.on('scored', { r });
         if (!game.done) return;
         recordStats();
         if (game.won) {
           rows[r].el.classList.add('is-win');
+          art.on('win', { r });
           kit.toast(root, PRAISE[r], 1400);
-        } else kit.toast(root, game.answer.toUpperCase(), 2600);
+        } else {
+          kit.toast(root, game.answer.toUpperCase(), 2600);
+          art.on('lose', { r });
+        }
         setTimeout(showResult, game.won ? 1500 : 2200);
       }, LENGTH * FLIP_MS + 250);
     }
@@ -316,6 +343,7 @@ WorkGames.registerGame('word-guess', {
       overlay.show({
         title: 'Word Guess',
         text: 'Guess the five-letter word in six tries. Teal: right letter, right spot. Amber: in the word, wrong spot. Grey: not in the word.',
+        options: [looks.option()],
         buttons: [
           { label: playedToday ? 'Today’s result' : 'Daily word', primary: true, onClick: startDaily },
           { label: 'Practice', onClick: () => startPractice(false) },
@@ -326,6 +354,10 @@ WorkGames.registerGame('word-guess', {
     }
 
     showMenu();
-    return () => game && save();
+    if (/[?&]debug\b/.test(location.search)) window.__wordGuess = { G, looks, get art() { return art; } };
+    return () => {
+      delete window.__wordGuess;
+      if (game) save();
+    };
   },
 });

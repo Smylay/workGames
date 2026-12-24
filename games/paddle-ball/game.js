@@ -1,6 +1,9 @@
 // Paddle Ball: keep the ball in play and get it past your opponent.
+//
+// This file is the rules, the controls and the menus. The drawing is in court.js (the main look) and
+// classic.js (how the game looked before that), and Look in the menus swaps one for the other.
 WorkGames.registerGame('paddle-ball', {
-  mount(root, { signal, storage, exit }) {
+  async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
 
     const W = 960;
@@ -22,13 +25,6 @@ WorkGames.registerGame('paddle-ball', {
       normal: { speed: 420, error: 42, reaction: 0.12, wakeAt: 0.5, label: 'Normal' },
       hard: { speed: 540, error: 26, reaction: 0.06, wakeAt: 0.4, label: 'Hard' },
     };
-    const COLORS = { bg1: '#0f3277', bg2: '#030a1c', line: 'rgba(255,255,255,0.35)', paddle: '#e8f1ff', ball: '#ffd166', glow: '#ffd166' };
-    const DIGITS = {
-      0: ['###', '#.#', '#.#', '#.#', '###'], 1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['###', '..#', '###', '#..', '###'],
-      3: ['###', '..#', '###', '..#', '###'], 4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '###', '..#', '###'],
-      6: ['###', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
-      9: ['###', '#.#', '###', '..#', '###'],
-    };
 
     let prefs = { mode: 'cpu', level: 'normal', target: '7', ...storage.get('prefs', {}) };
     let state = 'menu'; // menu | serve | play | paused | over
@@ -47,8 +43,18 @@ WorkGames.registerGame('paddle-ball', {
     let longestRally = 0;
     let mouseY = null;
 
+    let art = null; // the look that is drawing
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'paddle-ball',
+      name: 'Centre Court',
+      load: () =>
+        Promise.all([kit.css('games/paddle-ball/court.css'), kit.script('games/paddle-ball/court.js')]).then(() => WorkGames.paddleBall.loadCourt()),
+      loadClassic: () => kit.script('games/paddle-ball/classic.js'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
+
     const view = kit.viewport(root, signal, { width: W, height: H, background: '#02060f' });
-    const g = view.ctx;
     const overlay = kit.overlay(root);
     const keys = kit.keyboard(signal, (event) => {
       if (event.code === 'Escape' || event.code === 'KeyP') {
@@ -93,6 +99,7 @@ WorkGames.registerGame('paddle-ball', {
       paddles = [H / 2, H / 2];
       longestRally = 0;
       overlay.hide();
+      art.on('start');
       serve(Math.random() < 0.5 ? 0 : 1);
     }
 
@@ -101,6 +108,7 @@ WorkGames.registerGame('paddle-ball', {
       flash[winner] = 0.6;
       shake = 0.35;
       longestRally = Math.max(longestRally, rally);
+      art.on('point', { winner });
       for (let i = 0; i < 24; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 80 + Math.random() * 260;
@@ -137,6 +145,7 @@ WorkGames.registerGame('paddle-ball', {
       overlay.show({
         title: 'Paused',
         stats: [['Score', `${score[0]} – ${score[1]}`]],
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart', onClick: () => start() },
@@ -155,6 +164,7 @@ WorkGames.registerGame('paddle-ball', {
         { id: 'mode', label: 'Opponent', value: prefs.mode, choices: [{ value: 'cpu', label: 'Computer' }, { value: '2p', label: '2 Players' }] },
         { id: 'level', label: 'Computer', value: prefs.level, choices: Object.entries(LEVELS).map(([value, l]) => ({ value, label: l.label })) },
         { id: 'target', label: 'First to', value: prefs.target, choices: ['5', '7', '11'].map((v) => ({ value: v, label: v })) },
+        looks.option(),
       ];
     }
 
@@ -246,6 +256,7 @@ WorkGames.registerGame('paddle-ball', {
       ball.x = side === 0 ? PADDLE_X[0] + PADDLE_W : PADDLE_X[1] - BALL;
       flash[side] = 0.15;
       rally += 1;
+      art.on('hit', { side });
       for (let i = 0; i < 8; i++) {
         const a = (Math.random() - 0.5) * 1.6 + (side === 0 ? 0 : Math.PI);
         sparks.push({ x: ball.x + BALL / 2, y: ball.y + BALL / 2, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, life: 0.3 });
@@ -258,9 +269,11 @@ WorkGames.registerGame('paddle-ball', {
       if (ball.y < WALL) {
         ball.y = WALL;
         ball.vy = Math.abs(ball.vy);
+        art.on('wall', { top: true });
       } else if (ball.y + BALL > H - WALL) {
         ball.y = H - WALL - BALL;
         ball.vy = -Math.abs(ball.vy);
+        art.on('wall', { top: false });
       }
       for (const side of [0, 1]) {
         const px = PADDLE_X[side];
@@ -296,94 +309,38 @@ WorkGames.registerGame('paddle-ball', {
       if (trail.length > 12) trail.shift();
     }
 
-    // ---------------------------------------------------------------- drawing
-    function drawDigit(d, x, y, size) {
-      DIGITS[d].forEach((row, r) => {
-        [...row].forEach((c, col) => {
-          if (c === '#') g.fillRect(x + col * size, y + r * size, size + 0.6, size + 0.6); // overlap hides seams
-        });
-      });
+    // What a look may read. Looks never change the game.
+    const G = {
+      kit, view, W, H, WALL, PADDLE_W, PADDLE_H, PADDLE_X, BALL, LEVELS, START_SPEED, MAX_SPEED, SERVE_DELAY,
+      get prefs() { return prefs; },
+      get state() { return state; },
+      get score() { return score; },
+      get ball() { return ball; },
+      get paddles() { return paddles; },
+      get serveTimer() { return serveTimer; },
+      get serveTo() { return serveTo; },
+      get trail() { return trail; },
+      get sparks() { return sparks; },
+      get shake() { return shake; },
+      get flash() { return flash; },
+      get rally() { return rally; },
+    };
+
+    function wear() {
+      art = looks.id === 'new' ? WorkGames.paddleBall.court(G) : WorkGames.paddleBall.classic(G);
+      view.setMargin(art.margin);
     }
-
-    function drawNumber(n, x, y, size, align) {
-      const s = String(n);
-      const w = s.length * size * 4 - size;
-      let cx = align === 'right' ? x - w : x;
-      for (const ch of s) {
-        drawDigit(ch, cx, y, size);
-        cx += size * 4;
-      }
-    }
-
-    function draw() {
-      view.begin();
-      const ox = shake > 0 ? (Math.random() - 0.5) * 10 * shake : 0;
-      const oy = shake > 0 ? (Math.random() - 0.5) * 10 * shake : 0;
-      g.save();
-      g.translate(ox, oy);
-      const bg = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.7);
-      bg.addColorStop(0, COLORS.bg1);
-      bg.addColorStop(1, COLORS.bg2);
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-      g.fillStyle = 'rgba(255,255,255,0.85)';
-      g.fillRect(0, 0, W, WALL);
-      g.fillRect(0, H - WALL, W, WALL);
-      g.fillStyle = COLORS.line;
-      for (let y = WALL + 10; y < H - WALL; y += 30) g.fillRect(W / 2 - 3, y, 6, 16);
-
-      g.fillStyle = 'rgba(255,255,255,0.5)';
-      drawNumber(score[0], W / 2 - 60, 40, 12, 'right');
-      drawNumber(score[1], W / 2 + 60, 40, 12, 'left');
-
-      for (const side of [0, 1]) {
-        g.save();
-        g.shadowColor = '#bcd6ff';
-        g.shadowBlur = 16 + flash[side] * 40;
-        g.fillStyle = flash[side] > 0 ? '#ffffff' : COLORS.paddle;
-        g.fillRect(PADDLE_X[side], paddles[side] - PADDLE_H / 2, PADDLE_W, PADDLE_H);
-        g.restore();
-      }
-
-      if (state !== 'over' && state !== 'menu') {
-        trail.forEach((p, i) => {
-          g.fillStyle = `rgba(255, 209, 102, ${(i / trail.length) * 0.35})`;
-          const s = BALL * (0.4 + (i / trail.length) * 0.6);
-          g.fillRect(p.x + (BALL - s) / 2, p.y + (BALL - s) / 2, s, s);
-        });
-        const visible = state !== 'serve' || Math.floor(serveTimer * 6) % 2 === 0;
-        if (visible) {
-          g.save();
-          g.shadowColor = COLORS.glow;
-          g.shadowBlur = 22;
-          g.fillStyle = COLORS.ball;
-          g.fillRect(ball.x, ball.y, BALL, BALL);
-          g.restore();
-        }
-      }
-      for (const s of sparks) {
-        g.fillStyle = `rgba(255, 220, 140, ${Math.min(1, s.life * 2)})`;
-        g.fillRect(s.x - 2, s.y - 2, 4, 4);
-      }
-      if (prefs.mode === '2p' && state === 'serve' && score[0] + score[1] === 0) {
-        g.fillStyle = 'rgba(255,255,255,0.6)';
-        g.font = '700 16px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.fillText('W / S', 120, H - 40);
-        g.fillText('↑ / ↓', W - 120, H - 40);
-      }
-      g.restore();
-    }
+    wear();
 
     kit.loop(signal, (dt) => {
       update(dt);
-      draw();
+      art.draw(dt);
     }).start();
 
     showStart();
 
     if (/[?&]debug\b/.test(location.search)) {
-      window.__paddleBall = { get state() { return state; }, get score() { return score; }, get ball() { return ball; }, get paddles() { return paddles; } };
+      window.__paddleBall = { get state() { return state; }, get score() { return score; }, get ball() { return ball; }, get paddles() { return paddles; }, G, looks, get art() { return art; } };
     }
     return () => {
       if (window.__paddleBall) delete window.__paddleBall;

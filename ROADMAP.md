@@ -496,7 +496,9 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
 - [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
 - [x] Launch Lab: taken from the game's own picture and scaled up with whole pixels (`dev/covers/launch-lab.cjs`)
-- [ ] The other 24 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Snake and Word Guess: rendered in Blender in their new looks (`dev/art/snake.py`, `dev/art/word-guess.py`)
+- [x] Paddle Ball: printed as a poster in its new look (`dev/covers/paddle-ball.cjs`)
+- [ ] The other covers that are still `cover.svg`. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
@@ -507,6 +509,30 @@ Games:
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
+
+### A new look for each simple game
+
+The owner's brief: give each of the simple games its own distinct look, keep Classic one click away, and make the new look the cover. The styles below are the owner's pick. Rules, saves and best scores never change. `kit.looks` in the shared kit does the switching.
+
+First three, to judge the quality before the rest are made:
+
+- [x] Snake, **Jade Temple**: a jade serpent on a torchlit temple floor. In wrap mode a water channel runs round the floor instead of the wall
+- [x] Paddle Ball, **Centre Court**: a grainy 1970s tennis poster
+- [x] Word Guess, **Departures**: a split-flap departure board in a railway station
+
+After the owner has judged those:
+
+- [ ] Brick Breaker: a stained-glass window you smash through
+- [ ] Number Merge: crystals that grow bigger and rarer
+- [ ] Mine Field: a deep-sea sonar chart with spiked sea mines
+- [ ] Memory Match: gold-foil night-garden cards
+- [ ] Sliding Puzzle: engraved brass clockwork plates
+- [ ] Sudoku: brush ink on paper, with red seal stamps
+- [ ] Four in a Row: paper lanterns in a night-market frame
+- [ ] Tic-Tac-Toe: felt, with a cross-stitch X and a sewn-button O
+- [ ] Word Scramble: alphabet soup in a diner bowl
+- [ ] Space Rocks, Pip Roll and Daily Grind: styles still to be agreed with the owner
+- [ ] **Chess**, a new game: frost army against ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent with several levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game, and checkmate puzzles (mate in 1, 2 and 3) checked by the engine
 
 ## Housekeeping
 

@@ -217,6 +217,7 @@ WorkGames.games = [
     controls: 'Arrow keys or WASD',
     trending: true,
     rank: 1,
+    cover: 'games/snake/cover.webp',
   },
   {
     id: 'daily-grind',
@@ -270,6 +271,7 @@ WorkGames.games = [
     isNew: true,
     trending: true,
     rank: 4,
+    cover: 'games/word-guess/cover.webp',
   },
   {
     id: 'mine-field',
@@ -331,6 +333,7 @@ WorkGames.games = [
     players: '1–2 Players',
     playtime: '2–5 min',
     controls: 'W / S and ↑ / ↓',
+    cover: 'games/paddle-ball/cover.webp',
   },
   {
     id: 'sliding-puzzle',

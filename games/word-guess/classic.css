@@ -1,12 +1,12 @@
-/* Word Guess. Everything is scoped under wg- classes. */
-.wg,
-.wg-dist {
+/* Word Guess, Classic look: how the game looked before Departures. See station.css for the other. */
+[data-theme='word-guess-classic'] .wg,
+[data-theme='word-guess-classic'] .wg-dist {
   --wg-correct: #14b8a6;
   --wg-present: #f59e0b;
   --wg-absent: #3a3f58;
 }
 
-.wg {
+[data-theme='word-guess-classic'] .wg {
   --wg-tile: min(60px, calc((100vh - 330px) / 6), 17vw);
   display: flex;
   flex-direction: column;
@@ -14,7 +14,7 @@
   gap: 0.9rem;
 }
 
-.wg-mode {
+[data-theme='word-guess-classic'] .wg-mode {
   margin: 0;
   color: var(--text-muted);
   font-size: 0.8rem;
@@ -23,22 +23,22 @@
   text-transform: uppercase;
 }
 
-.wg-board {
+[data-theme='word-guess-classic'] .wg-board {
   display: grid;
   gap: 6px;
 }
 
-.wg-row {
+[data-theme='word-guess-classic'] .wg-row {
   display: grid;
   grid-template-columns: repeat(5, var(--wg-tile));
   gap: 6px;
 }
 
-.wg-row.is-shake {
+[data-theme='word-guess-classic'] .wg-row.is-shake {
   animation: wg-shake 0.4s ease;
 }
 
-.wg-tile {
+[data-theme='word-guess-classic'] .wg-tile {
   display: grid;
   place-items: center;
   width: var(--wg-tile);
@@ -52,50 +52,50 @@
   user-select: none;
 }
 
-.wg-tile.is-filled {
+[data-theme='word-guess-classic'] .wg-tile.is-filled {
   border-color: #6b7394;
 }
 
-.wg-tile.is-pop {
+[data-theme='word-guess-classic'] .wg-tile.is-pop {
   animation: wg-pop 0.1s ease;
 }
 
-.wg-tile.is-flipping {
+[data-theme='word-guess-classic'] .wg-tile.is-flipping {
   animation: wg-flip 0.52s ease both;
 }
 
-.wg-tile.is-correct,
-.wg-tile.is-present,
-.wg-tile.is-absent {
+[data-theme='word-guess-classic'] .wg-tile.is-correct,
+[data-theme='word-guess-classic'] .wg-tile.is-present,
+[data-theme='word-guess-classic'] .wg-tile.is-absent {
   border-color: transparent;
 }
 
-.wg-tile.is-correct { background: var(--wg-correct); }
-.wg-tile.is-present { background: var(--wg-present); }
-.wg-tile.is-absent { background: var(--wg-absent); }
+[data-theme='word-guess-classic'] .wg-tile.is-correct { background: var(--wg-correct); }
+[data-theme='word-guess-classic'] .wg-tile.is-present { background: var(--wg-present); }
+[data-theme='word-guess-classic'] .wg-tile.is-absent { background: var(--wg-absent); }
 
-.wg-row.is-win .wg-tile {
+[data-theme='word-guess-classic'] .wg-row.is-win .wg-tile {
   animation: wg-bounce 0.5s ease both;
 }
 
-.wg-row.is-win .wg-tile:nth-child(2) { animation-delay: 0.08s; }
-.wg-row.is-win .wg-tile:nth-child(3) { animation-delay: 0.16s; }
-.wg-row.is-win .wg-tile:nth-child(4) { animation-delay: 0.24s; }
-.wg-row.is-win .wg-tile:nth-child(5) { animation-delay: 0.32s; }
+[data-theme='word-guess-classic'] .wg-row.is-win .wg-tile:nth-child(2) { animation-delay: 0.08s; }
+[data-theme='word-guess-classic'] .wg-row.is-win .wg-tile:nth-child(3) { animation-delay: 0.16s; }
+[data-theme='word-guess-classic'] .wg-row.is-win .wg-tile:nth-child(4) { animation-delay: 0.24s; }
+[data-theme='word-guess-classic'] .wg-row.is-win .wg-tile:nth-child(5) { animation-delay: 0.32s; }
 
-.wg-keyboard {
+[data-theme='word-guess-classic'] .wg-keyboard {
   display: grid;
   gap: 6px;
   width: min(500px, 96vw);
 }
 
-.wg-keyrow {
+[data-theme='word-guess-classic'] .wg-keyrow {
   display: flex;
   justify-content: center;
   gap: 5px;
 }
 
-.wg-key {
+[data-theme='word-guess-classic'] .wg-key {
   flex: 1 1 0;
   max-width: 44px;
   height: 50px;
@@ -110,28 +110,28 @@
   transition: background-color 0.2s;
 }
 
-.wg-key--wide {
+[data-theme='word-guess-classic'] .wg-key--wide {
   flex-grow: 1.6;
   max-width: 70px;
   font-size: 0.75rem;
 }
 
-.wg-key:hover {
+[data-theme='word-guess-classic'] .wg-key:hover {
   filter: brightness(1.15);
 }
 
-.wg-key.is-correct { background: var(--wg-correct); }
-.wg-key.is-present { background: var(--wg-present); }
-.wg-key.is-absent { background: #262a3d; color: #8a90a8; }
+[data-theme='word-guess-classic'] .wg-key.is-correct { background: var(--wg-correct); }
+[data-theme='word-guess-classic'] .wg-key.is-present { background: var(--wg-present); }
+[data-theme='word-guess-classic'] .wg-key.is-absent { background: #262a3d; color: #8a90a8; }
 
-.wg-dist {
+[data-theme='word-guess-classic'] .wg-dist {
   display: grid;
   gap: 4px;
   margin-bottom: 1.25rem;
   text-align: left;
 }
 
-.wg-dist__title {
+[data-theme='word-guess-classic'] .wg-dist__title {
   margin: 0 0 0.25rem;
   color: var(--text-muted);
   font-size: 0.7rem;
@@ -140,7 +140,7 @@
   text-transform: uppercase;
 }
 
-.wg-dist__row {
+[data-theme='word-guess-classic'] .wg-dist__row {
   display: grid;
   grid-template-columns: 1em 1fr;
   align-items: center;
@@ -149,7 +149,7 @@
   font-weight: 700;
 }
 
-.wg-dist__bar {
+[data-theme='word-guess-classic'] .wg-dist__bar {
   min-width: 1.6em;
   padding: 1px 6px;
   border-radius: 3px;
@@ -157,7 +157,7 @@
   text-align: right;
 }
 
-.wg-dist__bar.is-last {
+[data-theme='word-guess-classic'] .wg-dist__bar.is-last {
   background: var(--wg-correct);
 }
 

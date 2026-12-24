@@ -62,8 +62,8 @@
     'brick-breaker': '#feca57', brinkhold: '#46e8ff', contrail: '#4cc9f0', 'copy-that': '#50ff96',
     'daily-grind': '#ffd700', 'fast-lane': '#ff2e3d', 'four-in-a-row': '#d9a300', 'last-light': '#4dabf7',
     'launch-lab': '#ffd23f', 'memory-match': '#ffb703', 'mine-field': '#4cc9f0', 'number-merge': '#4895ef',
-    'paddle-ball': '#3a6fd8', 'pip-roll': '#f08c00', 'ruin-runner': '#ffa62b', 'siege-line': '#ff4d6d',
-    'sliding-puzzle': '#2aa39b', snake: '#3dff8f', 'space-rocks': '#ff9f1c', sudoku: '#7b8cde',
+    'paddle-ball': '#e2602a', 'pip-roll': '#f08c00', 'ruin-runner': '#ffa62b', 'siege-line': '#ff4d6d',
+    'sliding-puzzle': '#2aa39b', snake: '#25b872', 'space-rocks': '#ff9f1c', sudoku: '#7b8cde',
     swarmbreak: '#c7f464', throughput: '#ff4b3e', 'tic-tac-toe': '#ff2e88', trundlers: '#c0692a',
     'word-guess': '#f59e0b', 'word-scramble': '#ff9e00',
   };

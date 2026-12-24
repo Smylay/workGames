@@ -1,0 +1,175 @@
+// Games with two looks (kit.looks): the new one is the default, the picker swaps them at once and at any
+// time, the choice is remembered, Classic really is Classic, and neither look touches the rules.
+//   node dev/tests/t-looks.cjs            all of them
+//   node dev/tests/t-looks.cjs snake      one game
+const fs = require('fs');
+const path = require('path');
+const { run, sleep, ROOT } = require('./harness.cjs');
+
+// Every game folder whose game.js asks for two looks is checked, so a new one can't be forgotten.
+const only = process.argv[2];
+const GAMES = fs
+  .readdirSync(path.join(ROOT, 'games'))
+  .filter((id) => fs.existsSync(path.join(ROOT, 'games', id, 'game.js')) && fs.readFileSync(path.join(ROOT, 'games', id, 'game.js'), 'utf8').includes('kit.looks('))
+  .filter((id) => !only || id === only);
+
+const check = (ok, what) => {
+  if (!ok) throw new Error(what);
+};
+
+const POLL = { polling: 50, timeout: 15000 }; // by the clock: the frozen page below has no frames
+
+// A clock and dice the test controls, so the same round can be played twice.
+const FROZEN = () => {
+  let seed = 1;
+  let now = 0;
+  const queue = [];
+  Math.random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  window.requestAnimationFrame = (fn) => queue.push(fn);
+  window.cancelAnimationFrame = () => {};
+  performance.now = () => now;
+  window.__seed = (n) => (seed = n);
+  window.__frames = (n) => {
+    for (let i = 0; i < n; i++) {
+      now += 1000 / 60;
+      for (const fn of queue.splice(0)) fn(now);
+    }
+  };
+};
+
+// How to play a set round of each game, and what to compare afterwards. Looks throw their own dice
+// for sparks, so the dice are set again before each part of the rules that rolls them.
+const ROUNDS = {
+  snake: {
+    async play(page) {
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        __snake.pose({ food: { x: 12, y: 8 } });
+        __frames(70);
+        __snake.pose({ food: { x: 14, y: 5 } });
+      });
+      await page.keyboard.press('ArrowUp');
+      await page.evaluate(() => __frames(22));
+      await page.keyboard.press('ArrowRight');
+      await page.evaluate(() => __frames(30));
+    },
+    state: () => JSON.stringify([__snake.G.snake, __snake.G.score, __snake.G.state, __snake.G.dir, __snake.G.stepTime]),
+  },
+  'paddle-ball': {
+    async play(page) {
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        __frames(80);
+        Object.assign(__paddleBall.ball, { x: 300, y: 260, vx: -400, vy: 170, speed: 435 });
+        __frames(45);
+      });
+    },
+    state: () => JSON.stringify([__paddleBall.ball, __paddleBall.score, __paddleBall.state, __paddleBall.paddles[0], __paddleBall.G.rally]),
+  },
+  'word-guess': {
+    back: 'Keep playing', // what goes back to the round from the menu, if not Resume
+    async play(page) {
+      await page.evaluate(() => localStorage.setItem('workgames:game:word-guess:practice', JSON.stringify({ answer: 'speed', guesses: [], done: false, won: false })));
+      await page.getByRole('button', { name: 'Practice' }).click();
+      for (const word of ['erase', 'geese', 'sp']) {
+        for (const c of word) await page.keyboard.press(`Key${c.toUpperCase()}`);
+        if (word.length === 5) await page.keyboard.press('Enter');
+        await sleep(1700); // the row turns over by the clock, not by frames
+      }
+      await page.keyboard.press('Backspace');
+    },
+    // The save, what every tile says and what colour it is, and the colours of the keys.
+    state: () => {
+      const colour = (el) => (el.className.match(/is-(correct|present|absent)/) || [])[1];
+      const { guesses, answer, done, won } = JSON.parse(localStorage.getItem('workgames:game:word-guess:practice'));
+      const tiles = [...document.querySelectorAll('.wg-tile')].map((t) => `${t.textContent.toLowerCase()}:${colour(t) || '-'}`).join(' ');
+      const keys = [...document.querySelectorAll('.wg-key')].map((k) => `${k.textContent}:${colour(k) || '-'}`).join(' ');
+      return JSON.stringify([guesses, answer, done, won, tiles, keys]);
+    },
+  },
+};
+
+for (const id of GAMES) {
+  const theme = (page) => page.evaluate(() => document.querySelector('.player').dataset.theme);
+  const open = async (page) => {
+    await page.evaluate(() => (location.hash = '/'));
+    await page.waitForSelector('.hero');
+    await page.evaluate((game) => (location.hash = `/play/${game}`), id);
+    await page.waitForSelector('.kit-overlay:not([hidden])');
+  };
+
+  run(
+    `looks-${id}`,
+    async (page, { shot }) => {
+      const look = page.getByRole('radiogroup', { name: 'Look' });
+      await open(page);
+      await sleep(400);
+      check((await theme(page)) === `${id}-new`, 'the new look is not the default');
+      await shot('new');
+
+      await look.getByRole('radio', { name: 'Classic' }).click();
+      await page.waitForFunction((want) => document.querySelector('.player').dataset.theme === want, `${id}-classic`, POLL);
+      await sleep(300);
+      await shot('classic');
+
+      await open(page);
+      check((await theme(page)) === `${id}-classic`, 'the choice of Classic was not remembered');
+      check((await look.getByRole('radio', { name: 'Classic' }).getAttribute('aria-checked')) === 'true', 'the picker does not show Classic');
+
+      // There and back in a hurry: the last click wins.
+      await page.evaluate(() => {
+        const [fresh, classic] = document.querySelectorAll('[aria-label="Look"] button');
+        fresh.click();
+        classic.click();
+        fresh.click();
+      });
+      await page.waitForFunction((want) => document.querySelector('.player').dataset.theme === want, `${id}-new`, POLL);
+      await sleep(300);
+      check((await theme(page)) === `${id}-new`, 'three quick clicks ended on the wrong look');
+
+      // Nothing of either look is left behind in the menu.
+      await page.evaluate(() => (location.hash = '/'));
+      await page.waitForSelector('.hero');
+      check((await page.locator('[data-theme]').count()) === 0, 'the look is still on the page after leaving');
+      console.log(`${id}: default, switching and remembering all work`);
+    },
+    { query: '?debug' },
+  );
+
+  const round = ROUNDS[id];
+  if (!round) continue;
+  run(
+    `looks-${id}-rules`,
+    async (page) => {
+      const played = {};
+      for (const want of ['new', 'classic']) {
+        await page.evaluate(([game, value]) => localStorage.setItem(`workgames:game:${game}:look`, JSON.stringify(value)), [id, want]);
+        await page.addInitScript(FROZEN);
+        await page.reload();
+        await page.waitForFunction(() => document.querySelector('.hero, .player'), null, POLL);
+        await page.evaluate((game) => (location.hash = `/play/${game}`), id);
+        await page.waitForSelector('.kit-overlay:not([hidden])');
+        await sleep(200);
+        await page.evaluate(() => __seed(99));
+        await round.play(page);
+        played[want] = await page.evaluate(round.state);
+
+        // Swap looks in the middle of the round: the round goes on as it was.
+        await page.keyboard.press('Escape');
+        const other = want === 'new' ? 'classic' : 'new';
+        await page.getByRole('radiogroup', { name: 'Look' }).getByRole('radio').nth(other === 'new' ? 0 : 1).click();
+        await page.waitForFunction((t) => document.querySelector('.player').dataset.theme === t, `${id}-${other}`, POLL);
+        await page.evaluate(() => __frames(5));
+        await page.getByRole('button', { name: round.back || 'Resume' }).click();
+        check((await page.evaluate(round.state)) === played[want], `switching from ${want} changed the round`);
+      }
+      check(played.new === played.classic, `the looks played differently:\n  new     ${played.new}\n  classic ${played.classic}`);
+      console.log(`${id}: the same round in both looks, ${played.new.length} characters of state`);
+    },
+    { query: '?debug' },
+  );
+}
+if (!GAMES.length) {
+  console.log('no game has two looks');
+  process.exitCode = 1;
+}
