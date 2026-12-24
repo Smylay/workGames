@@ -126,12 +126,12 @@ Apex Circuit and Fast Lane share these files in `games/_shared/`. Any three.js g
 
 ## Games with two looks
 
-Snake, Paddle Ball and Word Guess can each be drawn in two ways: a new look, and Classic, which is how the game looked before. The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both.
+Snake, Paddle Ball and Word Guess can each be drawn in two ways: a new look, and Classic, which is how the game looked before. The Look option in the game's menus switches between them, at any time, and the choice is remembered per game. The rules, saves and best scores are the same in both, except in Paddle Ball: there Centre Court is tennis, and Classic is the table-top game it grew out of.
 
 | Game | New look | Drawn by |
 | --- | --- | --- |
 | Snake | Jade Temple: a jade serpent on a torchlit temple floor | `jade.js`, with pictures rendered in Blender by `dev/art/snake.py` |
-| Paddle Ball | Centre Court: a 1970s tennis poster | `court.js`, all drawn on the canvas |
+| Paddle Ball | Centre Court: a 1970s tennis poster, and real tennis | `court.js`, all drawn on the canvas |
 | Word Guess | Departures: a split-flap board in a railway station | `station.js`, with the hall behind it rendered by `dev/art/word-guess.py` |
 
 In each game's folder, `game.js` has the rules, controls and menus and draws nothing. `classic.js` draws the old look and the file above the new one. Both read the game through the object `G` and hear about events through `on(name, data)`. `kit.looks` puts `data-theme="snake-new"` or `"snake-classic"` on the page, so each look's stylesheet can restyle the menus, score and top bar as well.

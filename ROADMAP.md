@@ -517,7 +517,7 @@ The owner's brief: give each of the simple games its own distinct look, keep Cla
 First three, to judge the quality before the rest are made:
 
 - [x] Snake, **Jade Temple**: a jade serpent on a torchlit temple floor. In wrap mode a water channel runs round the floor instead of the wall
-- [x] Paddle Ball, **Centre Court**: a grainy 1970s tennis poster
+- [x] Paddle Ball, **Centre Court**: a grainy 1970s tennis poster, now with real tennis: serves, lobs, smashes, the height of the ball in its shadow, and the score in points, games and sets. Classic is still pong
 - [x] Word Guess, **Departures**: a split-flap departure board in a railway station
 
 After the owner has judged those:

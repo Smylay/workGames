@@ -38,7 +38,8 @@ const FROZEN = () => {
 };
 
 // How to play a set round of each game, and what to compare afterwards. Looks throw their own dice
-// for sparks, so the dice are set again before each part of the rules that rolls them.
+// for sparks, so the dice are set again before each part of the rules that rolls them. (Paddle Ball is
+// not here: its two looks are two games.)
 const ROUNDS = {
   snake: {
     async play(page) {
@@ -54,17 +55,6 @@ const ROUNDS = {
       await page.evaluate(() => __frames(30));
     },
     state: () => JSON.stringify([__snake.G.snake, __snake.G.score, __snake.G.state, __snake.G.dir, __snake.G.stepTime]),
-  },
-  'paddle-ball': {
-    async play(page) {
-      await page.keyboard.press('Enter');
-      await page.evaluate(() => {
-        __frames(80);
-        Object.assign(__paddleBall.ball, { x: 300, y: 260, vx: -400, vy: 170, speed: 435 });
-        __frames(45);
-      });
-    },
-    state: () => JSON.stringify([__paddleBall.ball, __paddleBall.score, __paddleBall.state, __paddleBall.paddles[0], __paddleBall.G.rally]),
   },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
@@ -89,6 +79,10 @@ const ROUNDS = {
   },
 };
 
+// Three browsers at a time: one for every game at once would only make them all late.
+const queue = [];
+const test = (...args) => queue.push(args);
+
 for (const id of GAMES) {
   const theme = (page) => page.evaluate(() => document.querySelector('.player').dataset.theme);
   const open = async (page) => {
@@ -98,7 +92,7 @@ for (const id of GAMES) {
     await page.waitForSelector('.kit-overlay:not([hidden])');
   };
 
-  run(
+  test(
     `looks-${id}`,
     async (page, { shot }) => {
       const look = page.getByRole('radiogroup', { name: 'Look' });
@@ -138,7 +132,7 @@ for (const id of GAMES) {
 
   const round = ROUNDS[id];
   if (!round) continue;
-  run(
+  test(
     `looks-${id}-rules`,
     async (page) => {
       const played = {};
@@ -169,6 +163,9 @@ for (const id of GAMES) {
     { query: '?debug' },
   );
 }
+for (let i = 0; i < 3; i++) (async () => {
+  while (queue.length) await run(...queue.shift());
+})();
 if (!GAMES.length) {
   console.log('no game has two looks');
   process.exitCode = 1;

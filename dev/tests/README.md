@@ -54,6 +54,7 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-looks.cjs` | Every game with two looks (`kit.looks`): the default, switching, remembering, nothing left behind on leaving, and the same seeded round played in both. `node dev/tests/t-looks.cjs snake` runs one game |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
 | `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |
+| `t-paddle-ball*.cjs` | Paddle Ball: the tennis rules, the serve and the balance of each level in Node, then both games (Classic and Centre Court) through their keys and menus |
 | `t-last-light-sim.cjs` | Last Light's rules in Node: maps can be crossed, every weapon works, each world can be won, circling loses |
 | `last-light-pilot.cjs` | The bot those runs use. On its own it plays any world a few times and prints how it went, for tuning |
 | `t-random-lab*.cjs` | Random Orders in The Shipyards: validity across 1,566 settings and all three kinds of supplies (raw materials can always be refined into the target), old codes unchanged, the same puzzle in the browser and in Node, a raw-materials puzzle solved, inputs near the target, pan and zoom |

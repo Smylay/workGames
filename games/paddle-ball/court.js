@@ -1,6 +1,7 @@
-// Paddle Ball, Centre Court look: a 1970s tennis poster that plays. Flat inks a hair out of register
-// on cream paper, seen from straight above, with a striped ribbon behind the ball. All of it is
-// drawn here, with no picture files. It reads the game through G and changes nothing in it.
+// Paddle Ball, Centre Court: a 1970s tennis poster that plays. Flat inks a hair out of register on
+// cream paper, seen from straight above, with a striped ribbon behind the ball. How high the ball is
+// shows in its shadow, which slides away from it and shrinks back under it as it comes down. All of it
+// is drawn here, with no picture files. It reads the game through G and changes nothing in it.
 WorkGames.paddleBall = WorkGames.paddleBall || {};
 (function (P) {
   'use strict';
@@ -19,7 +20,9 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
   P.loadCourt = () => document.fonts.load(`40px ${FONT}`).catch(() => {});
 
   P.court = function court(G) {
-    const { view, W, H, WALL, PADDLE_W, PADDLE_H, PADDLE_X, BALL } = G;
+    const { view, W, H } = G;
+    const { NET, NET_H, REACH, COURT } = G.match;
+    const MID = H / 2;
     const g = view.ctx;
     const M = 46; // paper round the court
     const calm = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -28,14 +31,14 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
     let time = 0;
     let layers = null; // the printed sheet and the paper grain, at screen size
     let ribbon = []; // where the ball has been
-    let bursts = []; // { x, y, age, side }
-    let puffs = []; // bounces off the long sides
+    let bursts = []; // { x, y, age, spin, size }
+    let puffs = []; // bounces: { x, y, age, good }
+    let marks = []; // what the ball leaves on the court: { x, y, a, age }
     let wipe = null; // the winner's colours spreading over the court: { x, y, team, age }
     let pop = [0, 0]; // a new figure on the scoreboard jumps
-    let swing = [0, 0];
-    let legs = [0, 0];
-    let lean = [0, 0];
-    let last = [G.paddles[0], G.paddles[1]];
+    let shown = ['0', '0'];
+    let shudder = 0; // the net, after the ball has hit it
+    const body = [0, 1].map(() => ({ swing: 1, off: 0, hand: 1, legs: 0, lean: 0, ready: 0, serve: 0, kind: '' }));
 
     const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.ceil(w)), height: Math.max(1, Math.ceil(h)) });
     /** The same scatter every time, so the sheet doesn't change when the window does. */
@@ -121,30 +124,43 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
         }
       }
 
-      // Court lines.
-      c.strokeStyle = INK.paper;
-      c.lineWidth = 3.5;
-      c.globalAlpha = 0.92;
-      const bx = PADDLE_X[0] + PADDLE_W + 6;
-      c.strokeRect(bx, WALL + 34, W - bx * 2, H - (WALL + 34) * 2);
+      // The run-off round the court, in a second ink.
+      c.save();
       c.beginPath();
-      for (const x of [W * 0.27, W * 0.73]) {
-        c.moveTo(x, WALL + 34);
-        c.lineTo(x, H - WALL - 34);
+      c.rect(0, 0, W, H);
+      c.rect(COURT.x0, COURT.y0, COURT.x1 - COURT.x0, COURT.y1 - COURT.y0);
+      c.clip('evenodd');
+      c.fillStyle = 'rgba(15, 66, 68, 0.62)';
+      c.fillRect(0, 0, W, H);
+      c.restore();
+
+      // Court lines: baselines and sidelines, service lines, and the marks where servers stand.
+      c.strokeStyle = INK.paper;
+      c.lineWidth = 4;
+      c.lineJoin = 'miter';
+      c.globalAlpha = 0.95;
+      c.strokeRect(COURT.x0, COURT.y0, COURT.x1 - COURT.x0, COURT.y1 - COURT.y0);
+      c.lineWidth = 3.5;
+      c.beginPath();
+      for (const x of [NET - COURT.box, NET + COURT.box]) {
+        c.moveTo(x, COURT.y0);
+        c.lineTo(x, COURT.y1);
       }
-      c.moveTo(W * 0.27, H / 2);
-      c.lineTo(W / 2 - 126, H / 2);
-      c.moveTo(W / 2 + 126, H / 2);
-      c.lineTo(W * 0.73, H / 2);
+      c.moveTo(NET - COURT.box, MID);
+      c.lineTo(NET + COURT.box, MID);
+      c.moveTo(COURT.x0, MID);
+      c.lineTo(COURT.x0 + 12, MID);
+      c.moveTo(COURT.x1, MID);
+      c.lineTo(COURT.x1 - 12, MID);
       c.stroke();
       c.globalAlpha = 1;
       c.restore();
 
-      // The long sides the ball bounces off.
-      for (const [y, order] of [[0, [INK.rust, INK.orange, INK.mustard]], [H - WALL, [INK.mustard, INK.orange, INK.rust]]]) {
+      // Stripes along the long sides.
+      for (const [y, order] of [[0, [INK.rust, INK.orange, INK.mustard]], [H - 14, [INK.mustard, INK.orange, INK.rust]]]) {
         order.forEach((colour, i) => {
           c.fillStyle = colour;
-          c.fillRect(-0.5, y + (WALL / 3) * i - 0.3, W + 1, WALL / 3 + 0.6);
+          c.fillRect(-0.5, y + (14 / 3) * i - 0.3, W + 1, 14 / 3 + 0.6);
         });
       }
       c.strokeStyle = INK.brown;
@@ -228,149 +244,360 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
       g.fillText(text, x, y);
     }
 
+    /** The points, painted on the court itself, so the ball and the players go over them. */
     function drawScore() {
+      const board = G.match.board();
       for (const side of [0, 1]) {
-        const x = W / 2 + (side ? 1 : -1) * 196;
-        const jump = pop[side] > 0 ? Math.sin(Math.min(1, pop[side] / 0.45) * Math.PI) : 0;
+        if (board[side] !== shown[side]) {
+          if (board[side] !== '0' && board[side]) pop[side] = 0.5;
+          shown[side] = board[side];
+        }
+        const jump = pop[side] > 0 ? Math.sin(Math.min(1, pop[side] / 0.5) * Math.PI) : 0;
         g.save();
-        g.translate(x, 150);
-        g.scale(1 + jump * 0.45, 1 + jump * 0.45);
-        g.rotate((side ? 1 : -1) * jump * 0.12);
-        letters(String(G.score[side]), 0, 0, 104, INK.paper, { shade: INK.tealDark, off: 0.06 });
+        g.translate(NET + (side ? 1 : -1) * (COURT.box + 82), 168);
+        g.scale(1 + jump * 0.4, 1 + jump * 0.4);
+        g.rotate((side ? 1 : -1) * jump * 0.1);
+        g.globalAlpha = 0.62 + jump * 0.38;
+        letters(board[side] || '–', 0, 0, 78, INK.paper, { shade: INK.tealDark, off: 0.06 });
         g.restore();
       }
     }
 
     function drawMargins() {
-      const cpu = G.prefs.mode === 'cpu';
-      const names = cpu ? ['You', `Computer (${G.LEVELS[G.prefs.level].label})`] : ['Left', 'Right'];
+      const m = G.match;
       const y = H + 33;
-      letters(names[0], 4, y, 25, INK.orange, { align: 'left', off: 0.06 });
-      letters(names[1], W - 4, y, 25, INK.mustard, { align: 'right', off: 0.06 });
-      const rally = G.rally;
-      if (rally >= 3 && G.state !== 'menu') letters(`Rally ${rally}`, W / 2, y, 25 + Math.min(6, rally / 6), rally >= 15 ? INK.rust : INK.brown, { shade: null });
-      else letters(`First to ${G.prefs.target}`, W / 2, y, 22, INK.brown, { shade: null });
-      if (!cpu && G.state === 'serve' && G.score[0] + G.score[1] === 0) {
-        letters('W / S', 120, H - 58, 24, INK.paper, { shade: INK.tealDark });
-        letters('↑ / ↓', W - 120, H - 58, 24, INK.paper, { shade: INK.tealDark });
+      const label = (side) => `${G.names[side]}${G.prefs.mode === 'cpu' && side ? ` (${G.kit && WorkGames.paddleBall.tennis.LEVELS[G.prefs.level].label})` : ''}`;
+      for (const side of [0, 1]) {
+        const colour = side ? INK.mustard : INK.orange;
+        const x = side ? W - 4 : 4;
+        const align = side ? 'right' : 'left';
+        letters(label(side), x, y, 25, colour, { align, off: 0.06 });
+        const wide = g.measureText(label(side)).width;
+        const at = (d) => (side ? x - wide - d : x + wide + d);
+        // Games won, one stamp each, and a ball for the server.
+        const games = G.prefs.length === 'tiebreak' ? 0 : m.games[side];
+        g.fillStyle = INK.brown;
+        if (games > 6) letters(String(games), at(26), y, 25, INK.brown, { shade: null });
+        else {
+          for (let k = 0; k < games; k++) {
+            g.save();
+            g.translate(at(24 + k * 19), y - 9);
+            g.rotate(0.3 + k);
+            g.fillStyle = k % 2 ? INK.orange : INK.rust;
+            g.beginPath();
+            for (let i = 0; i < 10; i++) g.lineTo(Math.cos((i / 10) * TAU) * (i % 2 ? 4 : 9), Math.sin((i / 10) * TAU) * (i % 2 ? 4 : 9));
+            g.fill();
+            g.restore();
+          }
+        }
+        if (G.state !== 'menu' && m.server === side && m.phase !== 'over') tennisBall(at(24 + games * 19 + (games ? 8 : 0)), y - 9, 7.5, 0.4);
       }
+      let text = WorkGames.paddleBall.tennis.LENGTHS[G.prefs.length].label;
+      if (G.state !== 'menu' && m.phase === 'rally' && m.rally >= 4) text = `Rally ${m.rally}`;
+      else if (G.human && m.phase === 'ready' && !G.call) text = G.prefs.mode === '2p' && m.server ? 'L: throw the ball up' : G.prefs.mode === '2p' ? 'F: throw the ball up' : 'Space or click: throw the ball up';
+      else if (G.human && m.phase === 'toss') text = 'Hit it at the top!';
+      letters(text, W / 2, y, 22, m.rally >= 15 && m.phase === 'rally' ? INK.rust : INK.brown, { shade: null });
     }
 
+    /** What the umpire says, across the middle of the court. */
+    function drawCall() {
+      const call = G.call;
+      if (!call || G.state !== 'play') return;
+      const t = clamp(call.age / 0.16, 0, 1);
+      const out = clamp((call.time - call.age) / 0.14, 0, 1);
+      const size = call.text.length > 18 ? 52 : call.text.length > 9 ? 68 : 92;
+      g.save();
+      g.translate(W / 2, MID + (call.small ? 6 : 20));
+      g.scale(calm ? 1 : 1.5 - 0.5 * t, calm ? 1 : 1.5 - 0.5 * t);
+      g.rotate(-0.045);
+      g.globalAlpha = Math.min(t, out);
+      g.font = `${size}px ${FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'alphabetic';
+      g.lineJoin = 'round';
+      g.lineWidth = size * 0.26;
+      g.strokeStyle = INK.brown;
+      g.strokeText(call.text, 0, 0);
+      letters(call.text, 0, 0, size, INK.mustard, { shade: INK.rust, off: 0.045 });
+      if (call.small) {
+        g.lineWidth = 11;
+        g.strokeStyle = INK.brown;
+        g.font = `34px ${FONT}`;
+        g.strokeText(call.small, 0, 46);
+        letters(call.small, 0, 46, 34, INK.paper, { shade: null });
+      }
+      g.restore();
+    }
+
+    /** Where the serve has to land, while someone is about to serve. */
+    function drawBox() {
+      const m = G.match;
+      if (G.state !== 'play' || (m.phase !== 'ready' && m.phase !== 'toss')) return;
+      const q = m.box();
+      const beat = calm ? 0.5 : 0.5 + 0.5 * Math.sin(time * 4);
+      g.fillStyle = INK.mustard;
+      g.globalAlpha = 0.16 + beat * 0.07;
+      g.fillRect(q.x0 + 3, q.y0 + 3, q.x1 - q.x0 - 6, q.y1 - q.y0 - 6);
+      g.globalAlpha = 0.9;
+      g.strokeStyle = INK.mustard;
+      g.lineWidth = 3;
+      g.setLineDash([10, 8]);
+      g.lineDashOffset = calm ? 0 : -time * 22;
+      g.strokeRect(q.x0 + 7, q.y0 + 7, q.x1 - q.x0 - 14, q.y1 - q.y0 - 14);
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
+
+    /** The net stands NET_H high, so it throws a shadow of its own. */
     function drawNet() {
-      g.fillStyle = 'rgba(12, 48, 48, 0.42)';
-      g.fillRect(W / 2 + 5, WALL + 8, 7, H - WALL * 2 - 8);
-      g.fillStyle = INK.brown;
-      g.fillRect(W / 2 - 3, WALL, 6, H - WALL * 2);
-      g.fillStyle = INK.paper;
-      for (let y = WALL + 4; y < H - WALL - 6; y += 13) g.fillRect(W / 2 - 1.8, y, 3.6, 8);
-      for (const y of [WALL + 3, H - WALL - 3]) {
+      const top = COURT.y0 - 24;
+      const bottom = COURT.y1 + 24;
+      const sway = calm ? 0 : Math.sin(shudder * 60) * shudder * 9;
+      const [sx, sy] = fall(NET_H);
+      g.fillStyle = 'rgba(12, 48, 48, 0.40)';
+      g.beginPath();
+      g.moveTo(NET, top);
+      g.lineTo(NET + sx, top + sy);
+      g.lineTo(NET + sx, bottom + sy);
+      g.lineTo(NET, bottom);
+      g.fill();
+      g.strokeStyle = 'rgba(12, 48, 48, 0.35)';
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let y = top; y < bottom; y += 9) {
+        g.moveTo(NET, y);
+        g.lineTo(NET + sx, y + sy);
+      }
+      g.stroke();
+      const line = (width, colour) => {
+        g.strokeStyle = colour;
+        g.lineWidth = width;
+        g.beginPath();
+        g.moveTo(NET, top);
+        g.quadraticCurveTo(NET + sway * 2, MID, NET, bottom);
+        g.stroke();
+      };
+      g.lineCap = 'butt';
+      line(8, INK.brown);
+      line(4.4, INK.paper);
+      for (const y of [top, bottom]) {
         g.fillStyle = INK.brown;
         g.beginPath();
-        g.arc(W / 2, y, 8, 0, TAU);
+        g.arc(NET, y, 9, 0, TAU);
         g.fill();
         g.fillStyle = INK.mustard;
         g.beginPath();
-        g.arc(W / 2, y, 4.5, 0, TAU);
+        g.arc(NET, y, 5, 0, TAU);
         g.fill();
       }
     }
 
-    /** A player from above, facing right; the bat's face is at x = 0 with the player behind it. */
-    function drawPlayer(side) {
-      const team = TEAMS[side];
-      const y = G.paddles[side];
-      const face = side === 0 ? PADDLE_X[0] : PADDLE_X[1] + PADDLE_W;
-      const out = side === 0 ? 1 : -1;
-      const kick = swing[side] > 0 ? Math.sin((swing[side] / 0.2) * Math.PI) : 0;
+    /** The sun is up and to the left: something z high throws its shadow this far away. */
+    const fall = (z) => [z * 0.42, z * 0.50];
 
-      const figure = (shadow) => {
-        const fill = (colour) => (g.fillStyle = shadow || colour);
-        const line = (colour) => (g.strokeStyle = shadow || colour);
-        const dot = (x, yy, rx, ry, colour, a = 0) => {
-          fill(colour);
-          g.beginPath();
-          g.ellipse(x, yy, rx, ry, a, 0, TAU);
-          g.fill();
-        };
-        const step = Math.sin(legs[side]) * 9;
-        // Shoes, shorts, shirt.
-        dot(-26 - 1, -9 + step, 7.5, 4.6, INK.paper, 0.1);
-        dot(-26 - 1, 9 - step, 7.5, 4.6, INK.paper, -0.1);
-        dot(-31, 0, 8.5, 15, INK.paper);
-        g.save();
-        g.translate(-27, 0);
-        g.rotate(lean[side] * 0.30 * out);
-        dot(-2, 0, 13, 26, team.shirt);
-        if (!shadow) {
-          g.save();
-          g.beginPath();
-          g.ellipse(-2, 0, 13, 26, 0, 0, TAU);
-          g.clip();
-          g.fillStyle = team.trim;
-          g.fillRect(-16, -19, 30, 3.4);
-          g.fillRect(-16, 15.6, 30, 3.4);
-          g.restore();
-        }
-        // Both arms reach for the bat.
-        g.lineCap = 'round';
-        g.lineWidth = 6.5;
-        line(team.skin);
+    // ---------------------------------------------------------------- the players
+    /** A player from above, facing +x. swing runs 0..1; off is how far to the side the ball is met. */
+    function figure(side, shadow) {
+      const team = TEAMS[side];
+      const b = body[side];
+      const fill = (colour) => (g.fillStyle = shadow || colour);
+      const line = (colour) => (g.strokeStyle = shadow || colour);
+      const dot = (x, y, rx, ry, colour, a = 0) => {
+        fill(colour);
         g.beginPath();
-        g.moveTo(1, -20);
-        g.quadraticCurveTo(18, -26, 27 + kick * 5, -11);
-        g.moveTo(1, 20);
-        g.quadraticCurveTo(18, 26, 27 + kick * 5, 11);
-        g.stroke();
-        // Head: hair from above, sweatband, the tip of a nose.
-        dot(13, 0, 3.6, 3, team.skin);
-        dot(3, 0, 11.5, 11.5, team.hair);
-        g.lineWidth = 3.8;
-        line(team.band);
-        g.beginPath();
-        g.arc(3, 0, 10, -1.2, 1.2);
-        g.stroke();
-        g.restore();
-        // The bat, exactly the size of the paddle in the rules.
-        const bat = (inset, colour) => {
-          fill(colour);
-          g.beginPath();
-          g.roundRect(inset, -PADDLE_H / 2 + inset, PADDLE_W - inset * 2, PADDLE_H - inset * 2, 7 - inset);
-          g.fill();
-        };
-        bat(0, INK.brown);
-        if (!shadow) {
-          bat(2.2, G.flash[side] > 0 ? '#ffffff' : INK.paper);
-          g.fillStyle = team.shirt;
-          g.fillRect(2.2, -13, PADDLE_W - 4.4, 26);
-          g.fillStyle = INK.brown;
-          for (let k = -9; k <= 9; k += 6) g.fillRect(2.2, k - 0.7, PADDLE_W - 4.4, 1.4);
-          dot(PADDLE_W / 2 - 3, -9, 4.6, 4.2, team.skin);
-          dot(PADDLE_W / 2 - 3, 9, 4.6, 4.2, team.skin);
-        }
+        g.ellipse(x, y, rx, ry, a, 0, TAU);
+        g.fill();
       };
+      const ease = (t) => t * t * (3 - 2 * t);
+      const hand = b.hand; // 1: the ball is on the +y side
+      // The angle of arm and racket from straight ahead, and how far out the hand is.
+      const wait = 0.55;
+      const back = 2.15;
+      const meet = 1.35;
+      const through = -1.0;
+      let angle;
+      let reach;
+      const far = clamp(Math.abs(b.off), 16, REACH);
+      if (b.swing < 1) {
+        const t = b.swing;
+        angle = t < 0.22 ? back + (meet - back) * ease(t / 0.22) : t < 0.6 ? meet + (through - meet) * ease((t - 0.22) / 0.38) : through + (wait - through) * ease((t - 0.6) / 0.4);
+        reach = t < 0.6 ? Math.max(17, far - 27) : 20;
+      } else {
+        angle = wait + (back - wait) * ease(b.ready);
+        reach = 19 + b.ready * 5;
+      }
+      angle *= hand;
+      const twist = b.swing < 1 ? angle * 0.22 : hand * b.ready * 0.42;
+      const step = Math.sin(b.legs) * 11;
+      const up = b.serve; // reaching up for a serve: 0..1
+      dot(-3 + step * 0.4, -9, 8, 4.8, INK.paper, 0.1);
+      dot(-3 - step * 0.4, 9, 8, 4.8, INK.paper, -0.1);
+      dot(-5, 0, 9, 15, INK.paper);
+      g.save();
+      g.rotate(twist + b.lean * 0.12);
+      dot(-1, 0, 12.5, 23, team.shirt);
+      if (!shadow) {
+        g.save();
+        g.beginPath();
+        g.ellipse(-1, 0, 12.5, 23, 0, 0, TAU);
+        g.clip();
+        g.fillStyle = team.trim;
+        g.fillRect(-16, -17, 30, 3.2);
+        g.fillRect(-16, 13.8, 30, 3.2);
+        g.restore();
+      }
+      g.restore();
+
+      // The free arm: out for balance, or up after the ball in a serve.
+      const free = [Math.cos(twist) * 2 - Math.sin(twist) * -18 * hand, Math.sin(twist) * 2 + Math.cos(twist) * -18 * hand];
+      g.lineCap = 'round';
+      g.lineWidth = 6.2;
+      line(team.skin);
+      g.beginPath();
+      g.moveTo(free[0], free[1]);
+      if (up) g.lineTo(free[0] + 15, free[1] + 9 * hand);
+      else g.quadraticCurveTo(free[0] + 16, free[1] - 6 * hand, free[0] + 20 + b.ready * 6, free[1] + (11 - b.ready * 12) * hand);
+      g.stroke();
+      // The racket arm.
+      const grip = up ? [8 + up * 6, 15 * hand - up * 9 * hand] : [Math.cos(angle) * reach, Math.sin(angle) * reach];
+      const from = [Math.cos(twist) * 2 - Math.sin(twist) * 18 * hand, Math.sin(twist) * 2 + Math.cos(twist) * 18 * hand];
+      g.beginPath();
+      g.moveTo(from[0], from[1]);
+      g.quadraticCurveTo((from[0] + grip[0]) / 2 + 5, (from[1] + grip[1]) / 2 + 5 * hand, grip[0], grip[1]);
+      g.stroke();
+      racket(grip, up ? -0.5 * hand + up * 0.4 * hand : angle, 1 + up * 0.35, team, shadow);
+      // Head: hair from above, sweatband, the tip of a nose.
+      dot(12.5, twist * 8, 3.4, 2.8, team.skin);
+      dot(2.5, 0, 11, 11, team.hair);
+      if (side === 0) dot(-9, -twist * 6, 7, 5.5, team.hair); // a ponytail
+      g.lineWidth = 3.6;
+      line(team.band);
+      g.beginPath();
+      g.arc(2.5, 0, 9.6, -1.2 + twist * 0.4, 1.2 + twist * 0.4);
+      g.stroke();
+    }
+
+    function racket([x, y], angle, size, team, shadow) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle);
+      g.scale(size, size);
+      g.lineCap = 'round';
+      g.strokeStyle = shadow || INK.brown;
+      g.lineWidth = 4.6;
+      g.beginPath();
+      g.moveTo(-5, 0);
+      g.lineTo(14, 0);
+      g.stroke();
+      if (shadow) {
+        g.lineWidth = 4;
+        g.beginPath();
+        g.ellipse(29, 0, 16, 12, 0, 0, TAU);
+        g.stroke();
+      } else {
+        g.fillStyle = 'rgba(244, 230, 200, 0.45)';
+        g.beginPath();
+        g.ellipse(29, 0, 16, 12, 0, 0, TAU);
+        g.fill();
+        g.strokeStyle = 'rgba(255, 250, 235, 0.9)';
+        g.lineWidth = 0.7;
+        g.beginPath();
+        for (let k = -12; k <= 12; k += 4) {
+          const h = 12 * Math.sqrt(1 - (k / 16) ** 2);
+          g.moveTo(29 + k, -h);
+          g.lineTo(29 + k, h);
+          const w = 16 * Math.sqrt(Math.max(0, 1 - (k / 12.01) ** 2));
+          g.moveTo(29 - w, k);
+          g.lineTo(29 + w, k);
+        }
+        g.stroke();
+        g.strokeStyle = INK.brown;
+        g.lineWidth = 5.4;
+        g.beginPath();
+        g.ellipse(29, 0, 16, 12, 0, 0, TAU);
+        g.stroke();
+        g.strokeStyle = team.shirt;
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.ellipse(29, 0, 16, 12, 0, 0, TAU);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    function drawPlayer(side) {
+      const p = G.match.players[side];
       for (const shadow of ['rgba(12, 48, 48, 0.42)', null]) {
         g.save();
-        g.translate(face + (shadow ? 9 : 0) + out * kick * -2, y + (shadow ? 11 : 0));
-        g.scale(out, 1);
-        figure(shadow);
+        g.translate(p.x + (shadow ? 9 : 0), p.y + (shadow ? 11 : 0));
+        g.scale(side === 0 ? 1.12 : -1.12, 1.12);
+        figure(side, shadow);
         g.restore();
       }
     }
 
-    /** How high the ball is, 0..1: it sails over the net and comes down on a bat. */
-    function height() {
-      if (G.state !== 'play' || calm) return 0;
-      const x = G.ball.x + BALL / 2;
-      const t = clamp((x - PADDLE_X[0] - PADDLE_W) / (PADDLE_X[1] - PADDLE_X[0] - PADDLE_W), 0, 1);
-      return Math.sin(t * Math.PI);
+    // ---------------------------------------------------------------- the ball
+    const radius = (z) => 7.6 * (1 + Math.min(260, z) / 150);
+
+    function tennisBall(x, y, r, turn) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(turn);
+      g.fillStyle = INK.brown;
+      g.beginPath();
+      g.arc(0, 0, r + Math.max(1.4, r * 0.18), 0, TAU);
+      g.fill();
+      g.fillStyle = INK.ball;
+      g.beginPath();
+      g.arc(0, 0, r, 0, TAU);
+      g.fill();
+      g.strokeStyle = '#fffdf0';
+      g.lineWidth = Math.max(1, r * 0.18);
+      g.beginPath();
+      g.arc(-r * 1.15, 0, r * 0.95, -0.75, 0.75);
+      g.moveTo(r * 1.15 + r * 0.95 * Math.cos(Math.PI - 0.75), r * 0.95 * Math.sin(Math.PI - 0.75));
+      g.arc(r * 1.15, 0, r * 0.95, Math.PI - 0.75, Math.PI + 0.75);
+      g.stroke();
+      g.restore();
     }
+
+    function drawShadow() {
+      const b = G.match.ball;
+      if (!seen()) return;
+      const [dx, dy] = fall(b.z);
+      const r = 8.4 * (1 + b.z / 420);
+      g.fillStyle = `rgba(8, 32, 34, ${0.78 - Math.min(0.3, b.z / 700)})`;
+      g.beginPath();
+      g.ellipse(b.x + 2 + dx, b.y + 3 + dy, r * 1.05, r * 0.92, 0.6, 0, TAU);
+      g.fill();
+    }
+
+    /** A ring that closes on the spot where the ball will come down. */
+    function drawLanding() {
+      const { landing, ball, phase } = G.match;
+      if (!landing || phase !== 'rally' || ball.bounces > 0) return;
+      const t = clamp(landing.t / 1.1, 0, 1);
+      g.globalAlpha = 0.30 + 0.55 * (1 - t);
+      g.strokeStyle = INK.paper;
+      g.lineWidth = 2.6;
+      g.beginPath();
+      g.arc(landing.x, landing.y, 9 + t * 30, 0, TAU);
+      g.stroke();
+      g.fillStyle = INK.paper;
+      g.beginPath();
+      g.arc(landing.x, landing.y, 2.6, 0, TAU);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+
+    const seen = () => G.state !== 'menu' && G.match.ball.live !== undefined && !(G.match.phase === 'ready' && G.match.timer > 0);
 
     function drawRibbon() {
       if (ribbon.length < 3) return;
-      const heat = clamp((G.ball.speed - G.START_SPEED) / (G.MAX_SPEED - G.START_SPEED), 0, 1);
-      const count = Math.min(ribbon.length, Math.round(12 + heat * 16));
+      const { vx, vy } = G.match.ball;
+      const heat = clamp((Math.hypot(vx, vy) - 420) / 700, 0, 1);
+      const count = Math.min(ribbon.length, Math.round(9 + heat * 13));
       const pts = ribbon.slice(-count);
-      const wide = 4.4 + heat * 1.8;
       BANDS.forEach((colour, band) => {
         const edge = (k) => {
           const a = pts[Math.max(0, k - 1)];
@@ -384,7 +611,7 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
           for (let j = 0; j < pts.length; j++) {
             const k = pass ? pts.length - 1 - j : j;
             const [nx, ny] = edge(k);
-            const w = wide * (k / (pts.length - 1)) ** 0.8;
+            const w = (3.6 + heat * 1.8) * (k / (pts.length - 1)) ** 0.8 * (0.8 + pts[k].z / 190);
             const o = (band - 1.5 + pass) * w;
             g.lineTo(pts[k].x + nx * o, pts[k].y + ny * o);
           }
@@ -395,58 +622,23 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
     }
 
     function drawBall() {
-      if (G.state === 'over' || G.state === 'menu') return;
-      const x = G.ball.x + BALL / 2;
-      const y = G.ball.y + BALL / 2;
-      const up = height();
-      const r = (BALL / 2 + 1.5) * (1 + up * 0.28);
-      if (G.state === 'serve' || (G.state === 'paused' && G.ball.vx === 0)) {
-        // Rings close in on the ball until it goes; the arrow says to whom.
-        const t = clamp(G.serveTimer / G.SERVE_DELAY, 0, 1);
+      if (!seen()) return;
+      const m = G.match;
+      const b = m.ball;
+      if (m.phase === 'toss') {
+        // A ring closes on the ball: they meet at the top of the toss, the moment to hit it.
+        const good = m.timing();
+        const early = b.vz === 0 && b.z < 110 ? 1 : 0;
+        const r = radius(b.z);
         g.lineWidth = 4;
-        BANDS.forEach((colour, i) => {
-          const rr = 14 + t * (26 + i * 17);
-          g.strokeStyle = i === 1 ? INK.brown : colour;
-          g.globalAlpha = 0.9 * Math.min(1, t * 4);
-          g.beginPath();
-          g.arc(x, y, rr, 0, TAU);
-          g.stroke();
-        });
+        g.strokeStyle = good > 0.8 ? INK.mustard : INK.paper;
+        g.globalAlpha = 0.35 + good * 0.65;
+        g.beginPath();
+        g.arc(b.x, b.y, r + 5 + (1 - good) * 34 + early, 0, TAU);
+        g.stroke();
         g.globalAlpha = 1;
-        const to = G.serveTo === 0 ? -1 : 1;
-        const ax = x + to * (150 + (calm ? 0 : Math.sin(time * 9) * 6));
-        g.fillStyle = INK.paper;
-        for (const k of [0, 17]) {
-          g.beginPath();
-          g.moveTo(ax + to * k, y - 12);
-          g.lineTo(ax + to * (k + 13), y);
-          g.lineTo(ax + to * k, y + 12);
-          g.fill();
-        }
       }
-      g.fillStyle = 'rgba(12, 48, 48, 0.45)';
-      g.beginPath();
-      g.ellipse(x + 5 + up * 13, y + 7 + up * 17, r * 0.95, r * 0.85, 0.5, 0, TAU);
-      g.fill();
-      g.save();
-      g.translate(x, y);
-      g.rotate(calm ? 0 : time * 9);
-      g.fillStyle = INK.brown;
-      g.beginPath();
-      g.arc(0, 0, r + 2, 0, TAU);
-      g.fill();
-      g.fillStyle = INK.ball;
-      g.beginPath();
-      g.arc(0, 0, r, 0, TAU);
-      g.fill();
-      g.strokeStyle = '#fffdf0';
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.arc(-r * 1.15, 0, r * 0.95, -0.75, 0.75);
-      g.moveTo(r * 1.15 + r * 0.95 * Math.cos(Math.PI - 0.75), r * 0.95 * Math.sin(Math.PI - 0.75));
-      g.arc(r * 1.15, 0, r * 0.95, Math.PI - 0.75, Math.PI + 0.75);
-      g.stroke();
-      g.restore();
+      tennisBall(b.x, b.y, radius(b.z), calm ? 0 : time * 9);
     }
 
     function drawEffects(dt) {
@@ -454,7 +646,7 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
         b.age += dt;
         const t = b.age / 0.24;
         if (t >= 1) continue;
-        const size = 14 + 34 * (1 - (1 - t) ** 3);
+        const size = (14 + 34 * (1 - (1 - t) ** 3)) * b.size;
         g.save();
         g.translate(b.x, b.y);
         g.rotate(b.spin);
@@ -472,26 +664,40 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
         g.restore();
       }
       bursts = bursts.filter((b) => b.age < 0.24);
+    }
+
+    /** Marks on the court and the rings of a bounce: under the players. */
+    function drawBounces(dt) {
+      for (const k of marks) {
+        k.age += dt;
+        g.fillStyle = INK.paper;
+        g.globalAlpha = 0.5 * (1 - k.age / 7);
+        g.beginPath();
+        g.ellipse(k.x, k.y, 8.5, 5, k.a, 0, TAU);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      marks = marks.filter((k) => k.age < 7);
       for (const p of puffs) {
         p.age += dt;
-        const t = p.age / 0.3;
+        const t = p.age / 0.34;
         if (t >= 1) continue;
         g.lineWidth = 4 * (1 - t);
-        BANDS.forEach((colour, i) => {
+        (p.good ? BANDS : [INK.rust, INK.rust, INK.rust]).forEach((colour, i) => {
           g.strokeStyle = colour;
           g.beginPath();
-          g.arc(p.x, p.y, 6 + t * (14 + i * 11), p.top ? 0 : Math.PI, p.top ? Math.PI : TAU);
+          g.ellipse(p.x, p.y, 7 + t * (12 + i * 11), 6 + t * (10 + i * 9), 0, 0, TAU);
           g.stroke();
         });
       }
-      puffs = puffs.filter((p) => p.age < 0.3);
+      puffs = puffs.filter((p) => p.age < 0.34);
     }
 
-    /** After a point, the winner's stripes roll out from where the ball left. */
+    /** After a game, the winner's stripes roll out from where the ball was. */
     function drawWipe(dt) {
       if (!wipe) return;
       wipe.age += dt;
-      const t = wipe.age / 0.95;
+      const t = wipe.age / 1.05;
       if (t >= 1) {
         wipe = null;
         return;
@@ -500,7 +706,7 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
       const inner = W * 1.2 * Math.max(0, (t - 0.32) / 0.68) ** 1.5;
       g.save();
       g.beginPath();
-      g.rect(0, WALL, W, H - WALL * 2);
+      g.rect(0, 14, W, H - 28);
       g.clip();
       const colours = wipe.team === 0 ? [INK.rust, INK.orange, INK.mustard, INK.paper] : [INK.brown, INK.mustard, INK.orange, INK.paper];
       const each = 46;
@@ -518,20 +724,32 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
 
     // ---------------------------------------------------------------- the frame
     function move(dt) {
+      const m = G.match;
+      shudder = Math.max(0, shudder - dt);
       for (const side of [0, 1]) {
-        const dy = G.paddles[side] - last[side];
-        last[side] = G.paddles[side];
-        const speed = dt > 0 ? dy / dt : 0;
-        lean[side] += (clamp(speed / 500, -1, 1) - lean[side]) * Math.min(1, dt * 14);
-        if (Math.abs(speed) > 30 && !calm) legs[side] += dt * 17;
-        else legs[side] += -Math.sin(legs[side]) * Math.cos(legs[side]) * Math.min(1, dt * 12); // feet together
-        swing[side] = Math.max(0, swing[side] - dt);
+        const p = m.players[side];
+        const b = body[side];
+        const speed = Math.hypot(p.vx, p.vy);
+        b.lean += (clamp((p.vy * (side ? -1 : 1)) / 260, -1, 1) - b.lean) * Math.min(1, dt * 12);
+        if (speed > 25 && !calm) b.legs += dt * (7 + speed / 26);
+        else b.legs += -Math.sin(b.legs) * Math.cos(b.legs) * Math.min(1, dt * 12); // feet together
+        b.swing = Math.min(1, b.swing + dt / (b.kind === 'hard' ? 0.36 : 0.46));
+        const soon = m.coming(side);
+        const coming = soon !== null && soon < 0.62;
+        if (coming && b.swing >= 1) b.hand = m.ball.y >= p.y ? 1 : -1;
+        b.ready += ((coming ? 1 : 0) - b.ready) * Math.min(1, dt * 13);
+        const serving = m.phase === 'toss' && m.server === side;
+        b.serve += ((serving ? 1 : 0) - b.serve) * Math.min(1, dt * (serving ? 7 : 16));
+        if (b.serve < 0.02) b.serve = 0;
+        if (serving) b.hand = 1;
         pop[side] = Math.max(0, pop[side] - dt);
       }
-      if (G.state === 'play') {
-        ribbon.push({ x: G.ball.x + BALL / 2, y: G.ball.y + BALL / 2 });
-        if (ribbon.length > 40) ribbon.shift();
-      } else if (G.state !== 'paused') ribbon.splice(0, 3);
+      if (dt > 0) {
+        if (m.phase === 'rally' || (m.phase === 'dead' && m.ball.z > 0)) {
+          ribbon.push({ x: m.ball.x, y: m.ball.y, z: m.ball.z });
+          if (ribbon.length > 32) ribbon.shift();
+        } else ribbon.splice(0, 3);
+      }
     }
 
     function draw(dt) {
@@ -543,25 +761,32 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
       g.fillStyle = INK.wall;
       g.fillRect(0, 0, view.canvas.width, view.canvas.height);
       const s = view.ratio * view.scale;
-      const jolt = calm ? 0 : G.shake * 12 * s;
-      g.setTransform(s, 0, 0, s, view.ratio * view.offsetX + (Math.random() - 0.5) * jolt, view.ratio * view.offsetY + (Math.random() - 0.5) * jolt);
+      g.setTransform(s, 0, 0, s, view.ratio * view.offsetX, view.ratio * view.offsetY);
       g.fillStyle = 'rgba(0,0,0,0.35)';
       g.fillRect(-M + 7, -M + 9, W + 2 * M, H + 2 * M);
       g.drawImage(layers.sheet, -M, -M, W + 2 * M, H + 2 * M);
 
+      g.globalAlpha = 1;
       drawMargins();
       drawWipe(dt);
       drawScore();
-      drawNet();
       g.save();
       g.beginPath();
       g.rect(-M, 0, W + 2 * M, H);
       g.clip();
+      drawBox();
+      drawBounces(dt);
+      drawLanding();
+      const low = G.match.ball.z < NET_H;
+      drawShadow();
+      if (low) drawRibbon();
+      drawNet();
       drawPlayer(0);
       drawPlayer(1);
-      drawRibbon();
+      if (!low) drawRibbon();
       drawEffects(dt);
       drawBall();
+      drawCall();
       g.restore();
 
       // Grain over the lot, redrawn ten times a second like a hand-printed film.
@@ -574,19 +799,28 @@ WorkGames.paddleBall = WorkGames.paddleBall || {};
     }
 
     function on(name, data) {
-      const x = G.ball.x + BALL / 2;
-      const y = G.ball.y + BALL / 2;
-      if (name === 'hit') {
-        swing[data.side] = 0.2;
-        bursts.push({ x, y, age: 0, spin: Math.random() * TAU });
-      } else if (name === 'wall') puffs.push({ x, y: data.top ? WALL : H - WALL, top: data.top, age: 0 });
-      else if (name === 'point') {
-        pop[data.winner] = 0.45;
-        wipe = calm ? null : { x: clamp(x, 0, W), y, team: data.winner, age: 0 };
+      const b = G.match.ball;
+      if (name === 'hit' || name === 'serve') {
+        const p = G.match.players[data.side];
+        const k = body[data.side];
+        const at = name === 'hit' ? data : b;
+        Object.assign(k, { swing: 0, off: at.y - p.y, hand: at.y >= p.y ? 1 : -1, kind: name === 'serve' ? 'hard' : data.kind });
+        const size = data.smash || (name === 'serve' && data.q > 0.8) ? 1.35 : k.kind === 'hard' ? 1.1 : 0.72;
+        bursts.push({ x: at.x, y: at.y, age: 0, spin: Math.random() * TAU, size });
         ribbon = [];
-      } else if (name === 'start') {
+      } else if (name === 'bounce') {
+        puffs.push({ x: data.x, y: data.y, age: 0, good: data.good });
+        if (data.first) marks.push({ x: data.x, y: data.y, a: Math.atan2(b.vy, b.vx), age: 0 });
+      } else if (name === 'net') shudder = 0.5;
+      else if (name === 'cord') shudder = 0.25;
+      else if (name === 'point' && data.game) wipe = calm ? null : { x: clamp(b.x, 0, W), y: clamp(b.y, 0, H), team: data.winner, age: 0 };
+      else if (name === 'ready') ribbon = [];
+      else if (name === 'start') {
         ribbon = [];
+        marks = [];
         wipe = null;
+        shown = ['0', '0'];
+        pop = [0, 0];
       }
     }
 

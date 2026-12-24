@@ -327,12 +327,12 @@ WorkGames.games = [
     id: 'paddle-ball',
     title: 'Paddle Ball',
     description:
-      'The original head-to-head. Keep the ball in play and sneak it past your opponent, either the computer or a friend on the same keyboard.',
+      'Tennis on a 1970s poster. Serve, rally, lob and smash your way to game, set and match, against the computer or a friend on the same keyboard. Classic is the table-top original.',
     genre: 'arcade',
     tags: ['Retro', 'Versus'],
     players: '1–2 Players',
-    playtime: '2–5 min',
-    controls: 'W / S and ↑ / ↓',
+    playtime: '2–10 min',
+    controls: 'WASD or mouse, Space',
     cover: 'games/paddle-ball/cover.webp',
   },
   {
