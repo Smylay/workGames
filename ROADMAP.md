@@ -527,7 +527,7 @@ The rest, after the owner liked those:
 - [x] Mine Field, **Sounding**: a deep-sea sonar chart, with spiked sea mines and marker buoys
 - [x] Memory Match, **Night Garden**: gold-foil cards laid out in a garden after dark, with fireflies
 - [x] Sliding Puzzle, **Clockwork**: engraved brass plates over working gears, with the dial completed when you solve it
-- [ ] Sudoku: brush ink on paper, with red seal stamps
+- [x] Sudoku, **Ink**: digits brushed on handmade paper, a red circle round each finished box, a seal with the time
 - [ ] Four in a Row: paper lanterns in a night-market frame
 - [ ] Tic-Tac-Toe: felt, with a cross-stitch X and a sewn-button O
 - [ ] Word Scramble: alphabet soup in a diner bowl

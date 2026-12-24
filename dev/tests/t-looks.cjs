@@ -127,6 +127,25 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__slidingPuzzle.G.tiles, __slidingPuzzle.moves]),
   },
+  sudoku: {
+    async play(page) {
+      await page.evaluate(() => __seed(12));
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.sd-cell.is-given');
+      await page.evaluate(() => {
+        const { G, select, enter, setNoteMode } = __sudoku;
+        const open = [...Array(81).keys()].filter((i) => !G.game.puzzle[i]);
+        for (const i of open.filter((at) => G.BOX(at) === 0)) { select(i); enter(G.game.solution[i]); }
+        select(open[open.length - 1]);
+        setNoteMode(true);
+        enter(2);
+        enter(6);
+        setNoteMode(false);
+      });
+      for (const key of ['ArrowLeft', 'Digit5', 'KeyZ', 'Digit3', 'KeyH', 'ArrowUp', 'Shift+Digit8']) await page.keyboard.press(key);
+    },
+    state: () => JSON.stringify([{ ...__sudoku.G.game, elapsed: 0 }, __sudoku.selected]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

@@ -372,6 +372,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '10–30 min',
     controls: 'Mouse and number keys',
+    cover: 'games/sudoku/cover.webp',
     isNew: true,
   },
   {
