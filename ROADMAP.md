@@ -532,7 +532,7 @@ The rest, after the owner liked those:
 - [x] Tic-Tac-Toe, **Stitchwork**: felt patches in an embroidery hoop, wool crosses, sewn-on buttons, a gold seam for a win
 - [x] Word Scramble, **Soup of the Day**: pasta letters in tomato soup on a diner counter, words written on an order pad
 - [x] Space Rocks, **Tin Toys**: 1950s tin toys: a wind-up rocket whose key turns, printed tin rocks that burst into cogs and springs, a tin saucer
-- [ ] Pip Roll: a paper pop-up storybook
+- [x] Pip Roll, **Pop-Up Book**: a paper pop-up book. Every level is a different spread, trees and castles fold up as Pip comes near, and the page turns between levels
 - [ ] Daily Grind: a chalk-drawn café menu board
 - [ ] **Chess**, a new game: frost army against ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent with several levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game, and checkmate puzzles (mate in 1, 2 and 3) checked by the engine
 

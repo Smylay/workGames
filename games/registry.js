@@ -205,6 +205,7 @@ WorkGames.games = [
     controls: 'Arrow keys or A/D to roll, Space / W / ↑ to jump, R to retry',
     isNew: true,
     trending: true,
+    cover: 'games/pip-roll/cover.webp',
   },
   {
     id: 'snake',

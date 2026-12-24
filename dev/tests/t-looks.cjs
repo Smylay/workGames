@@ -187,6 +187,24 @@ const ROUNDS = {
     },
     state: () => { const { rack, picked, found, score } = __wordScramble.G; return JSON.stringify([rack, picked, found, score]); },
   },
+  'pip-roll': {
+    async play(page) {
+      // Level 4 has spikes, a spring and a drop: run, jump, and die at least once.
+      await page.evaluate(() => {
+        __frames(3);
+        __pipRoll.startLevel(3);
+      });
+      await page.keyboard.down('ArrowRight');
+      for (let i = 0; i < 700; i += 35) {
+        await page.keyboard.down('Space');
+        await page.evaluate(() => __frames(20));
+        await page.keyboard.up('Space');
+        await page.evaluate(() => __frames(15));
+      }
+      await page.keyboard.up('ArrowRight');
+    },
+    state: () => { const { ball, world, state } = __pipRoll; return JSON.stringify([ball.x, ball.y, ball.vx, ball.angle, state, world.t, world.stars.map((s) => s.got), world.checkpoints.map((c) => c.on)]); },
+  },
   'space-rocks': {
     async play(page) {
       await page.evaluate(() => __seed(21));
