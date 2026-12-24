@@ -2,6 +2,20 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
+## Horse game (assets first, no game yet)
+
+Decided by the owner:
+
+- 3D, so the camera can be chosen later. The assets should serve show jumping, open riding, and a stable with breeding. Racing is not a target.
+- The look sits between watercolour, realism and cartoon. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
+- First batch: horse, rider, tack and a viewer. Scenery waits until there is a game.
+
+Open:
+
+- [ ] Pick a look from `dev/mockups/horse-looks.html`: Wet wash, Painted light or Ink and wash. All three draw the same rough model, which `dev/mockups/horse/bake.cjs` makes (it writes `mesh.js`).
+- [ ] Then build the real assets in `games/_shared/`: the finished model; walk, trot, canter, gallop, take-off, flight, landing, refusal, grazing and idle; coat colours that can be inherited; a foal; and the viewer.
+- [ ] Try the chosen look on an office PC. So far it has only run on a software renderer.
+
 ## The Shipyards (once called Atom Works)
 
 Done before the re-theme, in the old words (atoms are now rooms, molecules ships, glyphs tools, Random Lab is Random Orders):
