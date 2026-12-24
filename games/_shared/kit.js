@@ -4,8 +4,10 @@
 //
 //   kit.css(href)                          load a game stylesheet once (await it in mount)
 //   kit.script(src)                        load a plain-script library once (await it)
+//   kit.images({ name: src })              load pictures (await it)
 //   kit.screen(root, ...children)          centred DOM layout below the top bar
 //   kit.viewport(root, signal, opts)       canvas with a fixed-size world scaled to fit
+//   kit.looks(root, ctx, opts)             two ways to draw one game: a new look and Classic
 //   kit.loop(signal, step)                 requestAnimationFrame loop, step(dt) in seconds
 //   kit.keyboard(signal, onKey)            held-key tracking + keydown callback
 //   kit.swipe(el, signal, onSwipe)         touch swipe → 'up' | 'down' | 'left' | 'right'
@@ -76,12 +78,15 @@
    * fit: 'contain' (default) letterboxes the fixed world; 'height' fills the height and shows a
    * wider slice of the world on wider screens (view.width grows, never below `width`), for
    * scrolling games.
+   * view.setMargin(m) keeps m world units free on every side of the world, for a look that draws a
+   * frame around it. World coordinates don't change.
    */
   function viewport(root, signal, { width, height, insetTop = 56, padding = 12, insetBottom = padding, background = '#000', fit = 'contain' }) {
     const canvas = h('canvas', { class: 'kit-canvas' });
     root.append(canvas);
     const ctx = canvas.getContext('2d');
     const view = { canvas, ctx, width, height, scale: 1, offsetX: 0, offsetY: 0, ratio: 1, cssWidth: 0, cssHeight: 0 };
+    let margin = 0;
 
     function resize() {
       view.ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -91,11 +96,16 @@
       canvas.height = Math.max(1, Math.round(view.cssHeight * view.ratio));
       const availableWidth = Math.max(1, view.cssWidth - padding * 2);
       const availableHeight = Math.max(1, view.cssHeight - insetTop - insetBottom);
-      view.scale = Math.min(availableWidth / width, availableHeight / height);
+      view.scale = Math.min(availableWidth / (width + margin * 2), availableHeight / (height + margin * 2));
       view.width = fit === 'height' ? Math.max(width, availableWidth / view.scale) : width;
       view.offsetX = (view.cssWidth - view.width * view.scale) / 2;
       view.offsetY = insetTop + (availableHeight - height * view.scale) / 2;
     }
+
+    view.setMargin = (units) => {
+      margin = units;
+      resize();
+    };
 
     view.begin = () => {
       ctx.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
@@ -116,6 +126,91 @@
     signal.addEventListener('abort', () => observer.disconnect());
     resize();
     return view;
+  }
+
+  // ---------------------------------------------------------------- looks
+  /**
+   * Two ways to draw one game: a new look, and Classic (how the game looked before it). Only the
+   * drawing may differ: rules, saves and best scores are shared. The player's choice is kept per
+   * game, and switching works at any time, even in the middle of a round.
+   *
+   *   const looks = await kit.looks(root, { signal, storage }, {
+   *     theme: 'snake',                       // the game's id
+   *     name: 'Jade Temple',                  // what the picker calls the new look
+   *     load: () => Promise.all([kit.css('…'), kit.script('…')]),     // its files
+   *     loadClassic: () => kit.script('…'),                           // optional, the same for Classic
+   *     onSwitch(id) {},                      // redraw: called after every switch, not at the start
+   *   });
+   *   looks.id        'new' or 'classic'
+   *   looks.option()  the Look picker, for an overlay's options
+   *
+   * The whole game page carries data-theme="snake-new" or "snake-classic", so a stylesheet can restyle the
+   * kit's panels, readouts and top bar for one look only.
+   */
+  async function looks(root, { signal, storage }, { theme, name, load, loadClassic, onSwitch }) {
+    const page = root.closest('.player') || root;
+    const loaders = { new: load, classic: loadClassic || (() => null) };
+    let id = storage.get('look', 'new') === 'classic' ? 'classic' : 'new';
+    let wanted = id;
+
+    async function get(which) {
+      try {
+        await loaders[which]();
+        return which;
+      } catch (error) {
+        if (which === 'classic') throw error;
+        console.error('[WorkGames] The new look did not load, so this is Classic', error);
+        await loaders.classic();
+        return 'classic';
+      }
+    }
+
+    id = await get(id);
+    if (!signal.aborted) page.dataset.theme = `${theme}-${id}`;
+
+    async function set(next) {
+      wanted = next;
+      storage.set('look', next);
+      const got = await get(next);
+      if (signal.aborted || wanted !== next || got === id) return; // left the game, or changed their mind
+      id = got;
+      page.dataset.theme = `${theme}-${id}`;
+      if (onSwitch) onSwitch(id);
+    }
+
+    return {
+      get id() {
+        return id;
+      },
+      set,
+      option: () => ({
+        id: 'look',
+        label: 'Look',
+        value: wanted,
+        choices: [
+          { value: 'new', label: name },
+          { value: 'classic', label: 'Classic' },
+        ],
+        onChange: set,
+      }),
+    };
+  }
+
+  /** Load pictures by name: images({ floor: 'games/x/floor.webp' }) resolves to { floor: <img> }. */
+  async function images(sources) {
+    const entries = await Promise.all(
+      Object.entries(sources).map(async ([key, src]) => {
+        const img = new Image();
+        img.src = src;
+        try {
+          await img.decode();
+        } catch {
+          throw new Error(`Could not load ${src}`);
+        }
+        return [key, img];
+      }),
+    );
+    return Object.fromEntries(entries);
   }
 
   // ---------------------------------------------------------------- time & input
@@ -229,6 +324,7 @@
    *   })
    * onClick receives the chosen option values, e.g. { mode: 'cpu' }. The primary button is
    * focused, so Enter starts the game.
+   * An option with onChange(value) acts as soon as it is picked, and is left out of those values.
    */
   function overlay(root) {
     const panel = h('div', { class: 'kit-panel', role: 'dialog', 'aria-modal': 'false' });
@@ -244,8 +340,9 @@
       primary.click();
     });
 
-    function optionGroup({ id, label, choices, value }, values) {
-      values[id] = choices.some((choice) => choice.value === value) ? value : choices[0].value;
+    function optionGroup({ id, label, choices, value, onChange }, values) {
+      let picked = choices.some((choice) => choice.value === value) ? value : choices[0].value;
+      if (!onChange) values[id] = picked;
       const group = h('div', { class: 'kit-seg', role: 'radiogroup', 'aria-label': label });
       for (const choice of choices) {
         const button = h(
@@ -254,10 +351,13 @@
             class: 'kit-seg__btn',
             type: 'button',
             role: 'radio',
-            'aria-checked': String(choice.value === values[id]),
+            'aria-checked': String(choice.value === picked),
             onclick: () => {
-              values[id] = choice.value;
+              const changed = picked !== choice.value;
+              picked = choice.value;
               for (const other of group.children) other.setAttribute('aria-checked', String(other === button));
+              if (!onChange) values[id] = picked;
+              else if (changed) onChange(picked);
             },
           },
           choice.label,
@@ -375,5 +475,5 @@
     return array;
   }
 
-  WG.kit = { css, script, screen, viewport, loop, keyboard, swipe, onHide, overlay, hud, toast, best, formatTime, randInt, shuffle };
+  WG.kit = { css, script, images, screen, viewport, looks, loop, keyboard, swipe, onHide, overlay, hud, toast, best, formatTime, randInt, shuffle };
 })(window.WorkGames);

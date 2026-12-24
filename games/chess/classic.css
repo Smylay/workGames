@@ -1,0 +1,259 @@
+/* Chess, Classic look: a flat board. Everything is scoped to [data-theme="chess-classic"]. */
+[data-theme='chess-classic'] {
+  --light: #e4e8f1;
+  --dark: #7088b5;
+  --panel: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='chess-classic'].player,
+[data-theme='chess-classic'] .player__stage {
+  background: radial-gradient(ellipse at 40% 30%, #2a3350, #131826 75%);
+}
+
+[data-theme='chess-classic'] .ch {
+  color: #e9edf6;
+}
+
+[data-theme='chess-classic'] .cc-board {
+  position: absolute;
+  inset: 0;
+  width: var(--size);
+  height: var(--size);
+  margin: auto;
+  border-radius: 6px;
+  box-shadow: 0 0 0 6px #232c47, 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme='chess-classic'] .cc-squares {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(8, 1fr) / repeat(8, 1fr);
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+[data-theme='chess-classic'] .cc-sq {
+  position: relative;
+  background: var(--light);
+  color: var(--dark);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-dark {
+  background: var(--dark);
+  color: var(--light);
+}
+
+[data-theme='chess-classic'] .cc-sq i {
+  position: absolute;
+  font: 700 calc(var(--size) * 0.021) / 1 system-ui, sans-serif;
+}
+
+[data-theme='chess-classic'] .cc-rank {
+  top: 5%;
+  left: 5%;
+}
+
+[data-theme='chess-classic'] .cc-file {
+  right: 6%;
+  bottom: 5%;
+}
+
+[data-theme='chess-classic'] .cc-sq::before,
+[data-theme='chess-classic'] .cc-sq::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-theme='chess-classic'] .cc-sq.is-last::before {
+  background: rgba(255, 214, 74, 0.42);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-picked::before {
+  background: rgba(255, 196, 0, 0.68);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-check::before {
+  background: radial-gradient(circle, rgba(255, 40, 40, 0.95) 20%, rgba(255, 40, 40, 0.1) 72%);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-target::after {
+  background: radial-gradient(circle, rgba(20, 30, 60, 0.42) 17%, transparent 19%);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-take::after {
+  background: radial-gradient(circle, transparent 60%, rgba(20, 30, 60, 0.42) 62%);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-cursor {
+  box-shadow: inset 0 0 0 4px #ffb300;
+}
+
+[data-theme='chess-classic'] .cc-men,
+[data-theme='chess-classic'] .cc-arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+[data-theme='chess-classic'] .cc-man {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  transform: translate(calc(var(--x) * 100%), calc(var(--y) * 100%));
+}
+
+[data-theme='chess-classic'] .cc-men.is-moving .cc-man {
+  transition: transform 0.24s ease-out, opacity 0.18s 0.1s;
+}
+
+[data-theme='chess-classic'] .cc-man.is-gone {
+  opacity: 0;
+}
+
+[data-theme='chess-classic'] .cc-man.is-held {
+  z-index: 2;
+  transition: none;
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.4));
+}
+
+[data-theme='chess-classic'] .cc-piece {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.7;
+}
+
+[data-theme='chess-classic'] .ch-player__men .cc-piece {
+  width: 24px;
+  height: 24px;
+}
+
+[data-theme='chess-classic'] .cc-piece--white {
+  fill: #fff;
+  stroke: #1d2438;
+}
+
+[data-theme='chess-classic'] .cc-piece--black {
+  fill: #252d45;
+  stroke: #0b0f1a;
+}
+
+[data-theme='chess-classic'] .cc-piece .cc-line {
+  fill: none;
+}
+
+[data-theme='chess-classic'] .cc-piece--black .cc-line {
+  stroke: #cfd7ec;
+}
+
+[data-theme='chess-classic'] .ch-player__men .cc-piece--black,
+[data-theme='chess-classic'] .ch-chooser .cc-piece--black {
+  stroke: #cfd7ec;
+}
+
+[data-theme='chess-classic'] .cc-arrow line {
+  stroke: rgba(40, 190, 110, 0.85);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+[data-theme='chess-classic'] .cc-arrow path {
+  fill: rgba(40, 190, 110, 0.95);
+}
+
+[data-theme='chess-classic'] .cc-sq.is-hint::before {
+  background: rgba(40, 190, 110, 0.6);
+}
+
+/* ---------------------------------------------------------------- the panel */
+[data-theme='chess-classic'] .ch-player,
+[data-theme='chess-classic'] .ch-middle {
+  background: var(--panel);
+}
+
+[data-theme='chess-classic'] .ch-player {
+  border-left: 5px solid #fff;
+}
+
+[data-theme='chess-classic'] .ch-player[data-side='black'] {
+  border-color: #0c101c;
+}
+
+[data-theme='chess-classic'] .ch-player.is-turn {
+  background: rgba(255, 214, 74, 0.2);
+}
+
+[data-theme='chess-classic'] .ch-player__clock {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='chess-classic'] .ch-player__clock.is-low {
+  background: #b3261e;
+}
+
+[data-theme='chess-classic'] .ch-move:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme='chess-classic'] .ch-move.is-on {
+  background: #ffd64a;
+  color: #1a2032;
+}
+
+[data-theme='chess-classic'] .ch-move.is-blunder:not(.is-on) { color: #ff8a80; }
+[data-theme='chess-classic'] .ch-move.is-mistake:not(.is-on) { color: #ffb74d; }
+[data-theme='chess-classic'] .ch-move.is-slip:not(.is-on) { color: #ffe082; }
+
+[data-theme='chess-classic'] .ch-graph__back { fill: #10141f; }
+[data-theme='chess-classic'] .ch-graph__white { fill: #dfe5f1; }
+[data-theme='chess-classic'] .ch-graph { color: #ffd64a; }
+[data-theme='chess-classic'] .ch-graph .is-blunder { fill: #e53935; }
+[data-theme='chess-classic'] .ch-graph .is-mistake { fill: #fb8c00; }
+[data-theme='chess-classic'] .ch-graph .is-slip { fill: #fdd835; }
+
+[data-theme='chess-classic'] .ch-tool,
+[data-theme='chess-classic'] .ch-puzzles button {
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+}
+
+[data-theme='chess-classic'] .ch-tool:hover:not(:disabled),
+[data-theme='chess-classic'] .ch-puzzles button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme='chess-classic'] .ch-tool--primary {
+  background: #ffd64a;
+  color: #1a2032;
+}
+
+[data-theme='chess-classic'] .ch-puzzles button.is-solved {
+  background: #2e7d4f;
+}
+
+[data-theme='chess-classic'] .ch-puzzles button.is-last {
+  border-color: #ffd64a;
+}
+
+[data-theme='chess-classic'] .ch-chooser {
+  background: #2b3553;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme='chess-classic'] .ch-chooser button:hover,
+[data-theme='chess-classic'] .ch-chooser button:focus-visible {
+  background: rgba(255, 214, 74, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme='chess-classic'] .cc-men.is-moving .cc-man {
+    transition: none;
+  }
+}

@@ -491,12 +491,14 @@ To do:
 
 Covers: replace the art on the menu for every game. Keep the subject in the middle 40% (the Top 5 row and The Stacks crop to portrait) and put no text in the art.
 
-- [x] Four in a Row: the first rendered cover, made with Blender (`dev/covers/four-in-a-row.py`)
+- [x] Four in a Row: the first rendered cover, made with Blender, since replaced by one in its new look (`dev/art/four-in-a-row.py`)
 - [x] Apex Circuit and Fast Lane: photographed inside the games (`dev/covers/racers.cjs`)
 - [x] Last Light: photographed inside the game (`dev/covers/last-light.cjs`)
 - [x] Throughput: photographed inside the game (`dev/covers/throughput.cjs`)
 - [x] Launch Lab: taken from the game's own picture and scaled up with whole pixels (`dev/covers/launch-lab.cjs`)
-- [ ] The other 24 covers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Snake and Word Guess: rendered in Blender in their new looks (`dev/art/snake.py`, `dev/art/word-guess.py`)
+- [x] Paddle Ball: printed as a poster in its new look (`dev/covers/paddle-ball.cjs`)
+- [ ] The other covers that are still `cover.svg`. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
@@ -507,6 +509,33 @@ Games:
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
+
+### A new look for each simple game
+
+The owner's brief: give each of the simple games its own distinct look, keep Classic one click away, and make the new look the cover. The styles below are the owner's pick. Rules, saves and best scores never change. `kit.looks` in the shared kit does the switching.
+
+First three, to judge the quality before the rest are made:
+
+- [x] Snake, **Jade Temple**: a jade serpent on a torchlit temple floor. In wrap mode a water channel runs round the floor instead of the wall
+- [x] Paddle Ball, **Centre Court**: a grainy 1970s tennis poster, now with real tennis: serves, lobs, smashes, the height of the ball in its shadow, and the score in points, games and sets. Classic is still pong
+- [x] Word Guess, **Departures**: a split-flap departure board in a railway station
+
+The rest, after the owner liked those:
+
+- [x] Brick Breaker, **Cathedral**: a stained-glass window you smash through, with daylight pouring in through the holes
+- [x] Number Merge, **Geode**: crystals that grow bigger and rarer in the sockets of a split geode
+- [x] Mine Field, **Sounding**: a deep-sea sonar chart, with spiked sea mines and marker buoys
+- [x] Memory Match, **Night Garden**: gold-foil cards laid out in a garden after dark, with fireflies
+- [x] Sliding Puzzle, **Clockwork**: engraved brass plates over working gears, with the dial completed when you solve it
+- [x] Sudoku, **Ink**: digits brushed on handmade paper, a red circle round each finished box, a seal with the time
+- [x] Four in a Row, **Night Market**: lit paper lanterns in a lacquered rack, a market street behind it, fireworks for a win
+- [x] Tic-Tac-Toe, **Stitchwork**: felt patches in an embroidery hoop, wool crosses, sewn-on buttons, a gold seam for a win
+- [x] Word Scramble, **Soup of the Day**: pasta letters in tomato soup on a diner counter, words written on an order pad
+- [x] Space Rocks, **Tin Toys**: 1950s tin toys: a wind-up rocket whose key turns, printed tin rocks that burst into cogs and springs, a tin saucer
+- [x] Pip Roll, **Pop-Up Book**: a paper pop-up book. Every level is a different spread, trees and castles fold up as Pip comes near, and the page turns between levels
+- [x] Daily Grind, **Chalkboard**: a framed blackboard with the shop written up as a menu. Every worker and machine you buy is drawn round the cup in chalk, stroke by stroke
+- [x] **Chess**, a new game, **Frost & Ember**: an ice army against an ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent at six levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game with the mistakes marked, and 115 checkmate puzzles (mate in 1, 2 and 3), each checked by the engine. Level against level over 80 to 1,000 games: Easy beats Beginner 9 times in 10, and each level up to Expert beats the one before it 8 to 9 times in 10
+- [ ] Try the new looks on a slow office PC, Chess first: it is the only one in 3D. Without a graphics card it draws fewer dots, then stops the snow and sparks, then hands over to Classic.
 
 ## Housekeeping
 

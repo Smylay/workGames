@@ -64,7 +64,10 @@ function pick(file) {
 
 function forGame(id) {
   const names = ALIASES[id] || [id];
-  return all.filter((t) => names.some((n) => t.startsWith(`t-${n}`)));
+  const main = path.join(ROOT, 'games', id, 'game.js');
+  // A game with two looks is also played in both of them.
+  const looks = fs.existsSync(main) && fs.readFileSync(main, 'utf8').includes('kit.looks(') ? ['t-looks.cjs'] : [];
+  return [...all.filter((t) => names.some((n) => t.startsWith(`t-${n}`))), ...looks];
 }
 
 let files;

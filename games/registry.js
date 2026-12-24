@@ -33,6 +33,19 @@ WorkGames.genres = [
 
 WorkGames.games = [
   {
+    id: 'chess',
+    title: 'Chess',
+    description:
+      'An army of ice against an army of embers, on a board where the frozen sea meets the lava field. Play the computer at six levels, or a friend at the same PC, with or without a clock. Ask for a hint, look back over a finished game to see where it was lost, or solve more than a hundred checkmate puzzles. The flat Classic board is one click away.',
+    genre: 'board',
+    tags: ['Strategy', 'Versus', '3D'],
+    players: '1–2 Players',
+    playtime: '10–30 min',
+    controls: 'Click a piece and then a square, or drag it. Arrow keys and Enter, U take back, H hint, F turn the board, Esc menu',
+    isNew: true,
+    cover: 'games/chess/cover.webp',
+  },
+  {
     id: 'copy-that',
     title: 'Copy That',
     description:
@@ -191,6 +204,7 @@ WorkGames.games = [
     controls: 'Arrow keys to fly, Space to fire',
     isNew: true,
     trending: true,
+    cover: 'games/space-rocks/cover.webp',
   },
   {
     id: 'pip-roll',
@@ -204,6 +218,7 @@ WorkGames.games = [
     controls: 'Arrow keys or A/D to roll, Space / W / ↑ to jump, R to retry',
     isNew: true,
     trending: true,
+    cover: 'games/pip-roll/cover.webp',
   },
   {
     id: 'snake',
@@ -217,6 +232,7 @@ WorkGames.games = [
     controls: 'Arrow keys or WASD',
     trending: true,
     rank: 1,
+    cover: 'games/snake/cover.webp',
   },
   {
     id: 'daily-grind',
@@ -230,6 +246,7 @@ WorkGames.games = [
     controls: 'Mouse, Space to brew',
     isNew: true,
     trending: true,
+    cover: 'games/daily-grind/cover.webp',
   },
   {
     id: 'number-merge',
@@ -241,6 +258,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–15 min',
     controls: 'Arrow keys or swipe',
+    cover: 'games/number-merge/cover.webp',
     trending: true,
     rank: 2,
   },
@@ -248,12 +266,13 @@ WorkGames.games = [
     id: 'brick-breaker',
     title: 'Brick Breaker',
     description:
-      'Bounce the ball off your paddle and smash through every row of bricks. Keep it in the air: one miss costs a life.',
+      'Bounce the ball off your paddle and smash through every pane of a stained-glass window. Keep it in the air: one miss costs a life.',
     genre: 'arcade',
     tags: ['Retro', 'Action'],
     players: '1 Player',
     playtime: '3–8 min',
     controls: 'Mouse or ← →',
+    cover: 'games/brick-breaker/cover.webp',
     trending: true,
     rank: 3,
   },
@@ -270,6 +289,7 @@ WorkGames.games = [
     isNew: true,
     trending: true,
     rank: 4,
+    cover: 'games/word-guess/cover.webp',
   },
   {
     id: 'mine-field',
@@ -281,6 +301,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–10 min',
     controls: 'Click to reveal, right-click to flag',
+    cover: 'games/mine-field/cover.webp',
     trending: true,
     rank: 5,
   },
@@ -293,6 +314,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–4 min',
     controls: 'Mouse or touch',
+    cover: 'games/memory-match/cover.webp',
     trending: true,
   },
   {
@@ -325,12 +347,13 @@ WorkGames.games = [
     id: 'paddle-ball',
     title: 'Paddle Ball',
     description:
-      'The original head-to-head. Keep the ball in play and sneak it past your opponent, either the computer or a friend on the same keyboard.',
+      'Tennis on a 1970s poster. Serve, rally, lob and smash your way to game, set and match, against the computer or a friend on the same keyboard. Classic is the table-top original.',
     genre: 'arcade',
     tags: ['Retro', 'Versus'],
     players: '1–2 Players',
-    playtime: '2–5 min',
-    controls: 'W / S and ↑ / ↓',
+    playtime: '2–10 min',
+    controls: 'WASD or mouse, Space',
+    cover: 'games/paddle-ball/cover.webp',
   },
   {
     id: 'sliding-puzzle',
@@ -341,6 +364,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–6 min',
     controls: 'Click or arrow keys',
+    cover: 'games/sliding-puzzle/cover.webp',
   },
   {
     id: 'trundlers',
@@ -365,6 +389,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '10–30 min',
     controls: 'Mouse and number keys',
+    cover: 'games/sudoku/cover.webp',
     isNew: true,
   },
   {
@@ -390,6 +415,7 @@ WorkGames.games = [
     players: '1–2 Players',
     playtime: '1 min',
     controls: 'Mouse or 1–9 keys',
+    cover: 'games/tic-tac-toe/cover.webp',
   },
   {
     id: 'ace-high',
@@ -414,5 +440,6 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2 min',
     controls: 'Keyboard',
+    cover: 'games/word-scramble/cover.webp',
   },
 ];

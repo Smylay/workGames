@@ -1,6 +1,9 @@
 // Snake: eat, grow, don't hit yourself (or the walls, if they're on).
+//
+// This file is the rules, the controls and the menus. The drawing is in jade.js (the main look) and
+// classic.js (how the game looked before that), and Look in the menus swaps one for the other.
 WorkGames.registerGame('snake', {
-  mount(root, { signal, storage, exit }) {
+  async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
 
     const COLS = 28;
@@ -17,6 +20,17 @@ WorkGames.registerGame('snake', {
       ArrowLeft: [-1, 0], KeyA: [-1, 0],
       ArrowRight: [1, 0], KeyD: [1, 0],
     };
+
+    let art = null; // the look that is drawing
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'snake',
+      name: 'Jade Temple',
+      load: () =>
+        Promise.all([kit.css('games/snake/jade.css'), kit.script('games/snake/jade.js')]).then(() => WorkGames.snake.loadJade()),
+      loadClassic: () => kit.script('games/snake/classic.js'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const view = kit.viewport(root, signal, { width: W, height: H });
     const hud = kit.hud(root, [
@@ -91,6 +105,7 @@ WorkGames.registerGame('snake', {
       hud.set('score', 0);
       hud.set('best', storage.get(bestKey(), 0));
       state = 'playing';
+      art.on('start');
       overlay.hide();
     }
 
@@ -115,6 +130,7 @@ WorkGames.registerGame('snake', {
         score += 1;
         hud.set('score', score);
         stepTime = Math.max(STEP[prefs.speed] * MAX_SPEED_UP, stepTime * SPEED_UP);
+        art.on('eat', { x, y });
         food = placeFood();
         if (!food) return finish(true);
       }
@@ -123,6 +139,7 @@ WorkGames.registerGame('snake', {
     function die() {
       state = 'dying';
       dyingFor = 0;
+      art.on('die');
     }
 
     function finish(won = false) {
@@ -145,6 +162,7 @@ WorkGames.registerGame('snake', {
       state = 'paused';
       overlay.show({
         title: 'Paused',
+        options: [looks.option()],
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart', onClick: () => start() },
@@ -179,6 +197,7 @@ WorkGames.registerGame('snake', {
             { value: 'off', label: 'Wrap around' },
           ],
         },
+        looks.option(),
       ];
     }
 
@@ -201,150 +220,32 @@ WorkGames.registerGame('snake', {
       }
     }
 
-    // ------------------------------------------------------------------ drawing
-    const centre = (p) => ({ x: p.x * CELL + CELL / 2, y: p.y * CELL + CELL / 2 });
+    // What a look may read. Looks never change the game.
+    const G = {
+      kit, view, COLS, ROWS, CELL, W, H,
+      get prefs() { return prefs; },
+      get state() { return state; },
+      get snake() { return snake; },
+      get previousTail() { return previousTail; },
+      get dir() { return dir; },
+      get food() { return food; },
+      get score() { return score; },
+      get stepTime() { return stepTime; },
+      get acc() { return acc; },
+      get delay() { return delay; },
+      get dyingFor() { return dyingFor; },
+      get time() { return time; },
+    };
 
-    function drawBoard(g) {
-      const bg = g.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, W * 0.7);
-      bg.addColorStop(0, '#0f3b22');
-      bg.addColorStop(1, '#03110a');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, W, H);
-      g.strokeStyle = 'rgba(63, 191, 116, 0.12)';
-      g.lineWidth = 1;
-      g.beginPath();
-      for (let x = 1; x < COLS; x++) {
-        g.moveTo(x * CELL + 0.5, 0);
-        g.lineTo(x * CELL + 0.5, H);
-      }
-      for (let y = 1; y < ROWS; y++) {
-        g.moveTo(0, y * CELL + 0.5);
-        g.lineTo(W, y * CELL + 0.5);
-      }
-      g.stroke();
-      if (prefs.walls === 'on') {
-        g.strokeStyle = 'rgba(61, 255, 143, 0.55)';
-        g.lineWidth = 3;
-        g.strokeRect(1.5, 1.5, W - 3, H - 3);
-      }
+    function wear() {
+      art = looks.id === 'new' ? WorkGames.snake.jade(G) : WorkGames.snake.classic(G);
+      view.setMargin(art.margin);
     }
-
-    function drawFood(g) {
-      if (!food) return;
-      const { x, y } = centre(food);
-      const pulse = 1 + Math.sin(time * 6) * 0.06;
-      g.save();
-      g.shadowColor = '#ff3b5c';
-      g.shadowBlur = 18;
-      g.fillStyle = '#ff3b5c';
-      g.beginPath();
-      g.arc(x, y + 1, CELL * 0.36 * pulse, 0, Math.PI * 2);
-      g.fill();
-      g.restore();
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      g.beginPath();
-      g.arc(x - 4, y - 3, 3, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#3dff8f';
-      g.beginPath();
-      g.ellipse(x + 5, y - 11, 6, 3, -0.5, 0, Math.PI * 2);
-      g.fill();
-    }
-
-    /** Points along the body for this frame: head and tail slide between cells for smooth motion. */
-    function bodyPoints(alpha) {
-      const points = snake.map(centre);
-      const neck = points[1];
-      const head = points[0];
-      if (neck && Math.abs(head.x - neck.x) + Math.abs(head.y - neck.y) <= CELL) {
-        points[0] = { x: neck.x + (head.x - neck.x) * alpha, y: neck.y + (head.y - neck.y) * alpha };
-      } else if (neck) {
-        // Wrapped through an edge: slide out past the edge instead of across the board.
-        points[0] = { x: neck.x + dir[0] * CELL * alpha, y: neck.y + dir[1] * CELL * alpha };
-      }
-      if (previousTail) {
-        const tail = points[points.length - 1];
-        const from = centre(previousTail);
-        if (Math.abs(tail.x - from.x) + Math.abs(tail.y - from.y) <= CELL) {
-          points.push({ x: from.x + (tail.x - from.x) * alpha, y: from.y + (tail.y - from.y) * alpha });
-        }
-      }
-      return points;
-    }
-
-    function tracePath(g, points) {
-      g.beginPath();
-      g.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i++) {
-        const a = points[i - 1];
-        const b = points[i];
-        if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > CELL * 1.5) g.moveTo(b.x, b.y);
-        else g.lineTo(b.x, b.y);
-      }
-    }
-
-    function drawSnake(g) {
-      if (!snake.length) return;
-      const moving = state === 'playing' && delay <= 0;
-      const alpha = moving ? Math.min(1, acc / stepTime) : 1;
-      const points = bodyPoints(alpha);
-      const dead = state === 'dying' || state === 'over';
-      const flash = state === 'dying' && Math.floor(dyingFor * 10) % 2 === 0;
-      const color = dead ? (flash ? '#ffffff' : '#ff4d6d') : '#2ee87d';
-
-      g.save();
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.shadowColor = color;
-      g.shadowBlur = 16;
-      g.strokeStyle = color;
-      g.lineWidth = CELL * 0.78;
-      tracePath(g, points);
-      g.stroke();
-      g.restore();
-
-      g.save();
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      g.strokeStyle = 'rgba(255,255,255,0.28)';
-      g.lineWidth = CELL * 0.18;
-      g.translate(-3, -3);
-      tracePath(g, points);
-      g.stroke();
-      g.restore();
-
-      // Head with eyes looking where we're going.
-      const head = points[0];
-      g.fillStyle = dead ? color : '#7dffb3';
-      g.beginPath();
-      g.arc(head.x, head.y, CELL * 0.46, 0, Math.PI * 2);
-      g.fill();
-      const [dx, dy] = dir;
-      const side = { x: -dy, y: dx };
-      g.fillStyle = '#04130b';
-      for (const s of [-1, 1]) {
-        g.beginPath();
-        g.arc(head.x + dx * 5 + side.x * 6 * s, head.y + dy * 5 + side.y * 6 * s, 3.6, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
-
-    function draw() {
-      const g = view.ctx;
-      view.begin();
-      g.save();
-      g.beginPath();
-      g.rect(0, 0, W, H);
-      g.clip();
-      drawBoard(g);
-      drawFood(g);
-      drawSnake(g);
-      g.restore();
-    }
+    wear();
 
     kit.loop(signal, (dt) => {
       update(dt);
-      draw();
+      art.draw(dt);
     }).start();
 
     // Show a board behind the menu.
@@ -360,5 +261,22 @@ WorkGames.registerGame('snake', {
         { label: 'Menu', onClick: exit },
       ],
     });
+
+    if (/[?&]debug\b/.test(location.search)) {
+      window.__snake = {
+        G,
+        looks,
+        get art() { return art; },
+        /** Put the game in a given position, for tests and pictures. */
+        pose(next) {
+          if (next.snake) [snake, previousTail] = [next.snake, next.previousTail || next.snake[next.snake.length - 1]];
+          if (next.dir) dir = next.dir;
+          if (next.food) food = next.food;
+          if (next.state) state = next.state;
+          if (next.score != null) score = next.score;
+        },
+      };
+    }
+    return () => delete window.__snake;
   },
 });
