@@ -1,8 +1,10 @@
-// Hock and Hoof: the picture. One ridden horse in the ring, and the camera. Only draws.
+// Hock and Hoof: the picture. Up to three horses, the first of them the one that is ridden, and the camera. Only draws.
 //
 //   const view = HockAndHoof.View(canvas);
 //   view.size(cssWidth, cssHeight, quality);
 //   view.mount(coat, seed);  view.place(x, z, heading);   // view.horse is then the HorseMoves to ride
+//   view.cast([{ genes, seed, age, tack, x, z, h }, …]);  // loose horses instead: view.actors[i].horse, and .rig
+//   view.orbit = { far, up, turn, side }                  // the camera beside the first horse, or beside orbit.at
 //   view.camera = 'behind' | 'above' | 'saddle'
 //   view.frame(dt)
 (function () {
@@ -27,12 +29,18 @@
     const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.12, 420);
     const arena = H.Arena(THREE, paint);
     scene.add(arena.group);
-    const rig = window.HorseRig(THREE, { age: 4, rider: true, tack: 'saddle' });
-    scene.add(rig.group);
+    const barn = H.Barn(THREE, arena, paint);
+    const ridden = window.HorseRig(THREE, { age: 4, rider: true, tack: 'all' });
+    scene.add(ridden.group);
     const hidden = new Set(['face', 'hair', 'cap', 'glasses', 'gold', 'bead']); // hers, when looking through her eyes
 
     const me = {
-      camera: 'behind', horse: null, time: 0, cut: true, arena, paint, rig, renderer, three: camera,
+      camera: 'behind', time: 0, cut: true, arena, barn, paint, renderer, three: camera, scene,
+      actors: [], // the horses on screen: { rig, horse, age, seed }
+      get horse() { return me.actors[0] && me.actors[0].horse; },
+      get rig() { return me.actors[0] ? me.actors[0].rig : ridden; },
+      ground: undefined, // the height of the ground: ground(x, z). Flat if there is none
+      hide: null, reach: 3.8, // what casts no shadow, and how far shadows are worked out
       orbit: null, // { far, up, turn, side }: the slow swing round the horse behind the menus
     };
     let [W, T] = [0, 0];
@@ -53,24 +61,70 @@
       paint.size(W, T);
       camera.aspect = W / T;
     };
+    // ---------------------------------------------------------------- horses
+    const spare = []; // loose rigs to use again: { rig, age }
+    const ageOf = (age) => (age >= 4 ? 4 : Math.max(0.02, Math.round(age * 8) / 8)); // an eighth of a year is close enough
+    /** A rig for a loose horse of this age: the ridden one with nobody on it, or one from the spares. */
+    function rigFor(age, taken) {
+      if (age === 4 && !taken.has(ridden)) return ridden;
+      let s = spare.find((q) => q.age === age && !taken.has(q.rig));
+      if (!s) {
+        // no more than two spares are kept: they are heavy
+        const old = spare.findIndex((q) => !taken.has(q.rig));
+        if (spare.length >= 2 && old >= 0) spare.splice(old, 1)[0].rig.dispose();
+        s = { age, rig: window.HorseRig(THREE, { age, rider: false, tack: 'collar' }) };
+        scene.add(s.rig.group);
+        spare.push(s);
+      }
+      return s.rig;
+    }
+    const settle = (a) => {
+      pose(a);
+      a.rig.settle([-0.5, 0, 0]);
+    };
+    function put(a, x, z, heading) {
+      a.horse = window.HorseMoves.create({ bones: a.rig.frame.bones, x, z, heading, seed: a.seed, ground: me.ground });
+      settle(a);
+      return a.horse;
+    }
+    const visible = () => {
+      for (const r of [ridden, ...spare.map((q) => q.rig)]) r.group.visible = me.actors.some((a) => a.rig === r);
+    };
     /** Sit her on a horse with this coat. */
-    me.mount = (genes, seed = 1) => {
-      paint.dress(rig, window.HorseCoats.look(genes, 7));
-      me.seed = seed;
+    me.mount = (genes, seed = 1, age = 7) => {
+      const was = me.actors[0];
+      ridden.show({ rider: true, tack: 'saddle' });
+      paint.dress(ridden, window.HorseCoats.look(genes, age));
+      me.actors = [{ rig: ridden, seed, age: 4, horse: was && was.horse }];
+      visible();
     };
     me.place = (x, z, heading) => {
-      me.horse = window.HorseMoves.create({ bones: rig.frame.bones, x, z, heading, seed: me.seed });
       facing = heading;
       me.cut = true;
-      pose();
-      rig.settle([-0.5, 0, 0]);
-      return me.horse;
+      return put(me.actors[0], x, z, heading);
     };
-    function pose() {
-      const { x, y, z, heading } = me.horse.at;
+    /** Loose horses, with nobody riding. The first is the one the camera looks at. */
+    me.cast = (list) => {
+      const taken = new Set();
+      me.actors = list.map((c) => {
+        const age = ageOf(c.age);
+        const rig = rigFor(age, taken);
+        taken.add(rig);
+        rig.show({ rider: false, tack: c.tack || 'collar' });
+        for (const m of rig.meshes) if (hidden.has(m.part) && !m.ghost) m.visible = false;
+        paint.dress(rig, window.HorseCoats.look(c.genes, c.age));
+        const a = { rig, age, seed: c.seed || 1, id: c.id };
+        put(a, c.x, c.z, c.h);
+        return a;
+      });
+      visible();
+      return me.actors;
+    };
+    function pose({ rig, horse }) {
+      const { x, y, z, heading } = horse.at;
       rig.group.position.set(x, y, z);
       rig.group.rotation.y = heading;
-      rig.pose(me.horse.pose());
+      rig.pose(horse.pose());
       rig.group.updateMatrixWorld(true);
     }
 
@@ -81,14 +135,17 @@
       if (me.orbit) {
         const o = me.orbit;
         o.time = (o.time || 0) + dt;
-        const a = o.turn + Math.sin(o.time * 0.11) * 0.45;
-        wantEye.set(x + Math.cos(a) * o.far * (1 + tall * 1.25), o.up, z + Math.sin(a) * o.far * (1 + tall * 1.25));
+        const a = o.turn + Math.sin(o.time * 0.11) * (o.swing === undefined ? 0.45 : o.swing);
+        const far = o.far * (1 + tall * 1.25);
+        const [ox, oy, oz] = o.at || [x, y, z];
+        wantEye.set(ox + Math.cos(a) * far, oy + o.up, oz + Math.sin(a) * far);
         // the horse stands beside the menu, not behind it
         const side = o.side * (1 - tall * 1.25);
-        wantLook.set(x - Math.sin(a) * side, 1.2 - tall * 3.1, z + Math.cos(a) * side);
-        eye.copy(wantEye);
-        look.copy(wantLook);
-        camera.fov = 34;
+        wantLook.set(ox - Math.sin(a) * side, oy + (o.look || 1.2) - tall * (o.low === undefined ? 3.1 : o.low), oz + Math.cos(a) * side);
+        const k = me.cut || !o.glide ? 1 : 1 - Math.exp(-dt * o.glide);
+        eye.lerp(wantEye, k);
+        look.lerp(wantLook, k);
+        camera.fov = o.fov || 34;
       } else {
         const c = CAMERAS[me.camera];
         facing += near(heading - facing) * (me.cut ? 1 : 1 - Math.exp(-dt * c.lag));
@@ -96,7 +153,7 @@
         const into = facing + clamp(me.horse.turn * 0.22, -0.2, 0.2);
         const [fx, fz] = [Math.cos(facing), -Math.sin(facing)];
         if (me.camera === 'saddle') {
-          v.copy(rig.at.rhead).applyMatrix4(rig.group.matrixWorld);
+          v.copy(ridden.at.rhead).applyMatrix4(ridden.group.matrixWorld);
           bob = me.cut ? v.y : lerp(bob, v.y, 1 - Math.exp(-dt * 7)); // most of the bounce is taken out: it makes people sick
           eye.set(v.x + Math.cos(heading) * 0.1, bob + 0.09, v.z - Math.sin(heading) * 0.1);
           wantLook.set(x + Math.cos(into) * c.ahead, c.at, z - Math.sin(into) * c.ahead);
@@ -116,26 +173,29 @@
       camera.lookAt(look);
       camera.updateProjectionMatrix();
       const inside = !me.orbit && me.camera === 'saddle';
-      for (const m of rig.meshes) if (hidden.has(m.part) && !m.ghost) m.visible = !inside;
+      if (ridden.seat.rider) for (const m of ridden.meshes) if (hidden.has(m.part) && !m.ghost) m.visible = !inside;
       me.cut = false;
     }
 
     /** One frame. The horse must have been stepped already. */
     me.frame = (dt, { draw = true } = {}) => {
       me.time += dt;
-      const { horse } = me;
-      for (const e of horse.events) if (e.type === 'hoof') arena.hoof(e, horse.at.heading, horse.speed);
+      for (const { horse } of me.actors) for (const e of horse.events) if (e.type === 'hoof') arena.hoof(e, horse.at.heading, horse.speed);
       arena.step(dt);
-      pose();
-      rig.flow(dt, [-horse.speed - 0.5, 0, 0]);
+      for (const a of me.actors) {
+        pose(a);
+        a.rig.flow(dt, [-a.horse.speed - 0.5, 0, 0]);
+      }
       aim(dt);
       if (!draw) return;
-      rig.finish();
-      const { x, z } = horse.at;
-      paint.render(scene, camera, { time: me.time, focus: [x, 1.2, z], reach: 3.8, hide: arena.meshes });
+      for (const a of me.actors) a.rig.finish();
+      const { x, y, z } = me.horse.at;
+      const focus = me.orbit && me.orbit.at ? me.orbit.at : [x, y, z];
+      paint.render(scene, camera, { time: me.time, focus: [focus[0], focus[1] + 1.2, focus[2]], reach: me.reach, hide: me.hide || arena.meshes });
     };
     me.dispose = () => {
-      rig.dispose();
+      ridden.dispose();
+      spare.forEach((q) => q.rig.dispose());
       for (const m of arena.meshes) m.geometry.dispose();
       renderer.dispose();
       const lose = renderer.getContext().getExtension('WEBGL_lose_context');

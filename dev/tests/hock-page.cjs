@@ -93,4 +93,11 @@ const saved = (page, key) => page.evaluate((k) => {
   const raw = Object.entries(localStorage).find(([n]) => n.includes('hock-and-hoof') && n.endsWith(k));
   return raw ? JSON.parse(raw[1]) : null;
 }, key);
-module.exports = { args, open, button, pick, text, saved };
+/** To the practice menu, and onto a horse. */
+const practice = async (page, name = 'Pewter') => {
+  await button(page, 'Practice');
+  await page.selectOption('.hh-pick select[aria-label="Horse"]', { label: name });
+};
+/** A horse of the yard, as it was saved. */
+const horse = async (page, id) => ((await saved(page, 'yard')) || { horses: [] }).horses.find((x) => x.id === id);
+module.exports = { args, open, button, pick, text, saved, practice, horse };

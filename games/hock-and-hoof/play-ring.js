@@ -100,17 +100,14 @@
       const { score } = judge;
       const old = me.best[test.grade];
       const isBest = !old || score > old;
-      const schooling = H.learn(me.schooling, score);
-      G.keep(me, { schooling, best: { [test.grade]: isBest ? score : old } });
       const drawing = h('canvas');
-      const [a, b] = [me.schooling, schooling].map((v) => Math.round(v * 100));
       const line = (c, text) => h('span', {}, h('i', { style: `--c: ${c}` }), text);
-      G.sheet({
+      G.over({ quality: H.Yard.quality(score), score, best: { [test.grade]: isBest ? score : old } }, {
         title: H.sayMark(score / 10),
         content: h(
           'div',
           { class: 'hh-sheet' },
-          h('p', { class: 'hh-total' }, h('b', {}, `${score}%`), h('span', {}, isBest ? (old ? `Your best on ${me.name}. It was ${old}%.` : `Your first ride at this level on ${me.name}.`) : `Your best on ${me.name} is ${old}%.`, h('br'), b > a ? `Schooling went from ${a} to ${b}.` : `Schooling: ${b}.`)),
+          h('p', { class: 'hh-total' }, h('b', {}, `${score}%`), h('span', {}, isBest ? (old ? `Your best on ${me.name}. It was ${old}%.` : `Your first ride at this level on ${me.name}.`) : `Your best on ${me.name} is ${old}%.`)),
           drawing,
           h('div', { class: 'hh-key' }, h('span', {}, h('i', { class: 'is-dash' }), 'The line'), h('span', {}, 'You:'), line(H.GAIT_COLOURS.walk, 'walk'), line(H.GAIT_COLOURS.trot, 'trot'), line(H.GAIT_COLOURS.canter, 'canter')),
           h('div', { class: 'hh-list', tabindex: '0' }, h('table', {}, h('caption', {}, 'Shapes count double in the total.'), h('tbody', {}, judge.marks.map((m) => h('tr', {}, h('td', {}, m.mark), h('td', {}, m.name), h('td', {}, m.note)))))),
@@ -118,7 +115,7 @@
         buttons: [
           { label: 'Another test', primary: true, onClick: () => G.restart({}) },
           { label: 'Same again', onClick: () => G.restart({ test }) },
-          { label: 'Change horse or test', onClick: G.menu },
+          { label: 'Change horse or test', onClick: G.practice },
         ],
       });
       H.plan(drawing, { test, trail: judge.trail });

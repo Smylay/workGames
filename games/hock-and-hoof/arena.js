@@ -27,7 +27,7 @@
     const TREES = [
       // a loose line behind the far long side, clumps at the ends, open towards the evening sun
       [-34, -27, 2.1], [-27, -31, 2.5], [-13, -29, 1.9], [-3, -34, 2.5], [9, -30, 2.2], [21, -28, 2.6], [30, -33, 2.2], [38, -25, 2.4],
-      [46, -12, 2.5], [50, 3, 2.2], [47, 16, 2.6], [41, 27, 2.1], [-48, -14, 2.5], [-53, 5, 2.3], [-47, 21, 2.6], [-36, 33, 2.2],
+      [57, -12, 2.6], [58, 3, 2.4], [57, 15, 2.6], [41, 27, 2.1], [-48, -14, 2.5], [-53, 5, 2.3], [-47, 21, 2.6], [-36, 33, 2.2],
       [-14, 37, 2.4], [6, 42, 2.6], [23, 35, 2.2], [-22, -48, 2.6], [15, -50, 2.6], [58, -30, 2.7], [-62, -28, 2.7], [62, 26, 2.7], [-60, 34, 2.7], [-4, 60, 2.7], [35, 55, 2.7],
     ];
     land.trees(TREES, group);
@@ -94,7 +94,8 @@
         shade(p, p, 0, 1.32, 0.055);
       }
     }
-    // the letters, one picture for all of them
+    // the letters, one picture for all of them. Its last row is for the names on the stable doors
+    let board = null;
     {
       const names = Object.keys(LETTERS);
       const c = document.createElement('canvas'); // four across and six down: the letters, then the numbers of fences
@@ -114,7 +115,7 @@
         pen.font = `900 ${name.length > 1 ? 150 : 190}px "Hoof Display", Georgia, serif`;
         pen.fillText(name, x + 128, y + 138);
       });
-      paint.signs(c);
+      board = { canvas: c, pen, picture: paint.signs(c) };
       const h = heap();
       const tubs = heap();
       const leaves = [];
@@ -308,6 +309,6 @@
     }
 
     paint.scenery(land.meshes);
-    return { group, land, meshes: land.meshes, setTest, showLine, hoof, step, rake };
+    return { group, land, board, meshes: land.meshes, setTest, showLine, hoof, step, rake };
   };
 })();

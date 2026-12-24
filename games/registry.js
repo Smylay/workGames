@@ -49,11 +49,11 @@ WorkGames.games = [
     id: 'hock-and-hoof',
     title: 'Hock and Hoof',
     description:
-      'A horse, a sandy ring and a long summer evening. Ride circles, loops and changes of pace on a horse that answers like a real one: green Bracken drifts and dawdles, wise old Honey turns on a sixpence. Every test is different, and good riding schools the horse. Or jump one of six courses: see your stride, sit still, and leave the poles up. This is an early version with the riding ring and show jumping. A yard to run, grooming and foals are to come.',
+      'A horse, a sandy ring and a long summer evening. Ride circles, loops and changes of pace on a horse that answers like a real one: green Bracken drifts and dawdles, wise old Honey turns on a sixpence. Every test is different, and good riding schools the horse. Or jump one of six courses: see your stride, sit still, and leave the poles up. Between shows there is a small yard to run: three jobs a day, a show every third day, and rosettes that open more stalls. Grooming, trails and foals are still to come.',
     genre: 'arcade',
     tags: ['Horses', 'Riding', '3D'],
     players: '1 Player',
-    playtime: '1–3 min a ride',
+    playtime: '1–3 min a ride, 5 min a day',
     controls: '↑ ↓ change gait, ← → steer, hold E for longer or Q for steadier strides, C camera, P pause (W A S D also work; touch controls on a phone)',
     isNew: true,
     cover: 'games/hock-and-hoof/cover.webp',

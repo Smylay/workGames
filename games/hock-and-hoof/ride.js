@@ -150,9 +150,6 @@
     { id: 'pewter', name: 'Pewter', coat: 'grey', schooling: 0.5, pace: 1, seed: 8, note: 'Steady and willing. Does what you ask, so long as you ask in good time.' },
     { id: 'honey', name: 'Honey', coat: 'palomino', schooling: 0.85, pace: 0.96, seed: 5, note: 'Knows her job. Answers at once and turns on a sixpence.' },
   ];
-  /** How much a test teaches the horse: good marks teach more, and there is less left to learn as it goes on. */
-  const learn = (schooling, score) => clamp(schooling + Math.max(0, score - 45) * 0.0011 * (1.05 - schooling), 0, 1);
-
-  Object.assign(H, { rider, gaitOf, HELP, HORSES, learn });
+  Object.assign(H, { rider, gaitOf, HELP, HORSES });
   if (typeof module !== 'undefined' && module.exports) module.exports = H;
 })();

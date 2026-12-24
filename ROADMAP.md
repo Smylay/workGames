@@ -2,7 +2,7 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
-## Hock and Hoof (the horse game: the ring is playable, the rest is planned)
+## Hock and Hoof (the horse game)
 
 Id `hock-and-hoof`. It is in the menu as an early version from step 1, so it can be tried as it grows.
 
@@ -22,7 +22,7 @@ Decided by the owner:
 
 ### How it fits together
 
-A day is about 5 minutes: pick three jobs out of those on offer. Each job is a mini-game of 1 to 3 minutes. Every third day is a show, which uses what the jobs built up. Two shows make a year, so a foal can be ridden after about two hours of play. These numbers are first guesses, to be set with a scripted player in Node, as Boomtown's were.
+A day is about 5 minutes: pick three jobs out of those on offer. Each job is a mini-game of 1 to 3 minutes. Every third day is a show, which uses what the jobs built up. Two shows make a year, so a foal can be ridden after about two hours of play. The numbers are set with a scripted player in Node (`dev/tests/hock-yard.cjs`): a poor rider opens the last show after about 50 days, a fair one after 11, and a fair one wins it about once in 75 days.
 
 Each horse carries four things a player can change. Every one has to be felt in the saddle, not only read off a bar:
 
@@ -56,7 +56,7 @@ Shows are not a ninth mini-game. A show is a day of two or three of these under 
 - No chores: no mucking out, feed bills, hoof picking or lunging. Players of horse games complain about these most.
 - A job is never compulsory, and never the same twice in a row: a new pattern, a different coat of mud, another mood.
 - Grooming a well-kept horse takes less time, not more.
-- There is no money. Rosettes open bigger shows, more stalls (2 at first, 6 at most) and new tack colours.
+- There is no money. Rosettes open bigger shows, more stalls (3 at first, 6 at most) and new tack colours.
 - In the yard the player looks through her eyes, so she need not be drawn walking, bending or holding a brush. She is seen whenever she rides.
 - Up to about three horses on screen in full detail. More need the simpler model below.
 
@@ -68,7 +68,7 @@ Each step can be played when it is done.
 - [x] 1. The ring: a sandy school with letters, steering, five gaits and longer or steadier strides, three cameras, and tests in three grades, made fresh each time out of eight figures and marked out of 10. Three horses for now (green Bracken, steady Pewter, wise Honey). Schooling can be felt, and good tests raise it.
   - [ ] The owner tries it. If riding is not fun, fix that before step 2.
 - [x] 2. Show jumping: seven kinds of fence with poles that fall, faults, time, and six courses from 0.55 to 1.3 m (`makeCourse` makes any number more). The player steers and sets the stride; marks on the sand show where the strides will fall. How a jump goes follows from stride, pace, angle and what the horse can do, with only a little luck. Numbers checked with a scripted rider: a good one goes clear round the small courses on any horse, and needs a schooled horse for the big ones.
-- [ ] 3. The yard: days, jobs, two horses, saving, and the first shows. The ring's three horses and what is saved about them (`horses`) move in here.
+- [x] 3. The yard: days, jobs, three horses, saving, four levels of show against five rivals, rosettes that open stalls and tack colours, retiring to the field. The ring and the courses are still there as Practice, which changes nothing in the yard. Rivals ease off a little each time a level is too much for the player.
 - [ ] 4. Riding out: one trail of about two minutes, with small jumps, a stream and things to spot.
 - [ ] 5. Grooming, and turnout marks at shows.
 - [ ] 6. Breeding, growing up and retiring, with a book of every coat you have bred.

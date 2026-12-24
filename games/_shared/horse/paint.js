@@ -21,9 +21,11 @@
     sand: 33, board: 34, sign: 35, print: 36, guide: 37, clod: 38,
     // painted timber, brick, straw and so on: form.x picks a colour from COLOURS.paint, form.y is how open to the sky it is
     wood: 39,
+    // stone setts in a stable yard, open water, and grass with a path worn in it (form.y: how worn)
+    setts: 40, water: 41, field: 42,
   };
   // Neighbours that should not get a hard line between them share a number.
-  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17, sand: 6, board: 11, sign: 22, print: 6, guide: 6, clod: 6, wood: 11 };
+  const LINE = { ear: 10, arms: 21, hands: 21, cap: 27, hair: 27, grass: 5, flower: 5, leaf: 3, trunk: 3, collar: 17, sand: 6, board: 11, sign: 22, print: 6, guide: 6, clod: 6, wood: 11, setts: 5, water: 6, field: 5 };
 
   const NOISE = `
     uniform sampler2D tNoise; // r: clouds, g: paper, b: fine, a: speckle. Tiles.
@@ -162,7 +164,7 @@
       layout(location = 2) out vec4 oLight;
       varying vec3 vBuilt; varying vec3 vWorld; varying vec3 vN; varying vec2 vForm; varying vec4 vStrand;
       uniform float uPart; uniform float uLine; uniform vec2 uSlide;
-      uniform vec3 uSun; uniform highp sampler2D uShadow; uniform mat4 uShadowM;
+      uniform vec3 uSun; uniform float uTime; uniform highp sampler2D uShadow; uniform mat4 uShadowM;
       uniform vec3 cBase, cDeep, cLight, cPoints, cMane, cMuzzle, cIris; // this horse's colours
       uniform vec4 uCoat; // dapples, strength of the dark points, roan, flecks
       uniform vec4 uMark; // star, blaze, snip, dun stripe
@@ -394,6 +396,31 @@
         }
         else if (is(34.0)) { c = cBoard * (0.95 + 0.1 * n3(p * 2.0)); soft = 0.3; }
         else if (is(39.0)) { c = cPaint[int(vForm.x + 0.5)] * (0.93 + 0.14 * n3(p * vec3(2.0, 5.0, 2.0))); ao = vForm.y; soft = 0.3; }
+        else if (is(40.0)) {
+          // rows of stone setts, each a little different, with dust between them
+          vec2 q = vWorld.xz * vec2(4.6, 3.1);
+          q.y += 0.5 * mod(floor(q.x), 2.0);
+          vec2 cell = floor(q);
+          vec2 e = abs(fract(q) - 0.5);
+          float fine = smoothstep(22.0, 7.0, distance(cameraPosition, vWorld));
+          c = mix(cPaint[9], cSand[0], 0.42 + 0.3 * (n3(vWorld * 0.4) - 0.5)) * (1.0 + 0.2 * (hash(cell) - 0.5) * fine);
+          c = mix(c, c * 0.72, smoothstep(0.4, 0.49, max(e.x, e.y)) * 0.75 * fine);
+        }
+        else if (is(41.0)) {
+          // water: the sky in it, broken up by slow bands
+          vec3 w = vWorld * vec3(0.9, 1.0, 2.4) + vec3(0.0, 0.0, uTime * 0.55);
+          float k = n3(w) * 0.65 + n3(w * 2.7 + 4.0) * 0.35;
+          c = mix(vec3(0.24, 0.42, 0.5), vec3(0.56, 0.72, 0.76), smoothstep(0.3, 0.62, k));
+          c = mix(c, vec3(1.0, 0.9, 0.68), smoothstep(0.66, 0.74, k) * 0.8);
+          soft = 0.3; ao = 1.0;
+        }
+        else if (is(42.0)) {
+          vec3 w = vWorld * 0.35;
+          float k = n3(w * vec3(0.6, 1.0, 1.4)) * 0.7 + n3(w * 0.12) * 0.6 - 0.15;
+          c = mix(cA[2], mix(cA[0], cA[1], smoothstep(0.25, 0.8, k)), 0.75);
+          float worn = smoothstep(0.35, 0.65, vForm.y + (n3(vWorld * 1.7) - 0.5) * 0.55);
+          c = mix(c, mix(cSand[0], cSand[1], 0.35 + 0.5 * n3(vWorld * 0.7)), worn * 0.9);
+        }
         else if (is(35.0)) c = texture(tSign, vForm).rgb;
         else if (is(36.0)) {
           // a hoofprint: a crescent, open at the heel
@@ -420,7 +447,7 @@
           lit += step(sp.z - 0.0012, texture(uShadow, sp.xy + o).r);
         }
         lit = any(greaterThan(abs(sp.xy - 0.5), vec2(0.495))) ? 1.0 : lit / 6.0;
-        if (is(5.0) || is(33.0)) lit *= step(0.5, vForm.x); // shade painted on the ground: a flat piece with no sky
+        if (is(5.0) || is(33.0) || is(40.0) || is(42.0)) lit *= step(0.5, vForm.x); // shade painted on the ground: a flat piece with no sky
         if (is(21.0)) lit = mix(1.0, lit, mix(0.22, 0.34, smoothstep(-0.08, -0.115, p.y - uHead.y))); // no hard blots of shadow on her face or neck: the shade under the jaw is painted
         if (soft > 0.5) nl = nl * 0.6 + 0.35;
         else if (soft > 0.0) nl = nl * 0.7 + 0.24;
@@ -745,7 +772,12 @@
     }
     /** The picture that 'sign' meshes show: a canvas. Their form is a place in it, 0 to 1 each way. */
     const signs = (canvas) => (shared.tSign.value = picture(canvas));
-    return { size, dress, scenery, signs, render };
+    /** The colours of the cloth under the saddle and of its edge, which the headcollar shares. */
+    const tack = (pad, trim) => {
+      shared.cA.value[17].set(pad);
+      shared.cA.value[9].set(trim);
+    };
+    return { size, dress, scenery, signs, tack, render };
   };
   window.HorsePaint.PARTS = PARTS;
   window.HorsePaint.COLOURS = COLOURS;

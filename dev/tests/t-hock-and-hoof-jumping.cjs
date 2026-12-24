@@ -2,14 +2,14 @@
 // marks on the sand, and what is saved.
 const assert = require('assert');
 const { run } = require('./harness.cjs');
-const { args, open, button, pick, text, saved } = require('./hock-page.cjs');
+const { args, open, button, text, practice, horse } = require('./hock-page.cjs');
 
 run('hock-jump', async (page, { shot }) => {
   await open(page);
+  await practice(page, 'Honey');
   await page.click('.hh-tab:text-is("Show jumping")');
-  assert.strictEqual(await page.locator('.hh-pick option').count(), 6, 'six courses to pick from');
-  await page.selectOption('.hh-pick select', '1');
-  await pick(page, 'Honey');
+  assert.strictEqual(await page.locator('.hh-pick select[aria-label="Course"] option').count(), 6, 'six courses to pick from');
+  await page.selectOption('.hh-pick select[aria-label="Course"]', '1');
   assert(/Not jumped yet/.test(await text(page, '.hh-horse')));
   await page.evaluate(() => look());
   await shot('menu');
@@ -50,7 +50,7 @@ run('hock-jump', async (page, { shot }) => {
   assert.strictEqual(await page.locator('.hh-list tr').count(), end.marks);
   await page.evaluate(() => look());
   await shot('sheet');
-  assert.strictEqual((await saved(page, 'horses')).honey.best.c1, end.total);
+  assert.strictEqual((await horse(page, 'honey')).best.c1, end.total);
   await button(page, 'Jump it again');
   assert.strictEqual(await page.evaluate(() => G.jumps.fallen), 0, 'the pole is back up');
   // badly ridden: faults, but it always goes on

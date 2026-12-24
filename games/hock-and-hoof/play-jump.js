@@ -124,10 +124,9 @@
       const { total, faults, timeFaults } = round;
       const old = me.best[play.slot];
       const isBest = old === undefined || total < old;
-      if (play.slot) G.keep(me, { best: { [play.slot]: isBest ? total : old } });
       const drawing = h('canvas');
       const rows = round.marks.map((m) => [m.fence + 1, `${H.FENCES[course.fences[m.fence].type].name}, ${course.fences[m.fence].h.toFixed(2)} m`, [m.stops && `Stopped ${m.stops === 1 ? 'once' : m.stops === 2 ? 'twice' : `${m.stops} times`}`, m.kind === 'knock' && 'Pole down', m.note].filter(Boolean).join('. ') || 'Clear']);
-      G.sheet({
+      G.over({ quality: 1 - total / 24, faults: total, time: +round.time.toFixed(1), best: play.slot ? { [play.slot]: isBest ? total : old } : null }, {
         title: total === 0 ? 'Clear round' : total <= 4 ? 'So close' : total <= 12 ? 'A few to fix' : 'Rough ride',
         content: h(
           'div',
@@ -138,7 +137,7 @@
         ),
         buttons: [
           { label: 'Jump it again', primary: true, onClick: () => G.restart(play.again()) },
-          { label: 'Change horse or course', onClick: G.menu },
+          { label: 'Change horse or course', onClick: G.practice },
         ],
       });
       H.plan(drawing, { fences: course.fences, trail: round.trail, marks: round.marks });

@@ -2,13 +2,13 @@
 // saved, riding free, pausing, the cameras, every horse and grade, and a phone both ways up.
 const assert = require('assert');
 const { run, sleep } = require('./harness.cjs');
-const { args, open, button, pick, text, saved } = require('./hock-page.cjs');
+const { args, open, button, pick, text, saved, practice, horse } = require('./hock-page.cjs');
 
 const whole = run('hock-ride', async (page, { shot }) => {
   await open(page);
   assert((await page.evaluate(() => colours())) > 25, 'the menu has a picture behind it');
   await shot('menu');
-  await pick(page, 'Honey');
+  await practice(page, 'Honey');
   await pick(page, 'Working');
   assert(/Knows her job/.test(await text(page, '.hh-horse')), 'the card tells about the horse picked');
   await button(page, 'Ride a test');
@@ -30,8 +30,8 @@ const whole = run('hock-ride', async (page, { shot }) => {
   assert((await text(page, '.hh-total')).includes(`${end.score}%`));
   await page.evaluate(() => look());
   await shot('sheet');
-  const { honey } = await saved(page, 'horses');
-  assert(honey.schooling > 0.85 && honey.best[2] === end.score && honey.rides === 1, `saved: ${JSON.stringify(honey)}`);
+  const honey = await horse(page, 'honey');
+  assert(honey.schooling === 0.85 && honey.best[2] === end.score && honey.rides === 0, `practice keeps the best and changes nothing else: ${JSON.stringify(honey)}`);
   // the buttons of the sheet are on the screen at a common laptop size
   await page.setViewportSize({ width: 1280, height: 640 });
   const low = await page.locator('.kit-btn').last().boundingBox();
@@ -45,6 +45,7 @@ const whole = run('hock-ride', async (page, { shot }) => {
 
 const free = run('hock-free', async (page, { shot }) => {
   await open(page);
+  await practice(page);
   await button(page, 'Just ride');
   assert(await page.isHidden('.hh-now'), 'no test, no figure to read');
   // straight at the far end, at every gait, hands off: the horse turns away by itself
@@ -107,6 +108,7 @@ const phone = run('hock-phone', async (page, { shot }) => {
   await page.evaluate(() => look());
   await shot('menu');
   await page.evaluate(() => ((G.prefs.seen = true), 0));
+  await practice(page);
   await button(page, 'Ride a test');
   await page.evaluate(() => look());
   const fits = () => page.evaluate(() => {

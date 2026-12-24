@@ -147,5 +147,4 @@ const answer = (schooling) => {
 };
 const [green, old] = [answer(0.1), answer(0.9)];
 assert(green.took > old.took + 0.3 && green.tight > old.tight * 1.15, `schooling is not felt: ${JSON.stringify([green, old])}`);
-assert(H.learn(0.5, 90) > H.learn(0.5, 60) && H.learn(0.5, 20) === 0.5 && H.learn(0.99, 100) <= 1, 'good tests teach more, bad ones do no harm');
 say(`trot to canter takes ${green.took.toFixed(2)} s on a green horse, ${old.took.toFixed(2)} s on a schooled one`);
