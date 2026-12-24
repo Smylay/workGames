@@ -49,9 +49,11 @@ function pick(file) {
   if (file === 'games/registry.js' || /^games\/[^/_]+\/cover\./.test(file)) return SMOKE;
   m = file.match(/^games\/([^/_][^/]*)\//);
   if (m) return [...forGame(m[1]), ...SMOKE];
-  m = file.match(/^games\/_shared\/(?!kit\.js|vendor\/)([^/]+)$/);
+  m = file.match(/^dev\/viewer\/([^/.-]+)/);
+  if (m) return all.filter((t) => t.startsWith(`t-${m[1]}`));
+  m = file.match(/^games\/_shared\/(?!kit\.js|vendor\/)([^/]+)(\/|$)/);
   if (m) {
-    // A shared helper other than the kit: the games that load it, and tests that name it.
+    // A shared helper other than the kit, or a folder of them: the games that load it, and tests that name it.
     const users = fs.readdirSync(path.join(ROOT, 'games')).filter((id) => {
       const src = path.join(ROOT, 'games', id, 'game.js');
       return fs.existsSync(src) && fs.readFileSync(src, 'utf8').includes(`_shared/${m[1]}`);

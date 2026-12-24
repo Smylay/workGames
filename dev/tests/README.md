@@ -29,6 +29,7 @@ node dev/tests/t-atom-works-puzzles.cjs # one test
 - **A test file** runs that test.
 - **`games/registry.js` or a cover** runs the smoke tests.
 - **A shared helper other than the kit** (such as `games/_shared/gif.js`) runs the tests of the games that load it.
+- **The viewer pages in `dev/viewer/`** run the tests named after them.
 - **Docs, the generators in `dev/art/`, `dev/covers/` and `dev/models/`, and the design pages in `dev/mockups/`** run nothing.
 - **Anything shared by every game** runs the whole suite: `src/`, `index.html`, `kit.js`, `vendor/` or `harness.cjs`.
 
@@ -51,6 +52,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-skins.cjs` | The menu styles: the Style picker, every game reachable and playable in each style, search, each style's own controls, phone width |
 | `t-atom-works-*.cjs` | The Shipyards (once called Atom Works): every puzzle solved in the sim, the editor UI, repeat and wait, ghosts and the palette, solution slots, GIF export, hull shapes, the ship log, zooming and old saves |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
+| `t-horse-moves.cjs` | The horse kit in Node: every gait at five ages (hooves reach the ground, stay put and stay out of it), changes of gait, turns, bumps, clearing fences, refusing, grazing, and coats inherited as often as the odds say |
+| `t-horse-viewer.cjs` | The horse viewer in the browser: every movement, age, outfit, coat and view paints a horse, the family view and its odds, the keys, and four window widths |
 | `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |
 | `t-last-light-sim.cjs` | Last Light's rules in Node: maps can be crossed, every weapon works, each world can be won, circling loses |
 | `last-light-pilot.cjs` | The bot those runs use. On its own it plays any world a few times and prints how it went, for tuning |

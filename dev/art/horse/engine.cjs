@@ -1,4 +1,4 @@
-// The modelling tools behind bake.cjs. Development only.
+// The modelling tools behind horse.cjs. Development only.
 //
 // Every shape is a "tube" (a row of points with a radius to the front, the back and the side) or a
 // "blob" (an ellipsoid). They melt into each other, the surface is traced on a grid, and each point

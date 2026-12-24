@@ -2,7 +2,7 @@
 // middle, darker at the roots, with a thin braid each side; round wire glasses; a ribbed vest top,
 // breeches and long boots. Only the solid parts are here: rig.js adds the hair, glasses and beads.
 'use strict';
-const { tube: rawTube, blob: rawBlob, field, L } = require('./bake-engine.cjs');
+const { tube: rawTube, blob: rawBlob, field, L } = require('./engine.cjs');
 
 const RISE = 0.042; // how far she sits above the heights written below
 const tube = (pts, k, o) => rawTube(pts.map((p) => [p[0], p[1] + RISE, ...p.slice(2)]), k, o);

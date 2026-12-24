@@ -2,7 +2,7 @@
 // square head with a big jaw from the first; length of leg and neck from the second.
 // The outline was measured from side-on photographs. x is forward, y up, z to the horse's right.
 'use strict';
-const { tube, blob, field } = require('./bake-engine.cjs');
+const { tube, blob, field } = require('./engine.cjs');
 
 const BONES = [
   ['hips', null, -0.5, 1.33, 0],

@@ -12,8 +12,8 @@
   // The face picture covers this much of the head, in metres from the point between the eyes.
   const FACE = { z: 0.08, top: 0.075, low: -0.125 };
 
-  /** big: how much larger the eyes are drawn (1 is lifelike). bold: how strong the lines are. */
-  function face({ big = 1, bold = 1 } = {}) {
+  /** big: how much larger the eyes are drawn (1 is lifelike). bold: how strong the lines are. shut: mid-blink. */
+  function face({ big = 1, bold = 1, shut = false } = {}) {
     const W = 1024;
     const k = W / (FACE.z * 2);
     const H = Math.round((FACE.top - FACE.low) * k);
@@ -49,74 +49,94 @@
         // eyeshadow and the hollow of the lid
         soft(0.001, 0.008, 0.023, 0.012, '142,82,98', 0.42);
         soft(0.0, -0.009, 0.02, 0.008, '168,104,98', 0.2);
-        // white of the eye
-        const upper = [-0.0148, -0.0035, -0.0095, 0.0052, 0.0035, 0.0086, 0.0158, 0.0018];
-        const eye = [...upper, 0.0095, -0.0062, -0.0055, -0.0078, -0.0148, -0.0035];
-        path(eye, true);
-        g.save();
-        g.clip();
-        g.fillStyle = '#f6f1ec';
-        g.fillRect(-0.03, -0.03, 0.06, 0.06);
-        // iris: grey green, dark at the rim
-        const c = [0.0002, 0.0002];
-        const r = 0.0071;
-        const iris = g.createRadialGradient(c[0], c[1] - 0.002, 0.001, c[0], c[1], r);
-        iris.addColorStop(0, '#a9c08c');
-        iris.addColorStop(0.55, '#6d9680');
-        iris.addColorStop(0.86, '#3f6a62');
-        iris.addColorStop(1, '#1f3a3a');
-        g.fillStyle = iris;
-        g.beginPath();
-        g.arc(c[0], c[1], r, 0, 7);
-        g.fill();
-        g.strokeStyle = 'rgba(214,226,178,.35)';
-        g.lineWidth = 0.00035;
-        for (let i = 0; i < 26; i++) {
-          const a = (i / 26) * 6.283 + (i % 3) * 0.05;
+        if (shut) {
+          // the lid down over the eye, and the lashes lying along it
+          path([-0.0148, -0.0035, -0.0095, 0.0052, 0.0035, 0.0086, 0.0158, 0.0018, 0.0095, -0.0074, -0.0055, -0.0092, -0.0148, -0.0035], true);
+          g.fillStyle = '#d99f86';
+          g.fill();
+          g.strokeStyle = '#1d1216';
+          g.lineWidth = 0.0019 * bold;
+          path([-0.0146, -0.0036, -0.0055, -0.0088, 0.009, -0.0074, 0.0168, 0.0004]);
+          g.stroke();
+          g.lineWidth = 0.0007 * bold;
+          for (let i = 0; i < 7; i++) {
+            const t = i / 6;
+            const x = -0.003 + t * 0.018;
+            g.beginPath();
+            g.moveTo(x, -0.0078 + t * t * 0.006);
+            g.lineTo(x + 0.001 + t * 0.002, -0.0106 + t * t * 0.0062);
+            g.stroke();
+          }
+        } else {
+          // white of the eye
+          const upper = [-0.0148, -0.0035, -0.0095, 0.0052, 0.0035, 0.0086, 0.0158, 0.0018];
+          const eye = [...upper, 0.0095, -0.0062, -0.0055, -0.0078, -0.0148, -0.0035];
+          path(eye, true);
+          g.save();
+          g.clip();
+          g.fillStyle = '#f6f1ec';
+          g.fillRect(-0.03, -0.03, 0.06, 0.06);
+          // iris: grey green, dark at the rim
+          const c = [0.0002, 0.0002];
+          const r = 0.0071;
+          const iris = g.createRadialGradient(c[0], c[1] - 0.002, 0.001, c[0], c[1], r);
+          iris.addColorStop(0, '#a9c08c');
+          iris.addColorStop(0.55, '#6d9680');
+          iris.addColorStop(0.86, '#3f6a62');
+          iris.addColorStop(1, '#1f3a3a');
+          g.fillStyle = iris;
           g.beginPath();
-          g.moveTo(c[0] + Math.cos(a) * 0.0034, c[1] + Math.sin(a) * 0.0034);
-          g.lineTo(c[0] + Math.cos(a) * (0.0052 + (i % 4) * 0.0003), c[1] + Math.sin(a) * (0.0052 + (i % 4) * 0.0003));
+          g.arc(c[0], c[1], r, 0, 7);
+          g.fill();
+          g.strokeStyle = 'rgba(214,226,178,.35)';
+          g.lineWidth = 0.00035;
+          for (let i = 0; i < 26; i++) {
+            const a = (i / 26) * 6.283 + (i % 3) * 0.05;
+            g.beginPath();
+            g.moveTo(c[0] + Math.cos(a) * 0.0034, c[1] + Math.sin(a) * 0.0034);
+            g.lineTo(c[0] + Math.cos(a) * (0.0052 + (i % 4) * 0.0003), c[1] + Math.sin(a) * (0.0052 + (i % 4) * 0.0003));
+            g.stroke();
+          }
+          g.fillStyle = '#120d10';
+          g.beginPath();
+          g.arc(c[0], c[1], 0.0031, 0, 7);
+          g.fill();
+          // the lid's shadow on the eye
+          g.strokeStyle = 'rgba(60,34,40,.42)';
+          g.lineWidth = 0.0045;
+          path(upper);
+          g.stroke();
+          g.restore();
+          // catchlight, on the same side in both eyes
+          g.fillStyle = '#fff';
+          g.beginPath();
+          g.arc(c[0] + 0.0024 * m, c[1] + 0.0026, 0.0014, 0, 7);
+          g.fill();
+          g.fillStyle = 'rgba(255,255,255,.55)';
+          g.beginPath();
+          g.arc(c[0] - 0.0026 * m, c[1] - 0.003, 0.0008, 0, 7);
+          g.fill();
+          // liner with a small wing
+          g.fillStyle = '#1d1216';
+          path([-0.0152, -0.0038, -0.0098, 0.0058, 0.0035, 0.0102, 0.0165, 0.003, 0.019, 0.0042, 0.0212, 0.0058, 0.0234, 0.0078, 0.0212, 0.0044, 0.019, 0.0018, 0.0158, 0.0006, 0.006, 0.0066, -0.0085, 0.0046, -0.0152, -0.0038], true);
+          g.fill();
+          // lashes
+          g.strokeStyle = '#1d1216';
+          g.lineWidth = 0.0006 * bold;
+          for (let i = 0; i < 7; i++) {
+            const t = i / 6;
+            const x = 0.0005 + t * 0.0145;
+            const y = 0.0066 - t * t * 0.0042;
+            g.beginPath();
+            g.moveTo(x, y);
+            g.quadraticCurveTo(x + 0.0004 + t * 0.001, y + 0.0014, x + 0.001 + t * 0.0026, y + 0.0024 + t * 0.0006);
+            g.stroke();
+          }
+          g.strokeStyle = 'rgba(86,48,46,.62)';
+          g.lineWidth = 0.0008 * bold;
+          path([-0.0138, -0.0044, -0.0055, -0.0086, 0.0085, -0.0072, 0.0152, 0.0004]);
           g.stroke();
         }
-        g.fillStyle = '#120d10';
-        g.beginPath();
-        g.arc(c[0], c[1], 0.0031, 0, 7);
-        g.fill();
-        // the lid's shadow on the eye
-        g.strokeStyle = 'rgba(60,34,40,.42)';
-        g.lineWidth = 0.0045;
-        path(upper);
-        g.stroke();
-        g.restore();
-        // catchlight, on the same side in both eyes
-        g.fillStyle = '#fff';
-        g.beginPath();
-        g.arc(c[0] + 0.0024 * m, c[1] + 0.0026, 0.0014, 0, 7);
-        g.fill();
-        g.fillStyle = 'rgba(255,255,255,.55)';
-        g.beginPath();
-        g.arc(c[0] - 0.0026 * m, c[1] - 0.003, 0.0008, 0, 7);
-        g.fill();
-        // liner with a small wing
-        g.fillStyle = '#1d1216';
-        path([-0.0152, -0.0038, -0.0098, 0.0058, 0.0035, 0.0102, 0.0165, 0.003, 0.019, 0.0042, 0.0212, 0.0058, 0.0234, 0.0078, 0.0212, 0.0044, 0.019, 0.0018, 0.0158, 0.0006, 0.006, 0.0066, -0.0085, 0.0046, -0.0152, -0.0038], true);
-        g.fill();
-        // lashes
-        g.strokeStyle = '#1d1216';
-        g.lineWidth = 0.0006 * bold;
-        for (let i = 0; i < 7; i++) {
-          const t = i / 6;
-          const x = 0.0005 + t * 0.0145;
-          const y = 0.0066 - t * t * 0.0042;
-          g.beginPath();
-          g.moveTo(x, y);
-          g.quadraticCurveTo(x + 0.0004 + t * 0.001, y + 0.0014, x + 0.001 + t * 0.0026, y + 0.0024 + t * 0.0006);
-          g.stroke();
-        }
-        g.strokeStyle = 'rgba(86,48,46,.62)';
-        g.lineWidth = 0.0008 * bold;
-        path([-0.0138, -0.0044, -0.0055, -0.0086, 0.0085, -0.0072, 0.0152, 0.0004]);
-        g.stroke();
         // the crease above the lid
         g.strokeStyle = 'rgba(116,62,62,.6)';
         g.lineWidth = 0.0009 * bold;

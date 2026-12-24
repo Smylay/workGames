@@ -13,10 +13,12 @@ Decided by the owner:
 
 Open:
 
-- [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light (`gold` in `dev/mockups/horse/paint.js`; see `dev/mockups/horse-looks.html`). `dev/mockups/horse/bake.cjs` makes the model from `shape-horse.cjs` and `shape-rider.cjs` and writes `mesh.js`; `face.js` draws her face and tattoo.
-- [ ] Decide whether foals inherit their coat colour. If so, coats are built on simple genetics from the start.
-- [ ] Then build the real assets in `games/_shared/`: the finished model; walk, trot, canter, gallop, take-off, flight, landing, refusal, grazing and idle; coat colours that can be inherited; a foal; and the viewer.
-- [ ] Try Golden ink on an office PC. So far it has only run on a software renderer.
+- [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light. The other three looks and the page that compared them are gone; they are in the history up to commit `94899a9`.
+- [x] Foals inherit their coat colour, by simple genetics (`coats.js`). One real gene is left out on purpose: frame overo, because two copies of it kill the foal.
+- [x] The kit in `games/_shared/horse/`: the finished model; walk, trot, canter, gallop, jumping, refusing, grazing and standing; saddle, bridle and headcollar; 13 stock coats and all that breeding makes of them; a horse of any age from newborn to grown. The viewer is `dev/viewer/horse.html`.
+- [ ] Try the viewer on an office PC. So far it has only run on a software renderer.
+- [ ] Pick the game. Until then these stay unmade: getting on and off, walking and leading on foot, grooming, a second outfit, real scenery, and light other than evening.
+- [ ] A simpler model for horses far away. One ridden horse is 306,000 triangles, a loose one 141,000, which is fine for a few and too much for a herd.
 
 ## The Shipyards (once called Atom Works)
 

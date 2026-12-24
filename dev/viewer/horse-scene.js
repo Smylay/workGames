@@ -1,18 +1,20 @@
-// The little world around the horse: ground, grass, flowers, trees, hills and one jump.
-// Everything that should slide past while the horse canters on the spot sits in `moving`.
+// The stand-in field for looking at the horse: ground, grass, flowers, trees, hills and one fence.
+// Development only. It repeats for ever: around(x, z) keeps it under the horse wherever it goes.
 (function () {
   'use strict';
   window.HorseScene = function (THREE) {
     const group = new THREE.Group();
-    const moving = new THREE.Group();
-    group.add(moving);
+    const near = new THREE.Group(); // ground and hills, which go where the horse goes
+    const grass = new THREE.Group();
+    const trees = new THREE.Group();
+    group.add(near, grass, trees);
     const meshes = [];
     let seed = 41;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const span = (a, b) => a + rnd() * (b - a);
-    const PATCH = 30; // the grass repeats every 30 m
+    const PATCH = 22; // the grass repeats every 22 m
     const COUNTRY = 116; // and the trees every 116 m
-    const add = (part, pos, nor, idx, form, to = moving) => {
+    const add = (part, pos, nor, idx, form, to) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -44,7 +46,7 @@
           idx.push(k, k + 1, k + S + 1, k + 1, k + S + 2, k + S + 1);
         }
       }
-      add('ground', pos, nor, idx, form, group);
+      add('ground', pos, nor, idx, form, near);
     }
     // hills: two rings, the far one higher
     [['hill1', 150, 13, 9, 5], ['hill2', 95, 4.5, 4.5, 7]].forEach(([part, R, h, v, k], n) => {
@@ -66,7 +68,7 @@
           idx.push(c, c + 1, c + 3, c + 1, c + 4, c + 3);
         }
       }
-      add(part, pos, nor, idx, form, group);
+      add(part, pos, nor, idx, form, near);
     });
     // trees: a few round masses of leaf on a trunk
     const ico = new THREE.IcosahedronGeometry(1, 2);
@@ -107,8 +109,8 @@
         }
       };
       for (const [x, z, s] of [[-12, -15, 1.9], [-16.5, -20, 2.3], [7, -34, 1.7], [13, -27, 2.2], [18, -23, 1.6], [-27, -36, 2.4], [-31, -43, 2.1], [24, -44, 2.6], [33, -36, 2.3], [-40, -30, 2.4], [3.5, -58, 2.1], [-3, -66, 2.4], [42, -18, 2.4], [-30, 24, 2.3], [26, 26, 2.2], [-12, 34, 2.4], [10, 40, 2.4]]) tree(x, z, s);
-      add('leaf', P, N, I, F);
-      add('trunk', TP, TN, TI, TF);
+      add('leaf', P, N, I, F, trees);
+      add('trunk', TP, TN, TI, TF, trees);
     }
     // grass and flowers
     {
@@ -124,17 +126,16 @@
         }
         I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2, o + 2, o + 3, o + 4);
       };
-      for (let i = 0; i < 1300; i++) {
+      for (let i = 0; i < 1500; i++) {
         const x = span(-PATCH / 2, PATCH / 2);
-        const z = 22 * rnd() ** 1.7 * (rnd() < 0.5 ? -1 : 1);
-        const r = 1 + Math.abs(z);
+        const z = span(-PATCH / 2, PATCH / 2);
         const n = 3 + ((rnd() * 5) | 0);
-        const big = span(0.06, 0.24) * (1 + r * 0.03);
-        for (let j = 0; j < n; j++) blade(x + span(-0.07, 0.07), z + span(-0.07, 0.07), big * span(0.6, 1.2), big * span(0.15, 0.6), rnd() * 6.28, 0.007 + r * 0.0011);
-        if (rnd() < 0.2) {
+        const big = span(0.06, 0.23);
+        for (let j = 0; j < n; j++) blade(x + span(-0.07, 0.07), z + span(-0.07, 0.07), big * span(0.6, 1.2), big * span(0.15, 0.6), rnd() * 6.28, 0.0095);
+        if (rnd() < 0.16) {
           const h = big * span(1.1, 1.6);
           const o = HP.length / 3;
-          const q = 0.011 + r * 0.0011;
+          const q = 0.016;
           const tone = rnd();
           for (let j = 0; j < 6; j++) {
             const t = (j / 6) * 6.283;
@@ -145,14 +146,15 @@
           }
         }
       }
-      add('grass', P, N, I, F);
-      add('flower', HP, HN, HI, HF);
+      add('grass', P, N, I, F, grass);
+      add('flower', HP, HN, HI, HF, grass);
     }
-    // one upright jump: three striped poles between plain wooden stands
-    const jump = new THREE.Group();
-    group.add(jump);
+    // one upright fence: striped poles between plain wooden stands, as high as you ask
+    const fence = new THREE.Group();
+    group.add(fence);
+    const rails = [];
     {
-      const rod = (part, a, b, r, stripes) => {
+      const rod = (part, a, b, r, stripes, to = fence) => {
         const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
         const g = new THREE.CylinderGeometry(r, r, d.length(), 14, 24);
         g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())));
@@ -160,42 +162,51 @@
         const uv = g.attributes.uv;
         const f = [];
         for (let i = 0; i < uv.count; i++) f.push(1, stripes ? uv.getY(i) : 0);
-        add(part, Array.from(g.attributes.position.array), Array.from(g.attributes.normal.array), Array.from(g.index.array), f, jump);
+        return add(part, Array.from(g.attributes.position.array), Array.from(g.attributes.normal.array), Array.from(g.index.array), f, to);
       };
-      const X = 0.5;
-      for (const y of [0.36, 0.7, 1.04]) rod('pole', [X, y, -1.55], [X, y, 1.55], 0.05, 1);
+      for (let i = 0; i < 4; i++) rails.push(rod('pole', [0, 0, -1.55], [0, 0, 1.55], 0.05, 1));
       for (const s of [-1, 1]) {
-        rod('post', [X, 0, 1.62 * s], [X, 1.5, 1.62 * s], 0.05);
-        rod('post', [X, 0, 2.15 * s], [X, 1.1, 2.15 * s], 0.045);
-        rod('post', [X - 0.35, 0.03, 1.62 * s], [X + 0.35, 0.03, 1.62 * s], 0.04);
-        rod('post', [X - 0.35, 0.03, 2.15 * s], [X + 0.35, 0.03, 2.15 * s], 0.04);
-        rod('post', [X, 1.35, 1.62 * s], [X, 0.98, 2.15 * s], 0.035);
-        rod('post', [X, 0.85, 1.62 * s], [X, 0.62, 2.15 * s], 0.03);
-        rod('post', [X, 0.4, 1.62 * s], [X, 0.3, 2.15 * s], 0.03);
+        rod('post', [0, 0, 1.62 * s], [0, 1.6, 1.62 * s], 0.05);
+        rod('post', [0, 0, 2.15 * s], [0, 1.15, 2.15 * s], 0.045);
+        rod('post', [-0.35, 0.03, 1.62 * s], [0.35, 0.03, 1.62 * s], 0.04);
+        rod('post', [-0.35, 0.03, 2.15 * s], [0.35, 0.03, 2.15 * s], 0.04);
+        rod('post', [0, 1.4, 1.62 * s], [0, 1.02, 2.15 * s], 0.035);
+        rod('post', [0, 0.85, 1.62 * s], [0, 0.62, 2.15 * s], 0.03);
+        rod('post', [0, 0.4, 1.62 * s], [0, 0.3, 2.15 * s], 0.03);
       }
     }
-    // Copies either side, so the country can slide past for ever.
-    const copies = [];
-    for (const m of [...moving.children]) {
-      const P = m.part === 'grass' || m.part === 'flower' ? PATCH : COUNTRY;
-      for (const k of P === PATCH ? [-1, 0, 1] : [0, 1]) {
-        const c = k ? m.clone() : m;
+    /** Stand the fence at (x, z), square to someone coming at this heading, its top rail `height` metres up. */
+    function setFence(x, z, heading, height) {
+      fence.position.set(x, 0, z);
+      fence.rotation.y = heading;
+      const n = height > 1.15 ? 4 : height > 0.75 ? 3 : 2;
+      rails.forEach((m, i) => {
+        m.visible = i < n;
+        m.position.y = height - 0.05 - (i * (height - 0.05)) / n;
+      });
+    }
+    setFence(0, 0, 0, 1);
+
+    // copies on every side, so the country never runs out
+    const copy = (from, size, at) => {
+      for (const m of [...from.children]) for (const [i, j] of at) {
+        const c = i || j ? m.clone() : m;
         c.part = m.part;
-        if (k) {
-          moving.add(c);
-          meshes.push(c);
-        }
-        copies.push([c, k, P]);
+        c.position.set(i * size, 0, j * size);
+        if (c !== m) from.add(c), meshes.push(c);
       }
+    };
+    copy(grass, PATCH, [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => [i, j])));
+    copy(trees, COUNTRY, [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    /** Bring the country round to wherever the horse has got to. */
+    function around(x, z) {
+      near.position.set(x, 0, z);
+      grass.position.set(Math.round(x / PATCH) * PATCH, 0, Math.round(z / PATCH) * PATCH);
+      trees.position.set(Math.floor(x / COUNTRY) * COUNTRY, 0, Math.floor(z / COUNTRY) * COUNTRY);
     }
-    /** Move the country back by s metres, with the trees set off by a further `trees` metres. */
-    function slide(s, trees = 0) {
-      for (const [m, k, P] of copies) {
-        const t = P === PATCH ? s : s + trees;
-        m.position.x = k * P - (((t % P) + P) % P);
-      }
-    }
-    slide(0);
-    return { group, moving, jump, meshes, slide };
+    around(0, 0);
+    /** Everything but the fence: too big or too flat to be worth a shadow. */
+    const far = meshes.filter((m) => m.part !== 'pole' && m.part !== 'post');
+    return { group, fence, meshes, far, around, setFence };
   };
 })();
