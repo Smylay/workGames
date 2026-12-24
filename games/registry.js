@@ -399,6 +399,7 @@ WorkGames.games = [
     players: '1–2 Players',
     playtime: '1 min',
     controls: 'Mouse or 1–9 keys',
+    cover: 'games/tic-tac-toe/cover.webp',
   },
   {
     id: 'ace-high',

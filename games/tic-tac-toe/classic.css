@@ -1,5 +1,5 @@
-/* Tic-Tac-Toe. Everything is scoped under .ttt / ttt- classes. */
-.ttt {
+/* Tic-Tac-Toe, Classic look: the neon board the game had before Stitchwork. Everything is scoped to its theme. */
+[data-theme='tic-tac-toe-classic'] .ttt {
   --ttt-x: #ff2e88;
   --ttt-o: #2ee6ff;
   --ttt-size: min(72vmin, 460px);
@@ -9,14 +9,14 @@
   gap: 1.25rem;
 }
 
-.ttt-scores {
+[data-theme='tic-tac-toe-classic'] .ttt-scores {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0.75rem;
   width: var(--ttt-size);
 }
 
-.ttt-score {
+[data-theme='tic-tac-toe-classic'] .ttt-score {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -28,7 +28,7 @@
   transition: border-color 0.2s, background-color 0.2s;
 }
 
-.ttt-score__label {
+[data-theme='tic-tac-toe-classic'] .ttt-score__label {
   color: var(--text-muted);
   font-size: 0.72rem;
   font-weight: 700;
@@ -37,31 +37,31 @@
   white-space: nowrap;
 }
 
-.ttt-score__value {
+[data-theme='tic-tac-toe-classic'] .ttt-score__value {
   font-size: 1.6rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
-.ttt-score--X .ttt-score__value {
+[data-theme='tic-tac-toe-classic'] .ttt-score--X .ttt-score__value {
   color: var(--ttt-x);
 }
 
-.ttt-score--O .ttt-score__value {
+[data-theme='tic-tac-toe-classic'] .ttt-score--O .ttt-score__value {
   color: var(--ttt-o);
 }
 
-.ttt-score--X.is-turn {
+[data-theme='tic-tac-toe-classic'] .ttt-score--X.is-turn {
   border-color: var(--ttt-x);
   background: rgba(255, 46, 136, 0.1);
 }
 
-.ttt-score--O.is-turn {
+[data-theme='tic-tac-toe-classic'] .ttt-score--O.is-turn {
   border-color: var(--ttt-o);
   background: rgba(46, 230, 255, 0.1);
 }
 
-.ttt-board {
+[data-theme='tic-tac-toe-classic'] .ttt-board {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -74,7 +74,7 @@
   box-shadow: 0 0 32px rgba(176, 108, 255, 0.35);
 }
 
-.ttt-cell {
+[data-theme='tic-tac-toe-classic'] .ttt-cell {
   position: relative;
   padding: 0;
   border: 0;
@@ -83,24 +83,24 @@
   transition: background-color 0.15s;
 }
 
-.ttt-cell:not(:disabled):hover {
+[data-theme='tic-tac-toe-classic'] .ttt-cell:not(:disabled):hover {
   background: #1f0d36;
 }
 
-.ttt-cell:disabled {
+[data-theme='tic-tac-toe-classic'] .ttt-cell:disabled {
   cursor: default;
 }
 
-.ttt-board.is-waiting .ttt-cell {
+[data-theme='tic-tac-toe-classic'] .ttt-board.is-waiting .ttt-cell {
   cursor: progress;
 }
 
-.ttt-cell:focus-visible {
+[data-theme='tic-tac-toe-classic'] .ttt-cell:focus-visible {
   outline: 3px solid #fff;
   outline-offset: -6px;
 }
 
-.ttt-mark {
+[data-theme='tic-tac-toe-classic'] .ttt-mark {
   position: absolute;
   inset: 8%;
   width: 84%;
@@ -113,17 +113,17 @@
   animation: ttt-draw 0.3s ease-out forwards;
 }
 
-.ttt-mark--X {
+[data-theme='tic-tac-toe-classic'] .ttt-mark--X {
   stroke: var(--ttt-x);
   filter: drop-shadow(0 0 6px var(--ttt-x));
 }
 
-.ttt-mark--O {
+[data-theme='tic-tac-toe-classic'] .ttt-mark--O {
   stroke: var(--ttt-o);
   filter: drop-shadow(0 0 6px var(--ttt-o));
 }
 
-.ttt-winline {
+[data-theme='tic-tac-toe-classic'] .ttt-winline {
   position: absolute;
   inset: 10px;
   width: calc(100% - 20px);
@@ -132,7 +132,7 @@
   overflow: visible;
 }
 
-.ttt-winline line {
+[data-theme='tic-tac-toe-classic'] .ttt-winline line {
   stroke: #fff;
   stroke-width: 9;
   stroke-linecap: round;
@@ -148,22 +148,22 @@
   }
 }
 
-.ttt-status {
+[data-theme='tic-tac-toe-classic'] .ttt-status {
   min-height: 1.6em;
   margin: 0;
   font-size: 1.25rem;
   font-weight: 700;
 }
 
-.ttt-status[data-player="X"] {
+[data-theme='tic-tac-toe-classic'] .ttt-status[data-player="X"] {
   color: var(--ttt-x);
 }
 
-.ttt-status[data-player="O"] {
+[data-theme='tic-tac-toe-classic'] .ttt-status[data-player="O"] {
   color: var(--ttt-o);
 }
 
-.ttt-next[hidden] {
+[data-theme='tic-tac-toe-classic'] .ttt-next[hidden] {
   display: inline-flex !important;
   visibility: hidden;
 }

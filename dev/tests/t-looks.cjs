@@ -158,6 +158,16 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__fourInARow.G.board, __fourInARow.G.tally, __fourInARow.G.turn]),
   },
+  'tic-tac-toe': {
+    async play(page) {
+      await page.evaluate(() => __seed(9));
+      await page.getByRole('radio', { name: '2 Players' }).click();
+      await page.keyboard.press('Enter');
+      for (const key of ['5', '1', '3', '7', '4', '6', '8', '2']) await page.keyboard.press(key);
+      await page.evaluate(() => __frames(10));
+    },
+    state: () => JSON.stringify([__ticTacToe.G.board, __ticTacToe.G.tally, __ticTacToe.G.turn]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {
