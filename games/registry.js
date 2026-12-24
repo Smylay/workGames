@@ -298,6 +298,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–4 min',
     controls: 'Mouse or touch',
+    cover: 'games/memory-match/cover.webp',
     trending: true,
   },
   {

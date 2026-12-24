@@ -104,6 +104,20 @@ const ROUNDS = {
     },
     state: () => JSON.stringify(__mineField.G.cells.map((c) => [c.mine, c.open, c.flag, c.adj].map(Number).join(''))),
   },
+  'memory-match': {
+    async play(page) {
+      await page.evaluate(() => __seed(31));
+      await page.keyboard.press('Enter');
+      await page.evaluate(() => {
+        const { deck } = __memoryMatch.G;
+        const twin = deck.findIndex((card, i) => i && card.icon === deck[0].icon);
+        const other = deck.findIndex((card, i) => i && i !== twin);
+        for (const i of [0, twin, other, deck.findIndex((card, k) => k && k !== twin && k !== other && card.icon !== deck[other].icon)]) deck[i].el.click();
+        __frames(30);
+      });
+    },
+    state: () => JSON.stringify([__memoryMatch.G.deck.map((card) => [card.icon, card.matched]), __memoryMatch.moves, __memoryMatch.pairs]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

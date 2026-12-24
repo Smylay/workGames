@@ -525,7 +525,7 @@ The rest, after the owner liked those:
 - [x] Brick Breaker, **Cathedral**: a stained-glass window you smash through, with daylight pouring in through the holes
 - [x] Number Merge, **Geode**: crystals that grow bigger and rarer in the sockets of a split geode
 - [x] Mine Field, **Sounding**: a deep-sea sonar chart, with spiked sea mines and marker buoys
-- [ ] Memory Match: gold-foil night-garden cards
+- [x] Memory Match, **Night Garden**: gold-foil cards laid out in a garden after dark, with fireflies
 - [ ] Sliding Puzzle: engraved brass clockwork plates
 - [ ] Sudoku: brush ink on paper, with red seal stamps
 - [ ] Four in a Row: paper lanterns in a night-market frame
