@@ -34,7 +34,7 @@ function check(s, id, where) {
   const ok = s.wearing === id && s.canvases === 1 && s.interiors === 1 && s.comicCss === comic && s.classicCss === !comic && s.themed === comic && (comic ? s.thumbs === s.cards : s.thumbs === 0);
   if (!ok) throw new Error(`${where}: the page is not all in the ${id} look: ${JSON.stringify(s)}`);
 }
-/** The four options sit side by side, each one's buttons on a single line. */
+/** The options sit side by side, each one's buttons on a single line. */
 async function oneRow(page, where) {
   const rows = await page.evaluate(() => ['.kit-option', '.kit-seg__btn'].map((s) => new Set([...document.querySelectorAll(s)].map((e) => Math.round(e.getBoundingClientRect().top))).size));
   if (rows.some((n) => n !== 1)) throw new Error(`${where}: the start screen's options are on more than one row`);
@@ -80,11 +80,12 @@ const menu = () =>
       if (await page.evaluate(() => !!document.querySelector('script[src*="classic.js"], link[href*="classic.css"]'))) throw new Error('the classic look is loaded before anyone asks for it');
 
       // 2. Picking Classic changes the menu behind the panel at once and leaves the panel's other choices alone.
-      await page.getByRole('radio', { name: 'Chase' }).click();
+      await page.getByRole('radio', { name: 'Low', exact: true }).click();
       await page.getByRole('radio', { name: 'Classic' }).click();
       await wearing(page, 'classic');
       check(await seen(page), 'classic', 'picked on the start screen');
-      if (!(await page.getByRole('radio', { name: 'Chase' }).isChecked())) throw new Error('changing the look forgot the camera picked before it');
+      if (!(await page.getByRole('radio', { name: 'Low', exact: true }).isChecked())) throw new Error('changing the look forgot the graphics setting picked before it');
+      await page.getByRole('radio', { name: 'High', exact: true }).click();
       await sleep(400);
       await oneRow(page, 'classic');
       await shot('menu-classic');
@@ -101,7 +102,7 @@ const menu = () =>
       await page.click('.kit-overlay button:has-text("Drive")');
       await sleep(900);
       const drive = await page.evaluate(() => ({ state: window.__fastLane.state, look: window.__fastLane.wearing, view: document.querySelector('.fl').dataset.view }));
-      if (drive.state !== 'running' || drive.look !== 'classic' || drive.view !== 'chase') throw new Error(`driving in classic: ${JSON.stringify(drive)}`);
+      if (drive.state !== 'running' || drive.look !== 'classic' || drive.view !== 'cockpit') throw new Error(`driving in classic: ${JSON.stringify(drive)}`);
       await shot('drive-classic');
       await close(page);
       if ((await alive()) !== 0) throw new Error('closing the game left a WebGL context alive');
@@ -179,7 +180,7 @@ const rules = () =>
 
       // 2. Classic draws every road from every camera.
       for (const id of ['pinewood', 'saltmarsh', 'redmesa', 'frostline', 'neon']) {
-        for (const view of ['cockpit', 'chase', 'bumper']) {
+        for (const view of ['cockpit', 'roof', 'bumper', 'chase', 'top']) {
           await page.evaluate(([id, view]) => {
             const F = window.__fastLane;
             F.setView(view);
@@ -219,7 +220,7 @@ const rules = () =>
     { args: GPU_ARGS, query: '?debug', viewport: { width: 1000, height: 625 } },
   );
 
-// The start panel has four options now. On a phone every one of them, and Drive, has to be reachable.
+// On a phone every one of them, and Drive, has to be reachable.
 const phone = () =>
   run(
     'fl-look-phone',
@@ -231,7 +232,7 @@ const phone = () =>
         await sleep(300);
         await shot(name.toLowerCase());
         await oneRow(page, `phone, ${name}`);
-        for (const el of [page.getByRole('radio', { name: 'Low' }), page.getByRole('radio', { name }), page.locator('.kit-overlay button:has-text("Drive")')]) {
+        for (const el of [page.getByRole('radio', { name: 'Low', exact: true }), page.getByRole('radio', { name }), page.locator('.kit-overlay button:has-text("Drive")')]) {
           await el.scrollIntoViewIfNeeded();
           const box = await el.boundingBox();
           const size = page.viewportSize();

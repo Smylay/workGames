@@ -348,7 +348,8 @@ Done:
 
 - [x] Endless motorway traffic weaver with a distance-based speed ramp, near-miss chains, scrapes that cost speed and square rear hits that end the run
 - [x] Five roads from Easy to Insane (Pinewood Valley, Saltmarsh Coast, Red Mesa, Frostline Pass, Neon Sprawl), with roadworks and tunnels on the harder ones
-- [x] Cockpit (with a live rear-view mirror), chase and bumper cameras; synth sound; touch controls
+- [x] Five cameras: cockpit (with a live rear-view mirror), roof (bolted to the car, so it pitches and leans with it), bumper, chase and top-down (like a 2D game; it zooms out with speed, and bridges, sign gantries and tunnel roofs are hidden so the road always shows). Synth sound; touch controls
+- [x] Camera menu, from the start screen or the pause screen: field of view, position, tilt, shake and so on for each camera, saved, with a reset. It sits at the side with nothing dimmed, over the demo drive or your own stopped run, so every change shows at once
 - [x] Manual steering: the car keeps its heading when you let go and runs wide on bends unless you steer
 - [x] Braking has a price: faster traffic arrives from behind, a big closing-speed hit from behind spins you out, and crawling loses the near-miss chain
 - [x] Roads are straights joined by eased curves (more and tighter on harder roads, capped by grip at top speed) with bigger hills
@@ -365,7 +366,10 @@ To do:
 - [ ] Forks were tuned with the autopilot only. A one-lane branch can hold you behind slow traffic for a kilometre; whether that feels unfair needs a human.
 - [ ] Classic does not lower its resolution by itself on a slow PC, as Comic does; Graphics: Low is the only help there.
 - [ ] Classic has no art styles, so a custom road's style is hidden there (it is kept for when you switch back). A new thing on the road has to be drawn twice, once for each look.
-- [ ] In a window about 650 px high, the comic start screen runs past the bottom and Drive is cut off until you scroll.
+- [ ] In a window under about 630 px high, the start screen runs past the bottom and Drive is cut off until you scroll.
+- [ ] Top-down shows about 130 m of road ahead at 360 km/h, far less than the other cameras, so fast roads are harder in it. Zoom out with speed and Road in view give more. Nobody has played it by hand.
+- [ ] In Classic, dark cars on Neon Sprawl's night road are hard to see from above, because their lights face along the road.
+- [ ] From above, Frostline's ground is a patchwork of snow and rock squares: its colours follow the slope, one square at a time, which only shows from up there.
 - [ ] Custom roads cap traffic at 320 vehicles, so a 100-lane road at full density is thinner than the setting says, and nobody has measured the frame rate on one.
 
 ## Blackseam

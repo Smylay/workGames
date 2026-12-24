@@ -112,8 +112,18 @@
 }
 
 .fl.is-playing[data-view="chase"] .fl-speedo,
-.fl.is-playing[data-view="bumper"] .fl-speedo {
+.fl.is-playing[data-view="bumper"] .fl-speedo,
+.fl.is-playing[data-view="roof"] .fl-speedo,
+.fl.is-playing[data-view="top"] .fl-speedo {
   display: flex;
+}
+
+/* In these two, the car is where the speed usually goes. */
+.fl[data-view="roof"] .fl-speedo,
+.fl[data-view="top"] .fl-speedo {
+  right: max(16px, 2vw);
+  left: auto;
+  transform: none;
 }
 
 .fl-speedo__num {
@@ -746,5 +756,148 @@
 @media (max-width: 520px) {
   .kit-panel:has(.fl-editor) {
     padding: 1rem 0.8rem;
+  }
+}
+
+/* From above, the middle of the screen is the traffic you are driving into, so
+   messages go beside the road and the rear warning goes low, where it comes from. */
+@media (min-width: 760px) {
+  .fl[data-view="top"] .fl-pops {
+    top: 30%;
+    left: 20%;
+  }
+
+  .fl[data-view="top"] .fl-rear,
+  .fl[data-view="top"] .fl-brake {
+    top: auto;
+    bottom: 18%;
+    left: 20%;
+  }
+
+  .fl[data-view="top"] .fl-rear {
+    bottom: 9%;
+  }
+}
+
+/* ---------------------------------------------------------------- camera menu
+   Docked to the left with nothing over the rest of the screen, so every change
+   shows on the road beside it. */
+.kit-overlay:has(.fl-cams) {
+  grid-template-rows: minmax(0, 1fr);
+  place-items: start;
+  padding: 56px 16px 16px;
+  overflow: hidden;
+  background: none;
+  backdrop-filter: none;
+}
+
+.kit-panel:has(.fl-cams) {
+  display: flex;
+  flex-direction: column;
+  width: 316px;
+  max-height: 100%;
+  padding: 0.8rem 1rem 0.9rem;
+  background: rgba(18, 20, 24, 0.82);
+}
+
+.kit-panel:has(.fl-cams) .kit-title {
+  margin-bottom: 0.5rem;
+  font-size: 1.4rem;
+}
+
+.kit-panel:has(.fl-cams) .kit-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin-bottom: 0.7rem;
+  padding: 2px 4px 2px 2px;
+}
+
+.kit-panel:has(.fl-cams) .kit-seg {
+  gap: 0.35rem;
+  margin-bottom: 0.7rem;
+}
+
+.kit-panel:has(.fl-cams) .kit-seg__btn {
+  padding: 0.35em 0.75em;
+  font-size: 0.8rem;
+}
+
+.fl-cam-rows {
+  display: grid;
+  gap: 7px;
+  text-align: left;
+}
+
+.fl-cam-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 2.1rem;
+  margin-top: 0.6rem;
+}
+
+.fl-cam-foot .fl-ed-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fl-cam-note {
+  margin: 0;
+  color: #a9b4c0;
+  font-size: 0.76rem;
+}
+
+/* A window too short for eight sliders: closer together. */
+@media (max-height: 740px) {
+  .kit-panel:has(.fl-cams) .kit-title {
+    margin-bottom: 0.3rem;
+    font-size: 1.15rem;
+  }
+
+  .kit-panel:has(.fl-cams) .kit-seg,
+  .kit-panel:has(.fl-cams) .kit-content {
+    margin-bottom: 0.4rem;
+  }
+
+  .fl-cam-rows {
+    gap: 2px;
+  }
+
+  .fl-cam-foot {
+    margin-top: 0.2rem;
+  }
+}
+
+/* A phone held upright: across the top, over the sky. The car is at the bottom. */
+@media (max-width: 620px) and (min-height: 521px) {
+  .kit-overlay:has(.fl-cams) {
+    place-items: start stretch;
+    padding: 56px 8px 8px;
+  }
+
+  .kit-panel:has(.fl-cams) {
+    width: auto;
+    max-height: 40vh;
+  }
+}
+
+@media (max-height: 520px) {
+  .kit-overlay:has(.fl-cams) {
+    padding: 44px 8px 8px;
+  }
+
+  .kit-panel:has(.fl-cams) {
+    width: 290px;
+    padding: 0.5rem 0.8rem 0.6rem;
+  }
+
+  .kit-panel:has(.fl-cams) .kit-title {
+    display: none;
+  }
+
+  .kit-panel:has(.fl-cams) .kit-btn {
+    padding: 0.3em 1.2em;
+    font-size: 0.9rem;
   }
 }

@@ -12,7 +12,7 @@
   looks.comic = function (G) {
     // The road, the rules' numbers and small helpers. Anything that changes during a run is read
     // from G when it is needed: G.map, G.run, G.state, G.prefs, G.forks, G.tunnels, G.works.
-    const { THREE, root, CHUNK, STEP, DASH, ROAD_TEX, EDGE, SEA_Y, GRIP, MAX_CONES, VEH, X, clamp, lerp, mulberry, hash2, noise2 } = G;
+    const { THREE, root, CHUNK, STEP, DASH, ROAD_TEX, EDGE, SEA_Y, GRIP, MAX_CONES, VEH, X, DEG, clamp, lerp, mulberry, hash2, noise2 } = G;
     const { at, yawAt, rdx, ry, bridgeS, forkAt, forkO, inFork, inTunnel } = G;
     const { LOOKS, SCENES, FONT, theme: applyTheme } = WG.ink;
 
@@ -603,16 +603,18 @@
       const s1 = s0 + CHUNK;
       const o = at(s0, 0, 0);
       const B = builder(o[0], o[1], o[2]);
+      const over = builder(o[0], o[1], o[2]); // what spans the road: hidden from the camera above it
       const rnd = mulberry((G.runSeed * 9973 + k * 7919) >>> 0);
       const group = new THREE.Group();
       group.position.set(o[0], o[1], o[2]);
-      const extras = [];
-      const extra = (mesh, s, u, up, yawOff = 0) => {
+      const overhead = new THREE.Group();
+      const extra = (mesh, s, u, up, yawOff = 0, into = group) => {
         const p = at(s, u, up);
         mesh.position.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]);
         mesh.rotation.y = yawAt(s) + yawOff;
-        extras.push(mesh);
+        into.add(mesh);
       };
+      const above = (mesh, s, u, up) => extra(mesh, s, u, up, 0, overhead);
       // Ground texture runs along s; restart it every kilometre (a whole number of tiles) so the
       // coordinates stay small.
       const tBase = Math.floor(s0 / 1000) * 1000;
@@ -685,7 +687,7 @@
       const kb0 = Math.max(0, Math.floor((s0 - 1500) / 2100) - 1);
       for (let kb = kb0; kb < kb0 + 3; kb++) {
         const sb = bridgeS(kb);
-        if (sb >= s0 && sb < s1 && !inTunnel(sb, 60) && !inFork(sb, 60)) overpass(B, sb);
+        if (sb >= s0 && sb < s1 && !inTunnel(sb, 60) && !inFork(sb, 60)) overpass(over, sb);
       }
       // Marker posts every 50 m (a cheap but strong cue for speed).
       if (!city) {
@@ -696,7 +698,7 @@
           addGeo(B, 'glow', T.box, p[0], p[1] + 1.0, p[2] + 0.1, 0.14, 0.2, 0.04, yawAt(s), C('#ff7a1a'));
         }
       }
-      buildTunnels(B, s0, s1);
+      buildTunnels(B, over, s0, s1);
       THEME.decor(B, s0, s1, rnd, dens());
       // Overhead sign gantries every kilometre.
       for (let s = Math.ceil((s0 - 640) / 1000) * 1000 + 640; s < s1; s += 1000) {
@@ -705,13 +707,13 @@
         const uB = X.uR + 0.4;
         for (const u of [uA, uB]) {
           const p = at(s, u, 0);
-          box(B, 'solid', p[0], p[1] + 3.7, p[2], 0.5, 7.4, 0.5, PAL.gantry, yawAt(s));
+          box(over, 'solid', p[0], p[1] + 3.7, p[2], 0.5, 7.4, 0.5, PAL.gantry, yawAt(s));
         }
         const m = at(s, (uA + uB) / 2, 6.5);
-        box(B, 'solid', m[0], m[1], m[2], uB - uA, 0.7, 0.6, PAL.gantry, yawAt(s));
+        box(over, 'solid', m[0], m[1], m[2], uB - uA, 0.7, 0.6, PAL.gantry, yawAt(s));
         const back = at(s + 0.12, 0, 8.4);
-        box(B, 'solid', back[0], back[1], back[2], 8.1, 4.3, 0.2, PAL.post, yawAt(s));
-        extra(new THREE.Mesh(PLANE.sign, MAT.signs[Math.floor(s / 1000) % MAT.signs.length]), s, 0, 8.4);
+        box(over, 'solid', back[0], back[1], back[2], 8.1, 4.3, 0.2, PAL.post, yawAt(s));
+        above(new THREE.Mesh(PLANE.sign, MAT.signs[Math.floor(s / 1000) % MAT.signs.length]), s, 0, 8.4);
       }
       // Forks: warning signs, then the gap, island and cushion.
       for (const f of G.forks) {
@@ -745,10 +747,10 @@
         box(B, 'solid', p[0], p[1] + 13, p[2], 0.8, 26, 0.8, PAL.post);
         extra(new THREE.Mesh(PLANE.neon, MAT.neon[Math.floor(rnd() * MAT.neon.length)]), s, u, 11, -side * 0.45);
       }
-      const geos = meshesFrom(B, group);
-      for (const e of extras) group.add(e);
+      const geos = [...meshesFrom(B, group), ...meshesFrom(over, overhead)];
+      group.add(overhead);
       scene.add(group);
-      return { group, geos };
+      return { group, geos, overhead };
     }
     const STUD = { white: C('#ffffff'), red: C('#ff3a30'), amber: C('#ffb02a') };
     function overpass(B, s) {
@@ -967,7 +969,7 @@
         else bush(B, p, 1.2 + rnd(), pick(PAL.leafy, rnd), rnd);
       }
     }
-    function buildTunnels(B, s0, s1) {
+    function buildTunnels(B, over, s0, s1) {
       for (const t of G.tunnels) {
         const a = Math.max(s0, t.s0);
         const b = Math.min(s1, t.s1);
@@ -985,15 +987,15 @@
             quad(B, 'solid', at(s, u, 0), at(sn, u, 0), at(sn, u, 2.6), at(s, u, 2.6), Math.floor(s / STEP + 0.01) % 4 === 0 ? shade(tile, 0.8) : tile);
             quad(B, 'solid', at(s, u + dir * 0.03, 1.5), at(sn, u + dir * 0.03, 1.5), at(sn, u + dir * 0.03, 1.95), at(s, u + dir * 0.03, 1.95), PAL.kerb[0]);
             quad(B, 'solid', at(s, u, 2.6), at(sn, u, 2.6), at(sn, u, 5.6), at(s, u, 5.6), dark);
-            quad(B, 'solid', at(s, u, 5.6), at(sn, u, 5.6), at(sn, u + dir * 1.6, 6.7), at(s, u + dir * 1.6, 6.7), dark);
+            quad(over, 'solid', at(s, u, 5.6), at(sn, u, 5.6), at(sn, u + dir * 1.6, 6.7), at(s, u + dir * 1.6, 6.7), dark);
           }
-          quad(B, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), shade(dark, 0.8));
-          quad(B, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), PAL.land[0]);
+          quad(over, 'solid', at(s, uA + 1.6, 6.7), at(sn, uA + 1.6, 6.7), at(sn, uB - 1.6, 6.7), at(s, uB - 1.6, 6.7), shade(dark, 0.8));
+          quad(over, 'solid', at(s, uA - 26, 15), at(sn, uA - 26, 15), at(sn, uB + 26, 15), at(s, uB + 26, 15), PAL.land[0]);
         }
         for (let s = Math.ceil(a / 7) * 7; s < b; s += 7) {
           for (const u of [uA + 0.9, uB - 0.9]) {
             const p = at(s, u, 6.05);
-            box(B, 'glow', p[0], p[1], p[2], 0.7, 0.16, 2.4, C('#ffe08a'), yawAt(s));
+            box(over, 'glow', p[0], p[1], p[2], 0.7, 0.16, 2.4, C('#ffe08a'), yawAt(s));
           }
         }
         for (const s of [t.s0, t.s1]) {
@@ -1001,13 +1003,13 @@
           const rock = PAL.rock;
           quad(B, 'solid', at(s, uA - 26, -2), at(s, uA, -2), at(s, uA, 15), at(s, uA - 26, 15), rock);
           quad(B, 'solid', at(s, uB, -2), at(s, uB + 26, -2), at(s, uB + 26, 15), at(s, uB, 15), rock);
-          quad(B, 'solid', at(s, uA, 6.7), at(s, uB, 6.7), at(s, uB, 15), at(s, uA, 15), rock);
+          quad(over, 'solid', at(s, uA, 6.7), at(s, uB, 6.7), at(s, uB, 15), at(s, uA, 15), rock);
           // A striped portal: hard to miss, even in the fog.
           const n = Math.round((uB - uA + 1.6) / 1.6);
           const wd = (uB - uA + 1.6) / n;
           for (let i = 0; i < n; i++) {
             const u0 = uA - 0.8 + i * wd;
-            quad(B, 'solid', at(s - 0.06, u0, 6.7), at(s - 0.06, u0 + wd, 6.7), at(s - 0.06, u0 + wd, 7.9), at(s - 0.06, u0, 7.9), i % 2 ? PAL.kerb[0] : PAL.kerb[1]);
+            quad(over, 'solid', at(s - 0.06, u0, 6.7), at(s - 0.06, u0 + wd, 6.7), at(s - 0.06, u0 + wd, 7.9), at(s - 0.06, u0, 7.9), i % 2 ? PAL.kerb[0] : PAL.kerb[1]);
           }
         }
       }
@@ -1273,6 +1275,8 @@
       // Things that follow the camera.
       if (backdrop) backdrop.position.set(camera.position.x, 0, camera.position.z);
       if (sea) sea.position.set(camera.position.x, sea.userData.follow != null ? G.floorY(r.s, sea.userData.follow) : SEA_Y, camera.position.z);
+      // From high above, the haze starts at the ground rather than at the camera.
+      ink.U.uFog.value.set(G.map.look.fogNear + G.fogLift, G.map.look.fogFar + G.fogLift);
       // Tunnels dim the daylight; night roads and tunnels switch the headlights on.
       ink.U.uDark.value = G.tunnelFade * 0.75;
       ink.U.uHead.value = G.map.look.night ? 0.9 : G.tunnelFade;
@@ -1304,11 +1308,13 @@
       canvas,
       interior: cockpit.el,
       camera,
-      // How each camera sits: field of view at rest, and how much speed adds to it.
+      // Where this look differs from the cameras in game.js (CAM_BASE), in the units of the camera menu.
+      // `pull` is how far speed draws the chase camera in and down.
       cam: {
-        cockpit: { fov: 76, gain: 24, side: 0.12 },
-        bumper: { fov: 80, gain: 26 },
-        chase: { fov: 72, gain: 28, back: [5.7, 1.1], up: [2.0, 0.2], aim: 1.0, roll: 0.035 },
+        cockpit: { fov: 76, widen: 24, side: 0.12 },
+        roof: { fov: 80, widen: 26 },
+        bumper: { fov: 80, widen: 26 },
+        chase: { fov: 72, widen: 28, back: 5.7, height: 2.0, aim: 1.0, lean: 0.035 / DEG, pull: [1.1, 0.2] },
       },
       vignette: [260, 0.55], // km/h over 150 at which the edges are darkest, and how dark
       paints: { car: CAR_PAINT.length, cab: CAB_PAINT.length, box: BOX_PAINT.length },
