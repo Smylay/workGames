@@ -23,64 +23,381 @@
   cursor: none;
 }
 
-.bs .kit-overlay {
-  background: rgba(8, 4, 2, 0.66);
+/* ---------- menus: the pictures on them come from menu.js, the lettering from dev/art/blackseam-font.py ---------- */
+@font-face {
+  font-family: 'Blackseam';
+  src: url(data:font/woff2;base64,d09GMgABAAAAAAW0AAoAAAAAMHQAAAVlAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAgSgK0Ui/HAE2AiQDglQLgTwABCAFZgeGBBvbJSNSMAoQ1ENyxxQX70KhjrF458SdU2ZsEOn7dusGlf0hNmFcjAdq7vNtNrlcbrNFzL8SKgRbB4BCVXUqFMrKCs/ja6sYZa86EQAlDlVhQdwmKABms6XLbIuCgE2ZvgsVQasLAZjbdzFBaiJRTLDLDkd8O9f74iXY4LyYB0b6d8nVueEwVsEfdcenlu/s7b2kq8QFugTPoJuLw9m9Zee4PUopiomjtXdv97f71KZQprkmVIREIjTjwYo4rGKzqSd3LXPmooBKVBDbIcvZTmfW4913+7uIxdJbKiVtwxtEdMz2j6Ib3C2e9fcJvu4ccGxW2FTllIsqmD+rdA+zTBCNGLXYGhttd8R1D73spnQzB3f7Hp1Fllhrk51Ok2smdzMGtxbZ/6X/1b+gf9d/6W/25z8tAQEznsw0o0Bmxq80zlYzbDPTLLPNscF6O223yw5wHDwhLqN9wLjvgBaQ1YYNa4zra0mDoeu1jag+1qjGPVOojtWKqKpNrFoUUlobvH2C8VqNcaT55rUTZamMAYR1G1mlMVWnxf/ElfdfOik7JckhmeOJ0b3MTHayfZ9xKJPH0FnlcXDBlXC1wQaSl1ghTiG37bM7dqppvMhkSxjtJwWaiGPNvtF9w1RV2yrHexO/SWKCK+jVqRk7K6TU4KMrPyBjx+zcRzrUG4RlpEbD2EWimzCuCtuBuFgppiIhfhVTV/OhVKvONthj4vNRZm/ivZhQPNmerA2VfJ/sjnIp7nMXJDtA1Qcl1baPKNTWJS0XKHJsgpIiLdT+inQ3HtI9yxbZjKwkeB6L2VdCIHzIhnIv1YXOCWg/S3UkHumV5r0z3R9adB/7PgvyMKMqGqM50WbPSVpzbQkQGy5wUuzngvFGE4uMo/eIa0TALL2w937t7IZKc6ACIzQr5LQiyghY7q9sTsVicw7CEe6gV8FQNd+38WIusa2HQhM1jJe8BNRxUMilNF7kqEfvsQ4XekTu7buC9c0z2AJ6SLtc5+5ZFhkXK+jt5bOyXNhW6SZsdIClUBEbNJHtmpOKyDoqQpby8y6Gby+ojYFsB5+xb1jbxQRRRE9JrH38Zerb4XXTuSavqiTGGJ6l/RvlQUvmUETyPOVH2qXWzyUjtimBKBe/3Z/m4REZasu4D9v2XM8SCbJ0v+u8uUN1+30E7Xqmr35k/Pn43vvMAcNRu8Xt48N4X2w7pZouxm4idt8yoZm89eqd5Fly9CjeW2qm9W7mmaRi9lrsy15LGL+KfbtQxm0LJW9i/X2LhPR1wSFt3c36fbJj9LK4Ngb0LcjHRehrGkXrPOWdnrIOpvD7UGIThuEJo1FmWdrqlCJts2nhTr+IPElHY1CeQs29oV7kNcsHkcM4ZH7et2hwvN/4JNEnpD7Rel33LPXTJ6OrQsdanfl8X/f6zkxYKuesYS0E44+c/fz/2nVb/k9D7ODnQnMujBXPTkZFGverwsaHcG6SApR7Ix8I45JwC89Ni6uVyENBCHNfGAMPiVVZdV55K70rx8CkVOk2E7WJYL3j9phonsJCaZ3ALjQIiT+qNaJQNoJJJqCLhXFG/15z4XE6vPxraxE2c80O3J7sYScHLzZ33kUt1coGq///PwChSCyRyuSKslJrWp3eYDSZLVab3eF0uT1e3j5fJBY11vEhplwqgAgTyriQrY9p7aO0sc6HmHKprY+59nFe9/N+/33JF1EJAiAUBkcgUXlPUwAQjkShMVgcXLzqKwwOLl7+9xkAhMLgCCQKjcFagMFg+1wAAKEwOAKJQmeznIK2sG8ZqlTZlOFOT+FotueIxgUUYm3sCwAIhcERSBQag8XBxcv/dAoAQmFwBBKF3jEAAAA=) format('woff2');
 }
 
+.bs {
+  --bs-amber: #f0c75a;
+  --bs-dim: #a79c86;
+  --bs-ink: #0a0706;
+  --u: 2px; /* the size of one pixel of the lettering */
+}
+
+.bs .kit-overlay {
+  padding: 60px 16px 12px;
+  background: rgba(6, 4, 3, 0.62);
+  backdrop-filter: none;
+}
+
+/* A riveted iron plate, with a strip of hazard paint along the top */
 .bs .kit-panel {
-  width: min(560px, 100%);
-  border: 1px solid #5b3a12;
-  box-shadow: 0 0 0 1px #1a0f05, 0 14px 44px rgba(0, 0, 0, 0.75), inset 0 0 40px rgba(255, 150, 30, 0.07);
-  background: linear-gradient(180deg, #1d1712, #120e0b);
+  position: relative;
+  width: min(calc(var(--u) * 300), 100%);
+  padding: calc(var(--u) * 17) calc(var(--u) * 14) calc(var(--u) * 13);
+  border-radius: 0;
+  background: linear-gradient(rgba(12, 9, 7, 0.35), rgba(12, 9, 7, 0.72)), var(--bs-plate) 0 0 / 128px;
+  box-shadow: 0 0 0 2px #000, 0 0 0 4px #6d5526, 0 0 0 6px #000, 0 18px 0 6px rgba(0, 0, 0, 0.45);
+  color: #e9e1cd;
+  font-family: 'Blackseam', monospace;
+  font-size: calc(var(--u) * 8);
+  line-height: calc(var(--u) * 12);
+  text-transform: uppercase;
+  image-rendering: pixelated;
+  -webkit-font-smoothing: none;
+}
+
+.bs .kit-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 12px;
+  background: var(--bs-hazard) 0 0 / 64px;
 }
 
 .bs .kit-kicker {
-  color: #e8a43c;
-  letter-spacing: 0.34em;
+  margin: 0 0 calc(var(--u) * 6);
+  color: #e08a2c;
+  font-size: calc(var(--u) * 8);
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .bs .kit-title {
-  font-family: Impact, 'Arial Narrow Bold', 'Haettenschweiler', sans-serif;
+  margin: 0 0 calc(var(--u) * 9);
+  color: var(--bs-amber);
+  font-size: calc(var(--u) * 20);
   font-weight: 400;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  text-shadow: 0 2px 0 #000, 0 0 18px rgba(255, 140, 20, 0.35);
+  line-height: calc(var(--u) * 22);
+  text-shadow: calc(var(--u) * 2.5) calc(var(--u) * 2.5) 0 #000;
+}
+
+.bs .kit-text {
+  margin: 0 0 calc(var(--u) * 10);
+  color: #d8cfba;
+  line-height: calc(var(--u) * 12);
 }
 
 .bs .kit-stats {
-  gap: 1.3rem; /* five figures in one row */
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 7) calc(var(--u) * 13);
+  margin-bottom: calc(var(--u) * 11);
+}
+
+.bs .kit-stat dt,
+.bs .kit-option__label {
+  color: var(--bs-dim);
+  font-size: calc(var(--u) * 8);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.bs .kit-stat dd {
+  margin-top: 4px;
+  color: var(--bs-amber);
+  font-size: calc(var(--u) * 12);
+  font-weight: 400;
+  line-height: calc(var(--u) * 14);
 }
 
 .bs .kit-content {
-  max-height: 58vh; /* the controls list fits without scrolling */
+  max-height: none;
 }
 
-.bs-title-big {
-  font-size: clamp(2.2rem, 7vw, 3.4rem);
+.bs .kit-options {
+  gap: calc(var(--u) * 6);
+  margin-bottom: calc(var(--u) * 12);
+}
+
+/* Brass tallies: the one you have taken off the board is lit */
+.bs .kit-seg {
+  gap: calc(var(--u) * 5);
+}
+
+.bs .kit-seg__btn,
+.bs .kit-btn {
+  border: 0;
+  border-radius: 0;
+  background: #1a1512;
+  box-shadow: 0 0 0 2px #000, inset 2px 2px 0 #4a3d2c, inset -2px -2px 0 #0b0806;
+  color: #d8cfba;
+  font-family: inherit;
+  font-size: calc(var(--u) * 8);
+  font-weight: 400;
+  line-height: calc(var(--u) * 10);
+  text-transform: uppercase;
+  transition: none;
+}
+
+.bs .kit-seg__btn {
+  padding: calc(var(--u) * 4) calc(var(--u) * 6) calc(var(--u) * 3);
+}
+
+.bs .kit-btn {
+  padding: calc(var(--u) * 6) calc(var(--u) * 9) calc(var(--u) * 5);
+}
+
+.bs .kit-seg__btn:hover,
+.bs .kit-btn:hover {
+  background: #33271a;
+  color: #fff3cf;
+}
+
+.bs .kit-seg__btn[aria-checked='true'] {
+  background: #b98a1c;
+  box-shadow: 0 0 0 2px #000, inset 2px 2px 0 #ffe58a, inset -2px -2px 0 #5f4608;
+  color: var(--bs-ink);
+}
+
+.bs .kit-btn.btn--primary {
+  background: #c4500f;
+  box-shadow: 0 0 0 2px #000, inset 2px 2px 0 #ffab4a, inset -2px -2px 0 #5c1c04;
+  color: #fff6da;
+  text-shadow: 2px 2px 0 #4a1503;
+}
+
+.bs .kit-btn.btn--primary:hover {
+  background: #e46a14;
+}
+
+.bs .kit-overlay button:focus-visible {
+  outline: 2px solid #fff3cf;
+  outline-offset: 4px;
+}
+
+.bs .kit-buttons {
+  gap: calc(var(--u) * 6);
+}
+
+.bs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bs-face {
+  display: block;
+  width: calc(var(--u) * 48);
+  height: calc(var(--u) * 56);
+  margin: 0 auto calc(var(--u) * 9);
+  image-rendering: pixelated;
 }
 
 .bs-keys {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0.35rem 1rem;
-  margin: 0 0 1.1rem;
+  gap: calc(var(--u) * 2) calc(var(--u) * 10);
+  margin: 0 0 calc(var(--u) * 11);
   text-align: left;
-  font-size: 0.9rem;
+}
+
+/* The controls have the longest lines */
+.bs[data-screen='controls'] .kit-panel {
+  width: min(calc(var(--u) * 340), 100%);
 }
 
 .bs-keys dt {
-  color: #e8a43c;
-  font-weight: 700;
+  color: var(--bs-amber);
   white-space: nowrap;
 }
 
 .bs-keys dd {
   margin: 0;
-  color: var(--text-muted, #b8b8b8);
+  color: #d8cfba;
 }
 
-.bs-note {
-  margin: 0.75rem 0 0;
-  color: var(--text-muted, #a0a0a0);
-  font-size: 0.78rem;
+/* ---------- the title: no plate, the name and the choices on the left and the mine on the right ---------- */
+.bs[data-screen='title'] .kit-overlay {
+  background: linear-gradient(90deg, rgba(6, 4, 3, 0.84), rgba(6, 4, 3, 0.45) 50%, rgba(6, 4, 3, 0.7));
+}
+
+.bs[data-screen='title'] .kit-panel {
+  display: grid;
+  grid-template: '. mine' 1fr 'kicker mine' auto 'title mine' auto 'text mine' auto 'level mine' auto 'options mine' auto 'buttons mine' auto '. mine' 1fr / minmax(0, calc(var(--u) * 240)) auto;
+  align-content: center;
+  justify-content: center;
+  column-gap: clamp(20px, 5vw, 88px);
+  width: 100%;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}
+
+.bs[data-screen='title'] .kit-panel::before {
+  content: none;
+}
+
+.bs[data-screen='title'] .kit-kicker {
+  grid-area: kicker;
+}
+
+.bs[data-screen='title'] .kit-title {
+  grid-area: title;
+  margin-bottom: calc(var(--u) * 7);
+}
+
+.bs[data-screen='title'] .kit-text {
+  grid-area: text;
+  margin-bottom: calc(var(--u) * 9);
+  color: var(--bs-dim);
+}
+
+.bs[data-screen='title'] .kit-content,
+.bs[data-screen='title'] .kit-content > div:not([class]) {
+  display: contents;
+}
+
+.bs[data-screen='title'] .kit-options {
+  grid-area: options;
+  margin-bottom: calc(var(--u) * 11);
+}
+
+.bs[data-screen='title'] .kit-seg,
+.bs[data-screen='title'] .kit-buttons {
+  justify-content: flex-start;
+}
+
+.bs[data-screen='title'] .kit-buttons {
+  grid-area: buttons;
+}
+
+.bs[data-screen='title'] .btn--primary {
+  flex: 1 0 100%;
+  padding: calc(var(--u) * 7) calc(var(--u) * 9) calc(var(--u) * 5.5);
+  font-size: calc(var(--u) * 12);
+  line-height: calc(var(--u) * 14);
+}
+
+.bs-logo {
+  display: block;
+}
+
+.bs-logo__art {
+  display: block;
+  width: min(calc(var(--u) * 246), 100%);
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 14px rgba(255, 110, 20, 0.35));
+}
+
+.bs-level {
+  grid-area: level;
+  min-height: calc(var(--u) * 50);
+  margin-bottom: calc(var(--u) * 9);
+  padding-left: calc(var(--u) * 7);
+  border-left: 4px solid #c4500f;
+}
+
+.bs-level h3 {
+  margin: 0 0 4px;
+  color: var(--bs-amber);
+  font-size: calc(var(--u) * 12);
+  font-weight: 400;
+  line-height: calc(var(--u) * 14);
+}
+
+.bs-level p {
+  margin: 0;
+}
+
+.bs-level__times {
+  color: var(--bs-dim);
+}
+
+.bs-mine {
+  position: relative;
+  grid-area: mine;
+  align-self: center;
+  box-shadow: 0 0 0 2px #000, 0 0 0 4px #6d5526, 0 0 0 6px #000;
+}
+
+.bs-mine__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.bs-mine__level {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  font-size: 0;
+}
+
+.bs-mine__level:not(:disabled) {
+  cursor: pointer;
+}
+
+.bs .bs-mine__level:focus-visible {
+  outline-offset: 0;
+}
+
+@media (min-width: 1700px) and (min-height: 940px) {
+  .bs {
+    --u: 3px;
+  }
+}
+
+/* Narrow: the mine goes under the name */
+@media (max-width: 859px) {
+  .bs[data-screen='title'] .kit-panel {
+    grid-template: 'kicker' auto 'title' auto 'text' auto 'options' auto 'buttons' auto 'level' auto 'mine' auto / minmax(0, 480px);
+  }
+
+  .bs-mine {
+    justify-self: center;
+    margin: 8px 0 16px;
+  }
+
+  .bs-level {
+    min-height: 0;
+    margin-top: 22px;
+  }
+
+  .bs-keys {
+    grid-template-columns: 1fr;
+  }
+
+  .bs-keys dd {
+    margin-bottom: 6px;
+  }
+}
+
+/* Short windows: tighter, so everything still fits */
+@media (max-height: 700px) {
+  .bs .kit-panel {
+    padding-top: 28px;
+    padding-bottom: 18px;
+  }
+
+  .bs[data-screen='title'] .kit-text {
+    display: none;
+  }
+
+  .bs-keys {
+    gap: 0 20px;
+    margin-bottom: 14px;
+  }
+
+  .bs-face {
+    display: none;
+  }
 }

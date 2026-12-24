@@ -33,6 +33,42 @@ run(
     }
     await shot('title-all');
 
+    // ---- the mine on the title: click a level, or walk down it with the arrow keys; Settings and back keeps the choice
+    const picked = () => page.evaluate(() => ({ on: document.querySelector('.bs-mine__level[aria-checked="true"]').textContent, about: document.querySelector('.bs-level h3').textContent }));
+    await page.click('.bs-mine__level >> text=Upcast');
+    ok((await picked()).about === '3 Upcast', 'clicking a level in the mine picks it and says what it is');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    ok((await picked()).on === '5. Stamp Mill', 'the arrow keys go down the mine level by level');
+    await page.click('.kit-overlay >> text=Settings');
+    await page.click('.kit-overlay >> text=Done');
+    ok((await picked()).on === '5. Stamp Mill', 'the level picked is still picked after a visit to Settings');
+    await page.click('.kit-overlay >> text=Descend');
+    await page.waitForFunction(() => __blackseam.sim && __blackseam.sim.L.id === 'stamp-mill' && __blackseam.state !== 'menu', null, { timeout: 15000 });
+    ok(true, 'Descend starts the level that was picked');
+    await page.evaluate(() => {
+      __blackseam.start(5, 1, 3); // as Next level does
+      location.hash = '/';
+    });
+    await page.waitForSelector('.hero');
+    await page.evaluate(() => (location.hash = '/play/blackseam'));
+    await page.waitForSelector('.bs-mine');
+    ok((await picked()).on === '6. Tally House', 'coming back, the cage waits at the level you were on');
+    await page.evaluate(() => {
+      localStorage.setItem('workgames:game:blackseam:unlocked', '2');
+      location.hash = '/';
+    });
+    await page.waitForSelector('.hero');
+    await page.evaluate(() => (location.hash = '/play/blackseam'));
+    await page.waitForSelector('.bs-mine');
+    const shut = await page.evaluate(() => [...document.querySelectorAll('.bs-mine__level')].map((b) => b.disabled));
+    ok(shut.join() === 'false,false,true,true,true,true,true,true', 'levels not reached yet cannot be picked');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowDown');
+    await page.focus('.bs-mine__level[aria-checked="true"]');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowDown');
+    ok((await picked()).on === '2. Galleries', 'nor walked to');
+    await page.evaluate(() => localStorage.setItem('workgames:game:blackseam:unlocked', '8'));
+
     // ---- every level: nothing asks for a picture that is not there, and every notice fits
     const looks = {
       galleries: [12.8, 30.5, 268, 0], upcast: [24.5, 27.4, 97, 3], 'pump-rooms': [11.5, 34.4, -35, -8], 'stamp-mill': [11.5, 7.5, 0, 0],

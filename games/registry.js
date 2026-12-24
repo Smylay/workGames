@@ -68,6 +68,7 @@ WorkGames.games = [
     playtime: '30–60 min',
     controls:
       'W A S D move, mouse to look around (click the view to capture it) or ← → and Page Up / Down, Space jump (hold to climb a ledge), click or F fire, E or right click open doors and work buttons, Shift walk, 1–6 or wheel switch weapon, Tab map, M sound, Esc pause',
+    cover: 'games/blackseam/cover.webp',
     isNew: true,
     trending: true,
   },

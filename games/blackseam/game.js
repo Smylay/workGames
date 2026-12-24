@@ -3,7 +3,8 @@
 //
 // This file is the shell: menus, controls, settings and the loop. The rules run at 35 tics a second in sim.js / ai.js and
 // can be driven without a browser. render.js draws the world with WebGL, from the light and faces worked out in world.js,
-// the guns, monsters and scenery in models.js and the sparks and smoke in fx.js; hud.js paints the numbers over the top.
+// the guns, monsters and scenery in models.js and the sparks and smoke in fx.js; hud.js paints the numbers over the top
+// and menu.js the pictures on the menus.
 // Everything is made in code. Open the page with ?debug to get window.__blackseam for tests.
 WorkGames.registerGame('blackseam', {
   async mount(root, { game, signal, storage, exit }) {
@@ -16,7 +17,7 @@ WorkGames.registerGame('blackseam', {
     await kit.script(`${base}sprites.js`);
     await kit.script(`${base}levels.js`); // maps.js adds the levels to it
     await kit.script(`${base}sim.js`); // ai.js reads its numbers as it loads
-    await Promise.all(['maps', 'machines', 'machine-art', 'ai', 'world', 'models', 'fx', 'render', 'hud', 'sound'].map((name) => kit.script(`${base}${name}.js`)));
+    await Promise.all(['maps', 'machines', 'machine-art', 'ai', 'world', 'models', 'fx', 'render', 'hud', 'sound', 'menu'].map((name) => kit.script(`${base}${name}.js`)));
     if (signal.aborted) return null;
     const THREE = window.THREE;
     const BS = WorkGames.blackseam;
@@ -32,6 +33,13 @@ WorkGames.registerGame('blackseam', {
     const hudCanvas = h('canvas', { class: 'bs-hud' });
     root.append(canvas, hudCanvas);
     const overlay = kit.overlay(root);
+    const menu = BS.makeMenu(h, LEVELS);
+    menu.dress(root);
+    /** name: which screen this is, for style.css */
+    const showPanel = (name, panel) => {
+      root.dataset.screen = name;
+      overlay.show(panel);
+    };
     let view;
     try {
       // Ask on a spare canvas first: Three.js fills the console with errors if there is no WebGL.
@@ -43,7 +51,7 @@ WorkGames.registerGame('blackseam', {
       view = BS.makeRenderer(THREE, canvas);
     } catch (error) {
       console.info('[blackseam] WebGL unavailable', error);
-      overlay.show({
+      showPanel('message', {
         kicker: 'Blackseam',
         title: '3D graphics are turned off',
         text: 'Blackseam needs WebGL, which this browser or PC has disabled. The other games still work.',
@@ -58,6 +66,8 @@ WorkGames.registerGame('blackseam', {
     let state = 'menu'; // menu | playing | paused | over | done
     let sim = null;
     let levelIndex = 0;
+    let mine = null; // the cutaway on the title
+    let pickedLevel = storage.get('lastLevel', 0) | 0;
     let entryCarry = null; // what you walked into the level with, for Retry
     let acc = 0;
     let lastAlpha = 0; // how far between two tics the last playing frame was drawn, so a pause freezes that frame
@@ -77,8 +87,10 @@ WorkGames.registerGame('blackseam', {
     // ================================================================ levels, progress
     const unlockedLevels = () => clamp(storage.get('unlocked', 1) | 0, 1, LEVELS.length);
     const startKit = (index) => BS.startKit(index);
+    const bestKey = (index) => `best-${LEVELS[index].id}${LEVELS[index].rev ? `-${LEVELS[index].rev}` : ''}`;
     function startLevel(index, skill, carry, seed) {
-      levelIndex = index;
+      levelIndex = pickedLevel = index; // the cage on the title waits where you last were
+      storage.set('lastLevel', index);
       settings.skill = skill;
       entryCarry = carry ? { ...carry, ammo: { ...carry.ammo }, maxAmmo: { ...carry.maxAmmo }, owned: carry.owned.slice() } : null;
       sim = BS.makeSim(LEVELS[index], { skill, seed: seed == null ? (Math.random() * 1e9) | 0 : seed, carry });
@@ -269,7 +281,7 @@ WorkGames.registerGame('blackseam', {
       return h('dl', { class: 'bs-keys' }, ...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
     }
     function showControls(back) {
-      overlay.show({
+      showPanel('controls', {
         kicker: 'Blackseam',
         title: 'Controls',
         content: controlsList(),
@@ -280,15 +292,28 @@ WorkGames.registerGame('blackseam', {
       state = 'menu';
       root.classList.remove('bs--play');
       const unlocked = unlockedLevels();
-      const options = [
-        { id: 'skill', label: 'Skill', value: settings.skill, choices: BS.SKILLS.map((s, i) => ({ value: i, label: s.name })) },
-      ];
-      if (unlocked > 1) options.push({ id: 'level', label: 'Level', value: Math.min(unlocked - 1, storage.get('lastLevel', 0) | 0), choices: LEVELS.slice(0, unlocked).map((l, i) => ({ value: i, label: `${i + 1}. ${l.name}` })) });
-      overlay.show({
+      const about = h('div', { class: 'bs-level', 'aria-live': 'polite' });
+      mine = menu.mine({
+        value: Math.min(unlocked - 1, pickedLevel),
+        unlocked,
+        still: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        onPick: (i) => {
+          const L = LEVELS[i];
+          pickedLevel = i;
+          const best = storage.get(bestKey(i), null);
+          about.replaceChildren(
+            h('h3', {}, `${i + 1} ${L.name}`),
+            h('p', {}, L.text.intro.replace(/^[A-Z ]+\. /, '')),
+            h('p', { class: 'bs-level__times' }, `Par ${kit.formatTime(L.par)}${best === null ? '' : ` · Best ${kit.formatTime(best)}`}`),
+          );
+        },
+      });
+      showPanel('title', {
         kicker: 'WorkGames presents',
-        title: 'Blackseam',
+        title: menu.logo(),
         text: 'The lift is dead and something below is awake. Fight down through the pits, find the keys, and end it.',
-        options,
+        content: h('div', {}, mine.el, about),
+        options: [{ id: 'skill', label: 'Skill', value: settings.skill, choices: BS.SKILLS.map((s, i) => ({ value: i, label: s.name })) }],
         buttons: [
           { label: 'Descend', primary: true, onClick: (v) => begin(v) },
           { label: 'Settings', onClick: (v) => { keepChoice(v); showSettings(showTitle); } },
@@ -296,12 +321,20 @@ WorkGames.registerGame('blackseam', {
           { label: 'Menu', onClick: exit },
         ],
       });
+      fitMine();
+    }
+    /** The mine takes the height of the window, or its width where it goes under the name. */
+    function fitMine() {
+      if (!mine) return;
+      const wide = root.clientWidth >= 860;
+      const left = 240 * parseFloat(getComputedStyle(root).getPropertyValue('--u'));
+      mine.fit(wide ? root.clientWidth - left - 72 : root.clientWidth - 44, wide ? root.clientHeight - 84 : 1e4);
     }
     /** The skill and level picked on the title survive a visit to another screen. */
     function keepChoice(v) {
       settings.skill = v.skill;
       storage.set('settings', settings);
-      if (v.level !== undefined) storage.set('lastLevel', v.level);
+      storage.set('lastLevel', pickedLevel);
     }
     function showSettings(back) {
       const options = [
@@ -311,7 +344,7 @@ WorkGames.registerGame('blackseam', {
         { id: 'run', label: 'Always run', value: settings.alwaysRun, choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] },
         { id: 'cross', label: 'Crosshair', value: settings.crosshair, choices: [{ value: true, label: 'On' }, { value: false, label: 'Off' }] },
       ];
-      overlay.show({
+      showPanel('settings', {
         kicker: 'Blackseam',
         title: 'Settings',
         options,
@@ -327,8 +360,7 @@ WorkGames.registerGame('blackseam', {
     function begin(v) {
       settings.skill = v.skill;
       storage.set('settings', settings);
-      const index = v.level || 0;
-      storage.set('lastLevel', index);
+      const index = pickedLevel;
       audio.start(); // inside the click, so the browser allows sound
       startLevel(index, v.skill, startKit(index));
       captureMouse();
@@ -340,9 +372,10 @@ WorkGames.registerGame('blackseam', {
       mouse.use = false;
       audio.suspend();
       releaseMouse();
-      overlay.show({
+      showPanel('paused', {
         kicker: LEVELS[levelIndex].name,
         title: 'Paused',
+        stats: [['Kills', `${sim.stats.kills}/${sim.stats.killsTotal}`], ['Secrets', `${sim.stats.secrets}/${sim.stats.secretsTotal}`], ['Time', kit.formatTime(sim.timeSeconds())]],
         buttons: [
           { label: 'Resume', primary: true, onClick: resume },
           { label: 'Restart level', onClick: () => restart() },
@@ -375,9 +408,10 @@ WorkGames.registerGame('blackseam', {
       releaseMouse();
       audio.stopMusic();
       const st = sim.stats;
-      overlay.show({
+      showPanel('died', {
         kicker: LEVELS[levelIndex].name,
         title: 'You died',
+        content: menu.face('dead'),
         text: sim.player.killedBy ? `Killed by ${sim.player.killedBy}.` : 'The mine took you.',
         stats: [['Kills', `${st.kills}/${st.killsTotal}`], ['Time', kit.formatTime(sim.timeSeconds())]],
         buttons: [
@@ -394,7 +428,7 @@ WorkGames.registerGame('blackseam', {
       const st = sim.stats;
       const L = sim.L;
       const t = sim.timeSeconds();
-      const record = kit.best(storage, `best-${L.id}${LEVELS[levelIndex].rev ? `-${LEVELS[levelIndex].rev}` : ''}`, t, { lowerIsBetter: true });
+      const record = kit.best(storage, bestKey(levelIndex), t, { lowerIsBetter: true });
       const last = levelIndex >= LEVELS.length - 1;
       if (!last) storage.set('unlocked', Math.max(unlockedLevels(), levelIndex + 2));
       else storage.set('cleared', true);
@@ -407,7 +441,8 @@ WorkGames.registerGame('blackseam', {
         ['Par', kit.formatTime(L.par)],
       ];
       if (!record.isNew) stats.push(['Best', kit.formatTime(record.best)]);
-      overlay.show({
+      showPanel('done', {
+        content: menu.face('0grin'),
         kicker: record.isNew ? 'New best time!' : last ? 'The seam is sealed' : 'Level complete',
         title: last ? 'Out alive' : L.name,
         text: (L.text && L.text.outro) || '',
@@ -494,6 +529,7 @@ WorkGames.registerGame('blackseam', {
       if (root.clientWidth < 2 || root.clientHeight < 2) return;
       view.resize();
       hud.resize();
+      fitMine();
       if (msg.t > 0) msg.lines = hud.wrap(msg.text);
     }
     // When the PC cannot keep up, Lamplight draws fewer rows. If that is not enough, say what else would help, once.
@@ -524,6 +560,7 @@ WorkGames.registerGame('blackseam', {
           p.angle = p.pAngle = ATTRACT.angle + Math.sin(clock * 0.2) * 0.3;
           p.pitch = p.pPitch = ATTRACT.pitch + Math.sin(clock * 0.13) * 0.06;
           draw(0, dt);
+          if (mine) mine.tick(dt);
           return;
         }
         if (state === 'playing') {
