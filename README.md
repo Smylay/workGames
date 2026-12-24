@@ -137,6 +137,7 @@ The simple games can each be drawn in two ways: a new look, and Classic, which i
 | Number Merge | Geode: every number is a mineral in a cave, from plain quartz up to diamond, and they grow bigger and rarer | `geode.css` and `geode.js`, with the crystals rendered by `dev/art/number-merge.py` |
 | Mine Field | Sounding: a sonar chart of deep water with a sweeping beam, rusty sea mines, and buoys for flags | `sonar.css` and `sonar.js`, with the mine, buoy and water rendered by `dev/art/mine-field.py` |
 | Memory Match | Night Garden: a deck of moths, owls and night flowers stamped in gold foil, among fireflies | `night.css` and `night.js`, with the deck drawn and the garden rendered by `dev/art/memory-match.py` |
+| Sliding Puzzle | Clockwork: brass plates cut from one engraved dial, over a train of gears that turns in the gap | `clockwork.css` and `clockwork.js`, with the dial and gears made by `dev/art/sliding-puzzle.py` |
 
 In each game's folder, `game.js` has the rules, controls and menus and draws nothing. `classic.js` draws the old look and the file above the new one. Both read the game through the object `G` and hear about events through `on(name, data)`. `kit.looks` puts `data-theme="snake-new"` or `"snake-classic"` on the page, so each look's stylesheet can restyle the menus, score and top bar as well.
 
@@ -165,7 +166,7 @@ The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/spe
 
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
 
-The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) in Number Merge, [B612 Mono](https://fonts.google.com/specimen/B612+Mono) in Mine Field, [Limelight](https://fonts.google.com/specimen/Limelight) in Memory Match. `dev/art/font.py` packs a font into a stylesheet.
+The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) in Number Merge, [B612 Mono](https://fonts.google.com/specimen/B612+Mono) in Mine Field, [Limelight](https://fonts.google.com/specimen/Limelight) in Memory Match, [IM Fell English SC](https://fonts.google.com/specimen/IM+Fell+English+SC) in Sliding Puzzle. `dev/art/font.py` packs a font into a stylesheet.
 
 ## Saved data
 

@@ -118,6 +118,15 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__memoryMatch.G.deck.map((card) => [card.icon, card.matched]), __memoryMatch.moves, __memoryMatch.pairs]),
   },
+  'sliding-puzzle': {
+    async play(page) {
+      await page.evaluate(() => __seed(41));
+      await page.keyboard.press('Enter');
+      for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowRight', 'ArrowDown']) await page.keyboard.press(key);
+      await page.evaluate(() => __frames(20));
+    },
+    state: () => JSON.stringify([__slidingPuzzle.G.tiles, __slidingPuzzle.moves]),
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

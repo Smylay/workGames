@@ -1,12 +1,12 @@
-/* Sliding Puzzle. Everything is scoped under sp- classes. */
-.sp {
+/* Sliding Puzzle, Classic look: how the game looked before Clockwork, kept as it was. */
+[data-theme='sliding-puzzle-classic'] .sp {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1rem;
 }
 
-.sp-board {
+[data-theme='sliding-puzzle-classic'] .sp-board {
   --gap: clamp(5px, 1vmin, 9px);
   --size: min(86vw, calc(100vh - 170px), 560px);
   position: relative;
@@ -20,7 +20,7 @@
   touch-action: none;
 }
 
-.sp-tile {
+[data-theme='sliding-puzzle-classic'] .sp-tile {
   --cell: calc((var(--size) - 4px - var(--gap) * (var(--n) + 1)) / var(--n));
   position: absolute;
   top: var(--gap);
@@ -42,36 +42,36 @@
   transition: transform 0.12s ease-out, background 0.2s;
 }
 
-.sp-board.no-anim .sp-tile {
+[data-theme='sliding-puzzle-classic'] .sp-board.no-anim .sp-tile {
   transition: none;
 }
 
-.sp-tile:hover {
+[data-theme='sliding-puzzle-classic'] .sp-tile:hover {
   background: linear-gradient(180deg, #ffffff, #d9f7f2);
 }
 
-.sp-tile.is-home {
+[data-theme='sliding-puzzle-classic'] .sp-tile.is-home {
   background: linear-gradient(180deg, #ffe9a8, #ffd166);
   box-shadow: 0 4px 0 #c99a2e, 0 6px 12px rgba(0, 0, 0, 0.35);
   color: #5c3b00;
 }
 
-.sp-tile:focus-visible {
+[data-theme='sliding-puzzle-classic'] .sp-tile:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
 }
 
-.sp-tile.is-stuck span {
+[data-theme='sliding-puzzle-classic'] .sp-tile.is-stuck span {
   animation: sp-nudge 0.25s ease;
 }
 
-.sp-board.is-solved {
+[data-theme='sliding-puzzle-classic'] .sp-board.is-solved {
   border-color: var(--positive);
   box-shadow: 0 0 50px rgba(70, 211, 105, 0.5);
   transition: box-shadow 0.3s, border-color 0.3s;
 }
 
-.sp-hint {
+[data-theme='sliding-puzzle-classic'] .sp-hint {
   margin: 0;
   color: var(--text-muted);
   font-size: 0.9rem;

@@ -526,7 +526,7 @@ The rest, after the owner liked those:
 - [x] Number Merge, **Geode**: crystals that grow bigger and rarer in the sockets of a split geode
 - [x] Mine Field, **Sounding**: a deep-sea sonar chart, with spiked sea mines and marker buoys
 - [x] Memory Match, **Night Garden**: gold-foil cards laid out in a garden after dark, with fireflies
-- [ ] Sliding Puzzle: engraved brass clockwork plates
+- [x] Sliding Puzzle, **Clockwork**: engraved brass plates over working gears, with the dial completed when you solve it
 - [ ] Sudoku: brush ink on paper, with red seal stamps
 - [ ] Four in a Row: paper lanterns in a night-market frame
 - [ ] Tic-Tac-Toe: felt, with a cross-stitch X and a sewn-button O

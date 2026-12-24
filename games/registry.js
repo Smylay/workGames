@@ -324,7 +324,6 @@ WorkGames.games = [
     players: '1–2 Players',
     playtime: '3–5 min',
     controls: 'Mouse or 1–7 keys',
-    cover: 'games/four-in-a-row/cover.webp',
     trending: true,
   },
   {
@@ -348,6 +347,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2–6 min',
     controls: 'Click or arrow keys',
+    cover: 'games/sliding-puzzle/cover.webp',
   },
   {
     id: 'trundlers',

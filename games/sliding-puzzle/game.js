@@ -1,9 +1,20 @@
 // Sliding Puzzle: put the numbered tiles back in order by sliding them into the gap.
+//
+// This file is the rules, the controls and the menus. clockwork.js and clockwork.css draw the main look,
+// classic.css how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('sliding-puzzle', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await kit.css('games/sliding-puzzle/style.css');
+    let art = null; // the look's own parts; Classic has none
+    const looks = await kit.looks(root, { signal, storage }, {
+      theme: 'sliding-puzzle',
+      name: 'Clockwork',
+      load: () => Promise.all([kit.css('games/sliding-puzzle/clockwork.css'), kit.script('games/sliding-puzzle/clockwork.js')]).then(() => WorkGames.slidingPuzzle.loadClockwork()),
+      loadClassic: () => kit.css('games/sliding-puzzle/classic.css'),
+      onSwitch: wear,
+    });
+    if (signal.aborted) return null;
 
     const SIZES = { 3: '3 × 3', 4: '4 × 4', 5: '5 × 5' };
 
@@ -24,6 +35,20 @@ WorkGames.registerGame('sliding-puzzle', {
     const hint = h('p', { class: 'sp-hint' }, 'Click a tile in the gap’s row or column, or use the arrow keys.');
     kit.screen(root, h('div', { class: 'sp' }, board, hint));
     const overlay = kit.overlay(root);
+
+    // What a look may use. Looks never change the game.
+    const G = {
+      board,
+      get n() { return n; },
+      get tiles() { return tiles; },
+      get els() { return els; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.slidingPuzzle.clockwork(G) : null;
+    }
+    const tell = (name, data) => art && art.on(name, data);
 
     const solved = () => tiles.every((value, i) => (i === tiles.length - 1 ? value === 0 : value === i + 1));
 
@@ -74,6 +99,7 @@ WorkGames.registerGame('sliding-puzzle', {
         tileEls.push(el);
       }
       board.replaceChildren(...tileEls);
+      tell('new');
       board.classList.add('no-anim');
       layout();
       board.getBoundingClientRect();
@@ -112,6 +138,7 @@ WorkGames.registerGame('sliding-puzzle', {
       }
       timing = true;
       layout();
+      tell('slide', moves);
       updateHud();
       if (solved()) finish();
       return true;
@@ -135,6 +162,7 @@ WorkGames.registerGame('sliding-puzzle', {
       playing = false;
       timing = false;
       board.classList.add('is-solved');
+      tell('solved');
       const fewest = kit.best(storage, `moves:${n}`, moves, { lowerIsBetter: true });
       const fastest = kit.best(storage, `time:${n}`, Math.floor(elapsed), { lowerIsBetter: true });
       setTimeout(() => {
@@ -147,7 +175,7 @@ WorkGames.registerGame('sliding-puzzle', {
             ['Fewest moves', fewest.best],
             ['Fastest', kit.formatTime(fastest.best)],
           ],
-          options: sizeOption(),
+          options: [...sizeOption(), looks.option()],
           buttons: [
             { label: 'Play again', primary: true, onClick: newGame },
             { label: 'Menu', onClick: exit },
@@ -177,6 +205,7 @@ WorkGames.registerGame('sliding-puzzle', {
           ['Moves', moves],
           ['Time', kit.formatTime(elapsed)],
         ],
+        options: [looks.option()],
         buttons: [
           {
             label: 'Resume',
@@ -198,7 +227,7 @@ WorkGames.registerGame('sliding-puzzle', {
       overlay.show({
         title: 'Sliding Puzzle',
         text: 'Put the tiles back in order, 1 to the last, with the gap in the bottom-right corner.',
-        options: sizeOption(),
+        options: [...sizeOption(), looks.option()],
         buttons: [
           { label: 'Play', primary: true, onClick: newGame },
           { label: 'Menu', onClick: exit },
@@ -243,7 +272,19 @@ WorkGames.registerGame('sliding-puzzle', {
       hud.set('time', kit.formatTime(elapsed));
     }).start();
 
+    wear();
     newGame();
     showStart();
+    if (/[?&]debug\b/.test(location.search)) {
+      window.__slidingPuzzle = {
+        G, looks,
+        get moves() { return moves; },
+        pose(order) { tiles = order; layout(); },
+      };
+    }
+    return () => {
+      if (art) art.remove();
+      delete window.__slidingPuzzle;
+    };
   },
 });
