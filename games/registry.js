@@ -424,5 +424,6 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '2 min',
     controls: 'Keyboard',
+    cover: 'games/word-scramble/cover.webp',
   },
 ];

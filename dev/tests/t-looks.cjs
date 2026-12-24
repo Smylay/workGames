@@ -168,6 +168,25 @@ const ROUNDS = {
     },
     state: () => JSON.stringify([__ticTacToe.G.board, __ticTacToe.G.tally, __ticTacToe.G.turn]),
   },
+  'word-scramble': {
+    async play(page) {
+      await page.evaluate(() => __seed(17));
+      await page.getByRole('radio', { name: 'Relaxed' }).click();
+      await page.keyboard.press('Enter');
+      const type = async (word) => { for (const c of word) await page.keyboard.press(`Key${c.toUpperCase()}`); };
+      const words = await page.evaluate(() => {
+        const pool = __wordScramble.G.rack.map((t) => t.letter);
+        const can = (w) => { const p = pool.slice(); return [...w].every((c) => p.includes(c) && p.splice(p.indexOf(c), 1)); };
+        return WorkGames.wordScrambleWords.dictionary.split(' ').filter((w) => w.length >= 3 && can(w)).slice(0, 4);
+      });
+      for (const word of words) { await type(word); await page.keyboard.press('Enter'); }
+      await page.keyboard.press('Space');
+      await type(words[0].slice(0, 2));
+      await page.keyboard.press('Space');
+      for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace'); // Esc would clear the word, not open the menu
+    },
+    state: () => { const { rack, picked, found, score } = __wordScramble.G; return JSON.stringify([rack, picked, found, score]); },
+  },
   'word-guess': {
     back: 'Keep playing', // what goes back to the round from the menu, if not Resume
     async play(page) {

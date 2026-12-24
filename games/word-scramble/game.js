@@ -1,9 +1,22 @@
 // Word Scramble: make as many words as you can from seven letters before time runs out.
+//
+// This file is the rules, the controls and the menus. soup.js and soup.css draw the main look, classic.css
+// how the game looked before that. Look in the menus swaps one for the other.
 WorkGames.registerGame('word-scramble', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/word-scramble/style.css'), kit.script('games/word-scramble/words.js')]);
+    let art = null; // the look's own parts; Classic has none
+    const [looks] = await Promise.all([
+      kit.looks(root, { signal, storage }, {
+        theme: 'word-scramble',
+        name: 'Soup of the Day',
+        load: () => Promise.all([kit.css('games/word-scramble/soup.css'), kit.script('games/word-scramble/soup.js')]).then(() => WorkGames.wordScramble.loadSoup()),
+        loadClassic: () => kit.css('games/word-scramble/classic.css'),
+        onSwitch: wear,
+      }),
+      kit.script('games/word-scramble/words.js'),
+    ]);
     if (signal.aborted) return null;
 
     const SEEDS = WorkGames.wordScrambleWords.seeds.split(' ');
@@ -59,6 +72,27 @@ WorkGames.registerGame('word-scramble', {
     ]);
     const overlay = kit.overlay(root);
 
+    // What a look may use. Looks never change the game.
+    const G = {
+      rackEl,
+      currentEl,
+      foundEl,
+      get rack() { return rack; },
+      get picked() { return picked; },
+      get found() { return found; },
+      get score() { return score; },
+    };
+
+    function wear() {
+      if (art) art.remove();
+      art = looks.id === 'new' ? WorkGames.wordScramble.soup(G) : null;
+      if (art) {
+        art.on('rack');
+        art.on('word');
+      }
+    }
+    const tell = (name, data) => art && art.on(name, data);
+
     // ---------------------------------------------------------------- rendering
     function renderRack() {
       rackEl.replaceChildren(
@@ -70,12 +104,14 @@ WorkGames.registerGame('word-scramble', {
           ),
         ),
       );
+      tell('rack');
     }
 
     function renderCurrent() {
       currentEl.replaceChildren(...picked.map((i) => h('span', { class: 'ws-letter' }, rack[i].letter)));
       currentEl.classList.toggle('is-empty', picked.length === 0);
       if (!picked.length) currentEl.append(h('span', { class: 'ws-placeholder' }, 'Type or click letters'));
+      tell('word');
     }
 
     function renderFound() {
@@ -173,6 +209,7 @@ WorkGames.registerGame('word-scramble', {
       currentEl.classList.add('is-good');
       clearWord();
       renderFound();
+      tell('found', word);
       updateHud();
       if (found.length === all.size) finish();
     }
@@ -224,7 +261,7 @@ WorkGames.registerGame('word-scramble', {
           ['Best', record.best],
         ],
         content: list,
-        options: modeOption(),
+        options: [...modeOption(), looks.option()],
         buttons: [
           { label: 'Play again', primary: true, onClick: newRound },
           { label: 'Menu', onClick: exit },
@@ -250,6 +287,7 @@ WorkGames.registerGame('word-scramble', {
       overlay.show({
         title: 'Paused',
         stats: [['Score', score], ['Words', `${found.length}/${all.size}`]],
+        options: [looks.option()],
         buttons: [
           {
             label: 'Resume',
@@ -271,7 +309,7 @@ WorkGames.registerGame('word-scramble', {
       overlay.show({
         title: 'Word Scramble',
         text: 'Make words of 3 or more letters from the seven tiles, using each tile once. Longer words score more. Use all seven for a big bonus.',
-        options: modeOption(),
+        options: [...modeOption(), looks.option()],
         buttons: [
           { label: 'Play', primary: true, onClick: newRound },
           { label: 'Menu', onClick: exit },
@@ -308,7 +346,14 @@ WorkGames.registerGame('word-scramble', {
       updateHud();
     }).start();
 
+    wear();
     showStart();
-    return null;
+    if (/[?&]debug\b/.test(location.search)) {
+      window.__wordScramble = { G, looks, serve(letters) { seed = letters; all = wordsFrom(letters); rack = [...letters].map((letter) => ({ letter, used: false })); picked = []; found = []; renderRack(); renderCurrent(); renderFound(); } };
+    }
+    return () => {
+      if (art) art.remove();
+      delete window.__wordScramble;
+    };
   },
 });

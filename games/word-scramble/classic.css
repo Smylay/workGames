@@ -1,5 +1,5 @@
-/* Word Scramble. Everything is scoped under ws- classes. */
-.ws {
+/* Word Scramble, Classic look: the orange tiles the game had before the soup. Everything is scoped to its theme. */
+[data-theme='word-scramble-classic'] .ws {
   --ws-tile: min(64px, 12vw);
   display: flex;
   flex-direction: column;
@@ -8,22 +8,22 @@
   width: min(760px, 100%);
 }
 
-.ws-current {
+[data-theme='word-scramble-classic'] .ws-current {
   display: flex;
   justify-content: center;
   gap: 6px;
   min-height: calc(var(--ws-tile) * 0.8);
 }
 
-.ws-current.is-shake {
+[data-theme='word-scramble-classic'] .ws-current.is-shake {
   animation: ws-shake 0.35s ease;
 }
 
-.ws-current.is-good .ws-letter {
+[data-theme='word-scramble-classic'] .ws-current.is-good .ws-letter {
   background: var(--positive);
 }
 
-.ws-letter {
+[data-theme='word-scramble-classic'] .ws-letter {
   display: grid;
   place-items: center;
   width: calc(var(--ws-tile) * 0.75);
@@ -36,22 +36,22 @@
   text-transform: uppercase;
 }
 
-.ws-placeholder {
+[data-theme='word-scramble-classic'] .ws-placeholder {
   align-self: center;
   color: var(--text-muted);
 }
 
-.ws-rack {
+[data-theme='word-scramble-classic'] .ws-rack {
   display: flex;
   justify-content: center;
   gap: 10px;
 }
 
-.ws-rack.is-hidden .ws-tile {
+[data-theme='word-scramble-classic'] .ws-rack.is-hidden .ws-tile {
   color: transparent;
 }
 
-.ws-tile {
+[data-theme='word-scramble-classic'] .ws-tile {
   width: var(--ws-tile);
   height: var(--ws-tile);
   padding: 0;
@@ -66,23 +66,23 @@
   transition: transform 0.1s, opacity 0.15s;
 }
 
-.ws-tile:hover:not(.is-used) {
+[data-theme='word-scramble-classic'] .ws-tile:hover:not(.is-used) {
   transform: translateY(-2px);
 }
 
-.ws-tile.is-used {
+[data-theme='word-scramble-classic'] .ws-tile.is-used {
   opacity: 0.25;
   transform: translateY(3px);
   box-shadow: none;
   cursor: default;
 }
 
-.ws-actions {
+[data-theme='word-scramble-classic'] .ws-actions {
   display: flex;
   gap: 0.5rem;
 }
 
-.ws-btn {
+[data-theme='word-scramble-classic'] .ws-btn {
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
@@ -94,22 +94,22 @@
   font-weight: 700;
 }
 
-.ws-btn:hover {
+[data-theme='word-scramble-classic'] .ws-btn:hover {
   border-color: rgba(255, 255, 255, 0.6);
 }
 
-.ws-btn--primary {
+[data-theme='word-scramble-classic'] .ws-btn--primary {
   border-color: #fff;
   background: #fff;
   color: #000;
 }
 
-.ws-btn kbd {
+[data-theme='word-scramble-classic'] .ws-btn kbd {
   font: 600 0.7rem ui-monospace, Menlo, Consolas, monospace;
   opacity: 0.6;
 }
 
-.ws-found {
+[data-theme='word-scramble-classic'] .ws-found {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 0.75rem;
@@ -122,7 +122,7 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
-.ws-group h3 {
+[data-theme='word-scramble-classic'] .ws-group h3 {
   display: flex;
   justify-content: space-between;
   margin: 0 0 0.4rem;
@@ -133,7 +133,7 @@
   text-transform: uppercase;
 }
 
-.ws-group ul {
+[data-theme='word-scramble-classic'] .ws-group ul {
   display: grid;
   gap: 2px;
   margin: 0;
@@ -143,22 +143,22 @@
   text-transform: uppercase;
 }
 
-.ws-group li.is-seven,
-.ws-missed .is-seven {
+[data-theme='word-scramble-classic'] .ws-group li.is-seven,
+[data-theme='word-scramble-classic'] .ws-missed .is-seven {
   color: #ffb703;
   font-weight: 800;
 }
 
-.ws-finish[hidden] {
+[data-theme='word-scramble-classic'] .ws-finish[hidden] {
   display: none;
 }
 
-.ws-missed {
+[data-theme='word-scramble-classic'] .ws-missed {
   margin-bottom: 1rem;
   text-align: left;
 }
 
-.ws-missed__title {
+[data-theme='word-scramble-classic'] .ws-missed__title {
   margin: 0 0 0.4rem;
   color: var(--text-muted);
   font-size: 0.72rem;
@@ -167,7 +167,7 @@
   text-transform: uppercase;
 }
 
-.ws-missed__words {
+[data-theme='word-scramble-classic'] .ws-missed__words {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
@@ -176,7 +176,7 @@
   text-transform: uppercase;
 }
 
-.kit-hud.ws-hurry .kit-hud__item:last-child .kit-hud__value {
+[data-theme='word-scramble-classic'] .kit-hud.ws-hurry .kit-hud__item:last-child .kit-hud__value {
   color: #ff4d4d;
 }
 

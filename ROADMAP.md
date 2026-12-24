@@ -530,7 +530,7 @@ The rest, after the owner liked those:
 - [x] Sudoku, **Ink**: digits brushed on handmade paper, a red circle round each finished box, a seal with the time
 - [x] Four in a Row, **Night Market**: lit paper lanterns in a lacquered rack, a market street behind it, fireworks for a win
 - [x] Tic-Tac-Toe, **Stitchwork**: felt patches in an embroidery hoop, wool crosses, sewn-on buttons, a gold seam for a win
-- [ ] Word Scramble: alphabet soup in a diner bowl
+- [x] Word Scramble, **Soup of the Day**: pasta letters in tomato soup on a diner counter, words written on an order pad
 - [ ] Space Rocks: 1950s tin toys
 - [ ] Pip Roll: a paper pop-up storybook
 - [ ] Daily Grind: a chalk-drawn café menu board
