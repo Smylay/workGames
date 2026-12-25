@@ -158,8 +158,20 @@ To do:
 
 - [ ] **Human balance pass.** Damage, AI skill and pay were tuned with a test autopilot that never dodges, not with people. The easier AI and mouse aim in particular need a person to fly them.
 - [ ] Bridges, so roads can cross rivers and canyons: canyon maps get few roads because the rivers split the land.
-- [ ] Trees and villages are scenery only; flying through a forest at 10 m does not hurt.
+- [ ] **Try the new towns on a real work PC.** With software drawing a frame takes about 10% longer than before the towns, with twice the draw calls (about 125), and a map loads in about 0.3 s. Nobody has measured it on a real graphics chip.
+- [ ] Trees are scenery only; flying through a forest at 10 m does not hurt. The test pilot and the enemy fighters do not steer round tall buildings either (they, and missiles, pass through them).
 - [ ] Endless mode after the third boss: a fourth "act" that keeps scaling.
+
+### Massive update (PR #112) and new towns
+
+- [x] **Frank's update**: a mission generator (Single mission on the title screen), massif and fjord terrains, new weather and skies, and airports, power plants and campuses on the map.
+- [x] **Towns worked out again** (`city.js`, `city-art.js`). A town is planned from the ground up: its outline is measured on the land, the country roads decide where its gates are, avenues run from the gates to a square, one or two ring roads cut it into quarters (a core of towers, courtyard blocks, houses with gardens, works, parks, a stadium), and shores get piers, cranes and ships. Four sizes from hamlet to metropolis, a look for each biome, shadows that follow the sun, and lit windows and street lamps when the sun is low or a storm is on. The harbour of the intercept contract is one of them.
+- [x] Every terrain has towns again: islands and high canyons had none.
+- [x] Buildings are solid: each is a turned box, looked up by the square of ground it stands on.
+- [x] Country roads stop at a town's gates and go round towns and complexes they do not serve.
+- [x] **24-bit depth.** The retro filter drew into a 16-bit depth buffer, which a kilometre off could not tell a house (or a tree) from the ground. Distant woods and roofs show now.
+- [x] Strike targets: the check for flat ground compared a point with itself on the coarse height grid, so depots stood on cliffs. It now uses the drawn ground, and a target must be open to a dive from several sides.
+- [x] No convoys on fjords (two ships in three started on land), and the mission generator only offers terrain with open water for a naval contract.
 
 ### Playtest feedback, round 2 (one PR per phase, stacked in this order: #76, #77, then phases 3-5)
 

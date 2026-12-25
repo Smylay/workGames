@@ -6,9 +6,15 @@ WorkGames.registerGame('contrail', {
   async mount(root, { signal, storage, exit }) {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
-    await Promise.all([kit.css('games/contrail/style.css'), kit.script('games/_shared/vendor/three.min.js')]);
+    await Promise.all([
+      kit.css('games/contrail/style.css'),
+      kit.script('games/_shared/vendor/three.min.js'),
+      kit.script('games/contrail/city.js'),
+      kit.script('games/contrail/city-art.js'),
+    ]);
     if (signal.aborted) return null;
     const THREE = window.THREE;
+    const { Contrail } = window; // where towns go and what is in them (city.js), and how they are drawn (city-art.js)
     const DEBUG = /[?&]debug\b/.test(location.search);
 
     // ================================================================ tuning
@@ -600,8 +606,10 @@ WorkGames.registerGame('contrail', {
     const LINES_DEFAULT = 360;
     const bufSize = new THREE.Vector2();
     const lowRes = new THREE.Vector2(1, 1);
+    // The stencil is never used. three.js gives a target without one a 16-bit depth buffer, which at a kilometre
+    // cannot tell a house from the ground it stands on; with one it is 24 bits.
     const retroTarget = (depth) =>
-      keep(new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: depth, stencilBuffer: false }));
+      keep(new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: depth, stencilBuffer: depth }));
     const sceneTarget = retroTarget(true);
     const glowTarget = retroTarget(false);
     const ditherTarget = retroTarget(false);
@@ -2330,7 +2338,7 @@ WorkGames.registerGame('contrail', {
       intercept: { coast: 3, fjords: 2, islands: 2, basin: 2 },
       strike: { flatlands: 3, mountains: 2, massif: 2, canyon: 2, coast: 1 },
       escort: { flatlands: 2, massif: 2, canyon: 2, fjords: 1, mountains: 1, coast: 1, islands: 1 },
-      shipping: { islands: 3, basin: 3, coast: 2, fjords: 2 },
+      shipping: { islands: 3, basin: 3, coast: 2 }, // no fjords: they are too narrow for a convoy lane
       bounty: { mountains: 3, massif: 3, canyon: 2, fjords: 1, coast: 1, flatlands: 1 },
       leviathan: { coast: 2, fjords: 2, flatlands: 1, basin: 1, islands: 1 },
       bastion: { islands: 2, basin: 2, coast: 2 },
@@ -4396,6 +4404,43 @@ WorkGames.registerGame('contrail', {
       return null;
     };
 
+    // The buildings of the towns are boxes, turned any way, and there are thousands: they are kept by the square of ground
+    // they stand on, so that a jet is only checked against the few beside it.
+    const SOLID_CELL = 80;
+    let solids = new Map();
+    let towns = [];
+    const solidKey = (i, j) => i * 4096 + j;
+    function addSolid(b) {
+      const reach = Math.hypot(b.hw, b.hd);
+      const at = (v) => Math.floor((v + T_HALF) / SOLID_CELL);
+      for (let i = at(b.x - reach); i <= at(b.x + reach); i++) {
+        for (let j = at(b.z - reach); j <= at(b.z + reach); j++) {
+          const k = solidKey(i, j);
+          if (solids.has(k)) solids.get(k).push(b);
+          else solids.set(k, [b]);
+        }
+      }
+    }
+    const hitSolid = (x, y, z, rad = 6) => {
+      // A jet is smaller than a square, so the squares round it are enough.
+      const at = (v) => Math.floor((v + T_HALF) / SOLID_CELL);
+      for (let i = at(x - rad); i <= at(x + rad); i++) {
+        for (let j = at(z - rad); j <= at(z + rad); j++) {
+          const list = solids.get(solidKey(i, j));
+          if (!list) continue;
+          for (const b of list) {
+            if (y + rad < b.y0 || y - rad > b.y1) continue;
+            const c = Math.cos(b.a);
+            const s = Math.sin(b.a);
+            const u = Math.max(0, Math.abs((x - b.x) * c + (z - b.z) * s) - b.hw);
+            const v = Math.max(0, Math.abs((z - b.z) * c - (x - b.x) * s) - b.hd);
+            if (u * u + v * v < rad * rad) return b;
+          }
+        }
+      }
+      return null;
+    };
+
     // Shared cached geometries for retro-futuristic architecture.
     const archBoxGeo = () =>
       G('bld', () => {
@@ -4519,7 +4564,7 @@ WorkGames.registerGame('contrail', {
         g.translate(0, 0.5, 0);
         return g;
       });
-    // Sweeping concave sail/fin monolith inspired by Evangelion Tokyo-3 collector towers & curved airport towers.
+    // Sweeping concave sail/fin monolith.
     const archSailGeo = () =>
       G('arch-sail', () => {
         const shape = new THREE.Shape();
@@ -4549,7 +4594,7 @@ WorkGames.registerGame('contrail', {
         return g;
       });
 
-    /** Sweeping curved collector monolith tower seated in a glowing circular basin (Images 2, 3, 4). */
+    /** Sweeping curved collector monolith tower seated in a glowing circular basin. */
     function addCollectorMonolith(parent, x, y, z, scale, rotY, style) {
       const grp = new THREE.Group();
       grp.position.set(x, y, z);
@@ -4566,7 +4611,7 @@ WorkGames.registerGame('contrail', {
       floor.scale.set(rad * 0.92, 1.4 * scale, rad * 0.92);
       floor.position.set(0, 4.4 * scale, 0);
       grp.add(floor);
-      // Ring of bright radiant emitter nodes inside the basin (Image 3).
+      // Ring of bright radiant emitter nodes inside the basin.
       const nodeMat = B(0xffffff);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
@@ -4580,11 +4625,13 @@ WorkGames.registerGame('contrail', {
       sail.scale.set(36 * scale, hgt, 56 * scale);
       sail.position.set(-rad * 0.42, 0.2, 0);
       grp.add(sail);
-      // Luminous radiant vertical panel strip on the inner face of the sail tower (Images 2 & 3).
-      const panel = new THREE.Mesh(archBoxGeo(), B(0xfff6fa));
-      panel.scale.set(1.8 * scale, hgt * 0.68, 22 * scale);
-      panel.position.set(-rad * 0.42 + 6.2 * scale, hgt * 0.26, 0);
-      grp.add(panel);
+      // Upright strips of light on the inner face of the sail tower.
+      for (const side of [-1, 0, 1]) {
+        const panel = new THREE.Mesh(archBoxGeo(), B(side ? style.glow : 0xfff2e4));
+        panel.scale.set(1.8 * scale, hgt * (side ? 0.52 : 0.68), (side ? 1.6 : 3.4) * scale);
+        panel.position.set(-rad * 0.42 + 6.2 * scale, hgt * 0.26, side * 7 * scale);
+        grp.add(panel);
+      }
       // Dark contrasting structural side accent strip & lightning needle.
       const accent = new THREE.Mesh(archBoxGeo(), P(style.accent, { tex: 'concrete' }));
       accent.scale.set(3.2 * scale, hgt * 0.95, 2.4 * scale);
@@ -4724,312 +4771,28 @@ WorkGames.registerGame('contrail', {
       parent.add(collar);
     }
 
-    /** Drape any polyline (straight avenue or curving suburban loop) as a dark road ribbon. */
-    function addPolyRoad(pts, halfW, pos, idx, roadPts) {
-      if (pts.length < 2) return;
-      const samples = [];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const [ax, az] = pts[i];
-        const [bx, bz] = pts[i + 1];
-        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 22));
-        for (let s = 0; s < n; s++) samples.push([lerp(ax, bx, s / n), lerp(az, bz, s / n)]);
-      }
-      samples.push(pts[pts.length - 1]);
-      const base = pos.length / 3;
-      samples.forEach(([x, z], i) => {
-        const [px, pz] = samples[Math.max(0, i - 1)];
-        const [nx, nz] = samples[Math.min(samples.length - 1, i + 1)];
-        const len = Math.hypot(nx - px, nz - pz) || 1;
-        const sx = (-(nz - pz) / len) * halfW;
-        const sz = ((nx - px) / len) * halfW;
-        pos.push(x + sx, groundAt(x + sx, z + sz) + 2.6, z + sz, x - sx, groundAt(x - sx, z - sz) + 2.6, z - sz);
-        if (roadPts && i % 2 === 0) roadPts.push([x, z]);
-        if (i > 0) {
-          const a = base + (i - 1) * 2;
-          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-        }
-      });
+    // Towns: city.js plans them, city-art.js draws them, and the landmark on the square is one of the
+    // builders above.
+    const cityArt = Contrail.cityArt({ THREE, keep, withCloudShadow, heightAt, cell: (T_HALF * 2) / T_SEGS, half: T_HALF });
+    /** How dark it is: 0 in daylight, 1 with the sun on the horizon. A storm counts for half. */
+    function nightNow() {
+      const low = clamp((0.62 - skyUniforms.sunDir.value.y) / 0.3, 0, 1);
+      return clamp(low + clamp((0.93 - skyUniforms.weatherDim.value) * 2.2, 0, 0.5), 0, 1);
     }
-
-    /** Add a local straight street ribbon draped over groundAt(x, z) to road buffers. */
-    function addLocalStreet(ax, az, bx, bz, halfW, pos, idx, roadPts) {
-      addPolyRoad([[ax, az], [bx, bz]], halfW, pos, idx, roadPts);
-    }
-
-    /** Drape a subdivided light concrete ground patch across a grid block between dark roads. */
-    function addBlockLot(cx, cz, w, d, angle, lotPos, lotIdx) {
-      const ca = Math.cos(angle);
-      const sa = Math.sin(angle);
-      const nx = Math.max(2, Math.ceil(w / 28));
-      const nz = Math.max(2, Math.ceil(d / 28));
-      const base = lotPos.length / 3;
-      for (let iz = 0; iz <= nz; iz++) {
-        const lz = -d * 0.5 + (iz / nz) * d;
-        for (let ix = 0; ix <= nx; ix++) {
-          const lx = -w * 0.5 + (ix / nx) * w;
-          const wx = cx + lx * ca - lz * sa;
-          const wz = cz + lx * sa + lz * ca;
-          lotPos.push(wx, groundAt(wx, wz) + 1.65, wz);
-        }
+    function addTown(city) {
+      const { group, waste } = cityArt.build(city, prefs.quality === 'low' ? Contrail.TIERS[city.tier].pixels / 2 : undefined);
+      ownGeos.push(...waste);
+      const { style } = city;
+      for (const f of city.features) {
+        if (f.kind === 'collector') addCollectorMonolith(group, f.x, f.y, f.z, f.k, f.turn, style);
+        else if (f.kind === 'spire') addHyperSpire(group, f.x, f.y, f.z, f.r, f.h * 0.78, style);
+        else if (f.kind === 'saucer') addSaucerTower(group, f.x, f.y, f.z, f.r, f.h * 0.82, style);
+        else if (f.kind === 'dome') addExpoDome(group, f.x, f.y, f.z, f.r * 0.84, style);
+        else addRadarDish(group, f.x, f.y, f.z, f.k * 1.6, style, detailSpinners);
       }
-      const stride = nx + 1;
-      for (let iz = 0; iz < nz; iz++) {
-        for (let ix = 0; ix < nx; ix++) {
-          const a = base + iz * stride + ix;
-          lotIdx.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
-        }
-      }
-    }
-
-    /** Fill the interior of a curving suburban loop with light concrete ground draped on terrain. */
-    function addLoopLot(loopPts, lotPos, lotIdx) {
-      if (loopPts.length < 4) return;
-      let cx = 0;
-      let cz = 0;
-      for (const [px, pz] of loopPts) { cx += px; cz += pz; }
-      cx /= loopPts.length;
-      cz /= loopPts.length;
-      const centerIdx = lotPos.length / 3;
-      lotPos.push(cx, groundAt(cx, cz) + 1.6, cz);
-      for (let i = 0; i < loopPts.length; i++) {
-        const [px, pz] = loopPts[i];
-        lotPos.push(px, groundAt(px, pz) + 1.6, pz);
-      }
-      for (let i = 0; i < loopPts.length - 1; i++) {
-        lotIdx.push(centerIdx, centerIdx + 2 + i, centerIdx + 1 + i);
-      }
-      lotIdx.push(centerIdx, centerIdx + 1, centerIdx + loopPts.length);
-    }
-
-    /** Organic grid-core + displaced curving-suburb retro-futuristic settlement (matches diagram). */
-    function buildSettlement(r, x, z, tier, style, roadPos, roadIdx, roadPts, spinList, lotPos, lotIdx, wy = 0, wxOff = 0, wzOff = 0, targetGrp = null) {
-      const grpOut = targetGrp || detailGroup;
-      // Expanding ordered grid core pushes curving suburbs outward as settlement size increases.
-      const cfg =
-        tier === 'metro' ? { cols: 4 + (r() < 0.5 ? 1 : 0), rows: 4, cell: 112, loops: 5 + Math.floor(r() * 2), features: 5 + Math.floor(r() * 3) } :
-        tier === 'city'  ? { cols: 3 + (r() < 0.5 ? 1 : 0), rows: 3, cell: 106, loops: 3 + Math.floor(r() * 2), features: 3 + Math.floor(r() * 2) } :
-        tier === 'town'  ? { cols: 2, rows: 2, cell: 98, loops: 2 + Math.floor(r() * 2), features: 1 + Math.floor(r() * 2) } :
-        { cols: 0, rows: 0, cell: 90, loops: 1 + Math.floor(r() * 2), features: r() < 0.35 ? 1 : 0 };
-
-      const mainA = r() * Math.PI;
-      const ca = Math.cos(mainA);
-      const sa = Math.sin(mainA);
-      const toW = (lx, lz) => [x + lx * ca - lz * sa, z + lx * sa + lz * ca];
-      const cell = cfg.cell;
-      const halfW = (cfg.cols * cell) * 0.5;
-      const halfD = (cfg.rows * cell) * 0.5;
-      const placed = [];
-      const blds = [];
-
-      // 1. Ordered Inner Grid Core (light concrete blocks framed by dark asphalt roads).
-      if (cfg.cols > 0 && cfg.rows > 0) {
-        // Horizontal & vertical grid roads.
-        for (let ix = 0; ix <= cfg.cols; ix++) {
-          const lx = -halfW + ix * cell;
-          addLocalStreet(...toW(lx, -halfD), ...toW(lx, halfD), 8.2, roadPos, roadIdx, roadPts);
-        }
-        for (let iz = 0; iz <= cfg.rows; iz++) {
-          const lz = -halfD + iz * cell;
-          addLocalStreet(...toW(-halfW, lz), ...toW(halfW, lz), 8.2, roadPos, roadIdx, roadPts);
-        }
-        // Fill each grid block with light concrete ground + buildings around its perimeter.
-        for (let ix = 0; ix < cfg.cols; ix++) {
-          for (let iz = 0; iz < cfg.rows; iz++) {
-            const lcx = -halfW + (ix + 0.5) * cell;
-            const lcz = -halfD + (iz + 0.5) * cell;
-            const [bcx, bcz] = toW(lcx, lcz);
-            if (landAt(wxOff + bcx, wzOff + bcz) < 3) continue;
-            addBlockLot(bcx, bcz, cell + 4, cell + 4, mainA, lotPos, lotIdx);
-            const distC = Math.hypot(lcx, lcz);
-            const isHeroBlock = ix === Math.floor(cfg.cols / 2) && iz === Math.floor(cfg.rows / 2) && (tier === 'city' || tier === 'metro');
-            if (isHeroBlock) continue; // reserved for central spire/dome landmark
-            const subN = 2 + Math.floor(r() * 3);
-            for (let s = 0; s < subN; s++) {
-              const ox = ((s % 2 === 0 ? -1 : 1) * cell * 0.23) + (r() - 0.5) * 10;
-              const oz = ((s < 2 ? -1 : 1) * cell * 0.23) + (r() - 0.5) * 10;
-              const [bx, bz] = toW(lcx + ox, lcz + oz);
-              if (landAt(wxOff + bx, wzOff + bz) < 3) continue;
-              const w = 16 + r() * (tier === 'metro' ? 18 : 14);
-              const d = 16 + r() * (tier === 'metro' ? 16 : 12);
-              const tall = distC < cell * 1.15 ? r() < 0.45 : r() < 0.16;
-              const h = tall ? 38 + r() * (tier === 'metro' ? 76 : 44) : 10 + r() * 22;
-              const y = groundAt(wxOff + bx, wzOff + bz) - wy;
-              placed.push([bx, bz, Math.max(w, d) * 0.55]);
-              blds.push({ x: bx, y, z: bz, w, d, h, a: mainA, col: r() < 0.1 ? style.accent : pick(r, style.walls) });
-              addArchCol(wxOff + bx, wzOff + bz, Math.max(w, d) * 0.45, wy + y - 4, wy + y + h, 'a building');
-            }
-          }
-        }
-      }
-
-      // 2. Curving Suburbs starting from the centre when small and displaced outward by the grid core!
-      const baseR = cfg.cols > 0 ? Math.hypot(halfW, halfD) * 0.86 : 0;
-      for (let l = 0; l < cfg.loops; l++) {
-        const ang = mainA + (l / Math.max(1, cfg.loops)) * Math.PI * 2 + (r() - 0.5) * 0.45;
-        const loopDist = baseR + 48 + r() * 95;
-        const loopRad = 62 + r() * 58;
-        const skew = 0.72 + r() * 0.6;
-        const cx = x + Math.cos(ang) * loopDist;
-        const cz = z + Math.sin(ang) * loopDist;
-        if (landAt(wxOff + cx, wzOff + cz) < 4) continue;
-        // Generate organic teardrop/loop curve anchored back toward the town edge.
-        const segs = 12;
-        const loopPts = [];
-        for (let i = 0; i <= segs; i++) {
-          const t = (i / segs) * Math.PI * 2;
-          const wobble = 1 + 0.16 * Math.sin(t * 2 + l * 1.7) + 0.1 * Math.cos(t * 3 - l);
-          const lx = Math.cos(t) * loopRad * wobble;
-          const lz = Math.sin(t) * loopRad * skew * wobble;
-          loopPts.push([cx + lx * Math.cos(ang) - lz * Math.sin(ang), cz + lx * Math.sin(ang) + lz * Math.cos(ang)]);
-        }
-        addLoopLot(loopPts, lotPos, lotIdx);
-        addPolyRoad(loopPts, 6.4, roadPos, roadIdx, roadPts);
-        // Optional winding suburban arterial tail continuing outward into the countryside.
-        if (r() < 0.7) {
-          const tail = [];
-          let tx = cx + Math.cos(ang) * loopRad * 0.9;
-          let tz = cz + Math.sin(ang) * loopRad * 0.9;
-          let ta = ang + (r() - 0.5) * 0.6;
-          for (let k = 0; k < 5; k++) {
-            tail.push([tx, tz]);
-            ta += (r() - 0.5) * 0.65;
-            tx += Math.cos(ta) * (58 + r() * 35);
-            tz += Math.sin(ta) * (58 + r() * 35);
-            if (landAt(wxOff + tx, wzOff + tz) < 4) break;
-          }
-          if (tail.length >= 2) addPolyRoad(tail, 5.8, roadPos, roadIdx, roadPts);
-        }
-        // Scatter low-rise suburban buildings inside & flanking the curving loop.
-        const hCount = 4 + Math.floor(r() * 5);
-        for (let h = 0; h < hCount; h++) {
-          const pt = loopPts[Math.floor((h / hCount) * (loopPts.length - 1))];
-          const bx = lerp(cx, pt[0], 0.52 + r() * 0.35);
-          const bz = lerp(cz, pt[1], 0.52 + r() * 0.35);
-          if (landAt(wxOff + bx, wzOff + bz) < 4) continue;
-          if (placed.some(([ox, oz, or]) => Math.hypot(ox - bx, oz - bz) < or + 16)) continue;
-          const w = 12 + r() * 14;
-          const d = 12 + r() * 12;
-          const bh = 8 + r() * 14;
-          const y = groundAt(wxOff + bx, wzOff + bz) - wy;
-          placed.push([bx, bz, Math.max(w, d) * 0.58]);
-          blds.push({ x: bx, y, z: bz, w, d, h: bh, a: Math.atan2(pt[1] - cz, pt[0] - cx), col: pick(r, style.walls) });
-          addArchCol(wxOff + bx, wzOff + bz, Math.max(w, d) * 0.44, wy + y - 4, wy + y + bh, 'a building');
-        }
-      }
-
-      if (blds.length) {
-        const mesh = new THREE.InstancedMesh(archBoxGeo(), P(0xffffff, { tex: 'building' }), blds.length);
-        const m = new THREE.Matrix4();
-        const q = new THREE.Quaternion();
-        const s = V();
-        const c = new THREE.Color();
-        blds.forEach((b, i) => {
-          s.set(b.w, b.h + 10, b.d);
-          q.setFromAxisAngle(UP, b.a);
-          m.compose(tmpV.set(b.x, b.y - 10, b.z), q, s);
-          mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, c.setHex(b.col));
-        });
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        grpOut.add(mesh);
-      }
-
-      // 3. Reused retro-futuristic hero landmarks placed cleanly in the core & outer plazas.
-      const featPool = ['collector', 'saucer', 'dome', 'spire', 'vault', 'dish', 'tanks'];
-      for (let f = 0; f < cfg.features; f++) {
-        const isCenter = f === 0 && (tier === 'city' || tier === 'metro');
-        const a = r() * Math.PI * 2;
-        const dist = isCenter ? 0 : baseR * 0.55 + r() * 140;
-        const fx = x + Math.cos(a) * dist;
-        const fz = z + Math.sin(a) * dist;
-        if (landAt(wxOff + fx, wzOff + fz) < 6) continue;
-        if (!isCenter && placed.some(([ox, oz, or]) => Math.hypot(ox - fx, oz - fz) < or + 32)) continue;
-        const fy = groundAt(wxOff + fx, wzOff + fz) - wy;
-        const kind = isCenter ? pick(r, ['spire', 'collector', 'dome', 'saucer']) : pick(r, featPool);
-        const grp = new THREE.Group();
-        grp.position.set(fx, fy - 4, fz);
-        if (kind === 'collector') {
-          const sc = 0.7 + r() * 0.35;
-          addCollectorMonolith(grp, 0, 0, 0, sc, r() * Math.PI * 2, style);
-          addArchCol(wxOff + fx, wzOff + fz, 22 * sc, wy + fy - 4, wy + fy + 108 * sc, 'a collector monolith');
-          placed.push([fx, fz, 40 * sc]);
-        } else if (kind === 'saucer') {
-          const rad = 26 + r() * 18;
-          const h = 58 + r() * 34;
-          addSaucerTower(grp, 0, 0, 0, rad, h, style);
-          addArchCol(wxOff + fx, wzOff + fz, rad * 0.55, wy + fy - 4, wy + fy + h + 10, 'an observation tower');
-          placed.push([fx, fz, rad * 1.1]);
-        } else if (kind === 'dome') {
-          const rad = 24 + r() * 18;
-          addExpoDome(grp, 0, 0, 0, rad, style, r() < 0.35);
-          addArchCol(wxOff + fx, wzOff + fz, rad, wy + fy - 4, wy + fy + rad * 1.15, 'an expo dome');
-          placed.push([fx, fz, rad * 1.25]);
-        } else if (kind === 'spire') {
-          const rad = 28 + r() * 18;
-          const h = 72 + r() * 48;
-          addHyperSpire(grp, 0, 0, 0, rad, h, style);
-          addArchCol(wxOff + fx, wzOff + fz, rad * 0.52, wy + fy - 4, wy + fy + h, 'a spire tower');
-          placed.push([fx, fz, rad * 1.2]);
-        } else if (kind === 'vault') {
-          const hall = new THREE.Mesh(archVaultGeo(), P(pick(r, style.walls), { tex: 'ribbed' }));
-          hall.scale.set(36, 26, 44);
-          hall.rotation.y = r() * Math.PI;
-          grp.add(hall);
-          addArchCol(wxOff + fx, wzOff + fz, 22, wy + fy - 4, wy + fy + 24, 'a vaulted hall');
-          placed.push([fx, fz, 32]);
-        } else if (kind === 'dish') {
-          addRadarDish(grp, 0, 0, 0, 0.8 + r() * 0.35, style, spinList);
-          addArchCol(wxOff + fx, wzOff + fz, 10, wy + fy - 4, wy + fy + 26, 'a radar dish');
-          placed.push([fx, fz, 22]);
-        } else {
-          for (let t = 0; t < 3; t++) {
-            const tank = new THREE.Mesh(archCylGeo(10), P(style.walls[0], { tex: 'concrete' }));
-            tank.scale.set(12, 18 + r() * 10, 12);
-            tank.position.set(-24 + t * 24, 0, 0);
-            grp.add(tank);
-          }
-          addArchCol(wxOff + fx, wzOff + fz, 26, wy + fy - 4, wy + fy + 24, 'a storage tank');
-          placed.push([fx, fz, 36]);
-        }
-        grpOut.add(grp);
-      }
-      return { radius: Math.max(180, baseR + 140), count: blds.length };
-    }
-
-    /** Intercept-mission city using the same diagram-inspired grid core + displaced curving suburbs. */
-    function cityMesh(seed, biomeId, wx = 0, wy = 22, wz = 0) {
-      const g = new THREE.Group();
-      const r = rng(seed);
-      const style = ARCH_STYLES[biomeId || (terrainSpec && terrainSpec.biome) || 'temperate'] || ARCH_STYLES.temperate;
-      const roadPos = [];
-      const roadIdx = [];
-      const lotPos = [];
-      const lotIdx = [];
-      buildSettlement(r, 0, 0, 'metro', style, roadPos, roadIdx, null, detailSpinners, lotPos, lotIdx, wy, wx, wz, g);
-      if (lotPos.length) {
-        const lGeo = new THREE.BufferGeometry();
-        lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lotPos, 3));
-        lGeo.setIndex(lotIdx);
-        lGeo.computeVertexNormals();
-        ownGeos.push(lGeo);
-        const lMesh = new THREE.Mesh(lGeo, lotMat);
-        lMesh.position.set(0, -wy, 0);
-        lMesh.renderOrder = 0;
-        g.add(lMesh);
-      }
-      if (roadPos.length) {
-        const rGeo = new THREE.BufferGeometry();
-        rGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
-        rGeo.setIndex(roadIdx);
-        rGeo.computeVertexNormals();
-        ownGeos.push(rGeo);
-        const rMesh = new THREE.Mesh(rGeo, roadMat);
-        rMesh.position.set(0, -wy, 0);
-        rMesh.renderOrder = 1;
-        g.add(rMesh);
-      }
-      return g;
+      for (const b of city.solids) addSolid(b);
+      detailGroup.add(group);
+      towns.push(city);
     }
 
     /** Retro-futuristic airport / spaceport with runways, star terminal, control tower & hex pads. */
@@ -5090,7 +4853,7 @@ WorkGames.registerGame('contrail', {
       apron.position.set(125, -skirtH, -110);
       g.add(apron);
 
-      // Sweeping curved crescent wing terminal + curved sail control tower (inspired by Image 1).
+      // Sweeping curved crescent wing terminal + curved sail control tower.
       const tx = 125;
       const tz = -110;
       const crescWing = new THREE.Mesh(archCrescentGeo(0.62, 1.0, Math.PI * 0.72), P(style.walls[0], { tex: 'ribbed' }));
@@ -5141,7 +4904,7 @@ WorkGames.registerGame('contrail', {
         g.add(trim);
       }
 
-      // Hexagonal sunken/bermed launch & gate pads connected by taxiways (inspired by Image 3).
+      // Hexagonal sunken/bermed launch & gate pads connected by taxiways.
       const hexCoords = [
         [-195, -195],
         [-225, 110],
@@ -5335,7 +5098,7 @@ WorkGames.registerGame('contrail', {
           g.add(tank);
         }
       } else {
-        // 'thermal' — sweeping hillside industrial campus inspired directly by Image 1.
+        // 'thermal' — sweeping hillside industrial campus.
         const hall = new THREE.Mesh(archCrescentGeo(0.58, 1.0, Math.PI * 0.78), ribMat);
         hall.scale.set(126, 38, 126);
         hall.position.set(0, 0.2, 0);
@@ -5447,14 +5210,13 @@ WorkGames.registerGame('contrail', {
     }
 
     // ---------------------------------------------------------------- forests, roads, villages
-    // Scenery only: nothing here collides. Roads are found with A* over the height grid, so they
+    // Trees and roads are scenery only; the buildings of the towns collide (addSolid). Roads are found with A* over the height grid, so they
     // wind along valleys and never cross water; trees are instanced cones in the forest patches.
     const detailGroup = new THREE.Group();
     scene.add(detailGroup);
     const ownGeos = []; // geometry built per sortie, freed on the next build
     // Dark asphalt roads draped sharply over lighter greyish-white concrete block ground fills.
     const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x50504b, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }));
-    const lotMat = keep(new THREE.MeshLambertMaterial({ color: 0xd0cfc7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     // Trees and bushes are layered cards, in the manner of late-90s console foliage: crossed
     // upright cards and flat ones at several heights, cut out of a pixel-art leaf atlas. Leaf
     // edges are part-covered, so they stipple; far off, leaves fill in solid, so a distant forest
@@ -5839,6 +5601,8 @@ WorkGames.registerGame('contrail', {
       foliageLod = [];
       detailSpinners = [];
       archColliders = [];
+      solids = new Map();
+      towns = [];
       for (const o of detailGroup.children) {
         if (o.isInstancedMesh) o.dispose();
         else if (o.traverse) o.traverse((ch) => { if (ch.isInstancedMesh) ch.dispose(); });
@@ -5886,8 +5650,9 @@ WorkGames.registerGame('contrail', {
         },
       };
     }
-    /** Grid cells of the cheapest road between two cells: gentle slopes, no water. Or null. */
-    function roadPath(from, to) {
+    /** Grid cells of the cheapest road between two cells: gentle slopes, no water, and not through a cell for which
+     *  shut(k) holds. Or null. */
+    function roadPath(from, to, shut) {
       const N = T_SEGS + 1;
       const cell = (T_HALF * 2) / T_SEGS;
       const dry = (k) => heights[k] >= 4;
@@ -5915,7 +5680,7 @@ WorkGames.registerGame('contrail', {
             const nz = kz + dz;
             if (nx < lo || nz < lo || nx > hi || nz > hi) continue;
             const n = nz * N + nx;
-            if (!dry(n)) continue;
+            if (!dry(n) || shut(n)) continue;
             const len = dx && dz ? cell * Math.SQRT2 : cell;
             const grade = Math.abs(heights[n] - heights[k]) / len;
             if (grade > 0.3) continue;
@@ -5940,11 +5705,10 @@ WorkGames.registerGame('contrail', {
       const j = clamp(Math.round((z + T_HALF) / cell), 0, T_SEGS);
       return j * (T_SEGS + 1) + i;
     }
-    /** A ribbon of road along grid cells, smoothed, laid on the ground. Returns its samples. */
-    function roadRibbon(path, pos, idx) {
-      const N = T_SEGS + 1;
-      const cell = (T_HALF * 2) / T_SEGS;
-      let pts = path.map((k) => [-T_HALF + (k % N) * cell, -T_HALF + ((k / N) | 0) * cell]);
+    /** The points of a path of grid cells. */
+    const pathPoints = (path) => path.map((k) => [-T_HALF + (k % (T_SEGS + 1)) * ((T_HALF * 2) / T_SEGS), -T_HALF + ((k / (T_SEGS + 1)) | 0) * ((T_HALF * 2) / T_SEGS)]);
+    /** A ribbon of road along points, smoothed, laid on the ground. Returns its samples. */
+    function roadRibbon(pts, pos, idx) {
       for (let pass = 0; pass < 3; pass++) {
         // Chaikin corner cutting rounds off the grid's 45° turns.
         const out = [pts[0]];
@@ -5981,25 +5745,6 @@ WorkGames.registerGame('contrail', {
       });
       return samples;
     }
-    function villageMesh(r, x, z) {
-      const style = archStyleOf(terrainSpec);
-      const mats = style.walls.map((hex) => P(hex, { tex: 'building' }));
-      mats.push(P(style.accent, { tex: 'building' }));
-      const n = 7 + Math.floor(r() * 8);
-      for (let i = 0; i < n; i++) {
-        const a = r() * Math.PI * 2;
-        const d = Math.sqrt(r()) * 150;
-        const bx = x + Math.cos(a) * d;
-        const bz = z + Math.sin(a) * d;
-        const isAccent = r() < 0.14;
-        const m = new THREE.Mesh(archBoxGeo(), isAccent ? mats[mats.length - 1] : mats[Math.floor(r() * style.walls.length)]);
-        const w = 12 + r() * 16;
-        m.scale.set(w, 7 + r() * (isAccent ? 20 : 12), w * (0.6 + r() * 0.6));
-        m.rotation.y = r() * Math.PI;
-        m.position.set(bx, groundAt(bx, bz) - 2, bz);
-        detailGroup.add(m);
-      }
-    }
     /** Find the flattest runway heading (radians) around (x, z) so runways sit cleanly on terrain. */
     function bestRunwayHeading(x, z, halfLen = 460) {
       let bestA = 0;
@@ -6030,7 +5775,7 @@ WorkGames.registerGame('contrail', {
      * Forests, roads, villages and retro-futuristic landmarks (airports, power complexes, campuses
      * and districts) tailored to the biome modifier.
      */
-    function buildDetails(seed, theatre, sites = []) {
+    function buildDetails(seed, theatre, sites = [], harbour = null) {
       clearDetails();
       const r = rng(seed + 505);
       const low = prefs.quality === 'low';
@@ -6040,7 +5785,7 @@ WorkGames.registerGame('contrail', {
       const nodes = sites.map(([x, z]) => ({ x, z }));
       const extraClear = [];
       const taken = () => nodes.concat(landmarks, villages);
-      const findFlatSpot = (minSep, maxSlope, maxTries = 320, maxAlt = 1100) => {
+      const findFlatSpot = (minSep, maxSlope, maxTries = 320, maxAlt = 1180) => {
         for (let tries = 0; tries < maxTries; tries++) {
           const x = (r() * 2 - 1) * 8600;
           const z = (r() * 2 - 1) * 8600;
@@ -6055,11 +5800,19 @@ WorkGames.registerGame('contrail', {
         return null;
       };
       const landmarks = [];
-      const villages = [];
+      const villages = []; // { x, z, tier, shape }: the towns, see city.js
+      const settle = (want) => {
+        const free = (x, z, d) => nodes.concat(landmarks).every((n) => Math.hypot(n.x - x, n.z - z) >= d) && villages.every((n) => Math.hypot(n.x - x, n.z - z) >= d);
+        villages.push(...Contrail.findSites({ land: heightAt, seed: seed + 900 + villages.length, want, clear: free, tries: low ? 500 : 900 }));
+      };
+      // The city of the mission stands where the mission wants it. The others take the best ground on the map, before
+      // anything else does.
+      if (harbour) villages.push({ ...harbour, tier: 'metro', shape: Contrail.survey(heightAt, harbour.x, harbour.z, 'metro') });
+      settle(harbour ? ['city'] : ['metro', 'city']);
       const statsArch = { airports: 0, powerPlants: 0, campuses: 0, districts: 0 };
 
       // 1. Retro-futuristic Airport / Spaceport with runways & hexagonal pads.
-      const airSpot = findFlatSpot(2400, 38, 420, 720);
+      const airSpot = findFlatSpot(2400, 38, 420);
       if (airSpot) {
         const { heading, spread } = bestRunwayHeading(airSpot.x, airSpot.z, 460);
         if (spread < 95) {
@@ -6085,7 +5838,7 @@ WorkGames.registerGame('contrail', {
       // 2. Biome-appropriate Power Generation Complexes (thermal, solar, wind, fusion).
       const pCount = low ? 1 : 2;
       for (let i = 0; i < pCount; i++) {
-        const spot = findFlatSpot(2200, 48, 320, 950);
+        const spot = findFlatSpot(2200, 48);
         if (!spot) break;
         const pKind = archStyle.powerKinds[i % archStyle.powerKinds.length] || 'thermal';
         const pGrp = buildPowerComplex(r, spot.x, spot.z, archStyle, pKind, detailSpinners);
@@ -6098,7 +5851,7 @@ WorkGames.registerGame('contrail', {
       // 3. Retro-futuristic Research / University Campuses.
       const cCount = low ? 1 : 2;
       for (let i = 0; i < cCount; i++) {
-        const spot = findFlatSpot(2100, 45, 320, 950);
+        const spot = findFlatSpot(2100, 45);
         if (!spot) break;
         const cGrp = buildCampusComplex(r, spot.x, spot.z, archStyle, detailSpinners);
         detailGroup.add(cGrp);
@@ -6108,65 +5861,83 @@ WorkGames.registerGame('contrail', {
         statsArch.campuses += 1;
       }
 
-      // 4. Diagram-style settlements: placed only on genuinely flat ground (8-point ring check).
-      const pos = [];
-      const idx = [];
-      const lotPos = [];
-      const lotIdx = [];
-      const roadPts = [];
-      const townCount = low ? 4 : 6;
-      const tierPool = ['hamlet', 'town', 'town', 'city', 'metro'];
-      const isFlatEnough = (cx, cz, rad, maxSpread) => {
-        let mn = landAt(cx, cz);
-        let mx = mn;
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          const hy = landAt(cx + Math.cos(a) * rad, cz + Math.sin(a) * rad);
-          if (hy < 4) return false;
-          if (hy < mn) mn = hy;
-          if (hy > mx) mx = hy;
-        }
-        return mx - mn <= maxSpread;
-      };
-      for (let tries = 0; tries < 700 && villages.length < townCount; tries++) {
-        const x = (r() * 2 - 1) * 8600;
-        const z = (r() * 2 - 1) * 8600;
-        const y = landAt(x, z);
-        if (y < 8 || y > 850) continue;
-        const tier = villages.length === 0 ? 'metro' : villages.length === 1 ? 'city' : pick(r, tierPool);
-        const checkRad = tier === 'metro' ? 380 : tier === 'city' ? 280 : 180;
-        const maxSpread = tier === 'metro' ? 32 : tier === 'city' ? 38 : 48;
-        if (!isFlatEnough(x, z, checkRad, maxSpread)) continue;
-        if (taken().some((n) => Math.hypot(n.x - x, n.z - z) < 2100)) continue;
-        const info = buildSettlement(r, x, z, tier, archStyle, pos, idx, roadPts, detailSpinners, lotPos, lotIdx);
-        villages.push({ x, z, rad: info.radius });
-        if (tier === 'city' || tier === 'metro') statsArch.districts += 1;
-      }
-      if (lotPos.length) {
-        const lGeo = new THREE.BufferGeometry();
-        lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lotPos, 3));
-        lGeo.setIndex(lotIdx);
-        lGeo.computeVertexNormals();
-        ownGeos.push(lGeo);
-        const lMesh = new THREE.Mesh(lGeo, lotMat);
-        lMesh.renderOrder = 0;
-        detailGroup.add(lMesh);
-      }
+      // 4. The smaller towns, wherever there is room left.
+      settle(low ? ['town', 'hamlet'] : ['town', pick(r, ['city', 'town']), 'hamlet', 'hamlet']);
+
+      // Roads join all of it, cheapest first (Kruskal), leaving out pairs that no road can join. A road may not run through a
+      // town or a complex it does not serve.
       const all = nodes.concat(landmarks, villages);
-      // Connect them cheapest-first (Kruskal), skipping pairs no road can join.
+      const owner = new Int16Array(N * N).fill(-1);
+      const cell = (T_HALF * 2) / T_SEGS;
+      all.forEach((n, i) => {
+        const reach = n.shape ? Math.max(...n.shape.R) : n.rad ? n.rad * 0.7 : 0;
+        const m = Math.ceil((reach + 60) / cell);
+        const c = gridIndex(n.x, n.z);
+        for (let dj = -m; reach && dj <= m; dj++) {
+          for (let di = -m; di <= m; di++) {
+            const ci = (c % N) + di;
+            const cj = ((c / N) | 0) + dj;
+            if (ci < 0 || cj < 0 || ci >= N || cj >= N) continue;
+            const dx = ci * cell - T_HALF - n.x;
+            const dz = cj * cell - T_HALF - n.z;
+            if (Math.hypot(dx, dz) < (n.shape ? Contrail.reachAt(n.shape.R, Math.atan2(dz, dx)) : reach) + 60) owner[cj * N + ci] = i;
+          }
+        }
+      });
       const group = all.map((_, i) => i);
       const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
       const pairs = [];
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z), i, j]);
       pairs.sort((a, b) => a[0] - b[0]);
-      let roads = 0;
+      const links = [];
       for (const [d, i, j] of pairs) {
-        if (roads >= 14 || d > 12500 || find(i) === find(j)) continue;
-        const path = roadPath(gridIndex(all[i].x, all[i].z), gridIndex(all[j].x, all[j].z));
+        if (links.length >= 18 || d > 12500 || find(i) === find(j)) continue;
+        const path = roadPath(gridIndex(all[i].x, all[i].z), gridIndex(all[j].x, all[j].z), (k) => owner[k] >= 0 && owner[k] !== i && owner[k] !== j);
         if (!path) continue;
         group[find(i)] = find(j);
-        roadPts.push(...roadRibbon(path, pos, idx));
-        roads += 1;
+        links.push({ ends: [i, j], pts: pathPoints(path) });
+      }
+      const roads = links.length;
+      // A town gets a gate where each road comes in, and is planned round its gates.
+      for (const v of villages) v.gates = [];
+      const wayIn = (v, pts) => {
+        // The first point outside the town, coming from its middle.
+        const k = pts.findIndex(([x, z]) => Math.hypot(x - v.x, z - v.z) > Contrail.reachAt(v.shape.R, Math.atan2(z - v.z, x - v.x)));
+        return k < 0 ? null : { k, a: Math.atan2(pts[k][1] - v.z, pts[k][0] - v.x) };
+      };
+      for (const { ends, pts } of links) {
+        ends.forEach((i, side) => {
+          const v = all[i];
+          const way = v.shape && wayIn(v, side ? [...pts].reverse() : pts);
+          if (way) v.gates.push(way.a);
+        });
+      }
+      cityArt.night.value = nightNow();
+      cityArt.sky.value.copy(skyUniforms.horizon.value).lerp(skyUniforms.top.value, 0.3);
+      const sunDir = skyUniforms.sunDir.value;
+      villages.forEach((v, i) => {
+        addTown((v.city = Contrail.makeCity({ ...v, seed: seed + 71 * i + 13, land: heightAt, style: archStyle, biome: (terrainSpec && terrainSpec.biome) || 'temperate', sun: { x: sunDir.x, y: sunDir.y, z: sunDir.z }, low })));
+        if (v.tier === 'city' || v.tier === 'metro') statsArch.districts += 1;
+      });
+      const pos = [];
+      const idx = [];
+      const roadPts = [];
+      for (const link of links) {
+        // Cut the road where the town begins, and bring it to the gate along the avenue.
+        let { pts } = link;
+        for (const i of link.ends) {
+          const v = all[i];
+          const way = v.shape && wayIn(v, pts);
+          if (way) {
+            const turn = (a) => Math.abs(Math.atan2(Math.sin(a - way.a), Math.cos(a - way.a)));
+            const gate = v.city.gates.reduce((best, g) => (turn(g.a) < turn(best.a) ? g : best));
+            const on = (m) => [gate.x + Math.cos(gate.a) * m, gate.z + Math.sin(gate.a) * m];
+            const rest = pts.slice(way.k).filter(([x, z]) => Math.hypot(x - gate.x, z - gate.z) > 110 && !v.city.holds(x, z, 60));
+            pts = [on(-6), on(24), on(70), ...rest];
+          }
+          pts = [...pts].reverse();
+        }
+        roadPts.push(...roadRibbon(pts, pos, idx));
       }
       if (pos.length) {
         const geo = new THREE.BufferGeometry();
@@ -6195,7 +5966,7 @@ WorkGames.registerGame('contrail', {
         }
         return false;
       };
-      const clear = all.map((n) => ({ ...n, rad: n.rad || (villages.includes(n) ? 200 : 300) })).concat(extraClear);
+      const clear = nodes.concat(landmarks).map((n) => ({ ...n, rad: n.rad || 300 })).concat(extraClear);
       // Trees: multi-tree groves anchor dense woods, feathered out by radial tree skirts and lone outliers.
       const biome = biomeOf(terrainSpec);
       const style = biome.trees || 'mixed';
@@ -6219,7 +5990,7 @@ WorkGames.registerGame('contrail', {
         ty > 4 && ty < treeLineAt && (Math.abs(heightAt(tx + 40, tz) - ty) + Math.abs(heightAt(tx, tz + 40) - ty)) / 40 < maxTreeSteep;
 
       const isClear = (x, z, pad = 0) =>
-        clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad + pad) || nearRoad(x, z);
+        clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad + pad) || towns.some((c) => c.holds(x, z, 14 + pad)) || nearRoad(x, z);
 
       // Plant the whole map, then thin evenly to the caps below, so a full map never leaves
       // bands of it bare.
@@ -6298,6 +6069,13 @@ WorkGames.registerGame('contrail', {
       const keepTrees = cap / Math.max(1, cones.length + crowns.length + (broadGroves.length + coneGroves.length) * 4);
       for (const list of [cones, crowns, broadGroves, coneGroves]) thin(list, keepTrees);
       thin(bushes, bushCap / Math.max(1, bushes.length));
+      // The trees of the towns are planted by hand, so none of them is thinned out.
+      for (const c of towns) {
+        for (const t of c.trees) {
+          const y = heightAt(t.x, t.z);
+          if (y > 3) (style === 'cones' ? cones : crowns).push([t.x, y - 0.4, t.z, style === 'cones' ? t.k * 1.5 : t.k]);
+        }
+      }
 
       const base = new THREE.Color(biome.tree || theatre.tree);
       const mixCols = (biome.treeCols || []).map((c) => new THREE.Color(c));
@@ -7269,8 +7047,8 @@ WorkGames.registerGame('contrail', {
         u.hp = 0;
         sortie.damageTaken += 999;
         playerDown(ground > 1 ? 'Crashed into the ground' : 'Crashed into the sea');
-      } else if (u.alive && archColliders.length) {
-        const hit = hitArchCollider(u.pos.x, u.pos.y, u.pos.z, u.radius || 7);
+      } else if (u.alive) {
+        const hit = hitArchCollider(u.pos.x, u.pos.y, u.pos.z, u.radius || 7) || hitSolid(u.pos.x, u.pos.y, u.pos.z, u.radius || 7);
         if (hit) {
           u.hp = 0;
           sortie.damageTaken += 999;
@@ -8405,6 +8183,19 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ sortie building
+    /** From how many of eight sides a dive from 1800 m away and 750 m up sees a spot on the ground. */
+    function openSides(x, z) {
+      const y = heightAt(x, z) + 10;
+      let n = 0;
+      for (let k = 0; k < 8; k++) {
+        const c = Math.cos((k * Math.PI) / 4);
+        const s = Math.sin((k * Math.PI) / 4);
+        let clear = true;
+        for (let d = 150; d <= 1800 && clear; d += 75) clear = heightAt(x + c * d, z + s * d) < y + (d / 1800) * 750;
+        if (clear) n += 1;
+      }
+      return n;
+    }
     function findLand(r, near = null, spread = 8000) {
       // Low, gentle ground first; in mountain country, anything not too steep.
       for (let i = 0; i < 400; i++) {
@@ -8413,8 +8204,12 @@ WorkGames.registerGame('contrail', {
         const z = near ? near.z + (r() * 2 - 1) * spread : (r() * 2 - 1) * 7500;
         const y = landAt(x, z);
         if (y < 15 || y > (rough ? 1300 : 420) || Math.abs(x) > 8000 || Math.abs(z) > 8000) continue;
-        const slope = Math.abs(landAt(x + 60, z) - y) + Math.abs(landAt(x, z + 60) - y);
-        if (slope < (rough ? 110 : 60)) return { x, z };
+        // On the drawn ground: landAt goes to the nearest point of a 150 m grid, so 60 m along it mostly found itself
+        // again and called a cliff flat.
+        const h = heightAt(x, z);
+        const slope = Math.abs(heightAt(x + 60, z) - h) + Math.abs(heightAt(x, z + 60) - h);
+        // Never at the bottom of a gorge, where no pass has a clear shot.
+        if (h > 10 && slope < (rough ? 70 : 34) && openSides(x, z) >= (rough ? 3 : 5)) return { x, z };
       }
       return null;
     }
@@ -8555,17 +8350,11 @@ WorkGames.registerGame('contrail', {
       Object.assign(player, { missiles: stats.missiles, rails: [0, 0], special: stats.specialAmmo, spT: 0, cloakT: 0, flares: stats.flares, flareT: 0, weapon: 'msl', target: null, lock: 0, locks: [], gunT: 0, pitchRate: 0, rollRate: 0, yawRate: 0, pull: 0, throttle: CRUISE_THROTTLE, braking: false, zones: freshZones(stats.maxHp - player.hp), zoneT: {} });
       player.radius = 9;
       hireWingmen();
-      if (cityAt) {
-        const city = cityMesh(card.seed, spec.biome, cityAt.x, 22, cityAt.z);
-        city.position.set(cityAt.x, 22, cityAt.z);
-        entityGroup.add(city);
-      }
       const reinforce = card.mod === 'reinforced' ? 1.5 : 1;
       radio('Lantern', contract.text);
       BUILDERS[card.type](r, reinforce, cityAt);
       const sites = units.filter((u) => u.kind === 'ground' && !u.ship && u.isTarget).map((u) => [u.pos.x, u.pos.z]);
-      if (cityAt) sites.push([cityAt.x, cityAt.z]);
-      sortie.details = buildDetails(card.seed, th, sites);
+      sortie.details = buildDetails(card.seed, th, sites, cityAt);
       if (card.mod === 'ace') {
         let spawned = false;
         const base = sortie.update;
@@ -11112,7 +10901,7 @@ WorkGames.registerGame('contrail', {
           list: [
             ['Mission', CONTRACTS[cfg.contract].name],
             ['Terrain', terrainName(card.terrain)],
-            ['Weather', cfg.weather],
+            ['Weather', WEATHER_NAMES[cfg.weather] || cfg.weather],
             ['Airframe', af.name],
           ],
           status: 'building sortie',
@@ -11132,7 +10921,11 @@ WorkGames.registerGame('contrail', {
         },
       );
     }
+    const WEATHER_NAMES = { clear: 'Clear', cumulus: 'Fair', broken: 'Broken cloud', overcast: 'Overcast', underdeck: 'Low sun', storm: 'Storm', haze: 'Haze', lowfog: 'Low fog' };
     function showMissionGen() {
+      // Ships need open water, so a naval contract only offers the terrains that have it.
+      const terrains = Object.keys(NAVAL.has(genCfg.contract) ? TERRAIN_FOR[genCfg.contract] : TERRAINS);
+      if (!terrains.includes(genCfg.terrain)) genCfg.terrain = terrains[0];
       const allowedBiomes = Object.keys(TERRAIN_BIOMES[genCfg.terrain] || BIOMES);
       if (!allowedBiomes.includes(genCfg.biome)) genCfg.biome = allowedBiomes[0];
       const allowedMix = genCfg.biome === 'mediterranean' ? ['flatlands'] : (TERRAIN_MIX[genCfg.terrain] || []);
@@ -11171,7 +10964,7 @@ WorkGames.registerGame('contrail', {
         'div',
         { class: 'kit-options ct-gen', style: 'border-top:0;padding-top:0;margin-bottom:0' },
         row('Contract', Object.entries(CONTRACTS).map(([id, c]) => [id, c.name]), genCfg.contract, (id) => (genCfg.contract = id)),
-        row('Terrain', Object.entries(TERRAINS).map(([id, t]) => [id, t.name]), genCfg.terrain, (id) => {
+        row('Terrain', terrains.map((id) => [id, TERRAINS[id].name]), genCfg.terrain, (id) => {
           genCfg.terrain = id;
           const nextBiomes = Object.keys(TERRAIN_BIOMES[id] || BIOMES);
           if (!nextBiomes.includes(genCfg.biome)) genCfg.biome = nextBiomes[0];
@@ -11179,7 +10972,7 @@ WorkGames.registerGame('contrail', {
           if (!nextWeathers.includes(genCfg.weather)) genCfg.weather = nextWeathers[0] || 'cumulus';
           genCfg.mix = '';
         }),
-        row('Modifier', allowedBiomes.map((id) => [id, biomeLabel(id)]), genCfg.biome, (id) => {
+        row('Climate', allowedBiomes.map((id) => [id, biomeLabel(id)]), genCfg.biome, (id) => {
           genCfg.biome = id;
           const nextWeathers = BIOME_WEATHERS[id] || [];
           if (!nextWeathers.includes(genCfg.weather)) genCfg.weather = nextWeathers[0] || 'cumulus';
@@ -11188,7 +10981,7 @@ WorkGames.registerGame('contrail', {
         row('Blend', [['', 'None'], ...allowedMix.map((id) => [id, TERRAINS[id].name])], genCfg.mix, (id) => (genCfg.mix = id)),
         row(
           'Weather',
-          Object.keys(WEATHER_TYPES).map((id) => [id, biomeWeathers.includes(id) ? id : `${id}*`]),
+          Object.keys(WEATHER_TYPES).map((id) => [id, `${WEATHER_NAMES[id] || id}${biomeWeathers.includes(id) ? '' : '°'}`]),
           genCfg.weather,
           (id) => (genCfg.weather = id),
         ),
@@ -11199,7 +10992,7 @@ WorkGames.registerGame('contrail', {
       overlay.show({
         kicker: 'Single mission',
         title: 'Mission generator',
-        text: 'Pick any valid terrain and modifier from the matrix. Weathers marked * are outside this modifier’s usual pool.',
+        text: 'Pick a contract, a place and the weather. Weathers marked ° are unusual for this climate.',
         content,
         buttons: [
           { label: 'Launch mission', primary: true, onClick: () => launchCustomMission(genCfg) },
@@ -11337,11 +11130,11 @@ WorkGames.registerGame('contrail', {
         data: { AIRFRAMES, FACTIONS, SPECIALS, MODS, MARKS },
         newRun,
         enterBase,
-        /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain and seed.
+        /** Fly a contract straight away: type, threat 1-3, optional modifier, terrain, seed and weather.
          *  terrain is an archetype id, 'mountains>coast' for a blend, or omitted to pick one. */
-        fly(type, threat = 1, mod = null, terrain = null, seed = 12345 + threat) {
+        fly(type, threat = 1, mod = null, terrain = null, seed = 12345 + threat, weather = null) {
           if (!run) newRun('wren');
-          const card = { type, threat, mod, pay: CONTRACTS[type].base, seed };
+          const card = { type, threat, mod, pay: CONTRACTS[type].base, seed, weatherId: weather };
           if (terrain) {
             // 'canyon', 'mountains>coast' or with a biome, 'desert:canyon>mountains'.
             const [biome, shape] = terrain.includes(':') ? terrain.split(':') : ['temperate', terrain];
@@ -11423,6 +11216,13 @@ WorkGames.registerGame('contrail', {
           godMode = v;
         },
         ground: (x, z) => groundAt(x, z),
+        /** The towns on the map, as city.js planned them, and what a jet at a point would hit. */
+        get settlements() {
+          return towns;
+        },
+        cityArt,
+        hitSolid,
+        openSides,
         /** Draw the current view once, waiting for the GPU (for frame timing). */
         camera,
         drawFrame() {
