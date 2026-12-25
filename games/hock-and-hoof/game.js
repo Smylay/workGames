@@ -5,11 +5,13 @@
 //   ring.js   the letters, the figures, the tests and the marks    course.js  fences, courses and jumping them
 //   ride.js   what the player asks for, and how a horse answers    yard.js    days, jobs, growing older, shows
 //   trail.js  the ground, the path and what lies along it         groom.js   mud, brushes and what a horse thinks of them
+//   family.js pairs, foals, visiting stallions, the coat book
 // and these only draw:
 //   view.js   the horses and the camera   arena.js  the ring    barn.js   the stables   jumps.js  the fences
 //   country.js the land round a trail
 //   plan.js   the ring on paper           sound.js  hoofbeats   shapes.js  boxes and shade
-// yard-page.js is the yard on screen: choosing a horse and a job, shows, prizes.
+// yard-page.js is the yard on screen: choosing a horse and a job, shows, prizes. family-page.js adds breeding, foals and
+// the coat book to it, with small pictures of coats drawn on the outline in silhouette.js.
 // The horse herself is games/_shared/horse/. The plan for the rest of the game is in ROADMAP.md.
 //
 // A play is made by HockAndHoof.PLAYS[id](G) and has:
@@ -33,7 +35,7 @@ WorkGames.registerGame('hock-and-hoof', {
     root.append(wait);
     await kit.script('games/_shared/vendor/three.min.js');
     for (const f of ['mesh', 'rig', 'moves', 'coats', 'face', 'paint', 'land']) await kit.script(`games/_shared/horse/${f}.js`);
-    for (const f of ['ring', 'ride', 'course', 'yard', 'trail', 'groom', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'play-groom', 'yard-page']) await kit.script(`${base}${f}.js`);
+    for (const f of ['ring', 'ride', 'course', 'yard', 'family', 'trail', 'groom', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'play-groom', 'silhouette', 'yard-page', 'family-page']) await kit.script(`${base}${f}.js`);
     await Promise.all(['400 40px "Hoof Display"', '500 16px "Hoof Text"', '800 16px "Hoof Text"'].map((f) => document.fonts.load(f))).catch(() => {});
     if (signal.aborted) return undefined;
     const H = window.HockAndHoof;
@@ -652,6 +654,7 @@ WorkGames.registerGame('hock-and-hoof', {
     // ================================================================ go
     sound.on = prefs.sound === 'on';
     page = H.YardPage(G);
+    H.FamilyPage(G, page);
     stand();
     fit();
     const watcher = new ResizeObserver(fit);

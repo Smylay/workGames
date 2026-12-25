@@ -5,7 +5,8 @@
 //   const foal = HorseCoats.breed(mare, stallion, rng);      // rng: () => 0..1, for repeatable foals
 //   HorseCoats.name(foal, age);                              // 'Bay'
 //   HorseCoats.describe(foal, age);                          // 'Bay with a star and one white sock'
-//   HorseCoats.odds(mare, stallion);                         // [{ name: 'Bay', chance: 0.5625 }, …]
+//   HorseCoats.odds(mare, stallion);                         // [{ name: 'Bay', chance: 0.5625, page: 'bay' }, …]
+//   HorseCoats.page(foal), HorseCoats.PAGES                  // which of 22 colours it counts as, whatever its age
 //   paint.dress(rig, HorseCoats.look(foal, age));
 //
 // A coat is plain data, so a game can save it as it is.
@@ -127,6 +128,15 @@
     if (both(g, 'rn')) return ROANS[under] || `${NAMES[under]} roan`;
     return NAMES[under];
   }
+  // colours to collect: every kind above, and the patterns over them
+  const PAGES = { ...NAMES, strawberry: ROANS.chestnut, bayRoan: ROANS.bay, blueRoan: ROANS.black, roan: 'Roan of another colour', grey: 'Grey', piebald: 'Piebald', skewbald: 'Skewbald' };
+  function page(g) {
+    const under = kind(g);
+    if (both(g, 'g')) return 'grey';
+    if (both(g, 'to')) return under === 'black' ? 'piebald' : 'skewbald';
+    if (both(g, 'rn')) return { chestnut: 'strawberry', bay: 'bayRoan', black: 'blueRoan' }[under] || 'roan';
+    return under;
+  }
   const legName = (v) => (v < 0.22 ? 'coronet' : v < 0.48 ? 'pastern' : v < 0.8 ? 'sock' : 'stocking');
   /** The white markings in words, or an empty string. */
   function markings(g) {
@@ -205,9 +215,11 @@
     const sum = new Map();
     for (const [p, g] of list) {
       const k = both(g, 'g') ? (both(g, 'to') ? 'Grey, patched' : 'Grey') : name(g, 5);
-      sum.set(k, (sum.get(k) || 0) + p);
+      const s = sum.get(k) || { name: k, chance: 0, page: page(g), genes: make(g) };
+      s.chance += p;
+      sum.set(k, s);
     }
-    return [...sum].map(([n, chance]) => ({ name: n, chance })).sort((a, b) => b.chance - a.chance || (a.name < b.name ? -1 : 1));
+    return [...sum.values()].sort((a, b) => b.chance - a.chance || (a.name < b.name ? -1 : 1));
   }
 
   /** Ready-made horses, one for each colour worth showing. */
@@ -227,7 +239,7 @@
     skewbald: make({ e: 'ee', a: 'Aa', to: 'Tt', blaze: 0.4, seed: 0.62 }),
   };
 
-  const api = { make, breed, random, name, describe, markings, look, odds, kind, turned, LOCI, STOCK };
+  const api = { PAGES, page, make, breed, random, name, describe, markings, look, odds, kind, turned, LOCI, STOCK };
   if (typeof window !== 'undefined') window.HorseCoats = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

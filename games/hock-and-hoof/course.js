@@ -352,7 +352,8 @@
     const why = [[0.78 * stride, misfit > 0 ? 'long' : 'deep'], [0.75 * pace, v < slow ? 'slow' : 'fast'], [0.5 * crooked, 'angle'], [0.3 * side, 'side'], [Math.max(0, -spare) * 2, 'high'], [tired * 0.25, 'tired']].sort((a, b) => b[0] - a[0])[0];
     const reason = why[0] > 0.12 ? why[1] : '';
     if (trouble > nerve + luck * 0.08) return { kind: 'refuse', trouble, why: reason };
-    const margin = 0.33 + (spare < 0 ? spare * 1.5 : Math.min(spare, 0.2) * 0.9) - trouble * 0.9 - T.light;
+    const gift = ((talent.jump === undefined ? 0.5 : talent.jump) - 0.5) * 0.36; // a natural jumper picks its feet up, whatever the rider did
+    const margin = 0.33 + (spare < 0 ? spare * 1.5 : Math.min(spare, 0.2) * 0.9) + gift - trouble * 0.9 - T.light;
     if (margin + luck2 * 0.13 < 0) return { kind: 'knock', trouble, why: reason };
     return { kind: 'clear', trouble, why: reason, neat: trouble < 0.1 };
   }

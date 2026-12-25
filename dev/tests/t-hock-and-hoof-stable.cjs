@@ -49,7 +49,7 @@ const days = run('hock-yard', async (page, { shot }) => {
   assert(/Day 2 in the yard/.test(await text(page, '.kit-panel')));
   await button(page, 'Back to the yard');
   await stall(page, 'Honey');
-  await page.click('.hh-link');
+  await page.click('.hh-link:text-is("Retire Honey to the field")');
   await button(page, 'Retire Honey');
   assert(/retired/.test(await text(page, '.hh-about')));
   assert.strictEqual(await page.locator('.hh-stall.is-empty').count(), 1);

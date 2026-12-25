@@ -318,3 +318,39 @@
 
 .hh-book { max-height: min(52vh, 420px); }
 .hh-book .is-blank td { color: var(--hh-soft); }
+
+/* ---------- families ---------- */
+.hh-stall.is-new { border-color: #b9791b; background: #fdf0cd; }
+.hh-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.hh-label { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 5px; font-weight: 800; }
+.hh-label span { color: var(--hh-soft); font-weight: 500; font-size: 0.96rem; }
+.hh-breed .hh-stalls { margin-bottom: 9px; }
+.hh-odds { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; margin: 0 0 12px; padding: 0; list-style: none; }
+.hh-odds li { display: grid; grid-template-columns: 58px 2.7em 1fr; align-items: center; gap: 7px; min-height: 50px; line-height: 1.15; }
+.hh-odds li.is-rest { grid-template-columns: 58px 2.7em 1fr; }
+.hh-odds li.is-rest::before { content: ""; }
+.hh-odds b { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.hh-odds em { display: block; color: #96590a; font-style: normal; font-size: 0.94rem; }
+.hh-coat { display: block; line-height: 0; }
+.hh-coat svg { display: block; max-width: 100%; height: auto; }
+.hh-stats.is-born { grid-template-columns: 1fr; gap: 5px; }
+.hh-stats.is-born .hh-stat { grid-template-columns: 5.1em 1fr 3.4em; }
+.hh-stats.is-born .hh-bar { position: relative; }
+.hh-bar i.is-hope { position: absolute; top: 0; bottom: 0; background: #e0a02c; }
+.hh-bar u { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--hh-ink); }
+.hh-soft { color: var(--hh-soft); }
+.hh-naming { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; font-weight: 800; font-size: 1.1rem; }
+.hh-name { min-height: 46px; padding: 6px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: #fffaf0; color: var(--hh-ink); font: 400 1.35rem "Hoof Display", Georgia, serif; user-select: text; -webkit-user-select: text; min-width: 0; }
+.hh-sheet .hh-link { display: block; align-self: start; justify-self: start; margin: 2px 0 14px; }
+.hh-coats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px 2px; max-height: min(56vh, 460px); overflow: auto; margin: 0 0 10px; padding: 2px; }
+.hh-coats button { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 6px 3px; border: 2px solid transparent; border-radius: 6px; background: none; color: var(--hh-ink); font: 800 0.88rem/1.1 "Hoof Text", sans-serif; cursor: pointer; }
+.hh-coats button:hover, .hh-coats button:focus-visible { border-color: var(--hh-ink); background: var(--hh-paper2); }
+.hh-coats .is-blank { color: var(--hh-soft); font-weight: 500; }
+.hh-coat.is-blank { opacity: 0.32; }
+.hh-page { min-height: 4em; margin: 0 0 12px; line-height: 1.35; }
+.hh-page em { display: block; font-style: normal; color: var(--hh-soft); }
+@media (max-width: 760px) {
+  .hh-coats { grid-template-columns: repeat(4, 1fr); }
+  .hh-odds { grid-template-columns: 1fr; gap: 2px; }
+  .hh-odds li { min-height: 40px; }
+}

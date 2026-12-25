@@ -63,6 +63,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-hock-and-hoof-riding-out.cjs` | Riding out in the browser: looking at things, the notebook, the brook, the sheet, the same as a job of the yard, and a phone |
 | `t-hock-and-hoof-grooming.cjs` | Grooming in Node: what each brush does, how a horse shows what it likes, and that a clean horse takes less time. `node dev/tests/hock-groomer.cjs [horses]` prints times and quality |
 | `t-hock-and-hoof-brushes.cjs` | Grooming in the browser: with the mouse, as a job, as the turnout class of a show, and on a phone |
+| `t-hock-and-hoof-family.cjs` | Breeding in Node: colours come out as often as the odds say, what foals inherit, growing up, stalls and the field, and that there is always a horse to ride |
+| `t-hock-and-hoof-foals.cjs` | Breeding in the browser: a pair, the birth and the name, four years on, the coat book, a horse looking for a home, and a phone |
 | `t-hock-and-hoof-stable.cjs` | The yard in the browser: a job from start to finish, the end of a day, a whole show with prizes, retiring a horse, saving, and a phone |
 | `t-hock-and-hoof.cjs` | Hock and Hoof in the browser: a whole test ridden with the keys, the judge's sheet, saving, riding free, the cameras, pausing, and a phone both ways up |
 | `t-horse-moves.cjs` | The horse kit in Node: every gait at five ages (hooves reach the ground, stay put and stay out of it), changes of gait, turns, bumps, clearing fences, refusing, grazing, and coats inherited as often as the odds say |

@@ -40,10 +40,10 @@
   const make = (day, { years, coat, genes, ...h }) => ({ mud: 0.3, shine: 0.4, best: {}, rides: 0, won: 0, retired: false, ...h, genes: genes || JSON.parse(JSON.stringify(Coats().STOCK[coat])), born: day - years * YEAR });
 
   const ageOf = (h, day) => Math.max(0, (day - h.born) / YEAR);
-  /** What it can do today: a foal grows, a youngster watches, a grown horse works, an old one rests. */
+  /** What it can do today: a foal grows, a youngster watches, a grown horse works, an old one rests. out: it could work, but lives in the field. */
   const stageOf = (h, day) => {
     const age = ageOf(h, day);
-    return h.retired ? 'retired' : age < 1 ? 'foal' : age < GROWN ? 'youngster' : 'working';
+    return h.retired ? 'retired' : age < 1 ? 'foal' : age < GROWN ? 'youngster' : h.out ? 'out' : 'working';
   };
   const sexOf = (h, day) => {
     const age = ageOf(h, day);
@@ -51,7 +51,9 @@
   };
   const ageText = (h, day) => {
     const age = ageOf(h, day);
-    if (age < 1) return `${Math.max(0, Math.floor(age * 12))} months old`;
+    if (age < 0.1) return 'born last night';
+    if (age < 1) return `${Math.floor(age * 12)} months old`;
+    if (age >= 30) return 'over 30 years old';
     return `${Math.floor(age)} years old`.replace(/^1 years/, '1 year');
   };
   /** An old horse gets less fit, however much it does. */
@@ -77,9 +79,10 @@
   function train(h, job, quality, day = 0, { mud } = {}) {
     const q = clamp(quality);
     const fit = fittest(ageOf(h, day));
+    const learn = lerp(0.75, 1.35, h.trust); // a horse that trusts her tries harder
     const did = {
-      flat: () => [grow(h, 'schooling', 0.05 * q), grow(h, 'trust', 0.02 * q), grow(h, 'fitness', 0.03, fit)],
-      jump: () => [grow(h, 'fitness', 0.08, fit), grow(h, 'trust', 0.04 * q), grow(h, 'schooling', 0.02 * q)],
+      flat: () => [grow(h, 'schooling', 0.055 * q * learn), grow(h, 'trust', 0.02 * q), grow(h, 'fitness', 0.03, fit)],
+      jump: () => [grow(h, 'fitness', 0.08, fit), grow(h, 'trust', 0.04 * q), grow(h, 'schooling', 0.022 * q * learn)],
       hack: () => [grow(h, 'fitness', 0.13, fit), grow(h, 'trust', 0.05 * q)],
       groom: () => [grow(h, 'trust', 0.1 * q), groomed(h, q, mud)],
     }[job]();
@@ -134,9 +137,13 @@
     if (W.who) return W.who(h, yard) || '';
     if (s === 'foal' || s === 'youngster') return `${h.name} is too young to ride`;
     if (s === 'retired') return `${h.name} has retired`;
-    if (h.foal && h.foal.due - yard.day <= 3) return `${h.name} is near her time`;
-    return '';
+    if (s === 'out') return `${h.name} is living in the field`;
+    return withFoal(yard, h);
   }
+  /** A mare is not ridden in the last three days before her foal, or the first two after. */
+  const withFoal = (yard, h) => (h.foal && h.foal.due - yard.day <= 3 ? `${h.name} is near her time` : h.foaled && yard.day - h.foaled < 2 ? `${h.name} is with her foal` : '');
+  /** Why this horse cannot go to a show, or ''. */
+  const cannotShow = (yard, h) => (stageOf(h, yard.day) === 'working' ? withFoal(yard, h) : `${h.name} is not in work`);
 
   // ================================================================ days
   const morning = (yard) => {
@@ -160,9 +167,11 @@
       if (h.trust > 0.4) h.trust -= (h.trust - 0.4) * 0.012;
       if (was < 1 && age >= 1) news.push({ kind: 'yearling', horse: h.id });
       if (was < GROWN && age >= GROWN) {
-        // it comes in from the field knowing nothing but its name
-        h.schooling = Math.max(h.schooling, 0.08);
-        news.push({ kind: 'grown', horse: h.id });
+        // what it knows is what it learnt by trusting people
+        h.schooling = Math.max(h.schooling, 0.05 + 0.3 * h.trust);
+        // no stall for it: it waits in the field until there is one
+        if (inStalls(yard).length > stalls(yard)) h.out = true;
+        news.push({ kind: h.out ? 'waiting' : 'grown', horse: h.id });
       }
       if (was < OLD && age >= OLD && !h.retired) {
         h.retired = true;
@@ -276,14 +285,14 @@
 
   // ================================================================ opening the yard
   function fresh(seed = 1) {
-    const yard = { v: 1, seed, day: 1, level: 1, rosettes: {}, tack: 'cream', horses: START.map((h) => make(1, h)), done: [], offers: [], names: 0 };
+    const yard = { v: 1, seed, day: 1, level: 1, rosettes: {}, tack: 'cream', horses: START.map((h) => make(1, h)), done: [], offers: [], names: 0, book: {} };
     morning(yard);
     return yard;
   }
   /** The yard as it was saved, or a new one. old: the horses as they were kept before there was a yard. */
   function open(saved, seed, old = null) {
     if (saved && saved.v === 1 && Array.isArray(saved.horses) && saved.horses.length) {
-      const yard = { rosettes: {}, tack: 'cream', done: [], names: 0, ...saved };
+      const yard = { rosettes: {}, tack: 'cream', done: [], names: 0, book: {}, ...saved };
       yard.horses = saved.horses.map((h) => ({ mud: 0.3, shine: 0.4, fitness: 0.5, trust: 0.5, best: {}, rides: 0, won: 0, ...h }));
       if (!yard.offers || !yard.offers.length || yard.offers.some((o) => !WORK[o])) yard.offers = offers(yard);
       return yard;
@@ -304,7 +313,7 @@
 
   H.Yard = {
     YEAR, SHOW, JOBS, GROWN, REST, OLD, WORK, LEVEL, CLASS, RIVALS, TACK, PAR, NIGHT, NAMES, STALL_AT,
-    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, left, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
+    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
     LEVELS: Object.keys(LEVEL).map(Number), START, show, judged, settle, rank, rivalsIn, nameFor, morning,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = H;

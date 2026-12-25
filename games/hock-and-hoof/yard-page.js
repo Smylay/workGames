@@ -78,11 +78,12 @@
     // ================================================================ the scene
     const rides = () => Yard.inStalls(yard);
     const inField = () => yard.horses.filter((x) => Yard.stageOf(x, yard.day) !== 'working');
-    const part = (x, at, tack = 'collar') => ({ id: x.id, genes: x.genes, seed: x.seed, age: Yard.ageOf(x, yard.day), tack, x: at.x, z: at.z, h: at.h, coat: coat(x) });
+    const part = (x, at, tack = 'collar') => ({ id: x.id, genes: x.genes, seed: x.seed, age: x.visiting ? x.years : Yard.ageOf(x, yard.day), tack, x: at.x, z: at.z, h: at.h, coat: x.visiting ? null : coat(x) });
     let staged = '';
+    let extra = null; // somebody else to show beside the horse looked at: a stallion on a visit
     /** The horse stands in the yard, or in the field, with one or two others near it. */
     function stage() {
-      const key = `${who.id} ${yard.day} ${yard.horses.length} ${who.retired} ${who.mud} ${who.shine}`;
+      const key = `${who.id} ${yard.day} ${yard.horses.length} ${who.retired} ${who.out} ${who.mud} ${who.shine} ${extra ? extra.id : ''}`;
       if (key === staged && G.scene === 'yard') return;
       staged = key;
       G.scene = 'yard';
@@ -92,17 +93,25 @@
       view.barn.names(list.map((x) => x.name));
       view.barn.bunting(Yard.isShow(yard.day));
       const i = list.indexOf(who);
-      if (i >= 0) {
+      if (extra) {
+        // the two of them nose to nose in the field
+        view.cast([part(who, { x: 3.4, z: 27.2, h: 2.95 }), part(extra, { x: 0.1, z: 28.4, h: 0.12 })]);
+        view.orbit = { far: 11.4, up: 2.2, turn: -1.4, side: 0.9, look: 1.1, swing: 0.06, low: 2.6 };
+      } else if (i >= 0) {
         const near = [i - 1, i + 1, i - 2, i + 2].filter((k) => list[k]).slice(0, 2);
         const at = view.barn.stall(i).out;
         view.cast([part(who, at), ...near.map((k) => part(list[k], view.barn.stall(k).in))]);
         view.orbit = { far: 9.4, up: 2.05, turn: 3.0, side: 2.0, look: 1.3, swing: 0.07, low: 2.3 };
       } else {
         // the field runs along the far side of the ring
-        const others = inField().filter((x) => x !== who).slice(0, 2);
-        const spots = [{ x: 3, z: 27, h: 2.75 }, { x: -3.6, z: 32.5, h: 0.6 }, { x: 8.6, z: 34, h: 3.6 }];
+        // a foal and its mother go together
+        const [foal, dam] = [H.Family.atFoot(yard, who), who.from && find(who.from.dam.id)];
+        const small = Yard.ageOf(who, yard.day) < 1;
+        const kin = [foal, small && dam].filter(Boolean);
+        const others = [...kin, ...inField().filter((x) => x !== who && !kin.includes(x))].slice(0, 2);
+        const spots = [{ x: 3, z: 27, h: 2.75 }, kin.length ? { x: small ? 1.4 : 3.6, z: small ? 28.9 : 25.6, h: 2.95 } : { x: -3.6, z: 32.5, h: 0.6 }, { x: 8.6, z: 34, h: 3.6 }];
         view.cast([who, ...others].map((x, k) => part(x, spots[k])));
-        view.orbit = { far: 8.6, up: 2.1, turn: -1.35, side: 1.9, look: 1.05, swing: 0.1, low: 2.3 };
+        view.orbit = { far: small ? 7.4 : 8.6, up: small ? 1.7 : 2.1, turn: -1.35, side: small ? 1.7 : 1.9, look: small ? 0.85 : 1.05, swing: 0.1, low: 2.3 };
       }
       view.cut = true;
       idle.length = 0;
@@ -110,7 +119,7 @@
     const idle = [];
     /** Horses with nothing to do: they look about, rest a leg, and graze if there is grass. */
     function live(dt) {
-      const out = who && Yard.stageOf(who, yard.day) !== 'working';
+      const out = who && (extra || Yard.stageOf(who, yard.day) !== 'working');
       view.actors.forEach(({ horse }, i) => {
         const me = (idle[i] = idle[i] || { wait: 0.5 + i, look: 0 });
         if ((me.wait -= dt) < 0) {
@@ -131,7 +140,11 @@
       const put = (x, where) => h('button', { type: 'button', class: `hh-stall is-${where}`, 'aria-pressed': String(x === who), onclick: () => choose(x) }, x.name);
       const list = rides();
       box.append(...list.map((x) => put(x, 'in')));
-      for (let i = list.length; i < Yard.stalls(yard); i++) box.append(h('span', { class: 'hh-stall is-empty' }, 'Empty'));
+      const caller = H.Family.free(yard) && page.empty && page.empty(); // somebody who would like the empty one
+      for (let i = list.length; i < Yard.stalls(yard); i++) {
+        if (caller && i === list.length) box.append(h('button', { type: 'button', class: 'hh-stall is-new', onclick: caller.go }, `Meet ${caller.name}`));
+        else box.append(h('span', { class: 'hh-stall is-empty' }, 'Empty'));
+      }
       const out = inField();
       return [box, out.length > 0 && h('div', { class: 'hh-stalls is-field', role: 'group', 'aria-label': 'In the field' }, out.map((x) => put(x, 'out')))];
     }
@@ -204,16 +217,18 @@
     }
 
     function draw() {
+      extra = null;
+      for (const f of FIRST) if (f()) return;
       if (!who || !find(who.id)) who = rides()[0] || yard.horses[0];
       stage();
       tellDay();
       const show = Yard.isShow(yard.day);
       const s = Yard.stageOf(who, yard.day);
-      const able = s === 'working' && !(show && Yard.cannotShow && Yard.cannotShow(yard, who));
+      const able = s === 'working' && !(show && Yard.cannotShow(yard, who));
       const age = Yard.ageOf(who, yard.day);
       const buttons = [];
       if (show) {
-        buttons.push({ label: able ? `Take ${who.name}` : `${who.name} stays at home`, primary: able, onClick: () => able && goShow(level) });
+        if (able) buttons.push({ label: `Take ${who.name}`, primary: true, onClick: () => goShow(level) });
         buttons.push({ label: 'Skip the show', onClick: () => night() });
       } else buttons.push({ label: Yard.left(yard) ? 'End the day early' : 'End the day', primary: !Yard.left(yard), onClick: () => night() });
       buttons.push({ label: 'More', onClick: more });
@@ -224,18 +239,24 @@
           news && h('ul', { class: 'hh-news' }, news.map((n) => h('li', {}, n))),
           picker(),
           h('h2', { class: 'kit-title' }, who.name),
-          h('p', { class: 'hh-about' }, about(who), who.likes && `. Loves having ${H.PLACES[who.likes].name} brushed`),
-          s === 'working' || s === 'retired' ? h('div', { class: 'hh-stats' }, STATS.map(([k, name]) => stat(name, who[k]))) : null,
+          h('p', { class: 'hh-about' }, about(who), who.foal && `. In foal to ${who.foal.sire.name}, due ${who.foal.due - yard.day === 1 ? 'tomorrow' : `in ${who.foal.due - yard.day} days`}`, who.likes && `. Loves having ${H.PLACES[who.likes].name} brushed`),
+          s === 'working' || s === 'retired' || s === 'out' ? h('div', { class: 'hh-stats' }, STATS.map(([k, name]) => stat(name, who[k]))) : null,
+          show && !able && h('p', { class: 'hh-news' }, `${Yard.cannotShow(yard, who)}. Pick another horse to take to the show.`),
           show ? shows() : s === 'working' ? jobs() : h('div', { class: 'hh-idle' }, h('p', {}, idleLine(who, s)), ...PANELS.map((f) => f(who, s)).filter(Boolean), jobs(true)),
-          !show && s === 'working' && age >= Yard.REST && h('button', { type: 'button', class: 'hh-link', onclick: () => retire(who) }, `Retire ${who.name} to the field`),
+          h('div', { class: 'hh-links' }, [
+            ...LINKS.flatMap((f) => f(who, s)),
+            ...(!show && s === 'working' && age >= Yard.REST ? [[`Retire ${who.name} to the field`, () => retire(who)]] : []),
+          ].map(([label, go]) => h('button', { type: 'button', class: 'hh-link', onclick: go }, label))),
         ),
         buttons,
       });
       const at = document.activeElement;
       if (!at || !at.classList.contains('btn--primary')) overlay.el.querySelector('.hh-stall[aria-pressed="true"]').focus({ preventScroll: true });
     }
+    const FIRST = []; // things that come before the yard is shown: each says whether it has taken the screen
     const PANELS = []; // more to say about a horse in the field
-    const idleLine = (x, s) => (s === 'retired' ? 'Retired, with nothing to do but eat and be admired.' : s === 'foal' ? 'With its mother in the field, learning what legs are for.' : `Growing up in the field. Old enough to ride at ${Yard.GROWN}.`);
+    const LINKS = []; // small links under the jobs: (horse, stage) => [[label, what it does], …]
+    const idleLine = (x, s) => (s === 'retired' ? 'Retired, with nothing to do but eat and be admired.' : s === 'out' ? 'Living in the field for now. It cannot be ridden from there.' : s === 'foal' ? 'Out in the field, learning what legs are for.' : `Growing up in the field. Old enough to ride at ${Yard.GROWN}.`);
 
     function retire(x) {
       overlay.show({
@@ -263,6 +284,7 @@
     function night() {
       const told = Yard.endDay(yard);
       news = told.map((n) => NEWS[n.kind] && NEWS[n.kind](find(n.horse), n)).filter(Boolean);
+      for (const id in brushed) delete brushed[id];
       if (!news.length) news = null;
       save();
       level = 0;
@@ -419,14 +441,17 @@
       wear();
     }
     wear();
-    return {
-      open, draw, live, leave, save, coat, startAgain, JOBS, CLASSES, PANELS, NEWS, MORE, rosette, stat, gains, find, about, work, Cap,
+    const page = {
+      open, draw, live, leave, save, coat, startAgain, stage, tellDay, JOBS, CLASSES, FIRST, PANELS, LINKS, NEWS, MORE, rosette, stat, gains, find, about, work, Cap,
       get yard() { return yard; },
       get who() { return who; },
       set who(x) { who = x; },
+      get extra() { return extra; },
+      set extra(x) { extra = x; },
       get started() { return yard.day > 1 || yard.done.length > 0; },
       hide: () => (strip.hidden = true),
       bestOf,
     };
+    return page;
   };
 })();
