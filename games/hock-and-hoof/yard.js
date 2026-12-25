@@ -126,7 +126,7 @@
     const rest = all.filter((w) => !WORK[w].free);
     if (rest.length <= 4) return all;
     const rnd = H.dice(yard.seed * 31 + yard.day * 7);
-    // yesterday's two that were left out come first
+    // whatever was left out yesterday comes first
     const missed = rest.filter((w) => !(yard.offered || []).includes(w));
     const pool = rest.filter((w) => !missed.includes(w)).map((w) => [rnd(), w]).sort((a, b) => a[0] - b[0]).map(([, w]) => w);
     const pick = [...missed, ...pool].slice(0, 4);

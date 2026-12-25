@@ -9,7 +9,8 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const [out = '.', W = 1920, T = 1080, turn = 0.6] = process.argv.slice(2); // turn: where the camera stands, 0 is straight ahead
+const [out = '.', W = 1920, T = 1080, turn = 0.8, moment = 0.1] = process.argv.slice(2);
+// turn: where the camera stands, 0 is straight ahead. moment: how far through a stride
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -17,7 +18,7 @@ const [out = '.', W = 1920, T = 1080, turn = 0.6] = process.argv.slice(2); // tu
   page.on('pageerror', (e) => console.log('page error:', e.message));
   await page.goto(`file://${ROOT}/index.html?debug#/play/hock-and-hoof`);
   await page.waitForFunction(() => window.__hockAndHoof);
-  await page.evaluate((turn) => {
+  await page.evaluate(([turn, moment]) => {
     const g = window.__hockAndHoof;
     const { loop, view, H } = g;
     loop.stop();
@@ -45,15 +46,15 @@ const [out = '.', W = 1920, T = 1080, turn = 0.6] = process.argv.slice(2); // tu
         view.frame(1 / 60, { draw: false });
       }
     };
-    go(() => s < 312);
+    go(() => s < 318);
     // the moment in the stride when the horse is gathered in the air
-    go(() => Math.abs(horse.stride().phase - 0.62) > 0.03 && s < 330);
+    go(() => Math.abs(horse.stride().phase - moment) > 0.03 && s < 336);
     view.orbit = { far: 5.9, up: 1.15, turn: -horse.at.heading + turn, side: 0.1 };
     document.querySelector('.kit-overlay').style.display = 'none';
     for (const el of document.querySelectorAll('.player__bar, .hh-hud, .hh-touch')) el.style.display = 'none';
     view.size(innerWidth, innerHeight, 1.4);
     view.frame(1 / 600);
-  }, +turn);
+  }, [+turn, +moment]);
   await page.screenshot({ path: path.join(out, 'hock-and-hoof.png') });
   await browser.close();
 })();

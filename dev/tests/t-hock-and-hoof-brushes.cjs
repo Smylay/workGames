@@ -1,7 +1,7 @@
 // Grooming in Hock and Hoof, in the browser: with a real mouse, from the yard, at a show, and with a finger on a phone.
 const assert = require('assert');
 const { run } = require('./harness.cjs');
-const { args, open, button, text, horse } = require('./hock-page.cjs');
+const { args, open, button, text, horse, offer } = require('./hock-page.cjs');
 
 /** Rub over the horse with the brush in hand, row by row over its whole side, at the pace of a hand. */
 const scrub = (page, times = 1) => page.evaluate((n) => {
@@ -31,6 +31,7 @@ const whole = run('hock-brushes', async (page, { shot }) => {
   await page.evaluate(() => Object.assign(G.page.yard.horses[0], { mud: 0.8, shine: 0.15 }));
   await button(page, 'Open the yard');
   await page.click('.hh-stall:text-is("Bracken")');
+  await offer(page, 'groom');
   await page.evaluate(() => (go(0.3), look()));
   await shot('muddy');
   await page.click('.hh-job:has(strong:text-is("Groom"))');
@@ -131,6 +132,7 @@ const phone = run('hock-brushes-phone', async (page, { shot }) => {
   await page.evaluate(() => ((G.prefs.seenGroom = true), Object.assign(G.page.yard.horses[2], { mud: 0.9, shine: 0.1 })));
   await button(page, 'Open the yard');
   await page.click('.hh-stall:text-is("Honey")');
+  await offer(page, 'groom');
   await page.click('.hh-job:has(strong:text-is("Groom"))');
   await page.evaluate(() => (go(0.3), look()));
   await shot('up');

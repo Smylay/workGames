@@ -2,7 +2,7 @@
 // prizes, retiring a horse, and what is still there after closing the game.
 const assert = require('assert');
 const { run } = require('./harness.cjs');
-const { args, open, button, text, saved, horse } = require('./hock-page.cjs');
+const { args, open, button, text, saved, horse, offer } = require('./hock-page.cjs');
 const job = (page, name) => page.click(`.hh-job:has(strong:text-is("${name}"))`);
 const stall = (page, name) => page.click(`.hh-stall:text-is("${name}")`);
 const seen = (page) => page.evaluate(() => ((G.prefs.seen = G.prefs.seenJump = true), G.G.savePrefs()));
@@ -20,6 +20,7 @@ const days = run('hock-yard', async (page, { shot }) => {
   await button(page, 'Open the yard');
   assert(/Day 1/.test(await text(page, '.hh-day')) && /3 jobs left/.test(await text(page, '.hh-day')));
   await stall(page, 'Bracken');
+  await offer(page, 'flat');
   assert(/bay mare, 5 years old/i.test(await text(page, '.hh-about')));
   assert((await page.evaluate(() => (go(1), colours()))) > 25);
   assert.strictEqual(await page.evaluate(() => G.view.actors.length), 3, 'three horses in the yard');

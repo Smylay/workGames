@@ -2,7 +2,7 @@
 // way back to the ring, and a phone.
 const assert = require('assert');
 const { run } = require('./harness.cjs');
-const { args, open, button, text, saved, practice, horse } = require('./hock-page.cjs');
+const { args, open, button, text, saved, practice, horse, offer } = require('./hock-page.cjs');
 
 const whole = run('hock-hack', async (page, { shot }) => {
   await open(page);
@@ -55,6 +55,7 @@ const job = run('hock-hack-job', async (page, { shot }) => {
   await button(page, 'Open the yard');
   await page.click('.hh-stall:text-is("Bracken")');
   const was = await horse(page, 'bracken');
+  await offer(page, 'hack');
   await page.click('.hh-job:has(strong:text-is("Ride out"))');
   await page.evaluate(() => (hackOn(1e4, 3), go(3)));
   assert(/Fitness.*\+\d/.test(await text(page, '.hh-gains')));
@@ -113,9 +114,9 @@ const trails = run('hock-hack-trails', async (page, { shot }) => {
   await page.evaluate(() => {
     const { yard } = G.page;
     yard.rosettes = { 1: 3 };
-    if (!yard.offers.includes('hack')) yard.offers[0] = 'hack';
     G.page.open('honey');
   });
+  await offer(page, 'hack');
   await page.click('.hh-job:has(strong:text-is("Ride out"))');
   assert.strictEqual(await text(page, '.kit-title'), 'Which way?');
   assert(await page.locator('.hh-job:has(strong:text-is("Tern Strand"))').isDisabled(), 'the beach takes more rosettes');

@@ -2,7 +2,7 @@
 // who in the field, a horse looking for a home, the coat book, and all of it on a phone.
 const assert = require('assert');
 const { run } = require('./harness.cjs');
-const { args, open, button, text, saved, horse } = require('./hock-page.cjs');
+const { args, open, button, text, saved, horse, offer } = require('./hock-page.cjs');
 const stall = (page, name) => page.click(`.hh-stall:text-is("${name}")`);
 const link = (page, name) => page.click(`.hh-link:text-is("${name}")`);
 const more = async (page, name) => (await button(page, 'More'), page.click(`.hh-job:has(strong:text-is("${name}"))`));
@@ -38,6 +38,7 @@ const breeding = run('hock-foals', async (page, { shot }) => {
   // three days before, she is not ridden
   for (let d = 0; d < 2; d++) await button(page, 'End the day early');
   await button(page, 'Skip the show');
+  await offer(page, 'flat');
   assert(await page.locator('.hh-job:has(strong:text-is("Schooling test"))').isDisabled());
   assert(/near her time/.test(await text(page, '.hh-jobs')));
   await button(page, 'End the day early');
@@ -78,6 +79,7 @@ const breeding = run('hock-foals', async (page, { shot }) => {
   await link(page, 'Turn Pewter out to the field');
   await stall(page, 'Pip Squeak');
   await link(page, 'Bring Pip Squeak in to a stall');
+  await offer(page, 'flat');
   await page.click('.hh-job:has(strong:text-is("Schooling test"))');
   await page.evaluate(() => ((G.prefs.seen = true), go(0.1)));
   assert(await page.evaluate(() => G.G.job.horse.name === 'Pip Squeak' && !!G.view.rig.seat.rider), 'and is ridden');

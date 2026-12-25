@@ -127,4 +127,12 @@ const practice = async (page, name = 'Pewter') => {
 };
 /** A horse of the yard, as it was saved. */
 const horse = async (page, id) => ((await saved(page, 'yard')) || { horses: [] }).horses.find((x) => x.id === id);
-module.exports = { args, open, button, pick, text, saved, practice, horse };
+/** Put a job on today's list. A day offers four of them, and which ones is luck. */
+const offer = (page, id) =>
+  page.evaluate((job) => {
+    const { yard, open } = G.page;
+    if (!yard.offers.includes(job)) yard.offers[0] = job;
+    const now = document.querySelector('.hh-stall[aria-pressed="true"]'); // the yard is on screen: show the new list
+    if (now) open(yard.horses.find((x) => x.name === now.textContent).id);
+  }, id);
+module.exports = { args, offer, open, button, pick, text, saved, practice, horse };
