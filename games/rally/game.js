@@ -26,9 +26,11 @@ WorkGames.registerGame('rally', {
     // ================================================================ choices
     const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const prefs = {
-      road: 'loop', surface: 'hardpack', steering: 'full', feet: 'full', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
+      road: 'loop', surface: 'hardpack', steering: 'some', feet: 'full', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
       ...storage.get('prefs', {}),
     };
+    // Full was the default until the car was made to go on turning, and every save has it, chosen or not. Once is enough.
+    if (prefs.hands !== 2) Object.assign(prefs, { hands: 2, steering: prefs.steering === 'full' ? 'some' : prefs.steering });
     if (!STAGES[prefs.road]) prefs.road = 'loop';
     if (prefs.surface !== 'built' && !PICK.includes(prefs.surface)) prefs.surface = 'hardpack';
     const keep = () => storage.set('prefs', prefs);
@@ -233,7 +235,7 @@ WorkGames.registerGame('rally', {
       const help = [['full', 'Full'], ['some', 'Some'], ['off', 'Off']];
       overlay.show({
         title: 'Settings',
-        text: 'The car is the same whatever you choose. Help only changes how the driver’s hands and feet use the keys.',
+        text: 'The car is the same whatever you choose. Help only changes how the driver’s hands and feet use the keys. With steering help on Some the car goes on turning when you let go, and you catch it with the other key. Full straightens every slide for you.',
         options: [
           pick('steering', 'Steering help', help, (v) => (driver.steering = v)),
           pick('feet', 'Pedal help', help, (v) => (driver.feet = v)),

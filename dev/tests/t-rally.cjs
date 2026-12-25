@@ -51,6 +51,7 @@ run('rally', async (page, { shot }) => {
   await open(page);
   await sleep(400);
   await shot('menu');
+  assert.strictEqual(await page.evaluate(() => window.__rally.driver.steering), 'some', 'the car goes on turning unless you ask for full help');
 
   // ---- real keys, in real time
   await page.keyboard.press('Enter');
@@ -194,6 +195,28 @@ run('rally', async (page, { shot }) => {
   assert.strictEqual(await page.evaluate(() => Rally.SURFACES.hardpack.mu), 0.68);
   assert(!(await page.evaluate(() => window.__rally.panel.tuned)));
   await page.keyboard.press('KeyT');
+
+  // ---- a save from when Full was the default gets the new one, once. Whoever then picks Full keeps it.
+  const home = async () => {
+    await page.evaluate(() => (location.hash = '#/'));
+    await page.waitForSelector('.hero');
+  };
+  const hands = () => page.evaluate(() => window.__rally.driver.steering);
+  await home();
+  await page.evaluate(() => {
+    const [k, v] = Object.entries(localStorage).find(([k]) => k.includes('rally') && k.includes('prefs'));
+    const { hands, ...old } = JSON.parse(v);
+    localStorage.setItem(k, JSON.stringify({ ...old, steering: 'full' }));
+  });
+  await open(page);
+  assert.strictEqual(await hands(), 'some', 'an old save moves to the new default');
+  await page.click('.kit-panel >> text=Settings');
+  await page.locator('.kit-seg__btn:text-is("Full")').first().click();
+  await page.click('text=Done');
+  assert.strictEqual(await hands(), 'full');
+  await home();
+  await open(page);
+  assert.strictEqual(await hands(), 'full', 'Full stays when it was chosen');
 
   // ---- the stage: a countdown, notes, and a finish
   await page.evaluate(() => window.__rally.menu());

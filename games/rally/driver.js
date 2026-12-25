@@ -8,8 +8,12 @@
 //
 //   Steering  The front wheels of a real car turn by themselves to where the car is going (caster), which is how a slide
 //             is caught: let go and the wheel runs through your hands. Here a key asks for grip to one side of that
-//             direction. No key: the wheels follow the road speed, so a slide straightens itself. The left key always
-//             turns the car further left, however far sideways it is.
+//             direction. The left key always turns the car further left, however far sideways it is.
+//             Full: with no key the wheels follow the slide, so it straightens itself.
+//             Some: with no key they stay nearly straight, so the car goes on turning until the other key is pressed.
+//             From then on the hands catch the slide, and see it through. A very wide slide they hold, so that it does
+//             not become a spin.
+//             Off: they never help.
 //   Feet      With help on, the right foot eases off when the wheels spin far past their best, and the left foot when
 //             they lock. Full keeps both near their best, Some lets them go a long way past it, Off is off.
 //   Gears     Automatic, or Q and E.
@@ -23,11 +27,14 @@
     return t * t * (3 - 2 * t);
   };
 
-  // How far past its best slip a wheel may go before the foot eases off.
+  // spin, lock: how far past its best slip a wheel may go before the foot eases off.
+  // The rest is steering. How much the front wheels turn to where the car is going, where 1 catches any slide: with no key
+  // (caster; null is HANDS.follow), in a very wide slide (holds), and once the key against the slide is pressed (catches).
+  // sense: how much the hands refuse to wind the wheel further into a slide.
   const HELP = {
-    full: { spin: 1.5, lock: 1.15, caster: 1, sense: 1, name: 'Full' },
-    some: { spin: 3.5, lock: 2.2, caster: 0.8, sense: 0, name: 'Some' },
-    off: { spin: Infinity, lock: Infinity, caster: 0, sense: 0, name: 'Off' },
+    full: { spin: 1.5, lock: 1.15, caster: 1, holds: 1, catches: 1, sense: 1, name: 'Full' },
+    some: { spin: 3.5, lock: 2.2, caster: null, holds: 0.9, catches: 1, sense: 0.4, name: 'Some' },
+    off: { spin: Infinity, lock: Infinity, caster: 0, holds: 0, catches: 0, sense: 0, name: 'Off' },
   };
   const HANDS = {
     reach: 1.15, // how far a held key turns the front tyres, where 1 is their best slip angle
@@ -39,16 +46,19 @@
     swing: [1.8, 4.2], // turning this many times faster than the grip can hold, the hands stop adding to it
     jump: 0.3, // share of a small slide that they correct while the front is in the air
     settle: 0.35, // seconds after a landing until the hands are back at work
+    follow: 0.12, // help on Some: how much the wheels turn into a slide by themselves. 0 never, 1 is the same as Full
+    through: 0.9, // seconds that they go on catching a slide after the key against it is let go
+    edge: [1.9, 3.4], // a slide this many times the best slip angle is wide: from here to here they start to hold it
     foresee: 0.2, // seconds ahead: the wheel is unwound before the tail has come back, or it swings past
   };
 
   function makeDriver(car, options = {}) {
-    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1 };
+    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0 };
     const out = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
     const W = car.wheels;
 
     function reset() {
-      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1 });
+      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0 });
     }
 
     function step(raw, dt = DT) {
@@ -71,19 +81,28 @@
       // So the hands go quiet when the front leaves the ground, and come back once it has settled.
       me.calm = clamp(me.calm + (W[0].down || W[1].down ? dt / HANDS.settle : -dt / 0.06));
       const swing = flying ? 0 : (car.turning + (car.gLat * 9.81) / Math.max(pace, 5)) * me.calm;
-      const going = car.forward > 0.5 ? Math.atan2(across, car.forward) - HANDS.foresee * swing : 0;
-      me.travel += (going - me.travel) * Math.min(1, dt * 22);
       const help = HELP[me.steering];
+      const best = Math.max(0.05, Math.atan((W[0].g.surface.ky + W[1].g.surface.ky) / 2)); // no surface is known before the first step
+      // Steering against the slide: from there on the hands help to catch it, whatever they do when the keys are let go.
+      // They see it through when the key is let go again, or the car would swing past to the other side. Steering into the
+      // slide ends that at once.
+      const away = -me.hand * Math.sign(car.slide);
+      const against = smooth(0.03, 0.12, Math.abs(car.slide)) * clamp(away * 1.6);
+      me.catching = Math.max(against, me.catching - (dt / HANDS.through) * (away < -0.2 ? 6 : 1));
+      const free = help.caster ?? HANDS.follow;
+      const wide = lerp(free, Math.max(free, help.holds), smooth(HANDS.edge[0] * best, HANDS.edge[1] * best, Math.abs(car.slide)));
+      const follow = lerp(wide, Math.max(wide, help.catches), clamp(me.catching));
+      const going = car.forward > 0.5 ? Math.atan2(across, car.forward) - HANDS.foresee * follow * swing : 0;
+      me.travel += (going - me.travel) * Math.min(1, dt * 22);
       // Front wheels that already point where the car goes push nothing sideways as they land, and then the rear lands and
       // snaps the car round by itself. So over a jump the wheel is held nearly straight, unless the car is well sideways.
       // Without this, one run in ten over a row of jumps ended more than 25 degrees sideways; with it none did.
       const firm = lerp(lerp(HANDS.jump, 1, smooth(0.14, 0.35, Math.abs(me.travel))), 1, me.calm);
-      const caster = help.caster * firm * smooth(2, 7, car.forward) * (1 - smooth(1.2, 1.7, Math.abs(me.travel)));
-      const best = Math.atan((W[0].g.surface.ky + W[1].g.surface.ky) / 2);
+      const caster = follow * firm * smooth(2, 7, car.forward) * (1 - smooth(1.2, 1.7, Math.abs(me.travel)));
       const lock = car.spec.lock;
       const grip = Math.max(0.085, best * lerp(HANDS.reach, HANDS.fast, smooth(14, 36, pace)));
       let span;
-      if (help.caster) span = lerp(lock, grip, smooth(3, 13, pace));
+      if (help.catches) span = lerp(lock, grip, smooth(3, 13, pace));
       else span = lerp(lock, Math.max(0.12, grip * 1.6), smooth(4, 26, pace)); // no help: only the lock shrinks with speed
       // A tap at speed is a nudge, holding the key is a corner.
       const bend = raw.analog ? 1 : lerp(1, 1.6, smooth(6, 25, pace));
@@ -93,7 +112,7 @@
       // Nor into one that already swings that way by itself: that is how a car starts to weave down a straight.
       const hold = (W[0].g.surface.mu * 9.81) / Math.max(pace, 5);
       if (help.sense) ask *= 1 - help.sense * 0.75 * smooth(HANDS.swing[0], HANDS.swing[1], (car.turning * Math.sign(me.hand)) / Math.max(hold, 0.1)) * smooth(7, 12, pace);
-      if (help.caster) ask *= lerp(0.25, 1, flying ? 0 : me.calm);
+      if (help.catches) ask *= lerp(0.25, 1, flying ? 0 : me.calm);
       const target = clamp(me.travel * caster + ask, -lock, lock);
       me.wheel += clamp(target - me.wheel, -HANDS.rate * dt, HANDS.rate * dt);
       out.steer = me.wheel;
