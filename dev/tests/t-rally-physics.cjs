@@ -131,8 +131,9 @@ function watch(id, kmh, seconds, keys, o) {
 {
   // With steering help on Some, which is how the game starts, a car that is sideways goes on turning when the key is let
   // go, and does not come back by itself. Full does bring it back. Steering the other way catches it on both.
-  const after = (id, kmh, steering, other) => {
+  const after = (id, kmh, steering, other, grip = 'real') => {
     const rig = B.setUp(id, { kmh, steering });
+    rig.car.grip = Rally.GRIPS[grip];
     const out = { on: 0, soon: 0, most: 0, past: 0, end: 0 };
     let last = 0;
     let before = 0;
@@ -165,6 +166,15 @@ function watch(id, kmh, seconds, keys, o) {
     const caught = after(id, kmh, 'some', true);
     assert(caught.most < 60 && caught.past < caught.most / 2 && caught.end < 6, `${id} at ${kmh}: the other key should catch it: ${caught.most.toFixed(0)}° at most, ${caught.past.toFixed(0)}° past, ${caught.end.toFixed(0)}° at the end`);
     say(`${id} at ${kmh}: let go, and the nose goes on for ${some.on.toFixed(0)}° (${full.on.toFixed(0)}° on full help); caught with the other key at ${caught.most.toFixed(0)}°`);
+  }
+  // The same with the grip the game starts with. The car slides less, so there is less of it, but it must not come back.
+  for (const [id, kmh] of [['hardpack', 70], ['gravel', 70], ['gravel', 90], ['snow', 70]]) {
+    const some = after(id, kmh, 'some', false, 'more');
+    const full = after(id, kmh, 'full', false, 'more');
+    assert(some.soon > 0.4 && some.on > 2 && some.on > full.on + 2, `${id} at ${kmh}, more grip: the nose goes on for ${some.on.toFixed(0)}° (${full.on.toFixed(0)}° on full help), with ${(some.soon * 100).toFixed(0)}% of the turning left`);
+    const caught = after(id, kmh, 'some', true, 'more');
+    assert(caught.most < 60 && caught.end < 6, `${id} at ${kmh}, more grip: caught at ${caught.most.toFixed(0)}°, ${caught.end.toFixed(0)}° at the end`);
+    say(`${id} at ${kmh}, more grip: let go, and the nose goes on for ${some.on.toFixed(0)}° (${full.on.toFixed(0)}° on full help)`);
   }
   // The very first step, before any wheel has felt the ground.
   const rig = B.setUp('gravel', { steering: 'some' });
@@ -237,6 +247,88 @@ say('drops land once and settle, the brakes drop the nose in the air, rough road
   assert(most > 0.5, 'braking with one side on ice should pull towards the grip');
   assert(most < 60, `braking with one side on ice turned the car ${most.toFixed(0)}°`);
 }
+
+// ---------------------------------------------------------------- a held key turns the car as tightly as the tyres can
+{
+  // The car as the game starts it, on real (bumpy) ground: hold a speed, hold the key, and see how tight a circle it makes.
+  const { GRIPS } = Rally;
+  const circle = (id, kmh, grip) => {
+    const rig = B.setUp(id, { kmh, steering: 'some', bumpy: true });
+    const { car } = rig;
+    car.grip = GRIPS[grip];
+    B.run(rig, 0.5, () => ({ throttle: 0.25, analog: true }));
+    const out = { quarter: 9, front: 0, rear: 0 };
+    let [turned, last, speed, yaw, n] = [0, car.heading, 0, 0, 0];
+    const slip = (w) => (Math.atan2(Math.abs(w.vy), Math.max(0.5, Math.abs(w.vx))) * DEG) / 2;
+    B.run(rig, 2.5, () => ({ steer: 1, throttle: Math.max(0, Math.min(1, (kmh / 3.6 - car.speed) * 0.6 + 0.15)) }), (t, c) => {
+      const d = c.heading - last;
+      last = c.heading;
+      turned += Math.atan2(Math.sin(d), Math.cos(d)) * DEG;
+      if (out.quarter === 9 && turned > 30) out.quarter = t;
+      if (t < 1) return;
+      n++;
+      speed += c.speed;
+      yaw += c.turning;
+      out.front += slip(c.wheels[0]) + slip(c.wheels[1]);
+      out.rear += slip(c.wheels[2]) + slip(c.wheels[3]);
+    });
+    out.front /= n;
+    out.rear /= n;
+    out.radius = speed / yaw;
+    out.best = Math.max(4.2, (speed / n) ** 2 / (SURFACES[id].mu * 9.81)); // with nothing but the grip of the surface
+    return out;
+  };
+  for (const id of ['tarmac', 'hardpack', 'gravel', 'snow']) {
+    const said = [];
+    const hard = id === 'tarmac' || id === 'hardpack';
+    for (const kmh of [30, 50]) {
+      const [real, more, lots] = ['real', 'more', 'lots'].map((g) => circle(id, kmh, g));
+      // Nose first, wide of every corner: at 30 km/h on tarmac the front tyres stood at 21 degrees, and the circle was 1.6
+      // times the smallest one possible.
+      between(real.radius / real.best, 0.7, 1.26, `${id} at ${kmh}: the circle against the smallest possible`);
+      between(real.front, 0, SURFACES[id].angle * (hard ? 1.45 : 1.9), `${id} at ${kmh}: how far the front tyres are dragged sideways`);
+      // On loose ground the car slides round with real grip, which tightens the circle too, so there is less to win.
+      assert(more.radius < real.radius * (hard ? 0.93 : 0.97) && lots.radius < more.radius * 1.02, `${id} at ${kmh}: more grip should turn tighter: ${[real, more, lots].map((r) => r.radius.toFixed(1)).join(', ')} m`);
+      assert(more.quarter < real.quarter * 0.94, `${id} at ${kmh}: more grip should turn in faster: ${real.quarter.toFixed(2)} and ${more.quarter.toFixed(2)} s`);
+      said.push(`${kmh} km/h: ${[real, more, lots].map((r) => r.radius.toFixed(0)).join(', ')} m`);
+      // The hairpins of the roads have a radius of 12 m.
+      if (kmh === 30 && id !== 'snow') assert(more.radius < 11.5, `${id}: at 30 km/h the car runs wide in a hairpin: ${more.radius.toFixed(1)} m`);
+    }
+    say(`${SURFACES[id].name.padEnd(13)} circles with real, more and lots of grip   ${said.join('   ')}`);
+  }
+  for (const grip of Object.keys(GRIPS)) {
+    // The extra is only for corners.
+    for (const id of ['tarmac', 'gravel']) {
+      const way = (q) => {
+        const rig = B.setUp(id, { kmh: 100 });
+        rig.car.grip = GRIPS[q];
+        const { x, z } = rig.car;
+        B.run(rig, 14, () => ({ brake: 1 }), (_, c) => c.speed < 0.3);
+        return Math.hypot(rig.car.x - x, rig.car.z - z);
+      };
+      between(way(grip) / way('real'), 0.99, 1.01, `${id}, ${grip} grip: the way to a stop`);
+    }
+    // Full lock at speed, and a flick the other way: the car stays on its wheels.
+    for (const kmh of [70, 110]) {
+      const rig = B.setUp('tarmac', { kmh, steering: 'some', bumpy: true });
+      rig.car.grip = GRIPS[grip];
+      let lean = 0;
+      B.run(rig, 3.5, (t) => ({ steer: t < 0.6 ? 1 : -1, throttle: 0.5 }), (_, c) => (lean = Math.max(lean, Math.acos(Math.min(1, c.u[1])) * DEG)));
+      assert(lean < 9, `${grip} grip: the car leans ${lean.toFixed(0)}° at ${kmh} km/h`);
+    }
+    // Braking in the middle of a corner does not spin it, with the grip and the brakes the game starts with.
+    if (grip === 'real') continue;
+    for (const id of ['tarmac', 'hardpack', 'gravel']) {
+      const rig = B.setUp(id, { kmh: 80, steering: 'some', bumpy: true });
+      rig.car.grip = GRIPS[grip];
+      rig.car.brakes = Rally.BRAKES.strong;
+      let wide = 0;
+      B.run(rig, 3.5, (t) => (t < 1.3 ? { steer: 1, throttle: 0.5 } : { steer: 1, brake: 1 }), (_, c) => c.speed > 4 && (wide = Math.max(wide, Math.abs(c.slide) * DEG)));
+      assert(wide < 40, `${id}, ${grip} grip: braking in a corner turns the car ${wide.toFixed(0)}° sideways`);
+    }
+  }
+}
+say('a held key makes the smallest circle the tyres allow, more grip a smaller one, and the car stays on its wheels');
 
 // ---------------------------------------------------------------- the brake settings
 {
@@ -377,10 +469,15 @@ const jobs = [
   // One lap can be luck. Loose gravel is where the car would weave down a straight and spin, so several drivers try it.
   ...['0.4', '0.5', '0.6', '0.8', '0.9'].map((k) => ({ args: ['loop', 'gravel', k, 'full'], off: 25 })),
 ];
-// As the game starts: the car does not catch its own slides, so it is slower and wilder. But it has to get round.
+// Steering help as the game starts, with real grip: the car does not catch its own slides, so it is slower and wilder.
+// But it has to get round.
 jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.8'], ['loop', 'gravel', '0.4'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full'], off: 100, resets: 9 })));
 jobs.push(...[['loop', 'hardpack', '0.5', 'strong'], ['loop', 'gravel', '0.7', 'strong'], ['mixed', 'built', '0.7', 'strong'], ['loop', 'tarmac', '0.6', 'fierce'], ['loop', 'hardpack', '0.6', 'swing']].map(([a, b, c, brakes]) => ({ args: [a, b, c, 'some', 'full', brakes], off: 140, resets: 12 })));
+// This is what it starts with: strong brakes and more grip, which has to be easier than the real thing.
+jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.65'], ['loop', 'gravel', '0.5'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full', 'strong', 'more'], off: 90, resets: 8 })));
+jobs.push({ args: ['loop', 'hardpack', '0.6', 'some', 'full', 'strong', 'lots'], off: 90, resets: 8 });
 const wild = { off: 0, laps: 0 };
+const start = { off: 0, laps: 0 };
 const loose = { off: 0, spins: 0, laps: 0 };
 const times = {};
 let next = 0;
@@ -389,15 +486,15 @@ function work() {
   const job = jobs[next++];
   if (!job) return;
   execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
-    const brakes = job.args[5];
-    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : [])].join(' ');
+    const [, , , , , brakes, grip] = job.args;
+    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : []), ...(grip ? [grip] : [])].join(' ');
     const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*most\s+(\d+)°.*resets (\d+)/.exec(stdout);
     if (error || !m) {
       console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
       process.exitCode = 1;
     } else {
       times[name] = +m[1];
-      say(stdout.trim() + (job.args[3] === 'full' ? '' : `   (steering help: some${brakes ? `, ${brakes} brakes` : ''})`));
+      say(stdout.trim() + (job.args[3] === 'full' ? '' : `   (steering help: some${brakes ? `, ${brakes} brakes` : ''}${grip ? `, ${grip} grip` : ''})`));
       if (job.args[1] === 'gravel' && job.args[3] === 'full') {
         loose.off += +m[2];
         loose.spins += +m[3] > 55;
@@ -406,6 +503,10 @@ function work() {
       if (job.args[0] === 'loop' && job.args[3] === 'some' && !brakes) {
         wild.off += +m[2];
         wild.laps += 2;
+      }
+      if (job.args[0] === 'loop' && grip === 'more') {
+        start.off += +m[2];
+        start.laps += 2;
       }
       if (+m[2] > job.off || +m[4] > (job.resets || 1)) {
         console.log(`[rally-physics] FAILED: ${name} was off the road for ${m[2]} s and needed ${m[4]} resets`);
@@ -425,7 +526,9 @@ function done() {
   assert(loose.off / loose.laps < 2.5 && loose.spins <= 1, 'the car is hard to keep on loose gravel');
   // One of these laps can be good or bad luck, so it is the average that counts.
   say(`${wild.laps} laps with steering help on some: off the road ${(wild.off / wild.laps).toFixed(1)} s a lap`);
-  assert(wild.off / wild.laps < 20, 'the car is too hard to keep on the road the way the game starts');
+  assert(wild.off / wild.laps < 20, 'the car is too hard to keep on the road with real grip');
+  say(`${start.laps} laps the way the game starts, with more grip: off the road ${(start.off / start.laps).toFixed(1)} s a lap`);
+  assert(start.off / start.laps < 16, 'the car is too hard to keep on the road the way the game starts');
   say(`all of it driven on keys, ${jobs.length} runs`);
 }
 for (let i = 0; i < Math.max(2, os.cpus().length - 1); i++) work();

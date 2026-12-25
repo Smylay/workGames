@@ -48,18 +48,23 @@
     ease: 0.42, // to this share, so that sharp bumps are swallowed
     deep: [0.1, 0.18], // from here to here in their travel the dampers get stiffer, as a rally car's do,
     catch: [3.5, 1.5], // by this much more going in and coming out: a jump is landed once, and small bumps stay soft
-    bar: [6500, 11500], // anti-roll bars
+    bar: [3000, 18000], // anti-roll bars. The stiff end slides first: at the rear, so that the car turns in
     rollCentre: [0.05, 0.09],
     antiDive: [0.1, 0.12],
     lock: 0.6, // steering lock at the wheels, radians
     brakes: 6600, // Nm, all four together
     bias: 0.6, // share of that at the front
     handbrake: 3600,
+    hold: 1, // extra grip in corners, on top of what the grip setting gives. 1 is none
+    tip: 1.3, // grip that the extra never goes beyond
     bite: 1, // extra grip under braking, on top of what the brake setting gives. 1 is none
     engineSpin: 0.13,
     gears: [-12.8, 0, 13.4, 9.2, 6.85, 5.4, 4.35], // R, N, 1 to 5, final drive included
     drive: 0.9, // what is left after the gears
-    lsd: { front: [45, 0.28, 0.12], rear: [80, 0.42, 0.34] }, // preload Nm, lock on power, lock on the overrun
+    // Preload Nm, lock on power, lock on the overrun. A locked axle wants to roll straight on: with 80 Nm and 0.42 at the
+    // rear, the inner rear wheel pushed the car out of every slow corner. The lock on the overrun is what keeps the tail in
+    // line when the driver lifts.
+    lsd: { front: [10, 0.15, 0.12], rear: [20, 0.3, 0.34] },
     centre: 2400, // Nm the front-to-rear lock can hold
     drag: 0.78, // Cd × area
     lift: [0.32, 0.5], // downforce coefficient × area, front and rear
@@ -84,6 +89,14 @@
     fierce: { name: 'Fierce', about: 'two thirds more than real', bite: 1.7, power: 1.8, front: 0.1, pedal: 2, turn: 0.72, slide: 0.6 },
     swing: { name: 'Swing', about: 'strong, and the tail comes round on hard ground', bite: 1.35, power: 1.4, front: 0.05, pedal: 1.6, turn: 0.72, slide: 0.6, tail: 0.1 },
     locking: { name: 'Locking', about: 'strong, but locked wheels do not steer', bite: 1.35, power: 1.4, front: 0.05, pedal: 1.6, turn: 0, slide: 0, locks: true },
+  };
+  // Cornering grip (H in the game). Real is what the surface has; the others are made up, like `bite` above. Only across
+  // the wheels, front and rear: pulling away and braking stay as they are. The rear gets a little more than the front. The
+  // other way round the car turns in no better, and spins when the driver lifts or brakes in a corner.
+  const GRIPS = {
+    real: { name: 'Real', about: 'what the tyres can really hold', hold: [1, 1] },
+    more: { name: 'More', about: 'a third more than real', hold: [1.3, 1.42] },
+    lots: { name: 'Lots', about: 'two thirds more than real, but on tarmac the same as more', hold: [1.6, 1.76] },
   };
   // Nm at full boost, by rpm. The air restrictor is what flattens it at the top.
   const TORQUE = [[0, 90], [1500, 170], [2000, 250], [2500, 335], [3000, 390], [3500, 415], [4000, 420], [4500, 416], [5000, 402], [5500, 370], [6000, 334], [6500, 298], [7000, 256], [7500, 205], [9000, 60]];
@@ -140,10 +153,18 @@
       }
     }
     retune();
+    /** On a surface with this grip, front (0) or rear (1). Past about 1.3 g the car would lie on its side instead of turning,
+     *  so grippy ground gets less of the extra. */
+    function holds(mu, axle) {
+      const extra = car.grip.hold[0] * S.hold - 1; // the front decides how much of it there is room for
+      const share = extra > 0 ? clamp((S.tip / mu - 1) / extra) : 1;
+      return 1 + (car.grip.hold[axle] * S.hold - 1) * share;
+    }
 
     const car = {
       spec: S,
       brakes: BRAKES.real, // one of BRAKES
+      grip: GRIPS.real, // one of GRIPS
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
       qx: 0, qy: 0, qz: 0, qw: 1,
@@ -161,6 +182,7 @@
       cut: 0, // seconds left of the rev limiter's cut
       pull: 0, // how hard the driver is pulling away: works the clutch
       hold: false, // waiting on a start line: clutch down
+      holds, // how many times harder the tyres of an axle hold in a corner than the surface says
       clutchSlip: 0,
       speed: 0, // m/s along the ground
       forward: 0, // m/s along the nose
@@ -409,6 +431,7 @@
         fy += push * sy;
       }
       if (bite !== 1 && fx * w.vx < 0) fx *= bite;
+      fy *= car.holds(s.mu, w.axle);
       w.fx = fx;
       w.fy = fy;
       const drag = s.roll * load * S.wheel;
@@ -828,5 +851,5 @@
     return Object.assign(car, { place, step, shift, rpmIn, retune, save, load, hang, rest });
   }
 
-  Object.assign(Rally, { makeCar, SPEC, BRAKES, HULL, DT, torqueAt, FOOT });
+  Object.assign(Rally, { makeCar, SPEC, BRAKES, GRIPS, HULL, DT, torqueAt, FOOT });
 })();

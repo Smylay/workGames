@@ -1,7 +1,7 @@
 // A scripted driver for Rally. It only has keys (down or up, never half) and reacts late, like a person.
-//   node dev/tests/rally-driver.cjs [loop|mixed] [surface|built] [skill 0-1] [help full|some|off] [pedal help, if not the same] [brakes]
-// The game starts with steering help on some, pedal help on full and strong brakes. Here the brakes are the real ones
-// unless you name others; the driver knows how hard they stop, and brakes later with stronger ones.
+//   node dev/tests/rally-driver.cjs [loop|mixed] [surface|built] [skill 0-1] [help full|some|off] [pedal help, if not the same] [brakes] [grip]
+// The game starts with steering help on some, pedal help on full, strong brakes and more grip. Here brakes and grip are the
+// real ones unless you name others; the driver knows them, and brakes later and corners faster with more of either.
 // Without arguments: one flying lap of the test loop on every surface, then the mixed stage at three skills.
 const { execFile } = require('child_process');
 const os = require('os');
@@ -11,7 +11,7 @@ const stages = {};
 const stageFor = (id) => (stages[id] ||= Rally.makeStage(Rally.STAGES[id]));
 
 /** The speed to aim for at every metre: as fast as the corner allows, and slow enough before it to brake in time. */
-function plan(stage, push, bite = 1) {
+function plan(stage, push, bite = 1, hold = 1) {
   const { n, k, closed, styles, crest } = stage;
   const v = new Float64Array(n);
   const grip = (i) => {
@@ -23,7 +23,8 @@ function plan(stage, push, bite = 1) {
   for (let i = 0; i < n; i++) {
     let c = 0;
     for (let j = -2; j <= 2; j++) c = Math.max(c, Math.abs(k[closed ? (i + j + n) % n : Math.min(n - 1, Math.max(0, i + j))]));
-    v[i] = Math.min(48, Math.sqrt((grip(i) * 0.8 * push) / Math.max(c, 1e-4)));
+    const side = Math.min(grip(i) * hold, Math.max(grip(i), Rally.SPEC.tip * 9.81));
+    v[i] = Math.min(48, Math.sqrt((side * 0.8 * push) / Math.max(c, 1e-4)));
     if (crest[i] > 0.3) v[i] = Math.min(v[i], 30 * push);
   }
   for (let round = 0; round < (closed ? 2 : 1); round++) {
@@ -49,13 +50,14 @@ const TAIL = {
  * skill: 0 careful and slow to react, 1 quick. laps: for the loop. trace(t, car, where, keys) is called every 0.1 s.
  * kmh: never faster than this. watch(car) is called once at the start, and what it returns after every step.
  */
-function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit = 600, trace, spec, brakes = 'real', kmh = Infinity, watch, tail = TAIL[help] || TAIL.full } = {}) {
+function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit = 600, trace, spec, brakes = 'real', grip = 'real', kmh = Infinity, watch, tail = TAIL[help] || TAIL.full } = {}) {
   const push = 0.72 + 0.26 * skill;
   const late = Math.round((0.2 - 0.1 * skill) / DT); // reaction, in steps
-  const target = plan(stage, push, Rally.BRAKES[brakes].bite).map((v) => Math.min(v, kmh / KMH));
+  const target = plan(stage, push, Rally.BRAKES[brakes].bite, Math.min(...Rally.GRIPS[grip].hold)).map((v) => Math.min(v, kmh / KMH));
   const car = Rally.makeCar(stage.ground, spec);
   car.obstacles = stage.obstacles;
   car.brakes = Rally.BRAKES[brakes];
+  car.grip = Rally.GRIPS[grip];
   const start = stage.at(stage.closed ? 0 : 6);
   car.place(start.x, start.z, start.heading);
   const driver = Rally.makeDriver(car, { steering: help, feet });
@@ -155,12 +157,12 @@ function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit
 
 const report = (name, r) => console.log(name.padEnd(22), r.finished ? `${r.time.toFixed(1)} s`.padStart(8) : ' DNF    ', `top ${r.top.toFixed(0).padStart(3)}  off road ${r.off.toFixed(1).padStart(5)} s  worst ${r.worst.toFixed(1).padStart(5)} m  sideways ${r.sideways.toFixed(1).padStart(5)} s  most ${r.slide.toFixed(0).padStart(3)}°  hits ${r.hits}  resets ${r.resets}  air ${r.air.toFixed(2)} s  left at ${r.exits.slice(0, 9).join(' ') || '-'}`);
 if (require.main === module) {
-  const [id, surface, skill, help, feet, brakes] = process.argv.slice(2);
+  const [id, surface, skill, help, feet, brakes, grip] = process.argv.slice(2);
   if (id) {
     const quiet = skill && help;
     const stage = stageFor(id);
     stage.override = surface && surface !== 'built' ? surface : null;
-    report(`${id} ${surface || ''} ${skill || ''}`, drive(stage, { skill: +(skill ?? 0.7), laps: quiet ? 2 : 1, help: help || 'full', feet: feet || help || 'full', brakes, trace: quiet ? null : (t, c, w, k, aim) => (Math.round(t * 10) % 5 ? 0 : console.log(t.toFixed(1), 's', w.s.toFixed(0), 'd', w.d.toFixed(1), 'kmh', (c.speed * KMH).toFixed(0), 'aim', (aim * KMH).toFixed(0), 'slide', (c.slide * DEG).toFixed(0), 'keys', k.steer, k.throttle - k.brake, 'g', c.gear, c.rpm.toFixed(0), c.wheels[0].g.surface.a.id)) }));
+    report(`${id} ${surface || ''} ${skill || ''}`, drive(stage, { skill: +(skill ?? 0.7), laps: quiet ? 2 : 1, help: help || 'full', feet: feet || help || 'full', brakes, grip, trace: quiet ? null : (t, c, w, k, aim) => (Math.round(t * 10) % 5 ? 0 : console.log(t.toFixed(1), 's', w.s.toFixed(0), 'd', w.d.toFixed(1), 'kmh', (c.speed * KMH).toFixed(0), 'aim', (aim * KMH).toFixed(0), 'slide', (c.slide * DEG).toFixed(0), 'keys', k.steer, k.throttle - k.brake, 'g', c.gear, c.rpm.toFixed(0), c.wheels[0].g.surface.a.id)) }));
   } else {
     // Every drive is on its own, so let each processor take some.
     const jobs = [...PICK.map((s) => ['loop', s, '0.7', 'full']), ...['0.3', '0.6', '0.9'].map((k) => ['mixed', 'built', k, 'full'])];
