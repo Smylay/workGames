@@ -226,7 +226,7 @@
   const Cap = (t) => t[0].toUpperCase() + t.slice(1);
   const wayOf = (gait, stride) => `${HOW[stride || 0]} ${WORD[gait]}`.trim();
 
-  /** Put a list of [figure, gait, stride, 'walkpart'?] together into one line, with its changes of pace. */
+  /** Put a list of [figure, gait, stride, 'walkpart'?] (or 'walkbit', 'trotbit': along one side) together into one line, with its changes of pace. */
   function build(list, { rein = 1, end = 'trot' } = {}) {
     // standing at the first letter of a long side, facing along it with the inside of the ring on the rein's side
     const x0 = -GATE;
@@ -282,6 +282,13 @@
         change(at.end, gait);
         figures[figures.length - 1].name = `Walk from ${places.middle} to ${letterAt(path.at(at.end).x * 2, 0)}`;
         figures[figures.length - 1].way = `${Cap(WORD[gait])}, walk, ${WORD[gait]}`;
+      }
+      if (extra === 'walkbit' || extra === 'trotbit') {
+        const to2 = extra.slice(0, 4);
+        change(at.middle, to2);
+        change(at.last, gait);
+        figures[figures.length - 1].name = `${Cap(to2)} from ${places.middle} to ${places.last}`;
+        figures[figures.length - 1].way = `${Cap(WORD[gait])}, ${to2}, ${WORD[gait]}`;
       }
       if (at.X !== undefined) setPace(at.X, 'halt'), changes.push({ kind: 'halt', s: at.X, from: gait, to: 'halt', letter: 'X', name: 'Halt at X' });
     }

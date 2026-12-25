@@ -60,6 +60,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-hock-and-hoof-jumping.cjs` | Hock and Hoof's show jumping in the browser: a course jumped with the keys, poles that fall and are put back, the marks on the sand, the sheet and what is saved |
 | `t-hock-and-hoof-design.cjs` | Courses the player lays out, in Node: what counts as ridable gets ridden, what does not says why, fences stay in the ring, and codes bring back the same course |
 | `t-hock-and-hoof-board.cjs` | The drawing board in the browser: dragging and turning fences with the mouse and keys, riding the course, keeping it, codes, and a phone |
+| `t-hock-and-hoof-music.cjs` | Riding to music in Node: every ride fits its tune and its horse, hooves land on the beat, all notes are in key, better hands score more, hammering on the keys does not pay. `node dev/tests/hock-dancer.cjs [rides] [level]` prints scores by horse and skill |
+| `t-hock-and-hoof-dance.cjs` | Riding to music in the browser: with the keys, the band joining in and leaving, pausing, a job of the yard, a class at a show, and a phone both ways up |
 | `t-hock-and-hoof-yard.cjs` | The yard's rules in Node: days, jobs, ageing, retiring, shows and prizes, and how fast a poor, fair and good player gets on. `node dev/tests/hock-yard.cjs [yards] [days]` prints it |
 | `t-hock-and-hoof-trails.cjs` | The trails in Node: slopes, bends, logs, the ford and everything to see are fair, and the worst rider on the least willing horse still gets home. `node dev/tests/hock-hacker.cjs [trail] [rides]` prints the rides by horse and skill |
 | `t-hock-and-hoof-riding-out.cjs` | Riding out in the browser: looking at things, the notebook, the brook, the sheet, the same as a job of the yard, and a phone |

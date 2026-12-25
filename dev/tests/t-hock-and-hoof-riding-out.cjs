@@ -7,7 +7,7 @@ const { args, open, button, text, saved, practice, horse } = require('./hock-pag
 const whole = run('hock-hack', async (page, { shot }) => {
   await open(page);
   await practice(page, 'Honey');
-  await page.click('.hh-tab:text-is("Riding out")');
+  await page.click('.hh-tab:text-is("Trails")');
   await button(page, 'Ride out');
   assert.strictEqual(await text(page, '.kit-title'), 'Riding out', 'the first ride explains itself');
   await button(page, 'Ride');
@@ -74,7 +74,7 @@ const phone = run('hock-hack-phone', async (page, { shot }) => {
   await open(page);
   await page.evaluate(() => (G.prefs.seenHack = true));
   await practice(page);
-  await page.click('.hh-tab:text-is("Riding out")');
+  await page.click('.hh-tab:text-is("Trails")');
   await button(page, 'Ride out');
   await page.evaluate(() => (G.begin('hack', { seed: 4 }), hackOn(24, 2), look()));
   await shot('riding');

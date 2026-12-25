@@ -14,6 +14,9 @@ function flat(h, grade, skill, rnd) {
   const best = lerp([0, 86, 74, 70][grade], [0, 97, 94, 93][grade], skill ** 0.7);
   return Math.min(99, best + (h.schooling - 0.5) * (grade - 1) * 7 + (h.trust - 0.5) * 3 + (rnd() - 0.5) * 7);
 }
+function music(h, grade, skill, rnd) {
+  return Math.min(100, lerp([0, 80, 78, 73][grade], [0, 100, 100, 99][grade], skill ** 0.75) + (h.schooling - 0.5) * 6 + (rnd() - 0.5) * 7);
+}
 function round(h, level, skill, rnd) {
   const s = h.schooling;
   const spare = H.scope({ schooling: s, talent: h.talent }) - 0.12 * (1 - h.fitness) - H.LEVELS[level].to;
@@ -27,7 +30,7 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1, breeding = true
   const rnd = H.dice(seed * 77);
   const log = { opened: { 1: 1 }, places: { 1: [], 2: [], 3: [], 4: [] }, day: [], foals: 0, bred: 0, homebred: 0, stuck: 0, news: [] };
   const work = (h, job) => {
-    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24), groom: () => lerp(0.4, 1, skill ** 0.5), trust: () => lerp(0.55, 1, skill) }[job];
+    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), music: () => Yard.quality(music(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24), groom: () => lerp(0.4, 1, skill ** 0.5), trust: () => lerp(0.55, 1, skill) }[job];
     Yard.train(h, job, q ? q() : lerp(0.5, 1, skill), yard.day);
     yard.done.push({ horse: h.id, job });
   };
@@ -70,7 +73,7 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1, breeding = true
       s.horse = h.id;
       if (h.from) log.homebred++;
       if (s.classes[0].kind === 'turnout') Yard.train(h, 'groom', lerp(0.4, 1, skill ** 0.5), yard.day);
-      s.classes.forEach((c, i) => Yard.judged(s, i, c.kind === 'jump' ? round(h, s.level, skill, rnd) : c.kind === 'turnout' ? { score: Yard.turnout(h) } : { score: Math.round(flat(h, c.grade, skill, rnd)) }, 60));
+      s.classes.forEach((c, i) => Yard.judged(s, i, c.kind === 'jump' ? round(h, s.level, skill, rnd) : c.kind === 'turnout' ? { score: Yard.turnout(h) } : { score: Math.round((c.kind === 'music' ? music : flat)(h, c.grade, skill, rnd)) }, 60));
       const r = Yard.settle(yard, s);
       log.places[s.level].push(r.place);
       if (r.opened) log.opened[yard.level] = yard.day;

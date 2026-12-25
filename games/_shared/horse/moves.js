@@ -163,7 +163,8 @@
     const rnd = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
 
     const me = {
-      ask: { speed: 0, turn: 0, gait: null, lead: null, graze: false, look: 0, rest: true },
+      // tempo: 1.05 makes strides a twentieth quicker, and shorter; to keep it on the beat of a tune
+      ask: { speed: 0, turn: 0, gait: null, lead: null, graze: false, look: 0, rest: true, tempo: 1 },
       at: { x, y: ground(x, z), z, heading }, speed: 0, turn: 0, gait: 'walk', lead: 'R', doing: 'halt', time: 0,
       quick: 2.6, // m/s² when speeding up
       brake: 2.6,
@@ -269,7 +270,7 @@
       const v = me.speed / tempo;
       const of = (name) => {
         const g = GAITS[name];
-        const t = Math.max(0.36, g.beat(v)) * tempo;
+        const t = (Math.max(0.36, g.beat(v)) * tempo) / clamp(me.ask.tempo, 0.85, 1.15);
         const stride = Math.max(0.05, me.speed * t);
         return { t, duty: Math.min(g.most, (g.step * k) / stride), lift: g.lift, tuck: g.tuck, roll: g.roll, load: g.load, pull: g.pull, reach: g.reach };
       };
@@ -880,7 +881,9 @@
     me.hooves = () => Object.fromEntries(LEGS.map((id) => [id, { down: legs[id].down, at: [...legs[id].w] }]));
     me.stride = () => {
       const P = timing();
-      return { seconds: P.t, metres: P.t * me.speed, down: P.duty, phase: wrap(phase) };
+      const v = voices[voice(me.gait, me.lead)];
+      // beat: how far through its stride, 0 when the first hind foot of this gait lands
+      return { seconds: P.t, metres: P.t * me.speed, down: P.duty, phase: wrap(phase), beat: wrap(phase - (v ? v.ref : 0)) };
     };
     me.frame = M;
     /** Put it somewhere else, standing square. */

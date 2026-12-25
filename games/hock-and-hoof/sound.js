@@ -124,6 +124,82 @@
         noise(t + at, 0.06, f * 1.9, 3, g * 0.6);
       }
     };
+    // ---------------------------------------------------------------- the band, for riding to music
+    let band = null; // what everything the band plays goes through
+    /** The clock the band plays by, or null if there is no sound. */
+    me.now = () => (ready() && audio.state === 'running' ? audio.currentTime : null);
+    /** Stop the band at once: what it was going to play is dropped. */
+    me.hush = () => {
+      if (!band) return;
+      const old = band;
+      old.gain.setTargetAtTime(0, audio.currentTime, 0.04);
+      setTimeout(() => old.disconnect(), 300);
+      band = null;
+    };
+    // wave: [kind, times the pitch, loudness, cents off]. on: seconds to come in. fade: how it goes on: 1 held, 0 plucked
+    const VOICE = {
+      bass: { wave: [['triangle', 1, 0.8, 0], ['triangle', 2, 0.8, 0], ['sawtooth', 2, 0.18, 0]], gain: 0.085, low: 900, on: 0.012, fade: 0.25 },
+      chord: { wave: [['sawtooth', 1, 0.5, -5], ['sawtooth', 1, 0.5, 6]], gain: 0.046, low: 1500, on: 0.018, fade: 0.55 },
+      tune: { wave: [['sawtooth', 1, 0.34, 0], ['triangle', 1, 0.8, 3]], gain: 0.15, low: 3600, on: 0.03, fade: 0.8, shake: 5.6 },
+      second: { wave: [['sawtooth', 1, 0.3, -4], ['triangle', 1, 0.7, 0]], gain: 0.075, low: 2600, on: 0.035, fade: 0.8, shake: 5.1 },
+      bell: { wave: [['sine', 1, 1, 0], ['sine', 2.76, 0.28, 0]], gain: 0.042, low: 9000, on: 0.003, fade: 0, ring: 0.7 },
+      tick: { wave: [['triangle', 1, 1, 0]], gain: 0.16, low: 5000, on: 0.002, fade: 0, ring: 0.07 },
+    };
+    /** One note. at: on the band's clock. long: seconds. */
+    me.play = (voice, midi, at, long, loud = 1) => {
+      if (!ready()) return;
+      if (!band) {
+        band = audio.createGain();
+        band.gain.value = 0.9;
+        band.connect(out);
+      }
+      const v = VOICE[voice];
+      const t = Math.max(at, audio.currentTime);
+      const f = 440 * 2 ** ((midi - 69) / 12);
+      const g = audio.createGain();
+      const top = v.gain * loud;
+      const end = t + (v.ring || long);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(top, t + v.on);
+      if (v.ring) g.gain.exponentialRampToValueAtTime(0.0001, end);
+      else {
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, top * (0.25 + 0.75 * v.fade)), Math.max(t + v.on + 0.01, end - 0.05));
+        g.gain.linearRampToValueAtTime(0.0001, end + 0.05);
+      }
+      const soft = audio.createBiquadFilter();
+      soft.type = 'lowpass';
+      soft.frequency.value = v.low;
+      soft.connect(g).connect(band);
+      let shake = null;
+      if (v.shake && long > 0.4) {
+        // a held note begins to sing after a moment
+        shake = audio.createOscillator();
+        shake.frequency.value = v.shake;
+        const deep = audio.createGain();
+        deep.gain.setValueAtTime(0, t + 0.15);
+        deep.gain.linearRampToValueAtTime(9, t + 0.4);
+        shake.connect(deep);
+        shake.to = deep;
+        shake.start(t);
+        shake.stop(end + 0.08);
+      }
+      for (const [kind, times, part, off] of v.wave) {
+        const o = audio.createOscillator();
+        o.type = kind;
+        o.frequency.value = f * times;
+        o.detune.value = off;
+        if (shake) shake.to.connect(o.detune);
+        const p = audio.createGain();
+        p.gain.value = part;
+        o.connect(p).connect(soft);
+        o.start(t);
+        o.stop(end + 0.08);
+      }
+    };
+    /** A key pressed on the beat: a bell that fits the chord. */
+    me.bell = (midi, q) => ready() && me.play('bell', midi, audio.currentTime, 0.6, 2.2 * q);
+    /** And one that was not. */
+    me.dull = () => ready() && tone(audio.currentTime, 0.12, 150, 110, 0.12, 'triangle');
     me.close = () => audio && audio.close();
     return me;
   };

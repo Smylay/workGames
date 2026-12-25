@@ -65,6 +65,7 @@
     flat: { name: 'Schooling test', what: 'Schooling', line: 'Circles, bends and changes of pace' },
     jump: { name: 'Jump a course', what: 'Fitness, trust', line: 'A new course every day' },
     hack: { name: 'Ride out', what: 'Fitness, trust', line: 'Logs, a brook, and things to spot' },
+    music: { name: 'Ride to music', what: 'Schooling, trust', line: 'Every change on the beat of a tune' },
     groom: {
       name: 'Groom', what: 'Trust, shine', line: 'Get the mud off, and find where it loves to be brushed',
       who: (h, yard) => (ageOf(h, yard.day) < 1 ? `${h.name} is too shy of brushes yet` : ''),
@@ -90,13 +91,14 @@
       flat: () => [grow(h, 'schooling', 0.055 * q * learn), grow(h, 'trust', 0.02 * q), grow(h, 'fitness', 0.03, fit)],
       jump: () => [grow(h, 'fitness', 0.08, fit), grow(h, 'trust', 0.04 * q), grow(h, 'schooling', 0.022 * q * learn)],
       hack: () => [grow(h, 'fitness', 0.13, fit), grow(h, 'trust', 0.05 * q)],
+      music: () => [grow(h, 'schooling', 0.045 * q * learn), grow(h, 'trust', 0.045 * q), grow(h, 'fitness', 0.03, fit)],
       groom: () => [grow(h, 'trust', 0.1 * q), groomed(h, q, mud)],
       trust: () => [grow(h, 'trust', 0.2 * q)],
     }[job]();
     if (!WORK[job].who) {
       // work leaves its mark on a coat
       h.rides++;
-      h.mud = clamp(h.mud + { flat: 0.04, jump: 0.05, hack: 0.14 }[job]);
+      h.mud = clamp(h.mud + { flat: 0.04, jump: 0.05, hack: 0.14, music: 0.04 }[job]);
       h.shine *= 0.94;
     }
     return did.filter((d) => Math.round(d.to * 100) !== Math.round(d.from * 100));
@@ -213,7 +215,9 @@
     3: { name: 'Three Rivers County Show', short: 'County', classes: ['turnout', 'flat', 'jump'], grade: 3, line: 'Fences up to 1.10 m, and nobody there by accident.' },
     4: { name: 'The Harvest Championship', short: 'Championship', classes: ['turnout', 'flat', 'jump'], grade: 3, line: 'The best there are, over fences up to 1.30 m.' },
   };
-  const CLASS = { flat: 'Schooling test', jump: 'Jumping', turnout: 'Best turned out' };
+  const CLASS = { flat: 'Schooling test', music: 'Ride to music', jump: 'Jumping', turnout: 'Best turned out' };
+  /** Every other show has a ride to music where the schooling test would be. */
+  const classesOf = (level, day) => LEVEL[level].classes.map((kind) => (kind === 'flat' && Math.round(day / SHOW) % 2 === 0 ? 'music' : kind));
   // Five people who turn up everywhere. Each is good at something: above 0 is better than the rest.
   const RIVALS = [
     { id: 'tilda', name: 'Tilda Marsh', horse: 'Kestrel', flat: -0.6, jump: 1.1, turnout: -0.9, music: -0.2, line: 'Goes at everything flat out' },
@@ -223,7 +227,7 @@
     { id: 'wren', name: 'Wren Hollis', horse: 'Midnight Oil', flat: -0.4, jump: -0.5, turnout: -0.2, music: -0.9, line: 'New to this, and loving it' },
   ];
   // what an ordinary rival gets at each level, and how much that swings
-  const PAR = { 1: { flat: 91, faults: 4.2, turnout: 73 }, 2: { flat: 88, faults: 3.6, turnout: 78 }, 3: { flat: 89, faults: 3.4, turnout: 83 }, 4: { flat: 91, faults: 4.2, turnout: 88 } };
+  const PAR = { 1: { flat: 91, music: 88, faults: 4.2, turnout: 73 }, 2: { flat: 88, music: 90, faults: 3.6, turnout: 78 }, 3: { flat: 89, music: 88, faults: 3.4, turnout: 83 }, 4: { flat: 91, music: 93, faults: 4.2, turnout: 88 } };
   const bell = (rnd) => (rnd() + rnd() + rnd() - 1.5) * 1.15;
   /** How the rivals do in a class: [{ id, score }], with { faults, time } for jumping. */
   function rivalsIn(kind, level, seed, allowed = 60, ease = 0) {
@@ -237,7 +241,7 @@
         const late = Math.max(0, Math.ceil((time - allowed) / 4));
         return { id: r.id, faults: faults + late, time: +time.toFixed(1), score: 0 };
       }
-      return { id: r.id, score: Math.round(clamp(par[kind === 'turnout' ? 'turnout' : 'flat'] + form * 5, 40, 98)) };
+      return { id: r.id, score: Math.round(clamp(par[kind] + form * 5, 40, 98)) };
     });
   }
   /** Everyone in order. mine: { score } or { faults, time }. Equal scores share the better place. */
@@ -256,7 +260,7 @@
     const seed = yard.seed * 5 + yard.day * 17 + level;
     // Rivals ride a little worse each time a level is too much for the player, and a little better after a championship.
     const ease = level === yard.level && !yard.champion ? Math.min(1, (yard.tries || 0) * 0.22) : level === 4 ? -Math.min(0.9, (yard.champion || 0) * 0.15) : 0;
-    return { level, name: L.name, seed, ease, horse: null, at: 0, classes: L.classes.map((kind, i) => ({ kind, name: CLASS[kind], grade: L.grade, level, seed: seed + i * 101, table: null })) };
+    return { level, name: L.name, seed, ease, horse: null, at: 0, classes: classesOf(level, yard.day).map((kind, i) => ({ kind, name: CLASS[kind], grade: L.grade, level, seed: seed + i * 101, table: null })) };
   }
   /** One class is over: put everyone in order. */
   function judged(s, i, mine, allowed) {
@@ -320,7 +324,7 @@
   };
 
   H.Yard = {
-    YEAR, SHOW, JOBS, GROWN, REST, OLD, WORK, LEVEL, CLASS, RIVALS, TACK, PAR, NIGHT, NAMES, STALL_AT,
+    YEAR, SHOW, JOBS, GROWN, REST, OLD, WORK, LEVEL, CLASS, classesOf, RIVALS, TACK, PAR, NIGHT, NAMES, STALL_AT,
     open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isFree, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
     LEVELS: Object.keys(LEVEL).map(Number), START, show, judged, settle, rank, rivalsIn, nameFor, morning,
   };

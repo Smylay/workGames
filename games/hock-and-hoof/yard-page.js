@@ -163,6 +163,10 @@
         go: (x, job) => G.begin('jump', { course: H.makeCourse({ level: Yard.levelFor(x), seed: (yard.seed + yard.day * 97 + yard.done.length * 13) % 1e6, name: 'today\'s course' }) }, job),
       },
     };
+    JOBS.music = {
+      line: (x) => `${H.Music.LEVELS[Yard.gradeFor(x)].name}. ${Yard.WORK.music.line}`,
+      go: (x, job) => G.begin('music', { level: Yard.gradeFor(x) }, job),
+    };
     JOBS.hack = {
       line: () => `${H.TRAILS.brook.name}. ${Yard.WORK.hack.line}`,
       go: (x, job) => G.begin('hack', { trail: 'brook', seed: yard.seed + yard.day * 31 + yard.done.length }, job),
@@ -222,7 +226,7 @@
         yard.level > 1 && h('div', { class: 'hh-tabs' }, Yard.LEVELS.filter((l) => l <= yard.level).map((l) => h('button', { type: 'button', class: 'hh-tab', 'aria-pressed': String(l === level), onclick: () => ((level = l), draw()) }, Yard.LEVEL[l].short))),
         h('h3', {}, L.name),
         h('p', {}, L.line),
-        h('p', { class: 'hh-soft' }, `Classes: ${L.classes.map((c) => Yard.CLASS[c].toLowerCase()).join(', ')}. ${level === yard.level && level < 4 ? 'Finish in the top three to open the next show.' : ''}`),
+        h('p', { class: 'hh-soft' }, `Classes: ${Yard.classesOf(level, yard.day).map((c) => Yard.CLASS[c].toLowerCase()).join(', ')}. ${level === yard.level && level < 4 ? 'Finish in the top three to open the next show.' : ''}`),
       );
     }
 
@@ -362,6 +366,7 @@
     const CLASSES = {
       turnout: (x, c, ride) => G.begin('groom', brushes(x), ride),
       flat: (x, c, ride) => G.begin('ring', { grade: c.grade }, ride),
+      music: (x, c, ride) => G.begin('music', { level: c.grade }, ride),
       jump: (x, c, ride) => G.begin('jump', { course: c.course }, ride),
     };
     const PLACE = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Last'];
