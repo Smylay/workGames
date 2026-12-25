@@ -33,6 +33,7 @@
     ['rebound.1', 'Rear rebound', 1200, 9000, 50, 'Damping as the wheel comes down'],
     ['bar.0', 'Front anti-roll bar', 0, 40000, 500, 'Stiffer: less turn-in'],
     ['bar.1', 'Rear anti-roll bar', 0, 40000, 500, 'Stiffer: the tail comes round sooner'],
+    ['hold', 'Cornering grip', 0.6, 1.8, 0.05, 'Grip across the tyres, on top of the grip setting (H). Never more than about 1.3 g, or the car falls over'],
     ['bias', 'Brakes at the front', 0.4, 0.85, 0.01, 'Share of the braking. Lower: the tail comes round under braking'],
     ['bite', 'Brake grip', 0.6, 2, 0.05, 'Grip under braking, on top of the brake setting (B). This is what makes the car stop harder'],
     ['brakes', 'Brake power', 2000, 16000, 100, 'Nm. More than the tyres can hold only locks the wheels'],

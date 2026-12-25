@@ -38,6 +38,7 @@
   };
   const HANDS = {
     reach: 1.15, // how far a held key turns the front tyres, where 1 is their best slip angle
+    most: 1.3, // they never drag the front tyres further past their best than this many times it. Loose ground forgives more
     fast: 0.8, // the same at 130 km/h: nearly as much grip, and far less to undo afterwards
     quick: 5.2, // how fast a key winds the wheel on, per second, at town speed
     calm: 2.6, // the same at 130 km/h
@@ -110,10 +111,19 @@
       // Nobody goes on winding the wheel into a slide that is already as big as it should get.
       if (help.sense) ask *= 1 - help.sense * 0.9 * smooth(0.35, 0.75, car.slide * Math.sign(me.hand)) * smooth(5, 9, pace);
       // Nor into one that already swings that way by itself: that is how a car starts to weave down a straight.
-      const hold = (W[0].g.surface.mu * 9.81) / Math.max(pace, 5);
+      const { mu } = W[0].g.surface;
+      const hold = (mu * car.holds(mu, 0) * 9.81) / Math.max(pace, 5);
       if (help.sense) ask *= 1 - help.sense * 0.75 * smooth(HANDS.swing[0], HANDS.swing[1], (car.turning * Math.sign(me.hand)) / Math.max(hold, 0.1)) * smooth(7, 12, pace);
       if (help.catches) ask *= lerp(0.25, 1, flying ? 0 : me.calm);
-      const target = clamp(me.travel * caster + ask, -lock, lock);
+      let target = me.travel * caster + ask;
+      // At town speed there is lock to spare, and a held key would wind the front tyres on until they only scrape along:
+      // on tarmac at 30 km/h they stood 21 degrees across the road, where 7 is their best.
+      if (help.catches && ask && car.forward > 2) {
+        const way = Math.sign(ask);
+        const most = Math.atan2(across, car.forward) * way + best * lerp(HANDS.most, 2.2, smooth(0.88, 0.95, W[0].g.surface.slide));
+        target = way * Math.min(way * target, Math.max(most, grip));
+      }
+      target = clamp(target, -lock, lock);
       me.wheel += clamp(target - me.wheel, -HANDS.rate * dt, HANDS.rate * dt);
       out.steer = me.wheel;
 
