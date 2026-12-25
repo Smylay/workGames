@@ -368,7 +368,11 @@ WorkGames.registerGame('contrail', {
       korvan: { name: FACTIONS.korvan.name, words: ['korvan', 'ordnance'], motto: FACTIONS.korvan.motto, code: 'kv' },
       lyrae: { name: FACTIONS.lyrae.name, words: ['lyrae', 'aerodynamics'], motto: FACTIONS.lyrae.motto, code: 'ly' },
     };
-    const HUD_COLOURS = { contrail: ['#9fe9ff', '#ffc44d'], korvan: [FACTIONS.korvan.hud, '#fff27a'], lyrae: [FACTIONS.lyrae.hud, '#ffc44d'] };
+    const HUD_COLOURS = {
+      contrail: ['#9fe9ff', '#ffc44d', '159,233,255', '#d8f4ff'],
+      korvan: [FACTIONS.korvan.hud, '#fff27a', '255,162,74', '#ffe9cf'],
+      lyrae: [FACTIONS.lyrae.hud, '#ffc44d', '111,242,223', '#d4fbf5'],
+    };
     const SVG_NS = 'http://www.w3.org/2000/svg';
     function markSvg(id, cls = 'ct-mark') {
       const el = document.createElementNS(SVG_NS, 'svg');
@@ -404,7 +408,7 @@ WorkGames.registerGame('contrail', {
     function setHouse(id) {
       house = HOUSES[id] ? id : 'contrail';
       app.dataset.house = house;
-      [HUD_MAIN, HUD_AMBER] = HUD_COLOURS[house];
+      [HUD_MAIN, HUD_AMBER, HUD_RGB, HUD_RADIO] = HUD_COLOURS[house];
     }
     // Headings, buttons and figures are set in Contrail's own lettering as they appear.
     const lettering = new MutationObserver((list) => {
@@ -636,16 +640,10 @@ WorkGames.registerGame('contrail', {
     const ditherPass = screenPass(
       { tex: { value: sceneTarget.texture }, texSize: lowSize },
       `uniform sampler2D tex; uniform vec2 texSize;
-      float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
-      vec3 quant(vec2 cell){
-        vec3 c = texture2D(tex, (cell + 0.5) / texSize).rgb;
-        float d = bayer2(cell * 0.5) * 0.25 + bayer2(cell);
-        return floor(c * 31.0 + d) / 31.0;
-      }
+      // Full-colour pass-through: 15-bit Bayer dither is now localised to the skybox,
+      // while STIPPLE_CUT keeps transparencies and fog stippled.
       void main(){
-        vec2 cell = floor(gl_FragCoord.xy);
-        vec3 c = quant(cell) * 0.5 + (quant(cell - vec2(1.0, 0.0)) + quant(cell + vec2(1.0, 0.0))) * 0.25;
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = texture2D(tex, (floor(gl_FragCoord.xy) + 0.5) / texSize);
       }`,
     );
     const outUniforms = {
@@ -718,6 +716,10 @@ WorkGames.registerGame('contrail', {
       sunColor: { value: new THREE.Color(0xfff1d6) },
       weatherFade: { value: 0.0 },
       weatherDim: { value: 1.0 },
+      horizonBand: { value: 0.0 },
+      bandColor: { value: new THREE.Color(0xffb463) },
+      underTint: { value: 0.0 },
+      fogCol: { value: scene.fog.color },
     };
     const sky = new THREE.Mesh(
       keep(new THREE.SphereGeometry(22000, 16, 12)),
@@ -730,16 +732,37 @@ WorkGames.registerGame('contrail', {
           vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
           fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunColor;
             uniform float weatherFade; uniform float weatherDim;
+            uniform float horizonBand; uniform vec3 bandColor; uniform float underTint; uniform vec3 fogCol;
             varying vec3 vDir;
             void main() {
               vec3 d = normalize(vDir);
               float h = clamp(d.y, 0.0, 1.0);
               vec3 sky = mix(horizon, top, pow(h, 0.62));
+              // Cool cobalt/slate darkening applies only while under an overcast ceiling.
               float lum = dot(sky, vec3(0.299, 0.587, 0.114));
-              sky = mix(sky, vec3(lum * 1.04), weatherFade) * weatherDim;
-              float sd = max(dot(d, normalize(sunDir)), 0.0);
-              float sunMask = 1.0 - weatherFade * 0.85;
-              sky += sunColor * (pow(sd, 16.0) * 0.22 + pow(sd, 260.0) * 1.1) * sunMask;
+              float wash = weatherFade + underTint * 0.24;
+              sky = mix(sky, vec3(lum * 0.92, lum * 0.98, lum * 1.12), clamp(wash, 0.0, 0.72)) * (weatherDim * (1.0 - underTint * 0.14));
+              vec3 sDir = normalize(sunDir);
+              float sd = max(dot(d, sDir), 0.0);
+              // Narrow golden horizon slot for two-layer underdeck sunset weather (kept below bloom blowout).
+              if (horizonBand > 0.001) {
+                float slot = exp(-pow((d.y - 0.025) * 18.0, 2.0));
+                float towardSun = 0.22 + 0.78 * pow(sd, 1.8);
+                sky = mix(sky, mix(bandColor * 0.92, vec3(0.98, 0.84, 0.58), pow(sd, 6.0)), clamp(slot * towardSun * horizonBand * 0.92, 0.0, 0.92));
+                sky += bandColor * pow(sd, 12.0) * 0.22 * horizonBand * smoothstep(-0.04, 0.16, 0.16 - d.y);
+              }
+              float sunMask = 1.0 - clamp(weatherFade * 0.5, 0.0, 0.75);
+              float sunPeak = horizonBand > 0.001 ? 0.55 : 1.2;
+              sky += sunColor * (pow(sd, 18.0) * 0.14 + pow(sd, 340.0) * sunPeak) * sunMask;
+              // Fade the bottom edge of the skybox directly into the scene fog colour so the
+              // distant sea and terrain merge seamlessly with zero horizon seam.
+              float hBlend = smoothstep(-0.02, 0.055, d.y);
+              sky = mix(fogCol, sky, hBlend);
+              // Localised 4x4 ordered Bayer 15-bit dither on the skybox gradients only.
+              vec2 bCell = mod(floor(gl_FragCoord.xy), 4.0);
+              vec2 bHalf = floor(bCell * 0.5);
+              float bD = fract(bHalf.x * 0.5 + bHalf.y * bHalf.y * 0.75) * 0.25 + fract(bCell.x * 0.5 + bCell.y * bCell.y * 0.75);
+              sky = floor(sky * 31.0 + bD) / 31.0;
               gl_FragColor = vec4(sky, 1.0);
             }`,
         }),
@@ -894,7 +917,7 @@ WorkGames.registerGame('contrail', {
     // `cull` is a GLSL test on the finished card (dist, size) that drops the whole card before
     // any of it is drawn: only for cards the fragment shader would wholly discard. `round`
     // draws the card as an octagon round the unit circle, for shaders that discard outside it.
-    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment, cull = '', round = false }) {
+    function cardBatch(capacity, { uniforms = {}, vertex = '', fragment, cull = '', round = false, parallel = false }) {
       const geo = keep(new THREE.InstancedBufferGeometry());
       if (round) {
         const k = 1 / Math.cos(Math.PI / 8);
@@ -916,22 +939,28 @@ WorkGames.registerGame('contrail', {
           uniforms: { ...fxU, ...uniforms },
           vertexShader: `attribute vec3 centre; attribute vec4 info; attribute vec4 look;
             uniform float time; uniform float fogNear; uniform float fogFar;
-            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize; varying float vCamY;
             ${Object.keys(uniforms)
               .map((k) => `uniform ${uniforms[k].type} ${k};`)
               .join(' ')}
             void main(){
               vec3 c = centre; vec2 size = info.xy;
               ${vertex}
-              vec3 toCam = cameraPosition - c; float dist = length(toCam); vec3 f = toCam / max(dist, 0.001);
+              vec3 toCam = cameraPosition - c; float dist = length(toCam);
+              vec3 camFwd = normalize(vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+              vec3 f = ${parallel ? 'camFwd' : 'toCam / max(dist, 0.001)'};
               ${cull ? `if (${cull}) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }` : ''}
-              vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(0.0001, 0.0, 0.0)); vec3 up = cross(f, right);
+              vec3 refUp = abs(f.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+              vec3 right = normalize(cross(refUp, f)); vec3 up = cross(f, right);
               vec4 mv = viewMatrix * vec4(c + right * position.x * size.x + up * position.y * size.y, 1.0);
               gl_Position = projectionMatrix * mv;
-              vUv = position.xy; vLook = look; vShade = info.z; vSeed = info.w; vDist = dist; vSize = size.x;
+              vUv = position.xy; vLook = look; vShade = info.z; vSeed = info.w; vDist = dist; vSize = size.x; vCamY = abs(camFwd.y);
               vFog = smoothstep(fogNear, fogFar, -mv.z); }`,
           fragmentShader: `uniform vec3 fogColor; uniform float fogFar; uniform float time;
-            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize;
+            ${Object.keys(uniforms)
+              .map((k) => `uniform ${uniforms[k].type} ${k};`)
+              .join(' ')}
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vSeed; varying float vFog; varying float vDist; varying float vSize; varying float vCamY;
             ${STIPPLE}
             void main(){ ${fragment} }`,
         }),
@@ -963,10 +992,17 @@ WorkGames.registerGame('contrail', {
     // body and a sunlit cap), lower puffs darker. The puffs churn slowly about their places and
     // the whole sky drifts on the wind, so the clusters keep changing shape. Their edges are
     // stippled, and a puff dissolves as the camera flies into it.
-    const CLOUD_CAP = 2600;
-    const cloudU = { wind: { value: new THREE.Vector2(5, 2), type: 'vec2' } };
+    // Shared cloud lighting constants keep puffs and horizontal underdeck sheets seamlessly blended.
+    const CLOUD_CAP = 3400;
+    const cloudU = {
+      wind: { value: new THREE.Vector2(5, 2), type: 'vec2' },
+      sunDir: { value: skyUniforms.sunDir.value, type: 'vec3' },
+      horizonBand: { value: 0.0, type: 'float' },
+      bandColor: { value: new THREE.Color(0xffb463), type: 'vec3' },
+    };
     const clouds = cardBatch(CLOUD_CAP, {
       uniforms: cloudU,
+      parallel: true,
       vertex: `float sd = info.w * 6.2832;
         c += vec3(sin(time * 0.05 + sd), 0.4 * sin(time * 0.07 + sd * 2.0), cos(time * 0.04 + sd * 3.0)) * size.x * 0.14;
         size *= 1.0 + 0.07 * sin(time * 0.09 + sd * 5.0);
@@ -977,18 +1013,23 @@ WorkGames.registerGame('contrail', {
       round: true,
       fragment: `float d = length(vUv); if (d > 1.0) discard;
         // Stay solid and opaque further out; only dissolve near the far horizon
-        float a = (1.0 - smoothstep(0.58 * vLook.a, 1.0, d)) * smoothstep(0.28, 1.05, vDist / vSize) * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
+        float a = (1.0 - smoothstep(0.56 * vLook.a, 1.0, d)) * smoothstep(0.28, 1.05, vDist / vSize) * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
         if (a < 0.06) discard;
         STIPPLE_CUT(a)
-        // Vertical ambient lighting: white top, sky-blue sides/mid, darker ground-lit bottom
-        float h = clamp(vUv.y * 0.5 + 0.5 + (vShade - 0.5) * 0.25, 0.0, 1.0);
-        vec3 bottomCol = vec3(0.60, 0.68, 0.78);
-        vec3 midCol    = vec3(0.82, 0.90, 0.98);
+        // Matched vertical gradient with cloudSheets so puffs melt cleanly into their base sheet.
+        float h = clamp(vUv.y * 0.36 + 0.54 + (vShade - 0.5) * 0.28, 0.0, 1.0);
+        vec3 bottomCol = vec3(0.58, 0.67, 0.78);
+        vec3 midCol    = vec3(0.84, 0.90, 0.96);
         vec3 topCol    = vec3(1.00, 1.00, 1.00);
-        vec3 col = h < 0.45
-          ? mix(bottomCol, midCol, smoothstep(0.0, 0.45, h))
-          : mix(midCol, topCol, smoothstep(0.45, 0.9, h));
-        gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog * 0.75), 1.0);`,
+        vec3 col = h < 0.48
+          ? mix(bottomCol, midCol, smoothstep(0.0, 0.48, h))
+          : mix(midCol, topCol, smoothstep(0.48, 0.96, h));
+        col *= vLook.rgb;
+        if (horizonBand > 0.001) {
+          float rim = (0.35 + 0.65 * d) * pow(max(vUv.y * 0.5 + 0.5, 0.0), 1.4) * horizonBand;
+          col = mix(col, bandColor, clamp(rim * 0.32, 0.0, 0.38));
+        }
+        gl_FragColor = vec4(mix(col, fogColor, vFog * 0.72), 1.0);`,
     });
 
     /** Every puff as x, y, z, radius (where it sits before the wind moves it), for fly-through checks. */
@@ -1052,13 +1093,14 @@ WorkGames.registerGame('contrail', {
         geo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage));
       }
       geo.instanceCount = 0;
-      const mat = keep(
+      // Uniforms referenced inside the fragment shader must also be declared there!
+      const sheetMat = keep(
         new THREE.ShaderMaterial({
-          uniforms: { ...fxU, wind: cloudU.wind },
+          uniforms: { ...fxU, wind: cloudU.wind, sunDir: skyUniforms.sunDir, horizonBand: skyUniforms.horizonBand, bandColor: skyUniforms.bandColor },
           side: THREE.DoubleSide,
           vertexShader: `attribute vec3 centre; attribute vec4 info; attribute vec4 look;
             uniform float time; uniform float fogNear; uniform float fogFar; uniform vec2 wind;
-            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vFog; varying float vDist; varying float vVert;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vFog; varying float vDist; varying float vVert; varying vec3 vWorldPos;
             void main(){
               vec3 c = centre;
               c.xz += wind * time;
@@ -1068,29 +1110,29 @@ WorkGames.registerGame('contrail', {
               vec4 mv = viewMatrix * vec4(worldPos, 1.0);
               gl_Position = projectionMatrix * mv;
               vUv = position.xz; vLook = look; vShade = info.w; vDist = length(cameraPosition - worldPos);
-              vVert = abs(cameraPosition.y - c.y);
+              vVert = abs(cameraPosition.y - c.y); vWorldPos = worldPos;
               vFog = smoothstep(fogNear, fogFar, -mv.z);
             }`,
           fragmentShader: `uniform vec3 fogColor; uniform float fogFar; uniform float time;
-            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vFog; varying float vDist; varying float vVert;
+            uniform vec3 sunDir; uniform float horizonBand; uniform vec3 bandColor;
+            varying vec2 vUv; varying vec4 vLook; varying float vShade; varying float vFog; varying float vDist; varying float vVert; varying vec3 vWorldPos;
             ${STIPPLE}
             void main(){
               float r = length(vUv);
               if (r > 1.0) discard;
               float a = atan(vUv.y, vUv.x);
               bool isStratus = vShade > 0.85;
+              vec3 viewDir = normalize(vWorldPos - cameraPosition);
 
               float d;
               if (isStratus) {
-                // High-altitude stratus ribbons: long, streaky, wind-sheared bands
-                vec2 p = vUv * vec2(2.2, 1.0);
+                vec2 p = vUv * vec2(2.0, 1.15);
                 float n1 = sin(p.x * 3.1 + p.y * 1.7) * cos(p.y * 2.9 - p.x * 1.3);
                 float n2 = sin(p.x * 7.3 - p.y * 5.1) * 0.45 + cos(p.x * 13.0 + p.y * 9.0) * 0.22;
-                float lobes = 0.14 * sin(a * 3.0 + 0.8) + 0.10 * cos(a * 5.0 - 1.4);
-                float edgePin = 1.0 - smoothstep(0.68, 0.98, r);
-                d = r + (lobes + n1 * 0.24 + n2 * 0.15) * edgePin;
+                float lobes = 0.07 * sin(a * 3.0 + 0.8) + 0.05 * cos(a * 5.0 - 1.4);
+                float edgePin = 1.0 - smoothstep(0.55, 0.96, r);
+                d = r + (lobes + n1 * 0.20 + n2 * 0.13) * edgePin;
               } else {
-                // Rounded, cauliflower-scalloped cloud bases & overcast decks
                 vec2 p = vUv * 2.6;
                 float puffs = 0.13 * sin(a * 5.0 + 0.4) + 0.11 * cos(a * 7.0 - 1.1) + 0.08 * sin(a * 11.0 + 2.1);
                 float billows = sin(p.x * 3.2 + p.y * 2.7) * cos(p.y * 3.4 - p.x * 2.5) * 0.18;
@@ -1099,29 +1141,37 @@ WorkGames.registerGame('contrail', {
               }
               if (d > 0.96) discard;
 
-              float sliceFade = smoothstep(14.0, 65.0, vVert);
-              float edge = 1.0 - smoothstep(isStratus ? 0.52 : 0.68, 0.96, d);
-              float alpha = edge * vLook.a * sliceFade * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
+              float sliceFade = smoothstep(22.0, 120.0, vVert);
+              float angleFade = isStratus ? smoothstep(0.035, 0.24, abs(viewDir.y)) : 1.0;
+              float edge = 1.0 - smoothstep(isStratus ? 0.28 : 0.62, 0.94, d);
+              float alpha = edge * vLook.a * sliceFade * angleFade * (1.0 - smoothstep(fogFar * 1.15, fogFar * 1.55, vDist));
               if (alpha < 0.05) discard;
               STIPPLE_CUT(alpha)
 
-              vec3 darkBase  = vec3(0.60, 0.68, 0.78);
-              vec3 edgeLit   = vec3(0.84, 0.90, 0.96);
+              // Identical palette to clouds cardBatch so sheets merge invisibly under/inside puffs.
+              vec3 bottomCol = vec3(0.58, 0.67, 0.78);
+              vec3 midCol    = vec3(0.84, 0.90, 0.96);
               vec3 topCol    = vec3(1.00, 1.00, 1.00);
               vec3 col;
               if (isStratus) {
-                // Thin, translucent ice-crystal stratus stays bright white from both above and below
                 col = mix(vec3(0.92, 0.96, 1.00), topCol, gl_FrontFacing ? 1.0 : 0.65);
               } else {
-                float coreMask = 1.0 - smoothstep(0.25, 0.92, d);
-                vec3 underCol  = mix(edgeLit, darkBase, coreMask);
-                col = gl_FrontFacing ? mix(edgeLit, topCol, 0.65 + vShade * 0.35) : underCol;
+                float coreMask = 1.0 - smoothstep(0.18, 0.92, d);
+                vec3 underCol  = mix(midCol, bottomCol, coreMask);
+                vec3 overCol   = mix(midCol, topCol, 0.35 + vShade * 0.45);
+                col = gl_FrontFacing ? overCol : underCol;
               }
-              gl_FragColor = vec4(mix(col * vLook.rgb, fogColor, vFog * 0.75), 1.0);
+              col *= vLook.rgb;
+              if (horizonBand > 0.001) {
+                float sd = max(dot(viewDir, normalize(sunDir)), 0.0);
+                float rim = (1.0 - edge * 0.55) * pow(sd, 3.0) * horizonBand;
+                col = mix(col, bandColor, clamp(rim * 0.52, 0.0, 0.48));
+              }
+              gl_FragColor = vec4(mix(col, fogColor, vFog * 0.72), 1.0);
             }`,
         }),
       );
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, sheetMat);
       mesh.frustumCulled = false;
       scene.add(mesh);
       return {
@@ -1145,19 +1195,16 @@ WorkGames.registerGame('contrail', {
       const g = shadowCanvas.getContext('2d');
       const s = shadowCanvas.width / SHADOW_SPAN;
       const half = SHADOW_SPAN / 2;
-      g.fillStyle = '#000';
-      g.fillRect(0, 0, 256, 256);
       const k = sunDir.y > 0.2 ? 1 / sunDir.y : 5;
 
       // 1. Paint exact 1:1 ground shadows from the 2D cloud shelves
       if (cloudDeckShelves.length) {
-        // A fresh opaque-black image, the same as the fill above, so the
-        // canvas is never read back (Chrome warns about repeated readbacks).
+        // A fresh opaque-black image so the canvas is never read back (Chrome warns about readbacks).
         const img = g.createImageData(256, 256);
         const data = img.data;
         for (let i = 3; i < data.length; i += 4) data[i] = 255;
         for (let i = 0; i < cloudDeckShelves.length; i++) {
-          const [x, y, z, halfW, halfL, rotY, density] = cloudDeckShelves[i];
+          const [x, y, z, halfW, halfL, rotY, density, isStratus] = cloudDeckShelves[i];
           const cx = x - sunDir.x * y * k;
           const cz = z - sunDir.z * y * k;
           const ca = Math.cos(rotY);
@@ -1175,16 +1222,31 @@ WorkGames.registerGame('contrail', {
               // Inverse-rotate world delta into the shelf's local UV space [-1, 1]
               const u = (wx * ca + wz * sa) / halfW;
               const v = (-wx * sa + wz * ca) / halfL;
-              if (Math.abs(u) > 1.25 || Math.abs(v) > 1.25) continue;
+              const r = Math.hypot(u, v);
+              if (r > 1.25) continue;
 
-              const bx = u * 2.2;
-              const by = v * 1.0;
-              const n1 = Math.sin(bx * 3.1 + by * 1.7) * Math.cos(by * 2.9 - bx * 1.3);
-              const n2 = Math.sin(bx * 7.3 - by * 5.1) * 0.45 + Math.cos(bx * 13.0 + by * 9.0) * 0.22;
-              const d = Math.hypot(u, v) + n1 * 0.26 + n2 * 0.16;
-              if (d >= 1.0) continue;
+              let d;
+              if (isStratus) {
+                const a = Math.atan2(v, u);
+                const bx = u * 2.2;
+                const by = v * 1.0;
+                const n1 = Math.sin(bx * 3.1 + by * 1.7) * Math.cos(by * 2.9 - bx * 1.3);
+                const n2 = Math.sin(bx * 7.3 - by * 5.1) * 0.45 + Math.cos(bx * 13.0 + by * 9.0) * 0.22;
+                const lobes = 0.14 * Math.sin(a * 3.0 + 0.8) + 0.10 * Math.cos(a * 5.0 - 1.4);
+                const edgePin = r < 0.68 ? 1 : r > 0.98 ? 0 : 1 - smooth01((r - 0.68) / 0.30);
+                d = r + (lobes + n1 * 0.24 + n2 * 0.15) * edgePin;
+              } else {
+                const a = Math.atan2(v, u);
+                const bx = u * 2.6;
+                const by = v * 2.6;
+                const puffs = 0.13 * Math.sin(a * 5.0 + 0.4) + 0.11 * Math.cos(a * 7.0 - 1.1) + 0.08 * Math.sin(a * 11.0 + 2.1);
+                const billows = Math.sin(bx * 3.2 + by * 2.7) * Math.cos(by * 3.4 - bx * 2.5) * 0.18;
+                const edgePin = r < 0.55 ? 1 : r > 0.96 ? 0 : 1 - smooth01((r - 0.55) / 0.41);
+                d = r + (puffs + billows) * edgePin;
+              }
+              if (d >= 0.96) continue;
 
-              const edge = d <= 0.72 ? 1.0 : 1.0 - (d - 0.72) / 0.28;
+              const edge = d <= 0.68 ? 1.0 : 1.0 - (d - 0.68) / 0.28;
               const val = Math.round(edge * density * 195);
               const idx = (pz * 256 + px) * 4;
               if (val > data[idx]) data[idx] = data[idx + 1] = data[idx + 2] = val;
@@ -1192,6 +1254,9 @@ WorkGames.registerGame('contrail', {
           }
         }
         g.putImageData(img, 0, 0);
+      } else {
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, 256, 256);
       }
 
       // 2. Paint radial shadows from volumetric puffs
@@ -1251,7 +1316,7 @@ WorkGames.registerGame('contrail', {
         cloudSheets.centre.set([x, y, z], sn * 3);
         cloudSheets.info.set([halfW, halfL, rotY, shade], sn * 4);
         cloudSheets.look.set([col.r, col.g, col.b, density], sn * 4);
-        shelves.push([x, y, z, halfW, halfL, rotY, density]);
+        shelves.push([x, y, z, halfW, halfL, rotY, density, shade > 0.85 ? 1 : 0]);
         sn++;
       }
 
@@ -1314,42 +1379,130 @@ WorkGames.registerGame('contrail', {
         }
       }
 
-      // 1. High-altitude stratus strips (2x larger & 2x more common, stretched along wind)
-      if (weather.mode !== 'haze' && weather.mode !== 'fogbank') {
-        const stripCount = weather.mode === 'cirrus' ? 24 : weather.mode === 'overcast' ? 36 : 30;
+      // Helper to push a sheet with custom RGB tint (used by two-layer underdeck weather).
+      function pushSheetCol(x, y, z, halfW, halfL, rotY, shade, density, rr, gg, bb) {
+        if (sn >= STRATUS_CAP) return;
+        cloudSheets.centre.set([x, y, z], sn * 3);
+        cloudSheets.info.set([halfW, halfL, rotY, shade], sn * 4);
+        cloudSheets.look.set([rr, gg, bb, density], sn * 4);
+        shelves.push([x, y, z, halfW, halfL, rotY, density, shade > 0.85 ? 1 : 0]);
+        sn++;
+      }
+
+      function pushPuffCol(x, y, z, radX, radY, lift, density, rr, gg, bb) {
+        if (n >= CLOUD_CAP) return;
+        clouds.centre.set([x, y, z], n * 3);
+        clouds.info.set([radX, radY, lift, r()], n * 4);
+        clouds.look.set([rr, gg, bb, density], n * 4);
+        puffs.push(x, y, z, radX);
+        n++;
+      }
+
+      // 1. High-altitude stratus strips (softened width/edges along wind)
+      if (weather.mode !== 'haze' && weather.mode !== 'fogbank' && weather.mode !== 'underdeck') {
+        const stripCount = weather.mode === 'cirrus' ? 20 : weather.mode === 'overcast' ? 28 : 22;
         const sheetWindRot = Math.PI * 0.5 - windAng;
         for (let i = 0; i < stripCount && sn < STRATUS_CAP; i++) {
           const sx = (r() * 2 - 1) * 15500;
           const sz = (r() * 2 - 1) * 15500;
           const sy = 5600 + r() * 1400;
           const rot = sheetWindRot + (r() - 0.5) * 0.16;
-          const halfLen = 3200 + r() * 3200; // 2x longer
-          const halfWid = 360 + r() * 380;   // 2x wider
-          const dens = weather.mode === 'cirrus' ? 0.58 : 0.76;
+          const halfLen = 2800 + r() * 2800;
+          const halfWid = 520 + r() * 440;
+          const dens = weather.mode === 'cirrus' ? 0.5 : 0.62;
           pushSheet(sx, sy, sz, halfWid, halfLen, rot, 0.9, dens);
         }
       }
 
-      // 2. Main cloud formations (all volumetric cloud modes now start from 2D shelves)
+      // 2. Main cloud formations (all volumetric cloud modes start from 2D shelves, kept clear of terrain peaks)
+      let maxTerrainH = 0;
+      if (heights) for (let i = 0; i < heights.length; i++) if (heights[i] > maxTerrainH) maxTerrainH = heights[i];
+      const clearDeck = (base, pad = 280) => Math.max(base, maxTerrainH + pad);
       const sheetWindRot = Math.PI * 0.5 - windAng;
-      if (weather.mode === 'overcast') {
+      if (weather.mode === 'underdeck') {
+        // Two-layer cloud sandwich: BOTH layers get matching horizontal base sheets AND sculpted
+        // volumetric puffs tinted identically so puffs and sheets blend into one solid mass.
+        const cols = low ? 3 : 4;
+        const cells = cols * cols;
+        const step = 28500 / cols;
+        const grow = step / 7200;
+        const lowerBase = clearDeck(1220, 320);
+        const upperBase = Math.max(3540, lowerBase + 1850);
+        weatherLook.ceilingY = upperBase;
+        // Lower cloud sea: pale blue-grey billowing tops, shaded troughs, safely above terrain peaks.
+        for (let c = 0; c < cells && sn < STRATUS_CAP; c++) {
+          const sx = ((c % cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2000;
+          const sz = (Math.floor(c / cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2000;
+          const sy = lowerBase + (r() - 0.5) * 160;
+          const rot = sheetWindRot + (r() - 0.5) * 0.3;
+          const halfW = (3800 + r() * 1300) * grow;
+          const halfL = (4200 + r() * 1500) * grow;
+          const lr = 0.78, lg = 0.85, lb = 0.96;
+          pushSheetCol(sx, sy, sz, halfW, halfL, rot, 0.76, 0.96, lr, lg, lb);
+          const anchors = low ? 3 : 5;
+          for (let a = 0; a < anchors && n < CLOUD_CAP; a++) {
+            const cx = sx + (r() - 0.5) * halfW * 1.15;
+            const cz = sz + (r() - 0.5) * halfL * 1.15;
+            const size = 1250 + r() * 1450;
+            const many = low ? 5 : 9;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const radX = size * (0.38 + r() * 0.22);
+              const radY = radX * (0.32 + r() * 0.14);
+              const s = 0.88 + r() * 0.18;
+              pushPuffCol(cx + (r() - 0.5) * size, sy + 60 + r() * 190, cz + (r() - 0.5) * size, radX, radY, 0.5 + r() * 0.5, 0.95, lr * s, lg * s, lb * s);
+            }
+          }
+        }
+        // Upper brooding slate ceiling: matching sheets AND fluffy puffs underneath and above.
+        for (let c = 0; c < cells && sn < STRATUS_CAP; c++) {
+          if (r() < (weather.gapChance || 0.14)) continue;
+          const sx = ((c % cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2200;
+          const sz = (Math.floor(c / cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2200;
+          const sy = upperBase + (r() - 0.5) * 200;
+          const rot = sheetWindRot + (r() - 0.5) * 0.25;
+          const halfW = (3900 + r() * 1300) * grow;
+          const halfL = (4300 + r() * 1500) * grow;
+          const rift = r() < 0.25;
+          const ur = rift ? 0.74 : 0.48;
+          const ug = rift ? 0.82 : 0.57;
+          const ub = rift ? 0.94 : 0.74;
+          pushSheetCol(sx, sy, sz, halfW, halfL, rot, 0.35, rift ? 0.7 : 0.96, ur, ug, ub);
+          const anchors = low ? 3 : 5;
+          for (let a = 0; a < anchors && n < CLOUD_CAP; a++) {
+            const cx = sx + (r() - 0.5) * halfW * 1.1;
+            const cz = sz + (r() - 0.5) * halfL * 1.1;
+            const size = 1250 + r() * 1500;
+            const many = low ? 5 : 9;
+            for (let k = 0; k < many && n < CLOUD_CAP; k++) {
+              const radX = size * (0.38 + r() * 0.22);
+              const radY = radX * (0.36 + r() * 0.16);
+              const above = k % 2 === 0;
+              const py = above ? sy + radY * 0.42 + r() * 140 : sy - radY * 0.26 - r() * 90;
+              const s = above ? 1.12 + r() * 0.18 : 0.88 + r() * 0.16;
+              pushPuffCol(cx + (r() - 0.5) * size, py, cz + (r() - 0.5) * size, radX, radY, above ? 0.8 : 0.2, 0.94, ur * s, ug * s, ub * s);
+            }
+          }
+        }
+      } else if (weather.mode === 'overcast') {
         const cols = low ? 3 : 4;
         const cells = cols * cols;
         const step = 27200 / cols;
         const grow = step / 6800;
         const anchors = low ? 4 : 6;
+        const deckBase = clearDeck(2450, 300);
+        weatherLook.ceilingY = deckBase;
         for (let c = 0; c < cells && sn < STRATUS_CAP; c++) {
           if (r() < (weather.gapChance || 0)) continue;
           const sx = ((c % cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2400;
           const sz = (Math.floor(c / cols) - (cols - 1) / 2) * step + (r() - 0.5) * 2400;
-          const sy = 2450 + (r() - 0.5) * 220;
+          const sy = deckBase + (r() - 0.5) * 220;
           const rot = sheetWindRot + (r() - 0.5) * 0.28;
           const halfW = (3800 + r() * 1400) * grow;
           const halfL = (4200 + r() * 1600) * grow;
           spawnShelfCluster(sx, sy, sz, halfW, halfL, rot, anchors, 1100, 2400, 0.68, 1.0, (CLOUD_CAP - n) / (cells - c));
         }
       } else if (weather.mode === 'strato') {
-        const deckY = 2200 + r() * 500;
+        const deckY = clearDeck(2200 + r() * 500, 300);
         const shelfCount = low ? 5 : 8;
         for (let s = 0; s < shelfCount && sn < STRATUS_CAP; s++) {
           const sx = (r() * 2 - 1) * 11500;
@@ -1363,11 +1516,13 @@ WorkGames.registerGame('contrail', {
         }
       } else if (weather.mode === 'thunder') {
         // Towering thunderheads: flared lower cumulus base + tall central pillar + wide anvil top
+        const baseFloor = clearDeck(1450, 280);
+        weatherLook.ceilingY = baseFloor + 650;
         const shelfCount = low ? 5 : 8;
         for (let s = 0; s < shelfCount && sn < STRATUS_CAP; s++) {
           const sx = (r() * 2 - 1) * 12500;
           const sz = (r() * 2 - 1) * 12500;
-          const base = 1450 + r() * 550;
+          const base = baseFloor + r() * 550;
           const rot = sheetWindRot + (r() - 0.5) * 0.35;
           const ca = Math.cos(rot), sa = Math.sin(rot);
           const towers = low ? 2 : 3;
@@ -1464,10 +1619,11 @@ WorkGames.registerGame('contrail', {
         }
       } else {
         const shelfCount = low ? 7 : 12;
+        const cumBase = clearDeck(1650, 260);
         for (let s = 0; s < shelfCount && sn < STRATUS_CAP; s++) {
           const sx = (r() * 2 - 1) * 13500;
           const sz = (r() * 2 - 1) * 13500;
-          const sy = 1650 + r() * 1450;
+          const sy = cumBase + r() * 1450;
           const rot = sheetWindRot + (r() - 0.5) * 0.45;
           const halfW = 1250 + r() * 850;
           const halfL = 1550 + r() * 1050;
@@ -1553,65 +1709,259 @@ WorkGames.registerGame('contrail', {
       }
       return best;
       }
-    // ---------------------------------------------------------------- rising mist
-    // Wisps of mist in hollows, along shores and over the lowest ground: soft stippled cards that lift off the
-    // ground, swell and thin away, a few at a time around the camera. High graphics only, and
-    // none in the desert.
-    const MIST_CAP = 80;
-    const mist = cardBatch(MIST_CAP, {
-      fragment: `vec2 q = vUv; q.y += 0.2 * sin(q.x * 3.0 + vSeed * 6.28 + time * 0.25);
-        float d = length(q); if (d > 1.0) discard;
-        float a = (1.0 - smoothstep(0.35, 1.0, d)) * vLook.a * smoothstep(0.3, 1.2, vDist / vSize);
-        STIPPLE_CUT(a)
-        gl_FragColor = vec4(mix(vLook.rgb, fogColor, vFog * 0.6), 1.0);`,
+    // ---------------------------------------------------------------- ground mist & hanging fog
+    // Two restrained, weather-gated systems matching the game's stipple aesthetic:
+    //  1) Faint, wispy upright mist cards (parallel to view plane) over damp hollows and shores:
+    //     ragged vertical tendrils that rise, shred upward like the sonic vapour cone, and vanish
+    //     cleanly in 4.5-7.5 s. They fade out when viewed straight overhead and only appear in
+    //     lowfog, overcast, storm and broken weather (never clear/cumulus/haze/underdeck).
+    //  2) Hanging fog blanket reading packed terrain height (depthMap.g) so peaks punch through.
+    const MIST_CAP = 36;
+    const MIST_BY_BIOME = { temperate: 0.8, tropical: 0.9, autumn: 0.85, arctic: 0.65, desert: 0, mediterranean: 0.3 };
+    // Ground mist kept rare: only in lowfog (primary) and a faint hint in storm.
+    const MIST_BY_WEATHER = { lowfog: 0.85, storm: 0.28 };
+    const mistShrouds = cardBatch(MIST_CAP, {
+      parallel: true,
+      fragment: `vec2 q = vUv; // x: -1..1 across, y: -1..1 bottom..top
+        float t = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
+        // Side-to-side taper so no rectangular card edge ever shows.
+        float horiz = 1.0 - smoothstep(0.28, 0.98, abs(q.x));
+        // Ragged upward-shredding vapour tendrils (inspired by the sonic shockwave cone).
+        float n1 = sin(q.x * 5.2 + vSeed * 19.0 + time * 0.7) * 0.5
+                 + sin(q.x * 12.5 - vSeed * 31.0 - time * 1.15) * 0.35
+                 + sin(q.x * 23.0 + time * 1.8) * 0.15;
+        float topCut = 0.56 + n1 * 0.38;
+        float vert = smoothstep(0.0, 0.20, t) * (1.0 - smoothstep(topCut * 0.40, topCut, t));
+        float wisps = 0.58 + 0.42 * sin(q.x * 14.0 + t * 5.0 - time * 2.1 + vSeed * 12.0);
+        // Fade softly when looking straight down from high altitude so upright cards don't pop.
+        float pitchFade = smoothstep(0.14, 0.58, 1.0 - vCamY);
+        float nearFade = smoothstep(0.45, 1.4, vDist / max(vSize, 1.0));
+        float cov = vLook.a * horiz * vert * wisps * pitchFade * nearFade;
+        if (cov < 0.05) discard;
+        STIPPLE_CUT(cov)
+        vec3 col = mix(vLook.rgb * 0.94, vec3(0.96, 0.98, 1.0), t * 0.45);
+        gl_FragColor = vec4(mix(col, fogColor, vFog * 0.72), 1.0);`,
     });
-    const MIST_BY_BIOME = { temperate: 1, tropical: 1.2, autumn: 1.1, arctic: 0.8, desert: 0 };
+    // Hanging fog blanket: reads ground height from depthMap.g so peaks punch through cleanly.
+    const hangFogU = {
+      amt: { value: 0 },
+      baseY: { value: 180 },
+      fogCol: { value: new THREE.Color(0xdce5ee) },
+      wind: cloudU.wind,
+      depthMap: seaUniforms.depthMap,
+      depthUv: seaUniforms.depthUv,
+    };
+    const hangingFog = (() => {
+      const geo = keep(new THREE.InstancedBufferGeometry());
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
+      geo.setIndex([0, 2, 1, 0, 3, 2]);
+      const layerY = new Float32Array([0, 58]);
+      geo.setAttribute('layerOff', new THREE.InstancedBufferAttribute(layerY, 1));
+      geo.instanceCount = 2;
+      const mat = keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...fxU, ...hangFogU },
+          side: THREE.DoubleSide,
+          vertexShader: `attribute float layerOff;
+            uniform float baseY; uniform float fogNear; uniform float fogFar; uniform vec3 depthUv;
+            varying vec3 vW; varying vec2 vDepthUv; varying float vLayer; varying float vFog;
+            void main(){
+              vec3 worldPos = vec3(position.x * 16000.0, baseY + layerOff, position.z * 16000.0);
+              vec4 mv = viewMatrix * vec4(worldPos, 1.0);
+              gl_Position = projectionMatrix * mv;
+              vW = worldPos;
+              vDepthUv = ((worldPos.xz + depthUv.x) * depthUv.y + 0.5) / depthUv.z;
+              vLayer = layerOff;
+              vFog = smoothstep(fogNear, fogFar, -mv.z);
+            }`,
+          fragmentShader: `uniform float amt; uniform vec2 wind; uniform sampler2D depthMap;
+            uniform vec3 fogCol; uniform vec3 fogColor; uniform float fogFar; uniform float time;
+            varying vec3 vW; varying vec2 vDepthUv; varying float vLayer; varying float vFog;
+            ${STIPPLE}
+            void main(){
+              if (amt < 0.02) discard;
+              float dist = length(cameraPosition - vW);
+              float vertFade = smoothstep(16.0, 95.0, abs(cameraPosition.y - vW.y));
+              float gH = texture2D(depthMap, vDepthUv).g * 1500.0;
+              // Fade gently where terrain rises into the hanging fog layer.
+              float clearPeak = smoothstep(-25.0, 95.0, vW.y - gH);
+              vec2 p = (vW.xz - wind * time * 0.45) * 0.00048 + vec2(vLayer * 0.03, -vLayer * 0.02);
+              float n = sin(p.x * 2.3 + p.y * 1.7) * cos(p.y * 2.6 - p.x * 1.4)
+                      + 0.45 * sin(p.x * 5.7 - p.y * 4.3 + time * 0.08);
+              float patchK = smoothstep(-0.35, 0.72, n);
+              float farFade = 1.0 - smoothstep(fogFar * 0.9, fogFar * 1.45, dist);
+              float cov = amt * vertFade * clearPeak * patchK * farFade * (vLayer > 1.0 ? 0.42 : 0.72);
+              if (cov < 0.05) discard;
+              STIPPLE_CUT(cov)
+              vec3 col = mix(fogCol * 0.94, vec3(0.95, 0.97, 1.0), vLayer > 1.0 ? 0.35 : 0.12);
+              gl_FragColor = vec4(mix(col, fogColor, vFog * 0.7), 1.0);
+            }`,
+        }),
+      );
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      scene.add(mesh);
+      return mesh;
+    })();
     let wisps = [];
     const mistCol = new THREE.Color();
     const WHITE = new THREE.Color(1, 1, 1);
+    // Sporadic rain shafts / virga curtains hanging beneath clouds in suitable weather presets.
+    const RAIN_CAP = 20;
+    const RAIN_BY_WEATHER = { storm: 1.0, overcast: 0.65, underdeck: 0.45, broken: 0.35 };
+    const rainCurtains = cardBatch(RAIN_CAP, {
+      parallel: true,
+      uniforms: { rainWind: { value: cloudU.wind.value, type: 'vec2' } },
+      fragment: `vec2 q = vUv; // x: -1..1 across, y: -1..1 bottom..top
+        float t = clamp(q.y * 0.5 + 0.5, 0.0, 1.0);
+        // Slant the falling curtain slightly in the direction of the wind.
+        float slant = clamp(rainWind.x * 0.012, -0.35, 0.35) * (1.0 - t);
+        float qx = q.x - slant;
+        float horiz = 1.0 - smoothstep(0.22, 0.96, abs(qx));
+        // Softly flared bottom (microburst / splashout feel) and crisp top joining the cloud base.
+        float flare = 1.0 + (1.0 - t) * 0.35;
+        float edge = 1.0 - smoothstep(0.18 * flare, 0.92 * flare, abs(qx));
+        float vert = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.86, 1.0, t));
+        // Falling wind-driven rain streaks scrolling downward.
+        float streaks = 0.52
+                      + 0.28 * sin(qx * 26.0 + t * 9.0 + time * 11.0 + vSeed * 21.0)
+                      + 0.20 * sin(qx * 48.0 - t * 14.0 + time * 16.5 - vSeed * 13.0);
+        float wisps = 0.72 + 0.28 * sin(qx * 8.0 + vSeed * 17.0 - time * 1.4);
+        float pitchFade = smoothstep(0.12, 0.52, 1.0 - vCamY);
+        float nearFade = smoothstep(0.35, 1.2, vDist / max(vSize, 1.0));
+        float cov = vLook.a * max(horiz, edge * 0.85) * vert * streaks * wisps * pitchFade * nearFade;
+        if (cov < 0.04) discard;
+        STIPPLE_CUT(cov)
+        vec3 col = mix(vLook.rgb * 0.78, vec3(0.82, 0.86, 0.92), 0.35 + t * 0.15);
+        gl_FragColor = vec4(mix(col, fogColor, vFog * 0.78), 1.0);`,
+    });
+    let rainShafts = [];
+    const rainCol = new THREE.Color();
+    function updateRain(dt) {
+      const wId = activeWeather ? activeWeather.id : '';
+      const wGain = RAIN_BY_WEATHER[wId] || 0;
+      const on = sortie && prefs.quality !== 'low' && wGain > 0;
+      if (!on) {
+        rainShafts = [];
+        rainCurtains.count = 0;
+        return;
+      }
+      const cam = camera.position;
+      const wx = cloudU.wind.value.x;
+      const wz = cloudU.wind.value.y;
+      const ceilY = Math.max(850, weatherLook.ceilingY || 1450);
+      const want = Math.max(3, Math.round(RAIN_CAP * wGain));
+      // Advance existing shafts with the wind and retire expired or distant ones.
+      for (let i = rainShafts.length - 1; i >= 0; i--) {
+        const s = rainShafts[i];
+        s.age += dt;
+        s.x += wx * dt;
+        s.z += wz * dt;
+        if (s.age >= s.life || Math.hypot(s.x - cam.x, s.z - cam.z) > 12500) {
+          rainShafts.splice(i, 1);
+        }
+      }
+      // Sporadically spawn new rain shafts under clouds around the camera.
+      if (rainShafts.length < want && Math.random() < Math.min(1, dt * 1.4)) {
+        const a = Math.random() * Math.PI * 2;
+        const d = 1400 + Math.random() * 6800;
+        const rx = cam.x + Math.cos(a) * d;
+        const rz = cam.z + Math.sin(a) * d;
+        const gY = groundAt(rx, rz);
+        const topY = Math.max(gY + 520, ceilY - 80 + Math.random() * 140);
+        const h = Math.max(420, topY - gY);
+        const hw = 240 + Math.random() * 360;
+        rainShafts.push({
+          x: rx,
+          y: gY + h * 0.5,
+          z: rz,
+          hw,
+          hh: h * 0.52,
+          age: 0,
+          life: 10 + Math.random() * 10,
+          seed: Math.random(),
+          alpha: (0.28 + Math.random() * 0.28) * wGain,
+        });
+      }
+      rainCol.copy(scene.fog.color).lerp(new THREE.Color(0.68, 0.72, 0.78), 0.45);
+      let n = 0;
+      for (const s of rainShafts) {
+        if (n >= RAIN_CAP) break;
+        const u = s.age / s.life;
+        const env = Math.sin(clamp(u, 0, 1) * Math.PI);
+        const a = s.alpha * Math.pow(env, 0.6);
+        if (a < 0.02) continue;
+        const o3 = n * 3;
+        const o4 = n * 4;
+        rainCurtains.centre[o3] = s.x;
+        rainCurtains.centre[o3 + 1] = s.y;
+        rainCurtains.centre[o3 + 2] = s.z;
+        rainCurtains.info[o4] = s.hw;
+        rainCurtains.info[o4 + 1] = s.hh;
+        rainCurtains.info[o4 + 2] = 0.85;
+        rainCurtains.info[o4 + 3] = s.seed;
+        rainCurtains.look[o4] = rainCol.r;
+        rainCurtains.look[o4 + 1] = rainCol.g;
+        rainCurtains.look[o4 + 2] = rainCol.b;
+        rainCurtains.look[o4 + 3] = a;
+        n++;
+      }
+      rainCurtains.count = n;
+      rainCurtains.upload();
+    }
+
     function updateMist(dt) {
-      const amount = sortie && prefs.quality !== 'low' ? sortie.mist || 0 : 0;
+      const wId = activeWeather ? activeWeather.id : '';
+      const wGain = MIST_BY_WEATHER[wId] || 0;
+      const amount = sortie && prefs.quality !== 'low' ? (sortie.mist || 0) * wGain : 0;
+      // Keep hanging fog strictly for lowfog sorties so skies stay crisp in other weather.
+      const hangAmt = prefs.quality !== 'low' && wId === 'lowfog' ? 0.72 : 0;
+      hangFogU.amt.value = hangAmt * (amount > 0 ? 1 : 0.35);
+      hangFogU.baseY.value = 185;
+      hangFogU.fogCol.value.copy(scene.fog.color).lerp(WHITE, 0.48);
+      hangingFog.visible = hangFogU.amt.value > 0.02;
       if (!amount) {
         wisps = [];
-        mist.count = 0;
+        mistShrouds.count = 0;
         return;
       }
       const cam = camera.position;
       if (state !== 'paused') {
-        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.15 - (cam.y - groundAt(cam.x, cam.z)) / 1600, 0, 1));
+        const want = Math.round(MIST_CAP * Math.min(1, amount) * clamp(1.15 - (cam.y - groundAt(cam.x, cam.z)) / 1400, 0, 1));
         camera.getWorldDirection(tmpVeil);
-        for (let tries = 0; tries < 8 && wisps.length < want; tries++) {
-          const d = 120 + Math.random() * 2300;
+        for (let tries = 0; tries < 6 && wisps.length < want; tries++) {
+          const d = 160 + Math.random() * 2100;
           const a = Math.random() * Math.PI * 2;
           const x = cam.x + tmpVeil.x * d * 0.7 + Math.cos(a) * d * 0.7;
           const z = cam.z + tmpVeil.z * d * 0.7 + Math.sin(a) * d * 0.7;
           const g = heightAt(x, z);
           const around = (heightAt(x + 250, z) + heightAt(x - 250, z) + heightAt(x, z + 250) + heightAt(x, z - 250)) / 4;
-          // Hollows, shorelines and the lowest ground; a little over open water.
-          if (!(g < -25 ? Math.random() < 0.08 : g < 45 || g - around < -12)) continue;
-          wisps.push({ x, y: Math.max(0, g) + 3 + Math.random() * 22, z, vy: 1 + Math.random() * 2.4, age: 0, life: 12 + Math.random() * 14, w: 50 + Math.random() * 90, seed: Math.random(), peak: 0.6 + Math.random() * 0.3 });
+          if (!(g < -25 ? Math.random() < 0.04 : g < 50 || g - around < -14)) continue;
+          wisps.push({ x, y: Math.max(0, g) + 18 + Math.random() * 14, z, vy: 5 + Math.random() * 7, age: 0, life: 4.5 + Math.random() * 3.0, w: 68 + Math.random() * 88, h: 32 + Math.random() * 38, seed: Math.random(), peak: 0.28 + Math.random() * 0.16 });
         }
         const wind = cloudU.wind.value;
         for (const w of wisps) {
           w.age += dt;
           w.y += w.vy * dt;
-          w.x += wind.x * 0.5 * dt;
-          w.z += wind.y * 0.5 * dt;
+          w.x += wind.x * 0.3 * dt;
+          w.z += wind.y * 0.3 * dt;
         }
-        wisps = wisps.filter((w) => w.age < w.life && Math.abs(w.x - cam.x) < 3400 && Math.abs(w.z - cam.z) < 3400);
+        wisps = wisps.filter((w) => w.age < w.life && Math.abs(w.x - cam.x) < 3000 && Math.abs(w.z - cam.z) < 3000);
       }
-      mistCol.copy(scene.fog.color).lerp(WHITE, 0.6);
+      mistCol.copy(scene.fog.color).lerp(WHITE, 0.56);
       let n = 0;
       for (const w of wisps) {
         const k = w.age / w.life;
-        const grow = 1 + k * 0.9;
-        mist.centre.set([w.x, w.y, w.z], n * 3);
-        mist.info.set([w.w * grow, w.w * 0.34 * grow, 0, w.seed], n * 4);
-        mist.look.set([mistCol.r, mistCol.g, mistCol.b, w.peak * Math.min(1, Math.sin(Math.PI * k) * 1.6)], n * 4);
+        // Fast fade-in, swift upward dissipation all the way to zero.
+        const env = Math.sin(Math.min(1, k) * Math.PI) * (1 - k * 0.35);
+        mistShrouds.centre.set([w.x, w.y, w.z], n * 3);
+        mistShrouds.info.set([w.w * (1 + k * 0.45), w.h * (0.9 + k * 0.55), 0, w.seed], n * 4);
+        mistShrouds.look.set([mistCol.r, mistCol.g, mistCol.b, w.peak * env], n * 4);
         n++;
       }
-      mist.count = n;
-      mist.upload();
+      mistShrouds.count = n;
+      mistShrouds.upload();
     }
 
     // ---------------------------------------------------------------- terrain
@@ -1672,6 +2022,65 @@ WorkGames.registerGame('contrail', {
       if (d >= 1.25) return -Infinity;
       const fall = 1 - clamp((d - 0.15) / 1.1, 0, 1);
       return smooth01(fall) * is.peak * (0.45 + 0.75 * noise) - 40 * (1 - fall);
+    }
+
+    /**
+     * Reusable branching fracture / finger network (shared by River Canyons and Mediterranean
+     * Mountains). Returns a function giving 0 deep inside a fracture floor up to 1 on open plateau.
+     */
+    function makeFractures(r, warpNoise, jagNoise, { trunks = 2, branches = 5, baseW = 190, wallW = 580, warpAmp = 1400, jagAmp = 240 } = {}) {
+      const segs = [];
+      const addSeg = (ax, az, bx, bz, w0, w1, depth) => segs.push({ ax, az, bx, bz, dx: bx - ax, dz: bz - az, len2: Math.max(1, (bx - ax) ** 2 + (bz - az) ** 2), w0, w1, depth });
+      const grow = (x, z, ang, len, w, depth, splits) => {
+        const steps = depth === 0 ? 4 : 2;
+        let cx = x;
+        let cz = z;
+        let ca = ang;
+        for (let i = 0; i < steps; i++) {
+          const stepLen = len / steps;
+          ca += (r() - 0.5) * (depth === 0 ? 0.55 : 0.48);
+          const nx = cx + Math.sin(ca) * stepLen;
+          const nz = cz + Math.cos(ca) * stepLen;
+          const nw = w * (depth === 0 ? 0.94 : 0.78);
+          addSeg(cx, cz, nx, nz, w, nw, depth);
+          if (splits > 0 && (depth === 0 || i === 0)) {
+            const side = r() < 0.5 ? -1 : 1;
+            const bAng = ca + side * (0.58 + r() * 0.52);
+            grow(nx, nz, bAng, len * (0.42 + r() * 0.25), nw * 0.68, depth + 1, splits - 1);
+            if (depth === 0 && r() < 0.55) {
+              grow(nx, nz, ca - side * (0.52 + r() * 0.55), len * (0.34 + r() * 0.22), nw * 0.6, depth + 1, Math.max(0, splits - 2));
+            }
+          }
+          cx = nx;
+          cz = nz;
+          w = nw;
+        }
+      };
+      const baseAng = r() * Math.PI * 2;
+      for (let t = 0; t < trunks; t++) {
+        const a = baseAng + t * (1.1 + r() * 0.9);
+        const startD = t === 0 ? 11500 : 8800;
+        const off = (r() * 2 - 1) * 2400;
+        const sx = -Math.sin(a) * startD + Math.cos(a) * off;
+        const sz = -Math.cos(a) * startD - Math.sin(a) * off;
+        grow(sx, sz, a, startD * 2.0, baseW * (t ? 0.85 : 1), 0, Math.min(branches, t ? 2 : 3));
+      }
+      return (x, z) => {
+        const wx = x + (warpNoise(x / 3600, z / 3600) - 0.47) * warpAmp;
+        const wz = z + (warpNoise(z / 3600 + 7.1, x / 3600 - 3.4) - 0.47) * warpAmp;
+        const jag = (jagNoise(x / 460, z / 460) - 0.47) * jagAmp;
+        let best = 1.0;
+        for (let i = 0; i < segs.length; i++) {
+          const s = segs[i];
+          const t = clamp(((wx - s.ax) * s.dx + (wz - s.az) * s.dz) / s.len2, 0, 1);
+          const d = Math.hypot(wx - (s.ax + s.dx * t), wz - (s.az + s.dz * t)) + jag;
+          const floor = lerp(s.w0, s.w1, t);
+          const wall = wallW * (s.depth === 0 ? 1 : 0.72);
+          const v = d <= floor ? 0 : d >= floor + wall ? 1 : (d - floor) / wall;
+          if (v < best) best = v;
+        }
+        return best;
+      };
     }
 
     // Each archetype's make(c) returns a height function h(x, z) in metres (sea level 0).
@@ -1804,7 +2213,7 @@ WorkGames.registerGame('contrail', {
       },
       canyon: {
         name: 'River canyons',
-        water: 0.06,
+        water: 0.08,
         snow: 1700,
         bands: true,
         make(c) {
@@ -1812,29 +2221,87 @@ WorkGames.registerGame('contrail', {
           const top = c.noise(51);
           const jag = c.noise(52);
           const mesa = c.noise(53);
-          const wid = c.noise(54);
-          // Walls about a kilometre deep (three times the first version), and wider to suit.
-          const plateau = 750 + r() * 400;
-          const wall = 650 + r() * 300;
-          // Two meandering rivers cross the map and meet; their canyons cut into a plateau.
-          const a0 = r() * Math.PI;
-          const rivers = [0, 1].map((i) => {
-            const a = a0 + i * (0.7 + r() * 0.9);
-            return { dx: Math.sin(a), dz: Math.cos(a), off: (r() * 2 - 1) * (i ? 4000 : 1500), a1: 900 + r() * 700, l1: 2600 + r() * 1400, p1: r() * 6.3, a2: 250 + r() * 300, l2: 800 + r() * 500, p2: r() * 6.3 };
-          });
+          const warp = c.noise(54);
+          // Deep branching fracture canyons & finger tributaries carved into a high plateau.
+          const plateau = 780 + r() * 380;
+          const frac = makeFractures(r, warp, jag, { trunks: 2, branches: 3, baseW: 165, wallW: 540, warpAmp: 1500, jagAmp: 260 });
           return (x, z) => {
             const rim = plateau + (top(x / 1600, z / 1600) - 0.47) * 300 + sstep(0.6, 0.66, mesa(x / 2200, z / 2200)) * 220;
-            const j = (jag(x / 380, z / 380) - 0.47) * 250;
-            let h = rim;
-            for (const rv of rivers) {
-              const t = x * rv.dx + z * rv.dz;
-              const l = -x * rv.dz + z * rv.dx;
-              const cl = rv.off + rv.a1 * Math.sin(t / rv.l1 + rv.p1) + rv.a2 * Math.sin(t / rv.l2 + rv.p2);
-              const slope = (rv.a1 / rv.l1) * Math.cos(t / rv.l1 + rv.p1) + (rv.a2 / rv.l2) * Math.cos(t / rv.l2 + rv.p2);
-              const d = Math.abs(l - cl) / Math.sqrt(1 + slope * slope) + j;
-              const floor = 170 + 120 * wid(t / 3000, rv.off / 1000);
-              if (d < floor) h = Math.min(h, -14); // the river: below sea level, so the water shows
-              else if (d < floor + wall) h = Math.min(h, lerp(-14, rim, Math.pow((d - floor) / wall, 0.8)));
+            const k = frac(x, z);
+            return k <= 0 ? -16 : k >= 1 ? rim : lerp(-16, rim, Math.pow(k, 0.72));
+          };
+        },
+      },
+      fjords: {
+        name: 'Fjords',
+        water: 0.28,
+        snow: 1100,
+        make(c) {
+          const r = c.r;
+          const ridge = c.noise(71);
+          const fine = c.noise(72);
+          const jag = c.noise(73);
+          const warp = c.noise(74);
+          const peak = 820 + r() * 280;
+          // Deep branching fracture/finger network carved down into flooded coastal inlets.
+          const frac = makeFractures(r, warp, jag, { trunks: 2, branches: 3, baseW: 210, wallW: 920, warpAmp: 1900, jagAmp: 220 });
+          return (x, z) => {
+            const s = x * c.dir.x + z * c.dir.z - c.coastAt * 0.75 + (warp(x / 2800, z / 2800) - 0.47) * 2600;
+            const k = frac(x, z);
+            const rd = sstep(0.32, 1, 1 - Math.abs((2 * ridge(x / 2400, z / 2400)) / 0.94 - 1));
+            const landH = 26 + peak * Math.pow(k, 0.85) * (0.45 + 0.55 * rd) + (fine(x / 650, z / 650) - 0.47) * 90;
+            if (s > 0) {
+              const seaCut = lerp(-4, SEA_FLOOR, sstep(0, 1400, s));
+              if (k <= 0.25) return seaCut;
+              return Math.max(seaCut, lerp(-28, landH * 0.55, sstep(0.25, 0.9, k)) - s * 0.14);
+            }
+            return k <= 0.04 ? lerp(-24, landH, k / 0.04) : landH;
+          };
+        },
+      },
+      massif: {
+        name: 'Massif',
+        water: 0.03,
+        snow: 1320,
+        make(c) {
+          const r = c.r;
+          const flowN = c.noise(81);
+          const crossN = c.noise(82);
+          const maskN = c.noise(83);
+          const warpN = c.noise(84);
+          const fineN = c.noise(85);
+          // Clustered tectonic shatter ridges: aligned flow spines intersected by skewed fracture
+          // ridges that pinch upward into sharp alpine peaks (Monte Grappa / Dolomites feel).
+          const a = r() * Math.PI;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const b = a + 0.68 + r() * 0.42;
+          const cb = Math.cos(b), sb = Math.sin(b);
+          const peak = 1180 + r() * 280;
+          // 1-2 natural sunken valley lakes using the REAL sea plane (-14 m) — zero floating discs.
+          const lakes = [];
+          const ln = 1 + Math.floor(r() * 2);
+          for (let i = 0; i < ln; i++) {
+            lakes.push({ x: (r() * 2 - 1) * 5600, z: (r() * 2 - 1) * 5600, rad: 460 + r() * 340, stretch: 0.62 + r() * 0.35 });
+          }
+          const ridge = (v) => Math.pow(sstep(0.24, 0.99, 1 - Math.abs((2 * v) / 0.94 - 1)), 1.3);
+          return (x, z) => {
+            const wx = x + (warpN(x / 4200, z / 4200) - 0.47) * 1900;
+            const wz = z + (warpN(z / 4200 + 6.3, x / 4200 - 4.1) - 0.47) * 1900;
+            const u = wx * ca - wz * sa;
+            const v = wx * sa + wz * ca;
+            const cu = wx * cb - wz * sb;
+            const cv = wx * sb + wz * cb;
+            const rd1 = ridge(flowN(u / 4200, v / 1550));
+            const rd2 = ridge(crossN(cu / 3600, cv / 2000));
+            // Ridges flow together and spike sharply where fracture crests intersect.
+            const shatter = Math.max(rd1, rd2 * 0.84) + rd1 * rd2 * 0.62;
+            const env = 0.25 + 0.75 * sstep(0.24, 0.68, maskN(x / 6800, z / 6800));
+            let h = 38 + peak * shatter * env * 0.78 + (fineN(x / 680, z / 680) - 0.47) * 75;
+            for (const lk of lakes) {
+              const lx = (x - lk.x) * ca - (z - lk.z) * sa;
+              const lz = ((x - lk.x) * sa + (z - lk.z) * ca) / lk.stretch;
+              const d = Math.hypot(lx, lz) / lk.rad;
+              if (d < 1.8) h = lerp(-16, h, sstep(0.55, 1.8, d));
             }
             return h;
           };
@@ -1859,23 +2326,25 @@ WorkGames.registerGame('contrail', {
     // Which archetypes suit each contract (weights), and which can run into which.
     // Islands are high-water, low-ground: right for naval work, wrong for ground strikes.
     const TERRAIN_FOR = {
-      sweep: { mountains: 2, canyon: 2, flatlands: 2, coast: 1, islands: 1 },
-      intercept: { coast: 3, islands: 2, basin: 2 },
-      strike: { flatlands: 3, mountains: 2, canyon: 2, coast: 1 },
-      escort: { flatlands: 2, canyon: 2, mountains: 1, coast: 1, islands: 1 },
-      shipping: { islands: 3, basin: 3, coast: 2 },
-      bounty: { mountains: 3, canyon: 2, coast: 1, flatlands: 1 },
-      leviathan: { coast: 2, flatlands: 1, basin: 1, islands: 1 },
+      sweep: { mountains: 2, massif: 2, canyon: 2, fjords: 1, flatlands: 2, coast: 1, islands: 1 },
+      intercept: { coast: 3, fjords: 2, islands: 2, basin: 2 },
+      strike: { flatlands: 3, mountains: 2, massif: 2, canyon: 2, coast: 1 },
+      escort: { flatlands: 2, massif: 2, canyon: 2, fjords: 1, mountains: 1, coast: 1, islands: 1 },
+      shipping: { islands: 3, basin: 3, coast: 2, fjords: 2 },
+      bounty: { mountains: 3, massif: 3, canyon: 2, fjords: 1, coast: 1, flatlands: 1 },
+      leviathan: { coast: 2, fjords: 2, flatlands: 1, basin: 1, islands: 1 },
       bastion: { islands: 2, basin: 2, coast: 2 },
-      wraith: { mountains: 2, canyon: 2, coast: 1 },
+      wraith: { mountains: 2, massif: 3, canyon: 2, fjords: 1, coast: 1 },
     };
     const TERRAIN_MIX = {
-      islands: ['basin', 'coast'],
+      islands: ['basin', 'coast', 'fjords'],
       basin: ['islands', 'mountains', 'flatlands'],
-      coast: ['mountains', 'flatlands', 'canyon'],
-      mountains: ['coast', 'canyon', 'flatlands'],
-      canyon: ['mountains', 'flatlands'],
-      flatlands: ['mountains', 'canyon', 'coast'],
+      coast: ['mountains', 'flatlands', 'canyon', 'fjords'],
+      mountains: ['coast', 'canyon', 'flatlands', 'massif'],
+      massif: ['mountains', 'flatlands', 'canyon'],
+      canyon: ['mountains', 'flatlands', 'massif'],
+      fjords: ['coast', 'islands', 'mountains'],
+      flatlands: ['mountains', 'canyon', 'coast', 'massif'],
     };
     const WEATHER_TYPES = {
       clear: {
@@ -1887,33 +2356,39 @@ WorkGames.registerGame('contrail', {
         mode: 'cumulus', count: 42,
       },
       broken: {
-        tint: 0xe6edf5, skyFade: 0.22, skyDim: 0.90, speed: 44, veil: [0.85, 0.88, 0.92],
+        tint: 0xe6edf5, skyFade: 0.16, skyDim: 0.94, speed: 44, veil: [0.85, 0.88, 0.92],
         mode: 'strato', count: 54,
       },
       overcast: {
-        tint: 0xc2cdd8, skyFade: 0.58, skyDim: 0.74, speed: 38, veil: [0.76, 0.80, 0.85],
-        mode: 'overcast', gapChance: 0.16,
+        tint: 0xc8d2de, skyFade: 0.22, skyDim: 0.90, speed: 38, veil: [0.76, 0.80, 0.85],
+        mode: 'overcast', gapChance: 0.16, ceilingY: 2450, underCool: 0.65,
+      },
+      underdeck: {
+        tint: 0xbfd0e6, skyFade: 0.05, skyDim: 0.98, speed: 36, veil: [0.70, 0.78, 0.88],
+        mode: 'underdeck', gapChance: 0.14, ceilingY: 3520, underCool: 0.9,
+        horizonBand: 0.95, sunElev: 0.11,
       },
       storm: {
-        tint: 0xb6c3d1, skyFade: 0.65, skyDim: 0.68, speed: 62, veil: [0.70, 0.75, 0.81],
-        mode: 'thunder', count: 48,
+        tint: 0xb6c3d1, skyFade: 0.55, skyDim: 0.72, speed: 62, veil: [0.70, 0.75, 0.81],
+        mode: 'thunder', count: 48, ceilingY: 2100, underCool: 0.5,
       },
       haze: {
-        tint: 0xf4e3c8, skyFade: 0.30, skyDim: 0.92, speed: 20, veil: [0.91, 0.85, 0.75],
+        tint: 0xf4e3c8, skyFade: 0.26, skyDim: 0.93, speed: 20, veil: [0.91, 0.85, 0.75],
         mode: 'haze', count: 34,
       },
       lowfog: {
-        tint: 0xdce5ee, skyFade: 0.42, skyDim: 0.84, speed: 14, veil: [0.84, 0.88, 0.92],
+        tint: 0xdce5ee, skyFade: 0.34, skyDim: 0.88, speed: 14, veil: [0.84, 0.88, 0.92],
         mode: 'fogbank', count: 46,
       },
     };
 
     const BIOME_WEATHERS = {
-      temperate: ['cumulus', 'cumulus', 'broken', 'overcast', 'clear'],
+      temperate: ['cumulus', 'cumulus', 'broken', 'overcast', 'underdeck', 'clear'],
       tropical:  ['cumulus', 'cumulus', 'storm', 'broken', 'clear'],
       desert:    ['clear', 'haze'],
-      autumn:    ['cumulus', 'broken', 'overcast', 'lowfog'],
-      arctic:    ['overcast', 'lowfog', 'broken', 'clear'],
+      autumn:    ['cumulus', 'cumulus', 'broken', 'overcast', 'underdeck', 'clear', 'lowfog'],
+      arctic:    ['overcast', 'underdeck', 'broken', 'clear', 'clear'],
+      mediterranean: ['clear', 'clear', 'cumulus', 'haze', 'underdeck'],
     };
 
 
@@ -1937,14 +2412,26 @@ WorkGames.registerGame('contrail', {
     const BIOMES = {
       temperate: { name: '' },
       tropical: { name: 'Tropical', land: ['#eadcab', '#4d9a3c', '#357a30', '#6c785a', '#e8ecef'], tree: 0x2f7a32, trees: 'crowns', forest: [0.46, 0.52], snow: 1.3, shallow: 0x38cbbd },
+      mediterranean: { name: 'Mediterranean', land: ['#e8d4a4', '#7a8f45', '#556c33', '#b8ae99', '#f2ede4'], tree: 0x2f4d26, floor: 0x566834, treeCols: [0x2f4d26, 0x3f6130, 0x254020, 0x516c35], trees: 'mixed', forest: [0.45, 0.54], snow: 1.75, sea: 0x16558f, shallow: 0x35c0cc, pineEverywhere: true },
       desert: { name: 'Desert', land: ['#e8d4a2', '#d2b27a', '#bb945e', '#a47c5c', '#f2e8d4'], tree: 0x707040, trees: 'crowns', forest: [0.66, 0.7], snow: 1.8, shallow: 0x4cc6b2 },
       autumn: { name: 'Autumn', land: ['#d2c290', '#8e8a4c', '#6e6438', '#7a7068', '#e6eaee'], tree: 0x985a30, floor: 0x5f5a32, treeCols: [0x985a30, 0xa8863e, 0x7a4028, 0x55653a], forest: [0.52, 0.58] },
       arctic: { name: 'Arctic', land: ['#c4ced3', '#8c9b92', '#74837b', '#72767d', '#f3f6f9'], tree: 0x22382c, trees: 'cones', forest: [0.55, 0.6], snow: 0.55, sea: 0x1b3346, shallow: 0x3f7f8c },
     };
-    // Which biomes each theatre (act) gets, by weight. Canyons lean towards desert.
+    // Cohesive biome ↔ terrain matrix: each terrain only rolls biomes that suit its geography.
+    // Mediterranean is exclusively paired with Massif (optionally blending down into flatlands).
+    const TERRAIN_BIOMES = {
+      islands: { tropical: 3, temperate: 2, arctic: 1 },
+      basin: { temperate: 3, tropical: 2, autumn: 2, arctic: 1 },
+      coast: { temperate: 3, tropical: 2, autumn: 2, arctic: 1 },
+      flatlands: { temperate: 3, autumn: 2, arctic: 1, desert: 1 },
+      mountains: { temperate: 3, autumn: 2, arctic: 2, desert: 1 },
+      canyon: { desert: 4, autumn: 2 },
+      fjords: { arctic: 3, temperate: 2, autumn: 2 },
+      massif: { mediterranean: 1 },
+    };
     const BIOMES_FOR = [
-      { temperate: 3, tropical: 3, autumn: 1, desert: 1 },
-      { desert: 3, temperate: 2, autumn: 2 },
+      { temperate: 3, tropical: 3, mediterranean: 2, autumn: 1, desert: 1 },
+      { desert: 3, mediterranean: 2, temperate: 2, autumn: 2 },
       { arctic: 3, temperate: 2, autumn: 1 },
     ];
     const biomeOf = (spec) => BIOMES[(spec && spec.biome) || 'temperate'] || BIOMES.temperate;
@@ -1953,6 +2440,7 @@ WorkGames.registerGame('contrail', {
     // six crop tints laid over the land colour.
     const FIELDS = {
       temperate: { amount: 1, top: 520, patch: [0.36, 0.5], hedge: 0.7, tints: [[1, 1, 1], [1.12, 1.1, 0.95], [0.84, 0.93, 0.8], [1.34, 1.18, 0.72], [0.93, 0.79, 0.63], [1.05, 1.13, 0.9]] },
+      mediterranean: { amount: 0.9, top: 460, patch: [0.40, 0.54], hedge: 0.82, tints: [[1, 1, 1], [1.18, 1.12, 0.84], [0.82, 0.92, 0.72], [1.26, 1.06, 0.72], [0.98, 0.88, 0.68], [0.88, 0.96, 0.74]] },
       autumn: { amount: 1, top: 520, patch: [0.36, 0.5], hedge: 0.68, tints: [[1, 1, 1], [1.26, 1.08, 0.7], [0.88, 0.74, 0.56], [1.12, 0.98, 0.8], [0.93, 0.96, 0.82], [1.36, 1.15, 0.74]] },
       tropical: { amount: 0.85, top: 480, patch: [0.34, 0.48], hedge: 0.84, tints: [[1, 1, 1], [0.85, 1, 0.82], [1.14, 1.14, 0.86], [1.05, 1.18, 0.95], [0.96, 0.86, 0.7], [1.2, 1.24, 1]] },
       desert: { amount: 0.7, top: 45, patch: [0.6, 0.66], hedge: 0.86, tints: [[1, 1, 1], [0.62, 0.92, 0.55], [0.7, 0.95, 0.6], [0.92, 0.85, 0.7], [0.56, 0.82, 0.5], [1.05, 1, 0.9]] },
@@ -1965,9 +2453,14 @@ WorkGames.registerGame('contrail', {
       return list[list.length - 1][0];
     }
     function pickBiome(r, act, type) {
-      const table = { ...BIOMES_FOR[clamp(act, 0, 2)] };
-      if (type === 'canyon') table.desert = (table.desert || 0) + 3;
-      return weighted(r, table);
+      const allowed = TERRAIN_BIOMES[type];
+      if (!allowed) return weighted(r, BIOMES_FOR[clamp(act, 0, 2)]);
+      const actWeights = BIOMES_FOR[clamp(act, 0, 2)];
+      const table = {};
+      for (const [id, w] of Object.entries(allowed)) {
+        if (actWeights[id]) table[id] = w * actWeights[id];
+      }
+      return weighted(r, Object.keys(table).length ? table : allowed);
     }
     function pickTerrain(type, seed, act = 0) {
       const r = rng((seed ^ 0x5bd1e995) >>> 0);
@@ -1978,9 +2471,12 @@ WorkGames.registerGame('contrail', {
         primary = id;
         if ((x -= w) < 0) break;
       }
+      const biome = pickBiome(r, act, primary);
       let mix = null;
-      if (r() < 0.45) mix = pick(r, TERRAIN_MIX[primary]);
-      return { type: primary, mix, biome: pickBiome(r, act, primary) };
+      if (r() < 0.45) {
+        mix = biome === 'mediterranean' ? 'flatlands' : pick(r, TERRAIN_MIX[primary]);
+      }
+      return { type: primary, mix, biome };
     }
     function terrainName(spec) {
       const shape = spec.mix ? `${TERRAINS[spec.type].name} into ${TERRAINS[spec.mix].name.toLowerCase()}` : TERRAINS[spec.type].name;
@@ -2026,6 +2522,8 @@ WorkGames.registerGame('contrail', {
       terrainSpec = spec;
       T_SEGS = prefs.quality === 'low' ? 128 : 190;
       const field = terrainField(seed, spec, pads);
+      const erodeWarp = valueNoise(seed + 505);
+      const erodeRidge = valueNoise(seed + 606);
       const N = T_SEGS + 1;
       heights = new Float32Array(N * N);
       const cell = (T_HALF * 2) / T_SEGS;
@@ -2034,6 +2532,12 @@ WorkGames.registerGame('contrail', {
           const x = -T_HALF + i * cell;
           const z = -T_HALF + j * cell;
           let hgt = field(x, z);
+          if (hgt > 8) {
+            const wx = x + (erodeWarp(x / 1800, z / 1800) - 0.47) * 520;
+            const wz = z + (erodeWarp((x + 3100) / 1800, (z - 2300) / 1800) - 0.47) * 520;
+            const r = 1 - Math.abs(erodeRidge(wx / 900, wz / 900) * 2 - 1);
+            hgt += (r * r - 0.35) * 40 * sstep(8, 120, hgt);
+          }
           for (const p of pads) {
             const d = Math.hypot(x - p.x, z - p.z) / p.rad;
             if (d < 1.25) hgt = d < 0.8 ? p.flat : lerp(p.flat, hgt, sstep(0.8, 1.25, d));
@@ -2047,12 +2551,14 @@ WorkGames.registerGame('contrail', {
       const forest = valueNoise(seed + 404);
       const biome = biomeOf(spec);
       const snow = Math.max(...[spec.type, spec.mix].filter(Boolean).map((t) => TERRAINS[t].snow)) * (biome.snow || 1);
-      const treeLine = Math.max(120, Math.min(snow - 140, snow > 1200 ? 1300 : 640));
+      // Mediterranean spreads pine forest across every elevation up near the crests.
+      const treeLine = biome.pineEverywhere ? Math.max(1200, snow - 60) : Math.max(120, Math.min(snow - 140, snow > 1200 ? 1300 : 640));
       treeLineAt = treeLine;
       const [f0, f1] = biome.forest || [0.52, 0.58];
+      const maxSteep = biome.pineEverywhere ? 0.78 : 0.62;
       // Forest cover: broader woodland footprint with softer edges
       forestAt = (x, z, y, steep) => {
-        if (y <= 6 || y >= treeLine || steep >= 0.62) return 0;
+        if (y <= 6 || y >= treeLine || steep >= maxSteep) return 0;
         if (terrainSpec.type === 'flatlands') {
           const wx = x + Math.sin(z * 0.00042 + 1.3) * 1600;
           const wz = z + Math.cos(x * 0.00042 + 2.7) * 1600;
@@ -2121,7 +2627,11 @@ WorkGames.registerGame('contrail', {
       geo.computeVertexNormals();
       const depth = new Uint8Array(N * N * 4);
       const span = SHALLOW_RANGE[1] - SHALLOW_RANGE[0];
-      for (let k = 0; k < N * N; k++) depth[k * 4] = Math.round(clamp((-heights[k] - SHALLOW_RANGE[0]) / span, 0, 1) * 255);
+      for (let k = 0; k < N * N; k++) {
+        depth[k * 4] = Math.round(clamp((-heights[k] - SHALLOW_RANGE[0]) / span, 0, 1) * 255);
+        // Pack ground height (0..1500 m) into .g so the hanging fog sheet clears peaks cleanly.
+        depth[k * 4 + 1] = Math.round(clamp(heights[k] / 1500, 0, 1) * 255);
+      }
       setDepthMap(depth, N, T_HALF);
       // Open water: deeper than 8 m and joined to the sea beyond the map edge (a flood fill
       // from the edge). Ships only sail on it, so a lake needs a river out to the sea.
@@ -2328,27 +2838,57 @@ WorkGames.registerGame('contrail', {
       return wet / all;
     }
 
+    // Dynamic under-cloud lighting state: cools ambient/fog only when below a cloud ceiling.
+    const weatherLook = {
+      ceilingY: 0,
+      underCool: 0,
+      baseHemi: 0.56,
+      baseSun: 0.75,
+      baseFog: new THREE.Color(0xbfd8ee),
+      coolFog: new THREE.Color(0x52698a),
+      curUnder: 0,
+    };
+    let activeWeather = WEATHER_TYPES.cumulus;
     function applyTheatre(th, storm, biome = BIOMES.temperate, weather = WEATHER_TYPES.cumulus) {
-      skyUniforms.top.value.set(th.sky[0]);
-      skyUniforms.horizon.value.set(th.sky[1]);
-      skyUniforms.sunDir.value.set(...th.sunDir).normalize();
-      skyUniforms.sunColor.value.set(th.sun);
+      activeWeather = weather;
+      skyUniforms.top.value.set(weather.id === 'underdeck' ? 0x1c2f58 : th.sky[0]);
+      skyUniforms.horizon.value.set(weather.id === 'underdeck' ? 0x627ea3 : th.sky[1]);
+      const sd = skyUniforms.sunDir.value.set(...th.sunDir).normalize();
+      if (weather.sunElev !== undefined) {
+        const horiz = Math.hypot(sd.x, sd.z) || 1;
+        sd.set((sd.x / horiz) * Math.sqrt(1 - weather.sunElev ** 2), weather.sunElev, (sd.z / horiz) * Math.sqrt(1 - weather.sunElev ** 2)).normalize();
+      }
+      skyUniforms.sunColor.value.set(weather.id === 'underdeck' ? 0xffc878 : th.sun);
       skyUniforms.weatherFade.value = weather.skyFade;
       skyUniforms.weatherDim.value = weather.skyDim;
+      skyUniforms.horizonBand.value = weather.horizonBand || 0;
+      skyUniforms.bandColor.value.set(weather.id === 'underdeck' ? 0xffb15c : 0xffd28a);
+      skyUniforms.underTint.value = 0;
+      cloudU.horizonBand.value = weather.horizonBand || 0;
+      cloudU.bandColor.value.set(weather.id === 'underdeck' ? 0xffb15c : 0xffd28a);
 
-      const fogCol = new THREE.Color(th.fog);
+      // Match distance fog to the skybox's horizon colour (wash + dim, without directional sun band).
+      const fogCol = skyUniforms.horizon.value.clone();
       const lum = fogCol.r * 0.299 + fogCol.g * 0.587 + fogCol.b * 0.114;
-      fogCol.lerp(new THREE.Color(lum * 1.04, lum * 1.04, lum * 1.04), weather.skyFade).multiplyScalar(weather.skyDim);
+      const wash = clamp(weather.skyFade, 0, 0.72);
+      fogCol.lerp(new THREE.Color(lum * 0.92, lum * 0.98, lum * 1.12), wash).multiplyScalar(weather.skyDim);
       scene.fog.color.copy(fogCol);
 
-      const dense = storm || weather.id === 'overcast' || weather.id === 'lowfog';
+      const dense = storm || weather.id === 'lowfog';
       scene.fog.near = dense ? th.fogNear * 0.55 : th.fogNear;
       scene.fog.far = dense ? th.fogFar * 0.65 : th.fogFar;
-      sun.color.set(th.sun);
-      sun.position.set(...th.sunDir).multiplyScalar(1000);
-      hemi.intensity = th.hemi * 0.62 * weather.skyDim;
-      sun.intensity = 0.75 * (1 - weather.skyFade * 0.6);
-      flare.gain = dense ? 0 : th.flare ?? 1;
+      sun.color.set(weather.id === 'underdeck' ? 0xffcf88 : th.sun);
+      sun.position.copy(sd).multiplyScalar(1000);
+      weatherLook.ceilingY = weather.ceilingY || 0;
+      weatherLook.underCool = weather.underCool || 0;
+      weatherLook.baseHemi = th.hemi * 0.62 * weather.skyDim;
+      weatherLook.baseSun = 0.75 * (1 - weather.skyFade * 0.35);
+      weatherLook.baseFog.copy(fogCol);
+      weatherLook.coolFog.copy(fogCol).multiply(new THREE.Color(0.76, 0.84, 0.98));
+      weatherLook.curUnder = 0;
+      hemi.intensity = weatherLook.baseHemi;
+      sun.intensity = weatherLook.baseSun;
+      flare.gain = dense ? 0 : weather.id === 'underdeck' ? 0.95 : th.flare ?? 1;
       seaMat.color.set(biome.sea || th.sea);
       seaUniforms.shallow.value.set(biome.shallow || th.shallow);
     }
@@ -2412,22 +2952,195 @@ WorkGames.registerGame('contrail', {
       g.putImageData(img, 0, 0);
     }, 64);
     panelTex.magFilter = THREE.NearestFilter;
-    const SURFACES = { panel: { tex: { value: panelTex }, metres: 3.2 } };
+    // Buildings get their own 64x64 procedural façade tile: concrete spandrels and recessed dark
+    // or faintly lit windows, so cities and villages don't inherit aircraft rivets.
+    const buildingTex = canvasTexture((g, s) => {
+      const r = rng(43);
+      const img = g.createImageData(s, s);
+      const put = (x, y, v) => {
+        const o = (y * s + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = v;
+        img.data[o + 3] = 255;
+      };
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) put(x, y, 226 + Math.floor(r() * 14));
+      }
+      for (let row = 0; row < 4; row++) {
+        const y0 = row * 16;
+        // Concrete floor slab seam.
+        for (let x = 0; x < s; x++) put(x, y0, 185);
+        for (let col = 0; col < 4; col++) {
+          const x0 = col * 16 + 3;
+          const lit = r();
+          const glass = lit < 0.14 ? 255 : lit < 0.3 ? 215 : 88 + Math.floor(r() * 34);
+          for (let j = 4; j < 13; j++) {
+            for (let i = 0; i < 10; i++) {
+              const edge = i === 0 || i === 9 || j === 4;
+              put(x0 + i, y0 + j, edge ? 140 : glass);
+            }
+          }
+        }
+      }
+      g.putImageData(img, 0, 0);
+    }, 64);
+    buildingTex.magFilter = THREE.NearestFilter;
+    // PSX-style procedural 64x64 surface tiles (nearest-neighbour) for retro-futuristic landmarks.
+    const psxTex = (seed, draw, size = 64) => {
+      const t = canvasTexture((g, s) => {
+        const r = rng(seed);
+        const img = g.createImageData(s, s);
+        const put = (x, y, v) => {
+          const o = (((y + s) % s) * s + ((x + s) % s)) * 4;
+          const c = clamp(Math.round(v), 0, 255);
+          img.data[o] = img.data[o + 1] = img.data[o + 2] = c;
+          img.data[o + 3] = 255;
+        };
+        draw(put, r, s);
+        g.putImageData(img, 0, 0);
+      }, size);
+      t.magFilter = THREE.NearestFilter;
+      return t;
+    };
+    const concreteTex = psxTex(101, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        const grime = Math.sin((y / s) * Math.PI * 2) * 8;
+        for (let x = 0; x < s; x++) {
+          let v = 212 + grime + (r() - 0.5) * 24;
+          if (y % 16 === 0 || x % 32 === 0) v -= 46;
+          else if ((y % 16 === 1 || x % 32 === 1) && r() < 0.7) v += 14;
+          // Form-tie rivet dots in panel corners.
+          if ((y % 16 === 3 || y % 16 === 13) && (x % 32 === 4 || x % 32 === 28)) v = 115;
+          put(x, y, v);
+        }
+      }
+    });
+    const plazaTex = psxTex(103, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const tx = Math.floor(x / 16);
+          const ty = Math.floor(y / 16);
+          const alt = ((tx + ty) & 1) ? 10 : -8;
+          let v = 216 + alt + (r() - 0.5) * 16;
+          if (x % 16 === 0 || y % 16 === 0) v = 128;
+          else if (x % 16 === 1 || y % 16 === 1) v += 12;
+          put(x, y, v);
+        }
+      }
+    });
+    const domeTex = psxTex(107, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        const row = Math.floor(y / 16);
+        const xOff = (row & 1) ? 8 : 0;
+        for (let x = 0; x < s; x++) {
+          const xs = (x + xOff) % s;
+          const col = Math.floor(xs / 16);
+          const shade = (((row * 7 + col * 13) % 5) - 2) * 8;
+          let v = 224 + shade + (r() - 0.5) * 14;
+          const lx = xs % 16;
+          const ly = y % 16;
+          if (ly === 0 || lx === 0 || Math.abs(lx - ly) === 0 || Math.abs(lx + ly - 15) === 0) v = 138;
+          put(x, y, v);
+        }
+      }
+    });
+    const ribbedTex = psxTex(109, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const rib = x % 4;
+          let v = rib === 0 ? 156 : rib === 1 ? 236 : rib === 2 ? 214 : 182;
+          v += (r() - 0.5) * 14;
+          if (y % 16 === 0) v -= 44;
+          else if (y % 16 === 1) v += 12;
+          put(x, y, v);
+        }
+      }
+    });
+    const runwayTex = psxTex(113, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const band = Math.abs(x - s * 0.5) < 12 ? -18 : 0;
+          let v = 198 + band + (r() - 0.5) * 34;
+          if (y % 32 === 0 && r() < 0.75) v -= 32;
+          if (x === 0 || x === 63) v -= 24;
+          put(x, y, v);
+        }
+      }
+    });
+    const solarTex = psxTex(127, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const sheen = Math.sin(((x + y) / s) * Math.PI * 2) * 14;
+          let v = 178 + sheen + (r() - 0.5) * 16;
+          if (x % 16 === 0 || y % 16 === 0) v = 248;
+          else if (x % 8 === 0) v = 132;
+          put(x, y, v);
+        }
+      }
+    });
+    const turfTex = psxTex(131, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        const stripe = ((Math.floor(xMod(y, 16) / 8)) ? 12 : -10);
+        for (let x = 0; x < s; x++) {
+          const dither = ((x + y) & 1) ? 8 : -8;
+          const tuft = r() < 0.08 ? -28 : 0;
+          put(x, y, 210 + stripe + dither * 0.5 + tuft + (r() - 0.5) * 20);
+        }
+      }
+      function xMod(a, b) { return ((a % b) + b) % b; }
+    });
+    const poolTex = psxTex(137, (put, r, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const wave = Math.sin((x + y * 0.6) * 0.35) * 18;
+          let v = 210 + wave + (r() - 0.5) * 12;
+          if (x % 16 === 0 || y % 16 === 0) v -= 26;
+          put(x, y, v);
+        }
+      }
+    });
+    const SURFACES = {
+      panel: { tex: { value: panelTex }, metres: 3.2 },
+      building: { tex: { value: buildingTex }, metres: 16.0, scaled: true, roof: true },
+      concrete: { tex: { value: concreteTex }, metres: 24.0, scaled: true },
+      plaza: { tex: { value: plazaTex }, metres: 28.0, scaled: true },
+      dome: { tex: { value: domeTex }, metres: 22.0, scaled: true },
+      ribbed: { tex: { value: ribbedTex }, metres: 18.0, scaled: true },
+      runway: { tex: { value: runwayTex }, metres: 32.0, scaled: true },
+      solar: { tex: { value: solarTex }, metres: 10.0, scaled: true },
+      turf: { tex: { value: turfTex }, metres: 24.0, scaled: true },
+      pool: { tex: { value: poolTex }, metres: 18.0, scaled: true },
+    };
     function boxMapped(mat, kind) {
       const surf = SURFACES[kind];
       mat.userData.surface = kind;
+      mat.extensions = { ...(mat.extensions || {}), derivatives: true };
+      const posExpr = surf.scaled
+        ? `#ifdef USE_INSTANCING
+          vec3 surfScale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        #else
+          vec3 surfScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+        #endif
+        vSurfPos = position * surfScale;`
+        : 'vSurfPos = position;';
+      const fragBody = surf.roof
+        ? `vec3 surfN = abs(normalize(cross(dFdx(vSurfPos), dFdy(vSurfPos))));
+          if (surfN.y > 0.7) {
+            diffuseColor.rgb *= 0.82;
+          } else {
+            vec2 surfUv = surfN.x > surfN.z ? vSurfPos.zy : vSurfPos.xy;
+            diffuseColor.rgb *= texture2D(surfTex, surfUv / ${surf.metres.toFixed(2)}).rgb;
+          }`
+        : `vec3 surfN = abs(normalize(cross(dFdx(vSurfPos), dFdy(vSurfPos))));
+          vec2 surfUv = surfN.x > surfN.y && surfN.x > surfN.z ? vSurfPos.zy : (surfN.y > surfN.z ? vSurfPos.xz : vSurfPos.xy);
+          diffuseColor.rgb *= texture2D(surfTex, surfUv / ${surf.metres.toFixed(2)}).rgb;`;
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.surfTex = surf.tex;
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vSurfPos;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfPos = position;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D surfTex;\nvarying vec3 vSurfPos;').replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
-          vec3 surfN = abs(normalize(cross(dFdx(vSurfPos), dFdy(vSurfPos))));
-          vec2 surfUv = surfN.x > surfN.y && surfN.x > surfN.z ? vSurfPos.zy : (surfN.y > surfN.z ? vSurfPos.xz : vSurfPos.xy);
-          diffuseColor.rgb *= texture2D(surfTex, surfUv / ${surf.metres.toFixed(2)}).rgb;`,
-        );
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\n${posExpr}`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform sampler2D surfTex;\nvarying vec3 vSurfPos;')
+          .replace('#include <map_fragment>', `#include <map_fragment>\n${fragBody}`);
       };
       mat.customProgramCacheKey = () => `surf-${kind}`;
       return mat;
@@ -3284,7 +3997,7 @@ WorkGames.registerGame('contrail', {
     /** `mark` is the owner's wing mark: a manufacturer for jets of theirs, 'combine' for the enemy. */
     function fighterMesh(color, accent, shape = 'wren', mark = (AIRFRAMES[shape] && AIRFRAMES[shape].faction) || 'combine') {
       const kind = SHAPES[shape] ? shape : 'wren';
-      const { g, info: tail } = bakedModel(`${kind}:${color}:${accent}:${mark}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind, mark)));
+      const { g } = bakedModel(`${kind}:${color}:${accent}:${mark}`, (add) => SHAPES[kind](add, P(color), P(accent), detailKit(add, P(color), P(accent), color, accent, kind, mark)));
       return g;
     }
 
@@ -3329,48 +4042,132 @@ WorkGames.registerGame('contrail', {
       const concrete = P(0x8a8c88);
       const olive = P(0x59613f);
       const red = P(0xb23a3a);
+      const hazard = decalMat(0xffffff);
+      const navR = B(0xff3b3b);
+      const navG = B(0x39ff88);
       if (type === 'sam') {
         add(G('pad', () => new THREE.CylinderGeometry(14, 15, 2, 8)), concrete, 0, 1, 0);
+        add(G('samring', () => new THREE.RingGeometry(11.5, 13.4, 8).rotateX(-Math.PI / 2)), P(0xc9a028), 0, 2.08, 0);
+        add(G('samcab', () => new THREE.BoxGeometry(4.5, 2.6, 4)), olive, -6.5, 3.3, -4);
+        add(G('samcab-w', () => new THREE.BoxGeometry(3.6, 0.8, 0.2)), glass, -6.5, 3.9, -2);
         const rack = add(G('rack', () => new THREE.BoxGeometry(5, 4, 12)), olive, 0, 5, 0);
         rack.rotation.x = -0.6;
         g.userData.spin = rack;
-        for (const x of [-1.4, 1.4]) add(G('tube', () => cyl(0.7, 0.7, 10)), red, x, 7.5, 1).rotation.x = -0.6;
+        for (const x of [-1.4, 1.4]) {
+          const tube = new THREE.Mesh(G('tube', () => cyl(0.7, 0.7, 10)), red);
+          tube.position.set(x, 2.5, 1);
+          rack.add(tube);
+          const cap = new THREE.Mesh(G('tubecap', () => cyl(0.75, 0.75, 0.6)), dark);
+          cap.position.set(x, 2.5, 6);
+          rack.add(cap);
+        }
+        add(G('sam-st', () => decalQuad('stripes', 4.6, 0.7)), hazard, -6.5, 2.45, -1.92);
+        add(G('sam-ant', () => cyl(0.12, 0.16, 4.5, 4).rotateX(Math.PI / 2)), dark, 6, 4.2, -5);
+        add(G('sam-bcn', () => box(0.6, 0.6, 0.6)), navR, 6, 6.7, -5);
       } else if (type === 'aa') {
         add(G('aabase', () => new THREE.CylinderGeometry(6, 8, 4, 8)), olive, 0, 2, 0);
-        const turret = add(G('aatur', () => new THREE.BoxGeometry(5, 3.5, 5)), olive, 0, 5.5, 0);
-        for (const x of [-1, 1]) {
+        add(G('aaring', () => new THREE.CylinderGeometry(9.5, 10.5, 1.8, 8, 1, true)), concrete, 0, 0.9, 0);
+        add(G('aaplate', () => new THREE.CylinderGeometry(6.8, 6.8, 0.4, 8)), dark, 0, 4.1, 0);
+        const turret = add(G('aatur', () => new THREE.BoxGeometry(5.4, 3.5, 5.2)), olive, 0, 5.7, 0);
+        const radome = new THREE.Mesh(G('aarad', () => new THREE.SphereGeometry(1.1, 6, 4)), P(0xdfe3e6));
+        radome.position.set(0, 2.2, -1.0);
+        turret.add(radome);
+        for (const x of [-1.1, 1.1]) {
           const b = new THREE.Mesh(G('aabar', () => cyl(0.3, 0.3, 8, 6)), dark);
-          b.position.set(x, 1, 4);
+          b.position.set(x, 0.8, 4);
           b.rotation.x = -0.7;
           turret.add(b);
+          const muzzle = new THREE.Mesh(G('aamuz', () => cyl(0.45, 0.4, 0.7, 6)), red);
+          muzzle.position.set(x, 3.3, 6.9);
+          muzzle.rotation.x = -0.7;
+          turret.add(muzzle);
         }
         g.userData.spin = turret;
       } else if (type === 'radar') {
         add(G('rbase', () => new THREE.BoxGeometry(10, 6, 10)), concrete, 0, 3, 0);
-        add(G('rmast', () => new THREE.CylinderGeometry(0.8, 1, 10, 6)), dark, 0, 11, 0);
-        const dish = add(G('rdish', () => new THREE.BoxGeometry(16, 6, 1.2)), P(0xdfe3e6), 0, 16, 0);
+        add(G('rdoor', () => new THREE.BoxGeometry(2.6, 3.2, 0.2)), dark, 0, 1.6, 5.05);
+        add(G('rwalk', () => new THREE.BoxGeometry(12.2, 0.4, 12.2)), dark, 0, 6.1, 0);
+        add(G('rmast', () => new THREE.CylinderGeometry(0.8, 1.2, 10, 6)), dark, 0, 11, 0);
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const strut = add(G('rstrut', () => box(0.35, 11.2, 0.35)), dark, Math.cos(a) * 3.2, 11, Math.sin(a) * 3.2);
+          strut.rotation.z = Math.cos(a) * 0.32;
+          strut.rotation.x = -Math.sin(a) * 0.32;
+        }
+        const dish = add(G('rdish', () => new THREE.BoxGeometry(16, 5.4, 1.2)), P(0xdfe3e6), 0, 16.2, 0);
+        const bar = new THREE.Mesh(G('rbar', () => new THREE.BoxGeometry(16.6, 0.8, 1.6)), red);
+        bar.position.set(0, -2.5, 0);
+        dish.add(bar);
+        const horn = new THREE.Mesh(G('rhorn', () => new THREE.BoxGeometry(1.4, 1.4, 3.4)), dark);
+        horn.position.set(0, 0, 2.0);
+        dish.add(horn);
+        const bcn = new THREE.Mesh(G('rbcn', () => new THREE.BoxGeometry(0.7, 0.7, 0.7)), navR);
+        bcn.position.set(0, 3.2, 0);
+        dish.add(bcn);
         g.userData.spin = dish;
       } else if (type === 'depot') {
-        for (const [x, z] of [[-9, -6], [8, -7], [0, 9]]) add(G('tank', () => new THREE.CylinderGeometry(6, 6, 8, 12)), P(0xc9b27a), x, 4, z);
+        const tankPos = [[-9, -6], [8, -7], [0, 9]];
+        for (const [x, z] of tankPos) {
+          add(G('tank', () => new THREE.CylinderGeometry(6, 6, 8, 12)), P(0xc9b27a), x, 4, z);
+          add(G('tank-band', () => new THREE.CylinderGeometry(6.12, 6.12, 1.1, 12)), red, x, 5.4, z);
+          add(G('tank-cap', () => new THREE.CylinderGeometry(5.6, 6.0, 0.9, 12)), concrete, x, 8.3, z);
+        }
+        // Overhead manifold pipes linking tanks toward the pump shed.
+        for (const [x, z, len, rot] of [
+          [-0.5, -6.5, Math.hypot(17, -1), -Math.atan2(-1, 17)],
+          [-4.5, 1.5, Math.hypot(9, 15), -Math.atan2(15, 9)],
+          [4, 1, Math.hypot(-8, 16), -Math.atan2(16, -8)],
+        ]) {
+          const pipe = add(G('dpipe', () => new THREE.BoxGeometry(len, 0.7, 0.7)), dark, x, 5.2, z);
+          pipe.rotation.y = rot;
+        }
         add(G('shed', () => new THREE.BoxGeometry(12, 5, 8)), concrete, -6, 2.5, 12);
+        add(G('shed-roof', () => new THREE.BoxGeometry(12.6, 0.5, 8.6)), dark, -6, 5.1, 12);
+        add(G('shed-door', () => new THREE.BoxGeometry(4, 3.2, 0.2)), dark, -6, 1.6, 16.05);
+        add(G('shed-light', () => new THREE.BoxGeometry(0.8, 0.5, 0.3)), B(0xffd166), -6, 3.8, 16.12);
       } else if (type === 'corvette' || type === 'freighter') {
         const big = type === 'freighter';
         const hull = P(big ? 0x6b4a3a : 0x6c757d);
-        add(G(`hull${big}`, () => new THREE.BoxGeometry(big ? 16 : 11, 7, big ? 80 : 70)), hull, 0, 1.5, 0);
+        const len = big ? 80 : 70;
+        const wid = big ? 16 : 11;
+        add(G(`hull${big}`, () => new THREE.BoxGeometry(wid, 7, len)), hull, 0, 1.5, 0);
+        add(G(`wl${big}`, () => new THREE.BoxGeometry(wid + 0.3, 1.8, len + 0.2)), red, 0, -0.3, 0);
         add(G(`bow${big}`, () => {
-          const c = new THREE.ConeGeometry(big ? 8 : 5.5, big ? 14 : 16, 4);
+          const c = new THREE.ConeGeometry(wid / 2, big ? 14 : 16, 4);
           c.rotateX(Math.PI / 2);
           c.rotateZ(Math.PI / 4);
           c.scale(1, 0.6, 1);
           return c;
         }), hull, 0, 1.5, big ? 47 : 43);
         if (big) {
-          for (const z of [-22, -4, 14]) add(G('cargo', () => new THREE.BoxGeometry(13, 6, 14)), P(z > 0 ? 0x2a7ab0 : z < -10 ? 0xd0662a : 0x7a8a3a), 0, 8, z);
+          for (const z of [-22, -4, 14]) {
+            add(G('cargo', () => new THREE.BoxGeometry(13, 6, 14)), P(z > 0 ? 0x2a7ab0 : z < -10 ? 0xd0662a : 0x7a8a3a), 0, 8, z);
+            add(G('cargo-rib', () => new THREE.BoxGeometry(13.4, 0.6, 14.4)), dark, 0, 5.4, z);
+          }
           add(G('fbridge', () => new THREE.BoxGeometry(12, 10, 8)), P(0xe9ecef), 0, 9, -33);
+          add(G('fwin', () => new THREE.BoxGeometry(12.2, 1.8, 4.2)), glass, 0, 11.4, -31);
+          add(G('ffunnel', () => new THREE.CylinderGeometry(1.8, 2.2, 6, 8)), P(0xd0662a), 0, 15.5, -35.5);
+          add(G('ffcap', () => new THREE.CylinderGeometry(1.9, 1.9, 1.2, 8)), dark, 0, 18.6, -35.5);
+          for (const z of [5, -13]) {
+            add(G('fcrane', () => new THREE.BoxGeometry(1.2, 7.5, 1.2)), P(0xe0a82e), 0, 8.8, z);
+            add(G('fboom', () => new THREE.BoxGeometry(0.8, 0.8, 12)), P(0xe0a82e), 0, 12.6, z + 4.5);
+          }
+          add(G('fnav-l', () => box(0.6, 0.6, 0.8)), navR, -6.4, 12.6, -31);
+          add(G('fnav-r', () => box(0.6, 0.6, 0.8)), navG, 6.4, 12.6, -31);
         } else {
+          add(G('cdeck', () => new THREE.BoxGeometry(9.6, 0.4, 62)), dark, 0, 5.05, 0);
           add(G('cbridge', () => new THREE.BoxGeometry(8, 9, 14)), P(0x9aa1a8), 0, 9, -4);
+          add(G('cwin', () => new THREE.BoxGeometry(8.2, 1.6, 5.2)), glass, 0, 11.4, 0.6);
           add(G('cmast', () => new THREE.CylinderGeometry(0.6, 0.8, 12, 6)), dark, 0, 19, -4);
+          add(G('cyard', () => new THREE.BoxGeometry(7, 0.45, 0.45)), dark, 0, 21.5, -4);
+          add(G('crad', () => new THREE.BoxGeometry(4.2, 0.9, 0.6)), P(0xe9ecef), 0, 25, -4);
+          add(G('cheli', () => new THREE.RingGeometry(2.6, 3.3, 12).rotateX(-Math.PI / 2)), P(0xe9ecef), 0, 5.32, -25);
+          add(G('cnav-l', () => box(0.5, 0.5, 0.7)), navR, -4.4, 12.2, -1);
+          add(G('cnav-r', () => box(0.5, 0.5, 0.7)), navG, 4.4, 12.2, -1);
           const tur = add(G('ctur', () => new THREE.BoxGeometry(5, 3, 6)), P(0x9aa1a8), 0, 6.5, 22);
+          const gun = new THREE.Mesh(G('cgun', () => cyl(0.32, 0.36, 9, 6)), dark);
+          gun.position.set(0, 0.2, 6.2);
+          tur.add(gun);
           g.userData.spin = tur;
         }
       }
@@ -3391,9 +4188,32 @@ WorkGames.registerGame('contrail', {
       }), body);
       hump.position.set(0, 3, 6);
       g.add(hump);
+      const canopy = new THREE.Mesh(G('lcanopy', () => bubble(6.5, 3.0, 9.5)), glass);
+      canopy.position.set(0, 6.4, 21);
+      g.add(canopy);
       const stripe = new THREE.Mesh(G('lstripe', () => plate([[-60, -14], [-60, -10], [-8, 26], [8, 26], [60, -10], [60, -14], [8, 18], [-8, 18]], 0.5)), trim);
       stripe.position.y = 3.2;
       g.add(stripe);
+      // Dorsal fins, armour bays, glowing rear trim strips and wingtip nav lights.
+      for (const sx of [-1, 1]) {
+        const fin = new THREE.Mesh(G('lfin', () => finPlate([[0, -24], [0, -4], [14, -22], [14, -28]], 1.4)), trim);
+        fin.position.set(sx * 48, 3, 0);
+        fin.rotation.z = -sx * 0.35;
+        g.add(fin);
+        const bay = new THREE.Mesh(G('lbay', () => new THREE.BoxGeometry(16, 0.8, 12)), dark);
+        bay.position.set(sx * 24, 3.2, -10);
+        g.add(bay);
+        const glow = new THREE.Mesh(G('lglow', () => new THREE.BoxGeometry(24, 0.8, 0.8)), B(0xff5436));
+        glow.position.set(sx * 42, 0.5, -24);
+        glow.rotation.y = sx * 0.24;
+        g.add(glow);
+        const nav = new THREE.Mesh(G('lnav', () => new THREE.BoxGeometry(2.2, 1.4, 3.4)), B(sx < 0 ? 0xff3b3b : 0x39ff88));
+        nav.position.set(sx * 85.4, 0, -18);
+        g.add(nav);
+      }
+      const spine = new THREE.Mesh(G('lspine', () => new THREE.BoxGeometry(4, 1.6, 36)), dark);
+      spine.position.set(0, 8.8, -1);
+      g.add(spine);
       return g;
     }
     function engineMesh() {
@@ -3409,6 +4229,7 @@ WorkGames.registerGame('contrail', {
       const g = new THREE.Group();
       const hull = P(0x5f666e);
       const deck = P(0x7d838a);
+      const red = P(0xb23a3a);
       const add = (geo, mat, x = 0, y = 0, z = 0) => {
         const m = new THREE.Mesh(geo, mat);
         m.position.set(x, y, z);
@@ -3416,6 +4237,7 @@ WorkGames.registerGame('contrail', {
         return m;
       };
       add(G('bshull', () => new THREE.BoxGeometry(34, 14, 200)), hull, 0, 2, 0);
+      add(G('bswl', () => new THREE.BoxGeometry(34.8, 3.6, 200.8)), red, 0, -1.2, 0);
       add(G('bsbow', () => {
         const c = new THREE.ConeGeometry(17, 40, 4);
         c.rotateX(Math.PI / 2);
@@ -3424,8 +4246,19 @@ WorkGames.registerGame('contrail', {
         return c;
       }), hull, 0, 2, 120);
       add(G('bsdeck', () => new THREE.BoxGeometry(30, 2, 190)), deck, 0, 9.5, 0);
+      add(G('bsstrip', () => new THREE.BoxGeometry(2.2, 0.4, 165)), dark, 0, 10.6, 8);
+      add(G('bsheli', () => new THREE.RingGeometry(7.5, 9.2, 16).rotateX(-Math.PI / 2)), P(0xe9ecef), 0, 10.7, -76);
       add(G('bstower', () => new THREE.BoxGeometry(18, 22, 26)), deck, 0, 21, -20);
+      add(G('bsbridge', () => new THREE.BoxGeometry(22, 5.2, 10)), hull, 0, 28, -14);
+      add(G('bswin', () => new THREE.BoxGeometry(22.4, 2.2, 5.2)), glass, 0, 28.4, -10.8);
       add(G('bsmast', () => new THREE.CylinderGeometry(1, 1.5, 30, 6)), dark, 0, 46, -20);
+      add(G('bsyard', () => new THREE.BoxGeometry(18, 0.9, 0.9)), dark, 0, 50, -20);
+      add(G('bsrad', () => new THREE.BoxGeometry(10, 2.2, 1.0)), P(0xe9ecef), 0, 60.5, -20);
+      for (const sx of [-1, 1]) {
+        add(G('bsnav', () => new THREE.BoxGeometry(1.1, 1.1, 1.4)), B(sx < 0 ? 0xff3b3b : 0x39ff88), sx * 11.4, 29, -12);
+        add(G('bsfunnel', () => new THREE.BoxGeometry(4.4, 9, 10)), dark, sx * 6.5, 16, -42);
+        add(G('bsflank', () => new THREE.BoxGeometry(3.2, 4, 28)), hull, sx * 16.5, 8.5, 18);
+      }
       return g;
     }
     function launcherMesh() {
@@ -3448,24 +4281,1168 @@ WorkGames.registerGame('contrail', {
       }
       return g;
     }
-    function cityMesh(seed) {
+    // ================================================================ retro-futuristic architecture
+    // Biome-specific architectural styles: concrete, trim, glazing, glowing accents and preferred
+    // power generation methods, applied across cities, airports, campuses, power plants and villages.
+    const ARCH_STYLES = {
+      temperate: {
+        name: 'Modernist Concrete',
+        walls: [0xdad6ce, 0xc2c8ce, 0xa8a49c, 0xe8e4dc],
+        frame: 0x3e444b,
+        deck: 0xc6c5be,
+        runway: 0x52565b,
+        glass: 0x2d4d63,
+        accent: 0xd95830,
+        accent2: 0x4c7c99,
+        glow: 0xff8844,
+        lawn: 0x4f7842,
+        pool: 0x357a99,
+        powerKinds: ['thermal', 'wind', 'fusion'],
+        roofStyle: 'flat',
+      },
+      tropical: {
+        name: 'Coastal Modernism',
+        walls: [0xf0ede6, 0xe2e8e4, 0xcfdcd6, 0xe6d6bc],
+        frame: 0x355c61,
+        deck: 0xd0d4cc,
+        runway: 0x5c6265,
+        glass: 0x1f6e78,
+        accent: 0x28a6a4,
+        accent2: 0xe08238,
+        glow: 0x58e2d8,
+        lawn: 0x3e8f48,
+        pool: 0x2ab8c4,
+        powerKinds: ['fusion', 'solar', 'thermal'],
+        roofStyle: 'canopy',
+      },
+      arctic: {
+        name: 'Polar Station',
+        walls: [0xe4eaef, 0xb8c4ce, 0x8c9aa8, 0x6f7e8c],
+        frame: 0x2f3b47,
+        deck: 0xc2cbd2,
+        runway: 0x4f5b66,
+        glass: 0x2c5c75,
+        accent: 0xe86c20,
+        accent2: 0x4ea8c8,
+        glow: 0x6fd2f2,
+        lawn: 0x8fa4a2,
+        pool: 0x2c6f8a,
+        powerKinds: ['wind', 'fusion', 'thermal'],
+        roofStyle: 'dome',
+      },
+      autumn: {
+        name: 'Bronze Terraced',
+        walls: [0xd8ccb4, 0xbfa98e, 0x8c7f70, 0xa88262],
+        frame: 0x4a3d34,
+        deck: 0xc4bcb0,
+        runway: 0x59524c,
+        glass: 0x3e4c56,
+        accent: 0xc86428,
+        accent2: 0x9c4d2e,
+        glow: 0xffb454,
+        lawn: 0x7c7438,
+        pool: 0x3f6470,
+        powerKinds: ['thermal', 'wind', 'solar'],
+        roofStyle: 'stepped',
+      },
+      mediterranean: {
+        name: 'Whitewash & Azure',
+        walls: [0xf4efe4, 0xe8dcc4, 0xd6c6a8, 0xc9bba0],
+        frame: 0x7a5c44,
+        deck: 0xd8d2c4,
+        runway: 0x6e6a62,
+        glass: 0x24628c,
+        accent: 0xc66b46,
+        accent2: 0x2b86b8,
+        glow: 0x52c2ee,
+        lawn: 0x678042,
+        pool: 0x2898c0,
+        powerKinds: ['solar', 'wind', 'thermal'],
+        roofStyle: 'vault',
+      },
+      desert: {
+        name: 'Alabaster Solar',
+        walls: [0xe8d8b8, 0xd6bf94, 0xc0a074, 0xebe0c8],
+        frame: 0x6e543a,
+        deck: 0xd2c4a8,
+        runway: 0x665c50,
+        glass: 0x2a6b7a,
+        accent: 0xd86e2c,
+        accent2: 0x2e8e9c,
+        glow: 0xffcc66,
+        lawn: 0x748048,
+        pool: 0x3098a8,
+        powerKinds: ['solar', 'thermal', 'wind'],
+        roofStyle: 'flat',
+      },
+    };
+    const archStyleOf = (spec) => ARCH_STYLES[(spec && spec.biome) || 'temperate'] || ARCH_STYLES.temperate;
+    // Slowly rotating scenery sub-meshes (wind turbine rotors, radar dishes) cleared on rebuild.
+    let detailSpinners = [];
+    // World-space cylindrical colliders for generated structures (buildings, spires, domes, towers).
+    let archColliders = [];
+    const addArchCol = (x, z, r, yMin, yMax, label = 'a building') => {
+      if (r > 0 && yMax > yMin) archColliders.push({ x, z, r, yMin, yMax, label });
+    };
+    const hitArchCollider = (x, y, z, rad = 6) => {
+      for (let i = 0; i < archColliders.length; i++) {
+        const c = archColliders[i];
+        if (y + rad < c.yMin || y - rad > c.yMax) continue;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        const rr = c.r + rad;
+        if (dx * dx + dz * dz < rr * rr) return c;
+      }
+      return null;
+    };
+
+    // Shared cached geometries for retro-futuristic architecture.
+    const archBoxGeo = () =>
+      G('bld', () => {
+        const b = new THREE.BoxGeometry(1, 1, 1);
+        b.translate(0, 0.5, 0);
+        return b;
+      });
+    const archCylGeo = (seg = 12) =>
+      G(`arch-cyl-${seg}`, () => {
+        const g = new THREE.CylinderGeometry(1, 1, 1, seg);
+        g.translate(0, 0.5, 0);
+        return g;
+      });
+    const archTaperGeo = (rTop = 0.55, seg = 10) =>
+      G(`arch-tap-${rTop}-${seg}`, () => {
+        const g = new THREE.CylinderGeometry(rTop, 1, 1, seg);
+        g.translate(0, 0.5, 0);
+        return g;
+      });
+    const archDomeGeo = (seg = 16) =>
+      G(`arch-dome-${seg}`, () => new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.5)), 0, Math.PI * 2, 0, Math.PI * 0.5));
+    const archSphereGeo = (seg = 16) => G(`arch-sph-${seg}`, () => new THREE.SphereGeometry(1, seg, Math.max(8, Math.round(seg * 0.6))));
+    const archSpireGeo = () =>
+      G('arch-spire', () => {
+        const pts = [
+          new THREE.Vector2(1.0, 0.0),
+          new THREE.Vector2(0.76, 0.14),
+          new THREE.Vector2(0.50, 0.34),
+          new THREE.Vector2(0.32, 0.56),
+          new THREE.Vector2(0.22, 0.78),
+          new THREE.Vector2(0.28, 1.0),
+          new THREE.Vector2(0.18, 1.0),
+        ];
+        return new THREE.LatheGeometry(pts, 14);
+      });
+    const archCoolerGeo = () =>
+      G('arch-cooler', () => {
+        const pts = [
+          new THREE.Vector2(1.0, 0.0),
+          new THREE.Vector2(0.84, 0.28),
+          new THREE.Vector2(0.68, 0.56),
+          new THREE.Vector2(0.62, 0.78),
+          new THREE.Vector2(0.74, 1.0),
+        ];
+        return new THREE.LatheGeometry(pts, 14);
+      });
+    const archSaucerGeo = () =>
+      G('arch-saucer', () => {
+        const pts = [
+          new THREE.Vector2(0.0, -0.22),
+          new THREE.Vector2(0.45, -0.18),
+          new THREE.Vector2(0.92, -0.06),
+          new THREE.Vector2(1.0, 0.02),
+          new THREE.Vector2(0.86, 0.12),
+          new THREE.Vector2(0.42, 0.2),
+          new THREE.Vector2(0.0, 0.22),
+        ];
+        return new THREE.LatheGeometry(pts, 16);
+      });
+    const archDishGeo = () =>
+      G('arch-dish', () => {
+        const pts = [
+          new THREE.Vector2(0.02, 0.0),
+          new THREE.Vector2(0.35, 0.06),
+          new THREE.Vector2(0.70, 0.22),
+          new THREE.Vector2(1.0, 0.45),
+        ];
+        return new THREE.LatheGeometry(pts, 12);
+      });
+    const archHexRingGeo = () =>
+      G('arch-hex-ring', () => {
+        const shape = new THREE.Shape();
+        const o = 1.0;
+        const inner = 0.78;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          if (i === 0) shape.moveTo(Math.cos(a) * o, Math.sin(a) * o);
+          else shape.lineTo(Math.cos(a) * o, Math.sin(a) * o);
+        }
+        shape.closePath();
+        const hole = new THREE.Path();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          if (i === 0) hole.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+          else hole.lineTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        }
+        hole.closePath();
+        shape.holes.push(hole);
+        const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+        g.rotateX(-Math.PI / 2);
+        return g;
+      });
+    const archCrescentGeo = (inner = 0.62, outer = 1.0, span = Math.PI * 0.72) =>
+      G(`arch-cresc-${inner}-${outer}-${span.toFixed(2)}`, () => {
+        const shape = new THREE.Shape();
+        const segs = 12;
+        for (let i = 0; i <= segs; i++) {
+          const a = -span / 2 + (i / segs) * span;
+          if (i === 0) shape.moveTo(Math.cos(a) * outer, Math.sin(a) * outer);
+          else shape.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+        }
+        for (let i = segs; i >= 0; i--) {
+          const a = -span / 2 + (i / segs) * span;
+          shape.lineTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        }
+        shape.closePath();
+        const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+        g.rotateX(-Math.PI / 2);
+        return g;
+      });
+    const archVaultGeo = () =>
+      G('arch-vault', () => {
+        const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, false, 0, Math.PI);
+        g.rotateZ(Math.PI / 2);
+        g.rotateY(Math.PI / 2);
+        return g;
+      });
+    const archBladeGeo = () =>
+      G('arch-blade', () => {
+        const g = new THREE.BoxGeometry(0.08, 1, 0.03);
+        g.translate(0, 0.5, 0);
+        return g;
+      });
+    // Sweeping concave sail/fin monolith inspired by Evangelion Tokyo-3 collector towers & curved airport towers.
+    const archSailGeo = () =>
+      G('arch-sail', () => {
+        const shape = new THREE.Shape();
+        shape.moveTo(-0.55, 0.0);
+        shape.lineTo(0.85, 0.0);
+        shape.bezierCurveTo(0.32, 0.06, 0.14, 0.22, 0.14, 0.48);
+        shape.lineTo(0.14, 1.0);
+        shape.lineTo(-0.18, 0.94);
+        shape.bezierCurveTo(-0.22, 0.55, -0.34, 0.18, -0.55, 0.0);
+        shape.closePath();
+        const g = new THREE.ExtrudeGeometry(shape, { depth: 0.36, bevelEnabled: false, curveSegments: 14 });
+        g.translate(0, 0, -0.18);
+        return g;
+      });
+    // Sweeping gull-wing curved airport terminal canopy.
+    const archWingGeo = () =>
+      G('arch-wing', () => {
+        const shape = new THREE.Shape();
+        shape.moveTo(-1.0, 0.0);
+        shape.quadraticCurveTo(-0.45, 0.52, 0.0, 0.28);
+        shape.quadraticCurveTo(0.45, 0.52, 1.0, 0.0);
+        shape.quadraticCurveTo(0.45, 0.24, 0.0, 0.12);
+        shape.quadraticCurveTo(-0.45, 0.24, -1.0, 0.0);
+        shape.closePath();
+        const g = new THREE.ExtrudeGeometry(shape, { depth: 1.0, bevelEnabled: false, curveSegments: 12 });
+        g.translate(0, 0, -0.5);
+        return g;
+      });
+
+    /** Sweeping curved collector monolith tower seated in a glowing circular basin (Images 2, 3, 4). */
+    function addCollectorMonolith(parent, x, y, z, scale, rotY, style) {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      grp.rotation.y = rotY;
+      const rad = 24 * scale;
+      const hgt = 112 * scale;
+      // Outer circular concrete basin berm collar.
+      const rim = new THREE.Mesh(archCylGeo(16), P(style.walls[1], { tex: 'concrete' }));
+      rim.scale.set(rad * 1.18, 5.5 * scale, rad * 1.18);
+      rim.position.set(0, 0, 0);
+      grp.add(rim);
+      // Glowing recessed circular collector floor.
+      const floor = new THREE.Mesh(archCylGeo(14), B(style.glow));
+      floor.scale.set(rad * 0.92, 1.4 * scale, rad * 0.92);
+      floor.position.set(0, 4.4 * scale, 0);
+      grp.add(floor);
+      // Ring of bright radiant emitter nodes inside the basin (Image 3).
+      const nodeMat = B(0xffffff);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const node = new THREE.Mesh(archCylGeo(6), nodeMat);
+        node.scale.set(2.4 * scale, 1.8 * scale, 2.4 * scale);
+        node.position.set(Math.cos(a) * rad * 0.56, 5.2 * scale, Math.sin(a) * rad * 0.56);
+        grp.add(node);
+      }
+      // Tall sweeping concave sail tower flaring out of one rim edge.
+      const sail = new THREE.Mesh(archSailGeo(), P(style.walls[0], { tex: 'ribbed' }));
+      sail.scale.set(36 * scale, hgt, 56 * scale);
+      sail.position.set(-rad * 0.42, 0.2, 0);
+      grp.add(sail);
+      // Luminous radiant vertical panel strip on the inner face of the sail tower (Images 2 & 3).
+      const panel = new THREE.Mesh(archBoxGeo(), B(0xfff6fa));
+      panel.scale.set(1.8 * scale, hgt * 0.68, 22 * scale);
+      panel.position.set(-rad * 0.42 + 6.2 * scale, hgt * 0.26, 0);
+      grp.add(panel);
+      // Dark contrasting structural side accent strip & lightning needle.
+      const accent = new THREE.Mesh(archBoxGeo(), P(style.accent, { tex: 'concrete' }));
+      accent.scale.set(3.2 * scale, hgt * 0.95, 2.4 * scale);
+      accent.position.set(-rad * 0.42 - 6.8 * scale, 0.2, 10.6 * scale);
+      grp.add(accent);
+      const needle = new THREE.Mesh(archCylGeo(6), P(style.frame, { tex: 'concrete' }));
+      needle.scale.set(0.9 * scale, 18 * scale, 0.9 * scale);
+      needle.position.set(-rad * 0.42 - 1.5 * scale, hgt * 0.97, 0);
+      grp.add(needle);
+      parent.add(grp);
+    }
+
+    /** Sample min & max terrain height across a circular footprint so pads never clip or float. */
+    function padElevation(x, z, radius) {
+      let mn = groundAt(x, z);
+      let mx = mn;
+      const rings = [radius * 0.5, radius * 0.92, radius * 1.06];
+      for (const rad of rings) {
+        const steps = rad < radius * 0.6 ? 6 : 12;
+        for (let i = 0; i < steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const y = groundAt(x + Math.cos(a) * rad, z + Math.sin(a) * rad);
+          if (y < mn) mn = y;
+          if (y > mx) mx = y;
+        }
+      }
+      const baseY = mx + 2.0;
+      return { baseY, skirtH: Math.max(24, baseY - mn + 26) };
+    }
+
+    /** Sample min & max ground height across a rectangular runway + pad corridor. */
+    function rectElevation(x, z, heading, halfW, halfL) {
+      const dx = Math.sin(heading);
+      const dz = Math.cos(heading);
+      const rx = dz;
+      const rz = -dx;
+      let mn = groundAt(x, z);
+      let mx = mn;
+      for (let u = -halfW; u <= halfW; u += halfW * 0.5) {
+        for (let v = -halfL; v <= halfL; v += halfL * 0.25) {
+          const y = groundAt(x + rx * u + dx * v, z + rz * u + dz * v);
+          if (y < mn) mn = y;
+          if (y > mx) mx = y;
+        }
+      }
+      const baseY = mx + 2.2;
+      return { baseY, skirtH: Math.max(26, baseY - mn + 28) };
+    }
+
+    /** Build a rotating parabolic radar dish perched on a concrete pedestal. */
+    function addRadarDish(parent, x, y, z, scale, style, spinList) {
+      const ped = new THREE.Mesh(archTaperGeo(0.55, 8), P(style.frame, { tex: 'concrete' }));
+      ped.scale.set(6 * scale, 18 * scale, 6 * scale);
+      ped.position.set(x, y, z);
+      parent.add(ped);
+
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y + 18 * scale, z);
+      const dish = new THREE.Mesh(archDishGeo(), P(style.walls[0], { tex: 'dome', side: THREE.DoubleSide }));
+      dish.scale.set(13 * scale, 13 * scale, 13 * scale);
+      dish.rotation.x = 0.72;
+      pivot.add(dish);
+      const tip = new THREE.Mesh(archSphereGeo(6), B(style.glow));
+      tip.scale.setScalar(1.3 * scale);
+      tip.position.set(0, 8 * scale, 6 * scale);
+      pivot.add(tip);
+      parent.add(pivot);
+      if (spinList) spinList.push({ obj: pivot, axis: 'y', speed: 0.35 });
+    }
+
+    /** Build a flared hyperboloid retro-futuristic spire tower (inspired by Brasília / Niemeyer). */
+    function addHyperSpire(parent, x, y, z, rad, height, style) {
+      const spire = new THREE.Mesh(archSpireGeo(), P(style.walls[0], { tex: 'ribbed', side: THREE.DoubleSide }));
+      spire.scale.set(rad, height, rad);
+      spire.position.set(x, y, z);
+      parent.add(spire);
+      // Radial vertical buttress fins wrapping the curve.
+      const finMat = P(style.frame, { tex: 'concrete' });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const fin = new THREE.Mesh(archBoxGeo(), finMat);
+        fin.scale.set(rad * 0.08, height * 0.78, rad * 0.55);
+        fin.position.set(x + Math.sin(a) * rad * 0.42, y, z + Math.cos(a) * rad * 0.42);
+        fin.rotation.y = a;
+        parent.add(fin);
+      }
+      const ring = new THREE.Mesh(archCylGeo(12), B(style.glow));
+      ring.scale.set(rad * 0.30, Math.max(2.2, height * 0.04), rad * 0.30);
+      ring.position.set(x, y + height * 0.96, z);
+      parent.add(ring);
+      const needle = new THREE.Mesh(archCylGeo(6), P(style.accent, { tex: 'concrete' }));
+      needle.scale.set(rad * 0.04, height * 0.28, rad * 0.04);
+      needle.position.set(x, y + height, z);
+      parent.add(needle);
+    }
+
+    /** Build a saucer / mushroom observation tower. */
+    function addSaucerTower(parent, x, y, z, rad, height, style) {
+      const stem = new THREE.Mesh(archTaperGeo(0.55, 10), P(style.walls[1], { tex: 'ribbed' }));
+      stem.scale.set(rad * 0.32, height, rad * 0.32);
+      stem.position.set(x, y, z);
+      parent.add(stem);
+      const disc = new THREE.Mesh(archSaucerGeo(), P(style.walls[0], { tex: 'dome' }));
+      disc.scale.set(rad, rad * 0.55, rad);
+      disc.position.set(x, y + height * 0.92, z);
+      parent.add(disc);
+      const band = new THREE.Mesh(archCylGeo(14), P(style.glass, { tex: 'building', shininess: 90, specular: 0x99bbcc }));
+      band.scale.set(rad * 0.92, rad * 0.09, rad * 0.92);
+      band.position.set(x, y + height * 0.89, z);
+      parent.add(band);
+      const beacon = new THREE.Mesh(archCylGeo(8), B(style.glow));
+      beacon.scale.set(rad * 0.14, height * 0.22, rad * 0.14);
+      beacon.position.set(x, y + height, z);
+      parent.add(beacon);
+    }
+
+    /** Build a spherical / geodesic dome pavilion on a raised collar. */
+    function addExpoDome(parent, x, y, z, rad, style, fullSphere = false) {
+      const plinth = new THREE.Mesh(archCylGeo(12), P(style.deck, { tex: 'concrete' }));
+      plinth.scale.set(rad * 1.18, rad * 0.25, rad * 1.18);
+      plinth.position.set(x, y, z);
+      parent.add(plinth);
+      if (fullSphere) {
+        const sph = new THREE.Mesh(archSphereGeo(16), P(style.walls[0], { tex: 'dome', shininess: 55 }));
+        sph.scale.setScalar(rad);
+        sph.position.set(x, y + rad * 0.95, z);
+        parent.add(sph);
+      } else {
+        const dome = new THREE.Mesh(archDomeGeo(14), P(style.walls[0], { tex: 'dome', shininess: 50 }));
+        dome.scale.set(rad, rad * 0.82, rad);
+        dome.position.set(x, y + rad * 0.24, z);
+        parent.add(dome);
+      }
+      const collar = new THREE.Mesh(archCylGeo(14), B(style.glow));
+      collar.scale.set(rad * 1.03, Math.max(1.8, rad * 0.08), rad * 1.03);
+      collar.position.set(x, y + rad * 0.25, z);
+      parent.add(collar);
+    }
+
+    /** Drape any polyline (straight avenue or curving suburban loop) as a dark road ribbon. */
+    function addPolyRoad(pts, halfW, pos, idx, roadPts) {
+      if (pts.length < 2) return;
+      const samples = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i];
+        const [bx, bz] = pts[i + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 22));
+        for (let s = 0; s < n; s++) samples.push([lerp(ax, bx, s / n), lerp(az, bz, s / n)]);
+      }
+      samples.push(pts[pts.length - 1]);
+      const base = pos.length / 3;
+      samples.forEach(([x, z], i) => {
+        const [px, pz] = samples[Math.max(0, i - 1)];
+        const [nx, nz] = samples[Math.min(samples.length - 1, i + 1)];
+        const len = Math.hypot(nx - px, nz - pz) || 1;
+        const sx = (-(nz - pz) / len) * halfW;
+        const sz = ((nx - px) / len) * halfW;
+        pos.push(x + sx, groundAt(x + sx, z + sz) + 2.6, z + sz, x - sx, groundAt(x - sx, z - sz) + 2.6, z - sz);
+        if (roadPts && i % 2 === 0) roadPts.push([x, z]);
+        if (i > 0) {
+          const a = base + (i - 1) * 2;
+          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      });
+    }
+
+    /** Add a local straight street ribbon draped over groundAt(x, z) to road buffers. */
+    function addLocalStreet(ax, az, bx, bz, halfW, pos, idx, roadPts) {
+      addPolyRoad([[ax, az], [bx, bz]], halfW, pos, idx, roadPts);
+    }
+
+    /** Drape a subdivided light concrete ground patch across a grid block between dark roads. */
+    function addBlockLot(cx, cz, w, d, angle, lotPos, lotIdx) {
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+      const nx = Math.max(2, Math.ceil(w / 28));
+      const nz = Math.max(2, Math.ceil(d / 28));
+      const base = lotPos.length / 3;
+      for (let iz = 0; iz <= nz; iz++) {
+        const lz = -d * 0.5 + (iz / nz) * d;
+        for (let ix = 0; ix <= nx; ix++) {
+          const lx = -w * 0.5 + (ix / nx) * w;
+          const wx = cx + lx * ca - lz * sa;
+          const wz = cz + lx * sa + lz * ca;
+          lotPos.push(wx, groundAt(wx, wz) + 1.65, wz);
+        }
+      }
+      const stride = nx + 1;
+      for (let iz = 0; iz < nz; iz++) {
+        for (let ix = 0; ix < nx; ix++) {
+          const a = base + iz * stride + ix;
+          lotIdx.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
+        }
+      }
+    }
+
+    /** Fill the interior of a curving suburban loop with light concrete ground draped on terrain. */
+    function addLoopLot(loopPts, lotPos, lotIdx) {
+      if (loopPts.length < 4) return;
+      let cx = 0;
+      let cz = 0;
+      for (const [px, pz] of loopPts) { cx += px; cz += pz; }
+      cx /= loopPts.length;
+      cz /= loopPts.length;
+      const centerIdx = lotPos.length / 3;
+      lotPos.push(cx, groundAt(cx, cz) + 1.6, cz);
+      for (let i = 0; i < loopPts.length; i++) {
+        const [px, pz] = loopPts[i];
+        lotPos.push(px, groundAt(px, pz) + 1.6, pz);
+      }
+      for (let i = 0; i < loopPts.length - 1; i++) {
+        lotIdx.push(centerIdx, centerIdx + 2 + i, centerIdx + 1 + i);
+      }
+      lotIdx.push(centerIdx, centerIdx + 1, centerIdx + loopPts.length);
+    }
+
+    /** Organic grid-core + displaced curving-suburb retro-futuristic settlement (matches diagram). */
+    function buildSettlement(r, x, z, tier, style, roadPos, roadIdx, roadPts, spinList, lotPos, lotIdx, wy = 0, wxOff = 0, wzOff = 0, targetGrp = null) {
+      const grpOut = targetGrp || detailGroup;
+      // Expanding ordered grid core pushes curving suburbs outward as settlement size increases.
+      const cfg =
+        tier === 'metro' ? { cols: 4 + (r() < 0.5 ? 1 : 0), rows: 4, cell: 112, loops: 5 + Math.floor(r() * 2), features: 5 + Math.floor(r() * 3) } :
+        tier === 'city'  ? { cols: 3 + (r() < 0.5 ? 1 : 0), rows: 3, cell: 106, loops: 3 + Math.floor(r() * 2), features: 3 + Math.floor(r() * 2) } :
+        tier === 'town'  ? { cols: 2, rows: 2, cell: 98, loops: 2 + Math.floor(r() * 2), features: 1 + Math.floor(r() * 2) } :
+        { cols: 0, rows: 0, cell: 90, loops: 1 + Math.floor(r() * 2), features: r() < 0.35 ? 1 : 0 };
+
+      const mainA = r() * Math.PI;
+      const ca = Math.cos(mainA);
+      const sa = Math.sin(mainA);
+      const toW = (lx, lz) => [x + lx * ca - lz * sa, z + lx * sa + lz * ca];
+      const cell = cfg.cell;
+      const halfW = (cfg.cols * cell) * 0.5;
+      const halfD = (cfg.rows * cell) * 0.5;
+      const placed = [];
+      const blds = [];
+
+      // 1. Ordered Inner Grid Core (light concrete blocks framed by dark asphalt roads).
+      if (cfg.cols > 0 && cfg.rows > 0) {
+        // Horizontal & vertical grid roads.
+        for (let ix = 0; ix <= cfg.cols; ix++) {
+          const lx = -halfW + ix * cell;
+          addLocalStreet(...toW(lx, -halfD), ...toW(lx, halfD), 8.2, roadPos, roadIdx, roadPts);
+        }
+        for (let iz = 0; iz <= cfg.rows; iz++) {
+          const lz = -halfD + iz * cell;
+          addLocalStreet(...toW(-halfW, lz), ...toW(halfW, lz), 8.2, roadPos, roadIdx, roadPts);
+        }
+        // Fill each grid block with light concrete ground + buildings around its perimeter.
+        for (let ix = 0; ix < cfg.cols; ix++) {
+          for (let iz = 0; iz < cfg.rows; iz++) {
+            const lcx = -halfW + (ix + 0.5) * cell;
+            const lcz = -halfD + (iz + 0.5) * cell;
+            const [bcx, bcz] = toW(lcx, lcz);
+            if (landAt(wxOff + bcx, wzOff + bcz) < 3) continue;
+            addBlockLot(bcx, bcz, cell + 4, cell + 4, mainA, lotPos, lotIdx);
+            const distC = Math.hypot(lcx, lcz);
+            const isHeroBlock = ix === Math.floor(cfg.cols / 2) && iz === Math.floor(cfg.rows / 2) && (tier === 'city' || tier === 'metro');
+            if (isHeroBlock) continue; // reserved for central spire/dome landmark
+            const subN = 2 + Math.floor(r() * 3);
+            for (let s = 0; s < subN; s++) {
+              const ox = ((s % 2 === 0 ? -1 : 1) * cell * 0.23) + (r() - 0.5) * 10;
+              const oz = ((s < 2 ? -1 : 1) * cell * 0.23) + (r() - 0.5) * 10;
+              const [bx, bz] = toW(lcx + ox, lcz + oz);
+              if (landAt(wxOff + bx, wzOff + bz) < 3) continue;
+              const w = 16 + r() * (tier === 'metro' ? 18 : 14);
+              const d = 16 + r() * (tier === 'metro' ? 16 : 12);
+              const tall = distC < cell * 1.15 ? r() < 0.45 : r() < 0.16;
+              const h = tall ? 38 + r() * (tier === 'metro' ? 76 : 44) : 10 + r() * 22;
+              const y = groundAt(wxOff + bx, wzOff + bz) - wy;
+              placed.push([bx, bz, Math.max(w, d) * 0.55]);
+              blds.push({ x: bx, y, z: bz, w, d, h, a: mainA, col: r() < 0.1 ? style.accent : pick(r, style.walls) });
+              addArchCol(wxOff + bx, wzOff + bz, Math.max(w, d) * 0.45, wy + y - 4, wy + y + h, 'a building');
+            }
+          }
+        }
+      }
+
+      // 2. Curving Suburbs starting from the centre when small and displaced outward by the grid core!
+      const baseR = cfg.cols > 0 ? Math.hypot(halfW, halfD) * 0.86 : 0;
+      for (let l = 0; l < cfg.loops; l++) {
+        const ang = mainA + (l / Math.max(1, cfg.loops)) * Math.PI * 2 + (r() - 0.5) * 0.45;
+        const loopDist = baseR + 48 + r() * 95;
+        const loopRad = 62 + r() * 58;
+        const skew = 0.72 + r() * 0.6;
+        const cx = x + Math.cos(ang) * loopDist;
+        const cz = z + Math.sin(ang) * loopDist;
+        if (landAt(wxOff + cx, wzOff + cz) < 4) continue;
+        // Generate organic teardrop/loop curve anchored back toward the town edge.
+        const segs = 12;
+        const loopPts = [];
+        for (let i = 0; i <= segs; i++) {
+          const t = (i / segs) * Math.PI * 2;
+          const wobble = 1 + 0.16 * Math.sin(t * 2 + l * 1.7) + 0.1 * Math.cos(t * 3 - l);
+          const lx = Math.cos(t) * loopRad * wobble;
+          const lz = Math.sin(t) * loopRad * skew * wobble;
+          loopPts.push([cx + lx * Math.cos(ang) - lz * Math.sin(ang), cz + lx * Math.sin(ang) + lz * Math.cos(ang)]);
+        }
+        addLoopLot(loopPts, lotPos, lotIdx);
+        addPolyRoad(loopPts, 6.4, roadPos, roadIdx, roadPts);
+        // Optional winding suburban arterial tail continuing outward into the countryside.
+        if (r() < 0.7) {
+          const tail = [];
+          let tx = cx + Math.cos(ang) * loopRad * 0.9;
+          let tz = cz + Math.sin(ang) * loopRad * 0.9;
+          let ta = ang + (r() - 0.5) * 0.6;
+          for (let k = 0; k < 5; k++) {
+            tail.push([tx, tz]);
+            ta += (r() - 0.5) * 0.65;
+            tx += Math.cos(ta) * (58 + r() * 35);
+            tz += Math.sin(ta) * (58 + r() * 35);
+            if (landAt(wxOff + tx, wzOff + tz) < 4) break;
+          }
+          if (tail.length >= 2) addPolyRoad(tail, 5.8, roadPos, roadIdx, roadPts);
+        }
+        // Scatter low-rise suburban buildings inside & flanking the curving loop.
+        const hCount = 4 + Math.floor(r() * 5);
+        for (let h = 0; h < hCount; h++) {
+          const pt = loopPts[Math.floor((h / hCount) * (loopPts.length - 1))];
+          const bx = lerp(cx, pt[0], 0.52 + r() * 0.35);
+          const bz = lerp(cz, pt[1], 0.52 + r() * 0.35);
+          if (landAt(wxOff + bx, wzOff + bz) < 4) continue;
+          if (placed.some(([ox, oz, or]) => Math.hypot(ox - bx, oz - bz) < or + 16)) continue;
+          const w = 12 + r() * 14;
+          const d = 12 + r() * 12;
+          const bh = 8 + r() * 14;
+          const y = groundAt(wxOff + bx, wzOff + bz) - wy;
+          placed.push([bx, bz, Math.max(w, d) * 0.58]);
+          blds.push({ x: bx, y, z: bz, w, d, h: bh, a: Math.atan2(pt[1] - cz, pt[0] - cx), col: pick(r, style.walls) });
+          addArchCol(wxOff + bx, wzOff + bz, Math.max(w, d) * 0.44, wy + y - 4, wy + y + bh, 'a building');
+        }
+      }
+
+      if (blds.length) {
+        const mesh = new THREE.InstancedMesh(archBoxGeo(), P(0xffffff, { tex: 'building' }), blds.length);
+        const m = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const s = V();
+        const c = new THREE.Color();
+        blds.forEach((b, i) => {
+          s.set(b.w, b.h + 10, b.d);
+          q.setFromAxisAngle(UP, b.a);
+          m.compose(tmpV.set(b.x, b.y - 10, b.z), q, s);
+          mesh.setMatrixAt(i, m);
+          mesh.setColorAt(i, c.setHex(b.col));
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        grpOut.add(mesh);
+      }
+
+      // 3. Reused retro-futuristic hero landmarks placed cleanly in the core & outer plazas.
+      const featPool = ['collector', 'saucer', 'dome', 'spire', 'vault', 'dish', 'tanks'];
+      for (let f = 0; f < cfg.features; f++) {
+        const isCenter = f === 0 && (tier === 'city' || tier === 'metro');
+        const a = r() * Math.PI * 2;
+        const dist = isCenter ? 0 : baseR * 0.55 + r() * 140;
+        const fx = x + Math.cos(a) * dist;
+        const fz = z + Math.sin(a) * dist;
+        if (landAt(wxOff + fx, wzOff + fz) < 6) continue;
+        if (!isCenter && placed.some(([ox, oz, or]) => Math.hypot(ox - fx, oz - fz) < or + 32)) continue;
+        const fy = groundAt(wxOff + fx, wzOff + fz) - wy;
+        const kind = isCenter ? pick(r, ['spire', 'collector', 'dome', 'saucer']) : pick(r, featPool);
+        const grp = new THREE.Group();
+        grp.position.set(fx, fy - 4, fz);
+        if (kind === 'collector') {
+          const sc = 0.7 + r() * 0.35;
+          addCollectorMonolith(grp, 0, 0, 0, sc, r() * Math.PI * 2, style);
+          addArchCol(wxOff + fx, wzOff + fz, 22 * sc, wy + fy - 4, wy + fy + 108 * sc, 'a collector monolith');
+          placed.push([fx, fz, 40 * sc]);
+        } else if (kind === 'saucer') {
+          const rad = 26 + r() * 18;
+          const h = 58 + r() * 34;
+          addSaucerTower(grp, 0, 0, 0, rad, h, style);
+          addArchCol(wxOff + fx, wzOff + fz, rad * 0.55, wy + fy - 4, wy + fy + h + 10, 'an observation tower');
+          placed.push([fx, fz, rad * 1.1]);
+        } else if (kind === 'dome') {
+          const rad = 24 + r() * 18;
+          addExpoDome(grp, 0, 0, 0, rad, style, r() < 0.35);
+          addArchCol(wxOff + fx, wzOff + fz, rad, wy + fy - 4, wy + fy + rad * 1.15, 'an expo dome');
+          placed.push([fx, fz, rad * 1.25]);
+        } else if (kind === 'spire') {
+          const rad = 28 + r() * 18;
+          const h = 72 + r() * 48;
+          addHyperSpire(grp, 0, 0, 0, rad, h, style);
+          addArchCol(wxOff + fx, wzOff + fz, rad * 0.52, wy + fy - 4, wy + fy + h, 'a spire tower');
+          placed.push([fx, fz, rad * 1.2]);
+        } else if (kind === 'vault') {
+          const hall = new THREE.Mesh(archVaultGeo(), P(pick(r, style.walls), { tex: 'ribbed' }));
+          hall.scale.set(36, 26, 44);
+          hall.rotation.y = r() * Math.PI;
+          grp.add(hall);
+          addArchCol(wxOff + fx, wzOff + fz, 22, wy + fy - 4, wy + fy + 24, 'a vaulted hall');
+          placed.push([fx, fz, 32]);
+        } else if (kind === 'dish') {
+          addRadarDish(grp, 0, 0, 0, 0.8 + r() * 0.35, style, spinList);
+          addArchCol(wxOff + fx, wzOff + fz, 10, wy + fy - 4, wy + fy + 26, 'a radar dish');
+          placed.push([fx, fz, 22]);
+        } else {
+          for (let t = 0; t < 3; t++) {
+            const tank = new THREE.Mesh(archCylGeo(10), P(style.walls[0], { tex: 'concrete' }));
+            tank.scale.set(12, 18 + r() * 10, 12);
+            tank.position.set(-24 + t * 24, 0, 0);
+            grp.add(tank);
+          }
+          addArchCol(wxOff + fx, wzOff + fz, 26, wy + fy - 4, wy + fy + 24, 'a storage tank');
+          placed.push([fx, fz, 36]);
+        }
+        grpOut.add(grp);
+      }
+      return { radius: Math.max(180, baseR + 140), count: blds.length };
+    }
+
+    /** Intercept-mission city using the same diagram-inspired grid core + displaced curving suburbs. */
+    function cityMesh(seed, biomeId, wx = 0, wy = 22, wz = 0) {
       const g = new THREE.Group();
       const r = rng(seed);
-      const mats = [P(0xd8d2c4), P(0xbfc4c9), P(0xa89f91), P(0xe3ddd0)];
-      for (let i = 0; i < 46; i++) {
-        const w = 18 + r() * 30;
-        const hgt = 12 + r() * (r() < 0.2 ? 90 : 35);
-        const m = new THREE.Mesh(G('bld', () => {
-          const b = new THREE.BoxGeometry(1, 1, 1);
-          b.translate(0, 0.5, 0);
-          return b;
-        }), pick(r, mats));
-        m.scale.set(w, hgt, w * (0.6 + r() * 0.8));
-        const a = r() * Math.PI * 2;
-        const d = Math.sqrt(r()) * 420;
-        m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-        g.add(m);
+      const style = ARCH_STYLES[biomeId || (terrainSpec && terrainSpec.biome) || 'temperate'] || ARCH_STYLES.temperate;
+      const roadPos = [];
+      const roadIdx = [];
+      const lotPos = [];
+      const lotIdx = [];
+      buildSettlement(r, 0, 0, 'metro', style, roadPos, roadIdx, null, detailSpinners, lotPos, lotIdx, wy, wx, wz, g);
+      if (lotPos.length) {
+        const lGeo = new THREE.BufferGeometry();
+        lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lotPos, 3));
+        lGeo.setIndex(lotIdx);
+        lGeo.computeVertexNormals();
+        ownGeos.push(lGeo);
+        const lMesh = new THREE.Mesh(lGeo, lotMat);
+        lMesh.position.set(0, -wy, 0);
+        lMesh.renderOrder = 0;
+        g.add(lMesh);
       }
+      if (roadPos.length) {
+        const rGeo = new THREE.BufferGeometry();
+        rGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+        rGeo.setIndex(roadIdx);
+        rGeo.computeVertexNormals();
+        ownGeos.push(rGeo);
+        const rMesh = new THREE.Mesh(rGeo, roadMat);
+        rMesh.position.set(0, -wy, 0);
+        rMesh.renderOrder = 1;
+        g.add(rMesh);
+      }
+      return g;
+    }
+
+    /** Retro-futuristic airport / spaceport with runways, star terminal, control tower & hex pads. */
+    function buildAirportComplex(r, x, z, heading, style, spinList) {
+      const g = new THREE.Group();
+      const { baseY, skirtH } = rectElevation(x, z, heading, 340, 500);
+      g.position.set(x, baseY, z);
+      g.rotation.y = heading;
+
+      const runMat = P(style.runway, { tex: 'runway' });
+      const deckMat = P(style.deck, { tex: 'plaza' });
+      const lineMat = B(0xf2f0e6);
+      const beaconMat = B(style.glow);
+      const accentMat = P(style.accent, { tex: 'concrete' });
+      const wallMat = P(style.walls[0], { tex: 'concrete' });
+
+      // Main runway (960m x 54m) with concrete foundation skirt, top flush at y = 0.
+      const runLen = 960;
+      const runW = 54;
+      const run = new THREE.Mesh(archBoxGeo(), runMat);
+      run.scale.set(runW, skirtH, runLen);
+      run.position.set(0, -skirtH, 0);
+      g.add(run);
+      // Centerline dashes & threshold piano keys.
+      for (let dz = -runLen * 0.42; dz <= runLen * 0.42; dz += 58) {
+        const dash = new THREE.Mesh(archBoxGeo(), lineMat);
+        dash.scale.set(2.4, 0.5, 26);
+        dash.position.set(0, 0.1, dz);
+        g.add(dash);
+      }
+      for (const end of [-1, 1]) {
+        for (let k = -2; k <= 2; k++) {
+          const bar = new THREE.Mesh(archBoxGeo(), lineMat);
+          bar.scale.set(3.2, 0.55, 22);
+          bar.position.set(k * 9, 0.1, end * (runLen * 0.46));
+          g.add(bar);
+        }
+      }
+      // Glowing runway edge beacons.
+      for (let dz = -runLen * 0.46; dz <= runLen * 0.46; dz += 92) {
+        for (const side of [-1, 1]) {
+          const b = new THREE.Mesh(archBoxGeo(), beaconMat);
+          b.scale.set(2.6, 2.2, 2.6);
+          b.position.set(side * (runW * 0.52), 0.1, dz);
+          g.add(b);
+        }
+      }
+
+      // Secondary cross runway / taxiway (540m x 36m).
+      const cross = new THREE.Mesh(archBoxGeo(), deckMat);
+      cross.scale.set(540, skirtH - 0.3, 36);
+      cross.position.set(0, -skirtH, -110);
+      g.add(cross);
+
+      // Central star/cross-shaped terminal apron.
+      const apron = new THREE.Mesh(archCylGeo(6), deckMat);
+      apron.scale.set(95, skirtH - 0.15, 95);
+      apron.position.set(125, -skirtH, -110);
+      g.add(apron);
+
+      // Sweeping curved crescent wing terminal + curved sail control tower (inspired by Image 1).
+      const tx = 125;
+      const tz = -110;
+      const crescWing = new THREE.Mesh(archCrescentGeo(0.62, 1.0, Math.PI * 0.72), P(style.walls[0], { tex: 'ribbed' }));
+      crescWing.scale.set(112, 18, 112);
+      crescWing.position.set(tx + 18, -0.1, tz);
+      crescWing.rotation.y = Math.PI * 0.92;
+      g.add(crescWing);
+      // Sweeping gull-wing tinted glass canopy arching over the terminal.
+      const canopy = new THREE.Mesh(archWingGeo(), P(style.glass, { tex: 'dome', shininess: 90, specular: 0x99ccff }));
+      canopy.scale.set(66, 26, 98);
+      canopy.position.set(tx - 10, 0.2, tz);
+      canopy.rotation.y = Math.PI * 0.5;
+      g.add(canopy);
+      // Sleek elevated monorail/access pier running out along the runway flank.
+      const pier = new THREE.Mesh(archBoxGeo(), P(style.walls[1], { tex: 'concrete' }));
+      pier.scale.set(8, 11, 360);
+      pier.position.set(42, -0.1, tz + 195);
+      g.add(pier);
+      const pierTop = new THREE.Mesh(archBoxGeo(), beaconMat);
+      pierTop.scale.set(2.2, 1.2, 356);
+      pierTop.position.set(42, 10.8, tz + 195);
+      g.add(pierTop);
+      // Tall sweeping curved sail control tower rising at the terminal apex.
+      const sailCtl = new THREE.Mesh(archSailGeo(), P(style.walls[0], { tex: 'ribbed' }));
+      sailCtl.scale.set(24, 82, 36);
+      sailCtl.position.set(tx + 24, -0.1, tz - 58);
+      sailCtl.rotation.y = Math.PI * 0.5;
+      g.add(sailCtl);
+      const ctlGlow = new THREE.Mesh(archBoxGeo(), beaconMat);
+      ctlGlow.scale.set(16, 48, 2.2);
+      ctlGlow.position.set(tx + 24, 24, tz - 52);
+      g.add(ctlGlow);
+
+      // Rounded vaulted hangars flanking the apron.
+      for (let i = 0; i < 3; i++) {
+        const hz = 25 + i * 54;
+        const hPad = new THREE.Mesh(archBoxGeo(), deckMat);
+        hPad.scale.set(62, skirtH - 0.3, 54);
+        hPad.position.set(135, -skirtH, hz);
+        g.add(hPad);
+        const hangar = new THREE.Mesh(archVaultGeo(), P(style.walls[i % style.walls.length], { tex: 'ribbed' }));
+        hangar.scale.set(42, 34, 48);
+        hangar.position.set(135, -0.2, hz);
+        g.add(hangar);
+        const trim = new THREE.Mesh(archBoxGeo(), accentMat);
+        trim.scale.set(4, 2.5, 48);
+        trim.position.set(114, -0.2, hz);
+        g.add(trim);
+      }
+
+      // Hexagonal sunken/bermed launch & gate pads connected by taxiways (inspired by Image 3).
+      const hexCoords = [
+        [-195, -195],
+        [-225, 110],
+        [285, 65],
+        [255, -245],
+      ];
+      const padCount = 3 + (r() < 0.55 ? 1 : 0);
+      for (let i = 0; i < padCount; i++) {
+        const [hx, hz] = hexCoords[i];
+        // Connecting taxiway strip to the terminal hub.
+        const dx = hx - tx;
+        const dz = hz - tz;
+        const dist = Math.hypot(dx, dz);
+        const tax = new THREE.Mesh(archBoxGeo(), deckMat);
+        tax.scale.set(14, skirtH - 0.5, dist);
+        tax.position.set(tx + dx * 0.5, -skirtH, tz + dz * 0.5);
+        tax.rotation.y = Math.atan2(dx, dz);
+        g.add(tax);
+        // Inner dark tarmac hex floor.
+        const floor = new THREE.Mesh(archCylGeo(6), runMat);
+        floor.scale.set(46, skirtH - 0.3, 46);
+        floor.position.set(hx, -skirtH, hz);
+        g.add(floor);
+        // Raised concrete hexagonal berm ring.
+        const berm = new THREE.Mesh(archHexRingGeo(), wallMat);
+        berm.scale.set(56, 12, 56);
+        berm.position.set(hx, -0.3, hz);
+        g.add(berm);
+        // Glowing pad beacon accent ring.
+        const padGlow = new THREE.Mesh(archCylGeo(6), beaconMat);
+        padGlow.scale.set(16, 0.8, 16);
+        padGlow.position.set(hx, -0.1, hz);
+        g.add(padGlow);
+      }
+
+      // Perimeter rotating radar beacon tower on its own plinth.
+      const radPad = new THREE.Mesh(archCylGeo(8), deckMat);
+      radPad.scale.set(22, skirtH - 0.3, 22);
+      radPad.position.set(-130, -skirtH, 260);
+      g.add(radPad);
+      addRadarDish(g, -130, -0.2, 260, 0.95, style, spinList);
+      return g;
+    }
+
+    /** Retro-futuristic power generation complex differing by biome (thermal, solar, wind, fusion). */
+    function buildPowerComplex(r, x, z, style, kind, spinList) {
+      const g = new THREE.Group();
+      const padRad = 198;
+      const { baseY, skirtH } = padElevation(x, z, padRad);
+      g.position.set(x, baseY, z);
+      const deckMat = P(style.deck, { tex: 'plaza' });
+      const wallMat = P(style.walls[0], { tex: 'concrete' });
+      const ribMat = P(style.walls[0], { tex: 'ribbed' });
+      const frameMat = P(style.frame, { tex: 'concrete' });
+      const accentMat = P(style.accent, { tex: 'concrete' });
+      const glowMat = B(style.glow);
+
+      // Sweeping circular terrace pad seated cleanly above uphill terrain, skirted downhill.
+      const pad = new THREE.Mesh(archCylGeo(18), deckMat);
+      pad.scale.set(padRad, skirtH, padRad);
+      pad.position.set(0, -skirtH, 0);
+      g.add(pad);
+      // Inner landscaped roundabout.
+      const court = new THREE.Mesh(archCylGeo(16), P(style.lawn, { tex: 'turf' }));
+      court.scale.set(62, 1.2, 62);
+      court.position.set(0, 0.05, 0);
+      g.add(court);
+
+      if (kind === 'solar') {
+        // Concentrated solar receiver tower with glowing focal crown + concentric mirror arcs.
+        const tower = new THREE.Mesh(archTaperGeo(0.55, 10), ribMat);
+        tower.scale.set(22, 118, 22);
+        tower.position.set(0, 0.2, 0);
+        g.add(tower);
+        const core = new THREE.Mesh(archCylGeo(12), B(0xfff4d0));
+        core.scale.set(14, 18, 14);
+        core.position.set(0, 113, 0);
+        g.add(core);
+        const cap = new THREE.Mesh(archDomeGeo(10), accentMat);
+        cap.scale.set(15, 8, 15);
+        cap.position.set(0, 131, 0);
+        g.add(cap);
+        // Concentric arcs of angled reflective heliostat mirrors with PSX solar cell grid.
+        const mirrorGeo = archBoxGeo();
+        const mirrorMat = P(0x8ec4df, { tex: 'solar', shininess: 95, specular: 0xffffff });
+        const rings = [
+          { rad: 78, count: 14 },
+          { rad: 122, count: 20 },
+          { rad: 162, count: 24 },
+        ];
+        const total = rings.reduce((a, ring) => a + ring.count, 0);
+        const mirrors = new THREE.InstancedMesh(mirrorGeo, mirrorMat, total);
+        const m = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const eul = new THREE.Euler();
+        const s = V(16, 1.5, 12);
+        let idx = 0;
+        for (const ring of rings) {
+          for (let i = 0; i < ring.count; i++) {
+            const a = (i / ring.count) * Math.PI * 2;
+            eul.set(0.42, -a + Math.PI / 2, 0, 'YXZ');
+            q.setFromEuler(eul);
+            m.compose(tmpV.set(Math.cos(a) * ring.rad, 6.5, Math.sin(a) * ring.rad), q, s);
+            mirrors.setMatrixAt(idx++, m);
+          }
+        }
+        mirrors.instanceMatrix.needsUpdate = true;
+        g.add(mirrors);
+        // Curved control building at the southern rim.
+        const hall = new THREE.Mesh(archCrescentGeo(0.72, 1.0, Math.PI * 0.52), ribMat);
+        hall.scale.set(175, 22, 175);
+        hall.position.set(0, 0.1, 0);
+        hall.rotation.y = Math.PI * 0.75;
+        g.add(hall);
+      } else if (kind === 'wind') {
+        // Arc of 5 sleek retro-futuristic wind turbines + domed geothermal substation.
+        for (let i = 0; i < 5; i++) {
+          const a = -1.1 + i * 0.55;
+          const wx = Math.cos(a) * 140;
+          const wz = Math.sin(a) * 140;
+          const mast = new THREE.Mesh(archTaperGeo(0.42, 8), wallMat);
+          mast.scale.set(6.5, 118, 6.5);
+          mast.position.set(wx, 0.2, wz);
+          g.add(mast);
+          const hub = new THREE.Group();
+          hub.position.set(wx, 117, wz);
+          hub.rotation.y = a + Math.PI * 0.5;
+          const nac = new THREE.Mesh(archCylGeo(8), P(style.walls[1], { tex: 'concrete' }));
+          nac.scale.set(6, 18, 6);
+          nac.rotation.x = Math.PI / 2;
+          nac.position.set(0, 0, -9);
+          hub.add(nac);
+          const rotor = new THREE.Group();
+          rotor.position.set(0, 0, 9);
+          const nose = new THREE.Mesh(archSphereGeo(6), accentMat);
+          nose.scale.setScalar(3.6);
+          rotor.add(nose);
+          for (let b = 0; b < 3; b++) {
+            const blade = new THREE.Mesh(archBladeGeo(), wallMat);
+            blade.scale.set(36, 46, 26);
+            blade.rotation.z = (b / 3) * Math.PI * 2;
+            rotor.add(blade);
+          }
+          rotor.rotation.z = r() * Math.PI * 2;
+          hub.add(rotor);
+          g.add(hub);
+          if (spinList) spinList.push({ obj: rotor, axis: 'z', speed: 0.9 + r() * 0.5 });
+        }
+        // Central geothermal/grid substation dome.
+        addExpoDome(g, 0, 0.5, 0, 42, style, false);
+        const stack = new THREE.Mesh(archCylGeo(10), frameMat);
+        stack.scale.set(10, 54, 10);
+        stack.position.set(-68, 0.2, -38);
+        g.add(stack);
+        const capGlow = new THREE.Mesh(archCylGeo(8), glowMat);
+        capGlow.scale.set(10.5, 2.4, 10.5);
+        capGlow.position.set(-68, 54, -38);
+        g.add(capGlow);
+      } else if (kind === 'fusion') {
+        // Spherical containment dome reactor flanked by twin flared condensers & storage tanks.
+        addExpoDome(g, 0, 0.5, 0, 56, style, true);
+        // Glowing equatorial plasma containment ring.
+        const ring = new THREE.Mesh(archCylGeo(16), glowMat);
+        ring.scale.set(60, 5.5, 60);
+        ring.position.set(0, 49, 0);
+        g.add(ring);
+        // Radial structural buttress legs.
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const leg = new THREE.Mesh(archBoxGeo(), frameMat);
+          leg.scale.set(10, 44, 24);
+          leg.position.set(Math.cos(a) * 58, 0.2, Math.sin(a) * 58);
+          leg.rotation.y = -a + Math.PI / 2;
+          g.add(leg);
+        }
+        for (const side of [-1, 1]) {
+          const cooler = new THREE.Mesh(archCoolerGeo(), P(style.walls[1], { tex: 'concrete', side: THREE.DoubleSide }));
+          cooler.scale.set(34, 86, 34);
+          cooler.position.set(side * 112, 0.2, -46);
+          g.add(cooler);
+          const rim = new THREE.Mesh(archCylGeo(12), glowMat);
+          rim.scale.set(25, 2.8, 25);
+          rim.position.set(side * 112, 84, -46);
+          g.add(rim);
+        }
+        const tankMat = P(style.walls[2], { tex: 'concrete' });
+        for (let i = 0; i < 3; i++) {
+          const tank = new THREE.Mesh(archCylGeo(10), tankMat);
+          tank.scale.set(16, 26, 16);
+          tank.position.set(-48 + i * 48, 0.2, 108);
+          g.add(tank);
+        }
+      } else {
+        // 'thermal' — sweeping hillside industrial campus inspired directly by Image 1.
+        const hall = new THREE.Mesh(archCrescentGeo(0.58, 1.0, Math.PI * 0.78), ribMat);
+        hall.scale.set(126, 38, 126);
+        hall.position.set(0, 0.2, 0);
+        hall.rotation.y = 0.25;
+        g.add(hall);
+        // Dark glazed band along the curved hall.
+        const glassBand = new THREE.Mesh(archCrescentGeo(0.96, 1.01, Math.PI * 0.74), P(style.glass, { tex: 'building' }));
+        glassBand.scale.set(126, 10, 126);
+        glassBand.position.set(0, 18, 0);
+        glassBand.rotation.y = 0.25;
+        g.add(glassBand);
+        // Row of tall vertical smokestacks / cooling chimneys rising behind the hall.
+        for (let i = 0; i < 4; i++) {
+          const sx = -84 + i * 42;
+          const sz = -78 - Math.abs(i - 1.5) * 8;
+          const stH = i === 1 ? 116 : 92;
+          const stack = new THREE.Mesh(archTaperGeo(0.76, 10), P(style.walls[i === 1 ? 2 : 1], { tex: 'concrete' }));
+          stack.scale.set(i === 1 ? 16 : 12, stH, i === 1 ? 16 : 12);
+          stack.position.set(sx, 0.2, sz);
+          g.add(stack);
+          const cap = new THREE.Mesh(archCylGeo(10), accentMat);
+          cap.scale.set(i === 1 ? 13 : 9.5, 4.5, i === 1 ? 13 : 9.5);
+          cap.position.set(sx, stH - 6, sz);
+          g.add(cap);
+        }
+        // Twin hyperbolic cooling towers on the opposite arc.
+        for (let i = 0; i < 2; i++) {
+          const cooler = new THREE.Mesh(archCoolerGeo(), wallMat);
+          cooler.scale.set(28, 74, 28);
+          cooler.position.set(105 + i * 32, 0.2, -55 + i * 62);
+          g.add(cooler);
+        }
+        // Domed circular pavilion + perimeter radio dish.
+        addExpoDome(g, -110, 0.2, 95, 30, style, false);
+        addRadarDish(g, 78, 0.2, 125, 0.85, style, spinList);
+      }
+      return g;
+    }
+
+    /** Retro-futuristic research/university campus with crescent hall, dome & skywalks. */
+    function buildCampusComplex(r, x, z, style, spinList) {
+      const g = new THREE.Group();
+      const padRad = 188;
+      const { baseY, skirtH } = padElevation(x, z, padRad);
+      g.position.set(x, baseY, z);
+      const deckMat = P(style.deck, { tex: 'plaza' });
+      const wallMat = P(style.walls[0], { tex: 'ribbed' });
+      const accentMat = P(style.accent, { tex: 'concrete' });
+
+      // Circular terraced concrete plaza.
+      const plaza = new THREE.Mesh(archCylGeo(18), deckMat);
+      plaza.scale.set(padRad, skirtH, padRad);
+      plaza.position.set(0, -skirtH, 0);
+      g.add(plaza);
+      // Inner courtyard lawn or reflecting pool.
+      const isPool = style.roofStyle === 'canopy';
+      const pool = new THREE.Mesh(archCylGeo(14), P(isPool ? style.pool : style.lawn, { tex: isPool ? 'pool' : 'turf' }));
+      pool.scale.set(82, 1.2, 82);
+      pool.position.set(0, 0.05, 0);
+      g.add(pool);
+
+      // Sweeping curved crescent academic hall.
+      const hall = new THREE.Mesh(archCrescentGeo(0.68, 1.0, Math.PI * 0.85), wallMat);
+      hall.scale.set(145, 28, 145);
+      hall.position.set(0, 0.2, 0);
+      hall.rotation.y = r() * Math.PI * 2;
+      g.add(hall);
+      const band = new THREE.Mesh(archCrescentGeo(0.98, 1.02, Math.PI * 0.82), P(style.glass, { tex: 'building' }));
+      band.scale.set(145, 7, 145);
+      band.position.set(0, 13, 0);
+      band.rotation.y = hall.rotation.y;
+      g.add(band);
+
+      // Domed auditorium / observatory pavilion.
+      addExpoDome(g, 0, 0.5, 0, 36, style, false);
+      // Tall accent science tower + attached monolith core.
+      const tower = new THREE.Mesh(archBoxGeo(), P(style.walls[1], { tex: 'building' }));
+      tower.scale.set(24, 72, 20);
+      tower.position.set(-72, 0.2, -64);
+      g.add(tower);
+      const core = new THREE.Mesh(archBoxGeo(), accentMat);
+      core.scale.set(8, 86, 12);
+      core.position.set(-56, 0.2, -64);
+      g.add(core);
+
+      // Radiating covered skywalks leading to smaller satellite pavilions.
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.4;
+        const px = Math.cos(a) * 145;
+        const pz = Math.sin(a) * 145;
+        const walk = new THREE.Mesh(archBoxGeo(), P(style.frame, { tex: 'concrete' }));
+        walk.scale.set(7, 8, 118);
+        walk.position.set(px * 0.52, 5, pz * 0.52);
+        walk.rotation.y = Math.atan2(px, pz);
+        g.add(walk);
+        const pod = new THREE.Mesh(archCylGeo(6), wallMat);
+        pod.scale.set(22, 18, 22);
+        pod.position.set(px, 0.2, pz);
+        g.add(pod);
+        const trim = new THREE.Mesh(archCylGeo(6), accentMat);
+        trim.scale.set(23, 2.4, 23);
+        trim.position.set(px, 18.2, pz);
+        g.add(trim);
+      }
+
+      // Perimeter radio telescope dish.
+      addRadarDish(g, 110, 0.2, 95, 0.9, style, spinList);
       return g;
     }
 
@@ -3475,7 +5452,9 @@ WorkGames.registerGame('contrail', {
     const detailGroup = new THREE.Group();
     scene.add(detailGroup);
     const ownGeos = []; // geometry built per sortie, freed on the next build
-    const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x5a5852, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    // Dark asphalt roads draped sharply over lighter greyish-white concrete block ground fills.
+    const roadMat = keep(new THREE.MeshLambertMaterial({ color: 0x50504b, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 }));
+    const lotMat = keep(new THREE.MeshLambertMaterial({ color: 0xd0cfc7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     // Trees and bushes are layered cards, in the manner of late-90s console foliage: crossed
     // upright cards and flat ones at several heights, cut out of a pixel-art leaf atlas. Leaf
     // edges are part-covered, so they stipple; far off, leaves fill in solid, so a distant forest
@@ -3858,7 +5837,12 @@ WorkGames.registerGame('contrail', {
     }
     function clearDetails() {
       foliageLod = [];
-      for (const o of detailGroup.children) if (o.isInstancedMesh) o.dispose();
+      detailSpinners = [];
+      archColliders = [];
+      for (const o of detailGroup.children) {
+        if (o.isInstancedMesh) o.dispose();
+        else if (o.traverse) o.traverse((ch) => { if (ch.isInstancedMesh) ch.dispose(); });
+      }
       detailGroup.clear();
       for (const g of ownGeos) g.dispose();
       ownGeos.length = 0;
@@ -3998,60 +5982,186 @@ WorkGames.registerGame('contrail', {
       return samples;
     }
     function villageMesh(r, x, z) {
-      const mats = [P(0xd8d2c4), P(0xbfa58a), P(0xe3ddd0), P(0x9c6b55)];
+      const style = archStyleOf(terrainSpec);
+      const mats = style.walls.map((hex) => P(hex, { tex: 'building' }));
+      mats.push(P(style.accent, { tex: 'building' }));
       const n = 7 + Math.floor(r() * 8);
       for (let i = 0; i < n; i++) {
         const a = r() * Math.PI * 2;
         const d = Math.sqrt(r()) * 150;
         const bx = x + Math.cos(a) * d;
         const bz = z + Math.sin(a) * d;
-        const m = new THREE.Mesh(G('bld', () => {
-          const b = new THREE.BoxGeometry(1, 1, 1);
-          b.translate(0, 0.5, 0);
-          return b;
-        }), pick(r, mats));
+        const isAccent = r() < 0.14;
+        const m = new THREE.Mesh(archBoxGeo(), isAccent ? mats[mats.length - 1] : mats[Math.floor(r() * style.walls.length)]);
         const w = 12 + r() * 16;
-        m.scale.set(w, 7 + r() * 12, w * (0.6 + r() * 0.6));
+        m.scale.set(w, 7 + r() * (isAccent ? 20 : 12), w * (0.6 + r() * 0.6));
         m.rotation.y = r() * Math.PI;
         m.position.set(bx, groundAt(bx, bz) - 2, bz);
         detailGroup.add(m);
       }
     }
+    /** Find the flattest runway heading (radians) around (x, z) so runways sit cleanly on terrain. */
+    function bestRunwayHeading(x, z, halfLen = 460) {
+      let bestA = 0;
+      let bestSpread = Infinity;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI;
+        const dx = Math.sin(a);
+        const dz = Math.cos(a);
+        let mn = Infinity;
+        let mx = -Infinity;
+        let wet = false;
+        for (let t = -halfLen; t <= halfLen; t += 150) {
+          const y = landAt(x + dx * t, z + dz * t);
+          if (y < 4) { wet = true; break; }
+          if (y < mn) mn = y;
+          if (y > mx) mx = y;
+        }
+        if (wet) continue;
+        const spread = mx - mn;
+        if (spread < bestSpread) {
+          bestSpread = spread;
+          bestA = a;
+        }
+      }
+      return { heading: bestA, spread: bestSpread };
+    }
     /**
-     * Forests, roads and villages for the terrain on show. sites: places roads should reach
-     * ([x, z], such as strike targets and the harbour city) and keep clear of trees.
+     * Forests, roads, villages and retro-futuristic landmarks (airports, power complexes, campuses
+     * and districts) tailored to the biome modifier.
      */
     function buildDetails(seed, theatre, sites = []) {
       clearDetails();
       const r = rng(seed + 505);
       const low = prefs.quality === 'low';
       const N = T_SEGS + 1;
-      // Villages on gentle dry ground, well apart; the roads run between them and the sites.
+      const archStyle = archStyleOf(terrainSpec);
+      // Villages and landmark complexes on gentle dry ground, well apart; roads link them together.
       const nodes = sites.map(([x, z]) => ({ x, z }));
+      const extraClear = [];
+      const taken = () => nodes.concat(landmarks, villages);
+      const findFlatSpot = (minSep, maxSlope, maxTries = 320, maxAlt = 1100) => {
+        for (let tries = 0; tries < maxTries; tries++) {
+          const x = (r() * 2 - 1) * 8600;
+          const z = (r() * 2 - 1) * 8600;
+          const y = landAt(x, z);
+          if (y < 8 || y > maxAlt) continue;
+          const slope = Math.abs(landAt(x + 180, z) - y) + Math.abs(landAt(x, z + 180) - y) +
+                        Math.abs(landAt(x - 180, z) - y) + Math.abs(landAt(x, z - 180) - y);
+          if (slope > maxSlope * 2) continue;
+          if (taken().some((n) => Math.hypot(n.x - x, n.z - z) < minSep)) continue;
+          return { x, z, y };
+        }
+        return null;
+      };
+      const landmarks = [];
       const villages = [];
-      for (let tries = 0; tries < 400 && villages.length < 5; tries++) {
-        const x = (r() * 2 - 1) * 8800;
-        const z = (r() * 2 - 1) * 8800;
-        const y = landAt(x, z);
-        if (y < 8 || y > 1300) continue;
-        if (Math.abs(landAt(x + 150, z) - y) + Math.abs(landAt(x, z + 150) - y) > 40) continue;
-        if (nodes.concat(villages).some((n) => Math.hypot(n.x - x, n.z - z) < 2600)) continue;
-        villages.push({ x, z });
+      const statsArch = { airports: 0, powerPlants: 0, campuses: 0, districts: 0 };
+
+      // 1. Retro-futuristic Airport / Spaceport with runways & hexagonal pads.
+      const airSpot = findFlatSpot(2400, 38, 420, 720);
+      if (airSpot) {
+        const { heading, spread } = bestRunwayHeading(airSpot.x, airSpot.z, 460);
+        if (spread < 95) {
+          const airGrp = buildAirportComplex(r, airSpot.x, airSpot.z, heading, archStyle, detailSpinners);
+          detailGroup.add(airGrp);
+          const ay = airGrp.position.y;
+          const dx = Math.sin(heading);
+          const dz = Math.cos(heading);
+          const rx = dz;
+          const rz = -dx;
+          // Airport control tower & hangar colliders.
+          addArchCol(airSpot.x + rx * 149 - dx * 168, airSpot.z + rz * 149 - dz * 168, 20, ay, ay + 82, 'the control tower');
+          addArchCol(airSpot.x + rx * 135 + dx * 79, airSpot.z + rz * 135 + dz * 79, 28, ay, ay + 34, 'a hangar');
+          landmarks.push({ x: airSpot.x, z: airSpot.z, rad: 460 });
+          extraClear.push(
+            { x: airSpot.x + dx * 420, z: airSpot.z + dz * 420, rad: 210 },
+            { x: airSpot.x - dx * 420, z: airSpot.z - dz * 420, rad: 210 },
+          );
+          statsArch.airports += 1;
+        }
       }
-      for (const v of villages) villageMesh(r, v.x, v.z);
-      const all = nodes.concat(villages);
+
+      // 2. Biome-appropriate Power Generation Complexes (thermal, solar, wind, fusion).
+      const pCount = low ? 1 : 2;
+      for (let i = 0; i < pCount; i++) {
+        const spot = findFlatSpot(2200, 48, 320, 950);
+        if (!spot) break;
+        const pKind = archStyle.powerKinds[i % archStyle.powerKinds.length] || 'thermal';
+        const pGrp = buildPowerComplex(r, spot.x, spot.z, archStyle, pKind, detailSpinners);
+        detailGroup.add(pGrp);
+        addArchCol(spot.x, spot.z, pKind === 'solar' ? 22 : 48, pGrp.position.y, pGrp.position.y + (pKind === 'solar' ? 132 : pKind === 'fusion' ? 88 : 74), 'a power plant');
+        landmarks.push({ x: spot.x, z: spot.z, rad: 270 });
+        statsArch.powerPlants += 1;
+      }
+
+      // 3. Retro-futuristic Research / University Campuses.
+      const cCount = low ? 1 : 2;
+      for (let i = 0; i < cCount; i++) {
+        const spot = findFlatSpot(2100, 45, 320, 950);
+        if (!spot) break;
+        const cGrp = buildCampusComplex(r, spot.x, spot.z, archStyle, detailSpinners);
+        detailGroup.add(cGrp);
+        addArchCol(spot.x, spot.z, 38, cGrp.position.y, cGrp.position.y + 42, 'a campus dome');
+        addArchCol(spot.x - 72, spot.z - 64, 18, cGrp.position.y, cGrp.position.y + 82, 'a campus tower');
+        landmarks.push({ x: spot.x, z: spot.z, rad: 260 });
+        statsArch.campuses += 1;
+      }
+
+      // 4. Diagram-style settlements: placed only on genuinely flat ground (8-point ring check).
+      const pos = [];
+      const idx = [];
+      const lotPos = [];
+      const lotIdx = [];
+      const roadPts = [];
+      const townCount = low ? 4 : 6;
+      const tierPool = ['hamlet', 'town', 'town', 'city', 'metro'];
+      const isFlatEnough = (cx, cz, rad, maxSpread) => {
+        let mn = landAt(cx, cz);
+        let mx = mn;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const hy = landAt(cx + Math.cos(a) * rad, cz + Math.sin(a) * rad);
+          if (hy < 4) return false;
+          if (hy < mn) mn = hy;
+          if (hy > mx) mx = hy;
+        }
+        return mx - mn <= maxSpread;
+      };
+      for (let tries = 0; tries < 700 && villages.length < townCount; tries++) {
+        const x = (r() * 2 - 1) * 8600;
+        const z = (r() * 2 - 1) * 8600;
+        const y = landAt(x, z);
+        if (y < 8 || y > 850) continue;
+        const tier = villages.length === 0 ? 'metro' : villages.length === 1 ? 'city' : pick(r, tierPool);
+        const checkRad = tier === 'metro' ? 380 : tier === 'city' ? 280 : 180;
+        const maxSpread = tier === 'metro' ? 32 : tier === 'city' ? 38 : 48;
+        if (!isFlatEnough(x, z, checkRad, maxSpread)) continue;
+        if (taken().some((n) => Math.hypot(n.x - x, n.z - z) < 2100)) continue;
+        const info = buildSettlement(r, x, z, tier, archStyle, pos, idx, roadPts, detailSpinners, lotPos, lotIdx);
+        villages.push({ x, z, rad: info.radius });
+        if (tier === 'city' || tier === 'metro') statsArch.districts += 1;
+      }
+      if (lotPos.length) {
+        const lGeo = new THREE.BufferGeometry();
+        lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lotPos, 3));
+        lGeo.setIndex(lotIdx);
+        lGeo.computeVertexNormals();
+        ownGeos.push(lGeo);
+        const lMesh = new THREE.Mesh(lGeo, lotMat);
+        lMesh.renderOrder = 0;
+        detailGroup.add(lMesh);
+      }
+      const all = nodes.concat(landmarks, villages);
       // Connect them cheapest-first (Kruskal), skipping pairs no road can join.
       const group = all.map((_, i) => i);
       const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
       const pairs = [];
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z), i, j]);
       pairs.sort((a, b) => a[0] - b[0]);
-      const pos = [];
-      const idx = [];
-      const roadPts = [];
       let roads = 0;
       for (const [d, i, j] of pairs) {
-        if (roads >= 9 || d > 12000 || find(i) === find(j)) continue;
+        if (roads >= 14 || d > 12500 || find(i) === find(j)) continue;
         const path = roadPath(gridIndex(all[i].x, all[i].z), gridIndex(all[j].x, all[j].z));
         if (!path) continue;
         group[find(i)] = find(j);
@@ -4085,7 +6195,7 @@ WorkGames.registerGame('contrail', {
         }
         return false;
       };
-      const clear = all.map((n) => ({ ...n, rad: villages.includes(n) ? 200 : 300 }));
+      const clear = all.map((n) => ({ ...n, rad: n.rad || (villages.includes(n) ? 200 : 300) })).concat(extraClear);
       // Trees: multi-tree groves anchor dense woods, feathered out by radial tree skirts and lone outliers.
       const biome = biomeOf(terrainSpec);
       const style = biome.trees || 'mixed';
@@ -4103,9 +6213,10 @@ WorkGames.registerGame('contrail', {
         const by = heightAt(bx, bz);
         if (by > 4 && by < treeLineAt + 140) bushes.push([bx, by - 0.4, bz, 0.75 + rb() * 0.65]);
       };
-      // Every tree stands below the tree line and off cliffs, like the forest itself.
+      const maxTreeSteep = biome.pineEverywhere ? 0.78 : 0.62;
+      // Every tree stands below the tree line and off sheer cliffs, like the forest itself.
       const treeOk = (tx, tz, ty) =>
-        ty > 4 && ty < treeLineAt && (Math.abs(heightAt(tx + 40, tz) - ty) + Math.abs(heightAt(tx, tz + 40) - ty)) / 40 < 0.62;
+        ty > 4 && ty < treeLineAt && (Math.abs(heightAt(tx + 40, tz) - ty) + Math.abs(heightAt(tx, tz + 40) - ty)) / 40 < maxTreeSteep;
 
       const isClear = (x, z, pad = 0) =>
         clear.some((c) => Math.hypot(c.x - x, c.z - z) < c.rad + pad) || nearRoad(x, z);
@@ -4124,7 +6235,7 @@ WorkGames.registerGame('contrail', {
             // Scatter lone sentinel trees and scrub in open fields to break up empty grass
             if (y > 4 && y < 1100 && steep < 0.65 && !isClear(x, z, 20)) {
               if (rb() < (f > 0 ? 0.42 : 0.045)) bushAt(x, z);
-              if (rb() < 0.018 && y < treeLineAt && steep < 0.62) {
+              if (rb() < 0.018 && y < treeLineAt && steep < maxTreeSteep) {
                 const cone = style === 'cones' || (style !== 'crowns' && (y > 260 || r() < 0.3));
                 (cone ? cones : crowns).push([x, y - 1, z, 0.75 + r() * 0.35]);
               }
@@ -4266,7 +6377,7 @@ WorkGames.registerGame('contrail', {
 
       lodAt.set(1e9, 0, 0); // the next frame picks the near trees round the camera
       if (DEBUG) debugRoadPts = roadPts;
-      return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25 };
+      return { villages: villages.length, roads, trees: cones.length + crowns.length, bushes: bushes.length, roadLength: roadPts.length * 25, ...statsArch };
     }
 
     // ================================================================ effects
@@ -4746,6 +6857,7 @@ WorkGames.registerGame('contrail', {
       smoke.clear();
       haze.clear();
       shock.clear();
+      entityGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
       entityGroup.clear();
     }
 
@@ -5150,13 +7262,20 @@ WorkGames.registerGame('contrail', {
       // Field repair mod.
       if (st.repair && simTime - u.lastHit > 4 && u.hp < st.maxHp) u.hp = Math.min(st.maxHp, u.hp + 2 * dt);
       syncZones(u); // repairs (and the test pilot's god mode) clear the damage sections
-      // The ground and the sea.
+      // Ground, sea, and generated retro-futuristic structures.
       const ground = groundAt(u.pos.x, u.pos.z);
       if (u.pos.y < ground + 4) {
         u.pos.y = ground + 4;
         u.hp = 0;
         sortie.damageTaken += 999;
         playerDown(ground > 1 ? 'Crashed into the ground' : 'Crashed into the sea');
+      } else if (u.alive && archColliders.length) {
+        const hit = hitArchCollider(u.pos.x, u.pos.y, u.pos.z, u.radius || 7);
+        if (hit) {
+          u.hp = 0;
+          sortie.damageTaken += 999;
+          playerDown(`Crashed into ${hit.label}`);
+        }
       }
       // Leaving the operation area.
       const out = Math.abs(u.pos.x) > ARENA || Math.abs(u.pos.z) > ARENA;
@@ -5822,11 +7941,42 @@ WorkGames.registerGame('contrail', {
       }
       return best;
     }
+    const targetHistory = new Map();
+    const TARGET_HYSTERESIS_MS = 5000;
+    function screenCenterDist(u) {
+      tmpV.copy(u.pos).project(camera);
+      const d = Math.hypot(tmpV.x, tmpV.y);
+      return tmpV.z <= 1 ? d : 100 + d;
+    }
     function cycleTarget() {
-      const list = units.filter(targetable).sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos));
+      const list = units.filter(targetable);
       if (!list.length) return;
-      const i = list.indexOf(player.target);
-      player.target = list[(i + 1) % list.length];
+      if (list.length === 1) {
+        player.target = list[0];
+        player.lock = 0;
+        player.locks = [];
+        return;
+      }
+      const now = performance.now();
+      for (const [u, t] of targetHistory) {
+        if (!targetable(u) || now - t > TARGET_HYSTERESIS_MS) targetHistory.delete(u);
+      }
+      if (player.target && targetable(player.target)) {
+        targetHistory.set(player.target, now);
+      }
+      const candidates = list.filter((u) => u !== player.target);
+      candidates.sort((a, b) => {
+        const aRecent = targetHistory.has(a);
+        const bRecent = targetHistory.has(b);
+        if (aRecent !== bRecent) return aRecent ? 1 : -1;
+        if (aRecent && bRecent) {
+          const dt = targetHistory.get(a) - targetHistory.get(b);
+          if (Math.abs(dt) > 150) return dt;
+        }
+        return screenCenterDist(a) - screenCenterDist(b);
+      });
+      player.target = candidates[0];
+      targetHistory.set(player.target, now);
       player.lock = 0;
       player.locks = [];
     }
@@ -6177,7 +8327,7 @@ WorkGames.registerGame('contrail', {
     function cloakLook(on) {
       if (!player || !player.mesh) return;
       player.mesh.traverse((o) => {
-        if (!o.isMesh) return;
+        if (!o.isMesh || o === vapourCone || o === lexVortex || o.parent === playerPlumes[0] || o.parent === playerPlumes[1]) return;
         if (on && !o.userData.visibleMat) {
           o.userData.visibleMat = o.material;
           o.material = cloakMat;
@@ -6361,7 +8511,7 @@ WorkGames.registerGame('contrail', {
         }
       }
       card.terrain = spec;
-      const weather = pickWeather(spec, card.seed, storm);
+      const weather = card.weatherId && WEATHER_TYPES[card.weatherId] ? { id: card.weatherId, ...WEATHER_TYPES[card.weatherId] } : pickWeather(spec, card.seed, storm);
       applyTheatre(th, storm, biomeOf(spec), weather);
       buildClouds(card.seed + 1, weather);
 
@@ -6406,7 +8556,7 @@ WorkGames.registerGame('contrail', {
       player.radius = 9;
       hireWingmen();
       if (cityAt) {
-        const city = cityMesh(card.seed);
+        const city = cityMesh(card.seed, spec.biome, cityAt.x, 22, cityAt.z);
         city.position.set(cityAt.x, 22, cityAt.z);
         entityGroup.add(city);
       }
@@ -6781,6 +8931,8 @@ WorkGames.registerGame('contrail', {
     // ================================================================ HUD
     // The HUD takes the manufacturer's colour (see setHouse); warnings stay amber, threats red.
     let HUD_MAIN = '#9fe9ff';
+    let HUD_RGB = '159,233,255';
+    let HUD_RADIO = '#d8f4ff';
     const HUD_RED = '#ff5466';
     const HUD_BLUE = '#a0a8ff';
     let HUD_AMBER = '#ffc44d';
@@ -6819,7 +8971,7 @@ WorkGames.registerGame('contrail', {
       for (const [id, pts] of Object.entries(OUTLINE)) {
         const f = clamp(p.zones[id] / (stats.maxHp * ZONES[id]), 0, 1);
         const flash = simTime - (p.zoneT[id] ?? -9) < 0.6 && Math.floor(simTime * 10) % 2 === 0;
-        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? 'rgba(159,233,255,0.42)' : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
+        hg.fillStyle = flash ? 'rgba(255,255,255,0.9)' : f < 0.34 ? `rgba(${HUD_RGB},0.42)` : f < 0.67 ? 'rgba(255,209,102,0.7)' : 'rgba(255,93,93,0.85)';
         hg.strokeStyle = 'rgba(232,242,250,0.75)';
         hg.lineWidth = 1.2;
         hg.beginPath();
@@ -7116,7 +9268,7 @@ WorkGames.registerGame('contrail', {
           }
           const gap = small ? 34 : 50;
           const seg = small ? 46 : 80;
-          hg.strokeStyle = 'rgba(120, 220, 255, 0.6)';
+          hg.strokeStyle = `rgba(${HUD_RGB},0.6)`;
           hg.lineWidth = 1.5;
           hg.beginPath();
           for (const sgn of [-1, 1]) {
@@ -7220,7 +9372,7 @@ WorkGames.registerGame('contrail', {
       // The corner speed: lit while the jet is near it, where it turns best.
       const corner = Math.round((stats.corner * 3.6) / 10) * 10;
       const atCorner = Math.abs(p.speed - stats.corner) < stats.corner * 0.08;
-      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : 'rgba(159,233,255,0.55)', 9, 'right', atCorner ? 700 : 400);
+      hudText(`BEST TURN ${corner}`, w / 2 - (small ? 90 : 150), midY + 44, atCorner ? HUD_BLUE : `rgba(${HUD_RGB},0.55)`, 9, 'right', atCorner ? 700 : 400);
       hudText(`${alt}`, w / 2 + (small ? 90 : 150), midY + 4, HUD_MAIN, 15, 'left', 700);
       hudText('ALT M', w / 2 + (small ? 90 : 150), midY + 18, HUD_MAIN, 9, 'left');
 
@@ -7233,7 +9385,7 @@ WorkGames.registerGame('contrail', {
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
       hg.fill();
-      hg.strokeStyle = 'rgba(159,233,255,0.45)';
+      hg.strokeStyle = `rgba(${HUD_RGB},0.45)`;
       hg.lineWidth = 1;
       hg.beginPath();
       hg.arc(rx, ry, R, 0, Math.PI * 2);
@@ -7357,7 +9509,7 @@ WorkGames.registerGame('contrail', {
       if (sortie.radio) {
         hg.globalAlpha = clamp(sortie.radio.t / 0.6, 0, 1);
         const text = `${sortie.radio.who}: ${sortie.radio.text}`;
-        hudText(text, w / 2, hh - (small ? 150 : 34), '#cfe8ff', small ? 11 : 13, 'center', 500);
+        hudText(text, w / 2, hh - (small ? 150 : 34), HUD_RADIO, small ? 11 : 13, 'center', 500);
         hg.globalAlpha = 1;
       }
 
@@ -7852,9 +10004,6 @@ WorkGames.registerGame('contrail', {
         playerPlumes[0].visible = false;
         playerPlumes[1].visible = false;
       }
-
-
-
     }
 
     // ================================================================ incoming-missile markers
@@ -8071,7 +10220,11 @@ WorkGames.registerGame('contrail', {
         pool.upload();
       }
       shock.draw();
-      if (state !== 'paused') fxU.time.value += Math.min(dt, 0.1);
+      if (state !== 'paused') {
+        const step = Math.min(dt, 0.1);
+        fxU.time.value += step;
+        for (const sp of detailSpinners) sp.obj.rotation[sp.axis] += sp.speed * step;
+      }
       lightFoliage();
       regroupFoliage();
       fxU.fogNear.value = scene.fog.near;
@@ -8082,7 +10235,15 @@ WorkGames.registerGame('contrail', {
       veilU.veil.value += (inCloud * 0.85 - veilU.veil.value) * Math.min(1, dt * 6);
       cloudVeil.visible = veilU.veil.value > 0.01;
       if (cloudVeil.visible) placeVeil();
+      // Apply overcast/underdeck cooling only when the camera sits beneath the cloud ceiling.
+      const wantUnder = weatherLook.underCool > 0 ? weatherLook.underCool * clamp((weatherLook.ceilingY + 220 - camera.position.y) / 560, 0, 1) : 0;
+      weatherLook.curUnder += (wantUnder - weatherLook.curUnder) * Math.min(1, dt * 3);
+      skyUniforms.underTint.value = weatherLook.curUnder;
+      hemi.intensity = weatherLook.baseHemi * (1 - weatherLook.curUnder * 0.12);
+      sun.intensity = weatherLook.baseSun * (1 - weatherLook.curUnder * 0.34);
+      scene.fog.color.copy(weatherLook.baseFog).lerp(weatherLook.coolFog, weatherLook.curUnder);
       updateMist(dt);
+      updateRain(dt);
       updateFlare(dt);
       sky.position.copy(camera.position);
       sea.position.x = Math.round(camera.position.x / SEA_STEP) * SEA_STEP;
@@ -8271,7 +10432,9 @@ WorkGames.registerGame('contrail', {
     }
 
     // ================================================================ run flow
-    const save = () => storage.set('run', run);
+    const save = () => {
+      if (!run || !run.custom) storage.set('run', run);
+    };
     const saveMeta = () => storage.set('meta', meta);
     const ACT_NAMES = ['I', 'II', 'III'];
     const round10 = (n) => Math.round(n / 10) * 10;
@@ -8738,6 +10901,28 @@ WorkGames.registerGame('contrail', {
       hud.el.hidden = true;
       mouse.gun = false;
       run.inSortie = false;
+      if (s.card.custom) {
+        const down = !player.alive;
+        const won = s.status === 'won';
+        const reason = down ? s.downReason || 'Shot down' : s.failReason || 'The contract failed';
+        const backRun = savedRun;
+        run = backRun;
+        savedRun = null;
+        return overlay.show({
+          kicker: 'Single mission',
+          title: s.contract.name,
+          text: `${won ? 'Contract complete.' : `${reason}.`} ${s.kills} kill${s.kills === 1 ? '' : 's'} in ${kit.formatTime(s.time)}.`,
+          stats: [
+            ['Kills', s.kills],
+            ['Time', kit.formatTime(s.time)],
+            ['Terrain', terrainName(s.terrain)],
+          ],
+          buttons: [
+            { label: 'Mission generator', primary: true, onClick: () => showMissionGen() },
+            { label: 'Main menu', onClick: () => showTitle() },
+          ],
+        });
+      }
       if (!player.alive) {
         run.kills += s.kills;
         run.earned += s.bounties;
@@ -8874,6 +11059,155 @@ WorkGames.registerGame('contrail', {
       overlay.show({ title: 'How to fly', content: rules, buttons: [{ label: 'Back', primary: true, onClick: back }] });
     }
 
+    // Single-mission generator: lets the user pick terrain, biome, weather, contract and jet
+    // straight from the main menu without disturbing any saved campaign run.
+    let savedRun = null;
+    const genCfg = {
+      contract: 'sweep',
+      terrain: 'massif',
+      mix: '',
+      biome: 'mediterranean',
+      weather: 'underdeck',
+      act: 0,
+      airframe: 'wren',
+    };
+    const biomeLabel = (id) => (id === 'temperate' ? 'Temperate' : BIOMES[id].name);
+    function launchCustomMission(cfg) {
+      const seed = Math.floor(Math.random() * 1e9);
+      const af = AIRFRAMES[cfg.airframe] || AIRFRAMES.wren;
+      if (!savedRun) savedRun = run;
+      run = {
+        seed,
+        act: cfg.act,
+        step: 0,
+        credits: 0,
+        earned: 0,
+        kills: 0,
+        sorties: 0,
+        faction: af.faction,
+        airframe: cfg.airframe,
+        special: af.special,
+        hp: af.hp,
+        mods: {},
+        wingmen: [],
+        board: null,
+        shop: null,
+        inSortie: false,
+        custom: true,
+      };
+      setHouse(af.faction);
+      const card = {
+        type: cfg.contract,
+        threat: cfg.act + 1,
+        seed,
+        pay: 0,
+        mod: cfg.weather === 'storm' ? 'storm' : null,
+        terrain: { type: cfg.terrain, mix: cfg.mix || null, biome: cfg.biome },
+        weatherId: cfg.weather,
+        custom: true,
+      };
+      loading(
+        brandSheet(af.faction, {
+          code: 99,
+          list: [
+            ['Mission', CONTRACTS[cfg.contract].name],
+            ['Terrain', terrainName(card.terrain)],
+            ['Weather', cfg.weather],
+            ['Airframe', af.name],
+          ],
+          status: 'building sortie',
+        }),
+        700,
+        () => {
+          startSortie(card);
+          state = 'loading';
+        },
+        () => {
+          state = 'flying';
+          hud.el.hidden = false;
+          hud.set('kills', 0);
+          hud.set('credits', fmt(0));
+          hud.set('time', '0:00');
+          captureMouse();
+        },
+      );
+    }
+    function showMissionGen() {
+      const allowedBiomes = Object.keys(TERRAIN_BIOMES[genCfg.terrain] || BIOMES);
+      if (!allowedBiomes.includes(genCfg.biome)) genCfg.biome = allowedBiomes[0];
+      const allowedMix = genCfg.biome === 'mediterranean' ? ['flatlands'] : (TERRAIN_MIX[genCfg.terrain] || []);
+      if (genCfg.mix && !allowedMix.includes(genCfg.mix)) genCfg.mix = '';
+      const biomeWeathers = [...new Set(BIOME_WEATHERS[genCfg.biome] || [])];
+      if (!WEATHER_TYPES[genCfg.weather]) genCfg.weather = biomeWeathers[0] || 'clear';
+
+      const row = (label, items, active, onPick) =>
+        h(
+          'div',
+          { class: 'kit-option' },
+          h('span', { class: 'kit-option__label' }, label),
+          h(
+            'div',
+            { class: 'kit-seg', style: 'flex-wrap:wrap' },
+            items.map(([id, text]) =>
+              h(
+                'button',
+                {
+                  class: 'kit-seg__btn',
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': String(id === active),
+                  onclick: () => {
+                    onPick(id);
+                    showMissionGen();
+                  },
+                },
+                text,
+              ),
+            ),
+          ),
+        );
+
+      const content = h(
+        'div',
+        { class: 'kit-options ct-gen', style: 'border-top:0;padding-top:0;margin-bottom:0' },
+        row('Contract', Object.entries(CONTRACTS).map(([id, c]) => [id, c.name]), genCfg.contract, (id) => (genCfg.contract = id)),
+        row('Terrain', Object.entries(TERRAINS).map(([id, t]) => [id, t.name]), genCfg.terrain, (id) => {
+          genCfg.terrain = id;
+          const nextBiomes = Object.keys(TERRAIN_BIOMES[id] || BIOMES);
+          if (!nextBiomes.includes(genCfg.biome)) genCfg.biome = nextBiomes[0];
+          const nextWeathers = BIOME_WEATHERS[genCfg.biome] || [];
+          if (!nextWeathers.includes(genCfg.weather)) genCfg.weather = nextWeathers[0] || 'cumulus';
+          genCfg.mix = '';
+        }),
+        row('Modifier', allowedBiomes.map((id) => [id, biomeLabel(id)]), genCfg.biome, (id) => {
+          genCfg.biome = id;
+          const nextWeathers = BIOME_WEATHERS[id] || [];
+          if (!nextWeathers.includes(genCfg.weather)) genCfg.weather = nextWeathers[0] || 'cumulus';
+          genCfg.mix = '';
+        }),
+        row('Blend', [['', 'None'], ...allowedMix.map((id) => [id, TERRAINS[id].name])], genCfg.mix, (id) => (genCfg.mix = id)),
+        row(
+          'Weather',
+          Object.keys(WEATHER_TYPES).map((id) => [id, biomeWeathers.includes(id) ? id : `${id}*`]),
+          genCfg.weather,
+          (id) => (genCfg.weather = id),
+        ),
+        row('Theatre', ACT_NAMES.map((n, i) => [i, `${n} · ${THEATRES[i].name.replace(/^The /, '')}`]), genCfg.act, (id) => (genCfg.act = id)),
+        row('Airframe', Object.entries(AIRFRAMES).map(([id, a]) => [id, a.name]), genCfg.airframe, (id) => (genCfg.airframe = id)),
+      );
+
+      overlay.show({
+        kicker: 'Single mission',
+        title: 'Mission generator',
+        text: 'Pick any valid terrain and modifier from the matrix. Weathers marked * are outside this modifier’s usual pool.',
+        content,
+        buttons: [
+          { label: 'Launch mission', primary: true, onClick: () => launchCustomMission(genCfg) },
+          { label: 'Back', onClick: () => showTitle() },
+        ],
+      });
+    }
+
     function showTitle() {
       hideLoad();
       setHouse('contrail');
@@ -8903,6 +11237,7 @@ WorkGames.registerGame('contrail', {
           });
         },
       });
+      buttons.push({ label: 'Single mission', onClick: (v) => (applyPrefs(v), showMissionGen()) });
       buttons.push({ label: 'How to fly', onClick: (v) => (applyPrefs(v), showHelp(showTitle)) });
       buttons.push({ label: 'Back to menu', onClick: exit });
       overlay.show({
@@ -9128,7 +11463,7 @@ WorkGames.registerGame('contrail', {
             sheetMesh: cloudSheets.mesh,
           },
           get mist() {
-            return mist.count;
+            return mistShrouds.count;
           },
           get haze() {
             return haze.count;

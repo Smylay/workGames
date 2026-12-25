@@ -492,8 +492,9 @@
 }
 
 /* Lists in overlays: pick cards and briefing rows. */
-.ct ~ .kit-overlay .kit-panel:has(.ct-pick) {
-  width: min(660px, 100%);
+.ct ~ .kit-overlay .kit-panel:has(.ct-pick),
+.ct ~ .kit-overlay .kit-panel:has(.ct-gen) {
+  width: min(680px, 100%);
 }
 
 .ct ~ .kit-overlay .kit-content:has(.ct-pick) {
