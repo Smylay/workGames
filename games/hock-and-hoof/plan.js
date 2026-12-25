@@ -9,6 +9,7 @@
   const PAD = 4.6; // room round the ring for the letters
   const GAIT = { halt: '#3a2a24', walk: '#3f78a8', trot: '#8d7f68', canter: '#c8452a', gallop: '#5a2d6e' };
   H.GAIT_COLOURS = GAIT;
+  H.PLAN_PAD = PAD;
 
   H.plan = function (canvas, { test = null, from = 0, to = 1e9, trail = null, horse = null, fences = null, next = -1, path = null, marks = [], picked = -1 } = {}) {
     const { long: L, wide: W } = H.RING;
@@ -69,6 +70,10 @@
       pen.globalAlpha = 0.45;
       pen.lineWidth = thin;
       pen.setLineDash([0.8, 1.1]);
+      pen.save();
+      pen.beginPath();
+      pen.rect(-L, -W, L * 2, W * 2);
+      pen.clip();
       pen.beginPath();
       for (let s = 0; s <= path.length; s += 0.8) {
         const p = path.at(s);
@@ -76,6 +81,7 @@
         else pen.moveTo(p.x, p.z);
       }
       pen.stroke();
+      pen.restore();
       pen.setLineDash([]);
       pen.globalAlpha = 1;
     }

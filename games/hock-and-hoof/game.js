@@ -36,7 +36,7 @@ WorkGames.registerGame('hock-and-hoof', {
     root.append(wait);
     await kit.script('games/_shared/vendor/three.min.js');
     for (const f of ['mesh', 'rig', 'moves', 'coats', 'face', 'paint', 'land']) await kit.script(`games/_shared/horse/${f}.js`);
-    for (const f of ['ring', 'ride', 'course', 'yard', 'family', 'trail', 'groom', 'trust', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'play-groom', 'play-trust', 'silhouette', 'yard-page', 'family-page']) await kit.script(`${base}${f}.js`);
+    for (const f of ['ring', 'ride', 'course', 'design', 'yard', 'family', 'trail', 'groom', 'trust', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'play-groom', 'play-trust', 'silhouette', 'yard-page', 'family-page', 'design-page']) await kit.script(`${base}${f}.js`);
     await Promise.all(['400 40px "Hoof Display"', '500 16px "Hoof Text"', '800 16px "Hoof Text"'].map((f) => document.fonts.load(f))).catch(() => {});
     if (signal.aborted) return undefined;
     const H = window.HockAndHoof;
@@ -419,22 +419,34 @@ WorkGames.registerGame('hock-and-hoof', {
       const about = h('div', { class: 'hh-horse' });
       const tell = () => {
         const me = horseOf();
-        const best = me.best[jumping ? `c${prefs.course}` : prefs.grade];
-        const c = H.COURSES[prefs.course];
-        const line = outside ? `${H.TRAILS.brook.name}: ${H.TRAILS.brook.line.toLowerCase()}. About two minutes.` : jumping ? `${H.LEVELS[c.level].name}: fences from ${H.LEVELS[c.level].from.toFixed(2)} to ${H.LEVELS[c.level].to.toFixed(2)} m. ${best === undefined ? 'Not jumped yet.' : `Best so far: ${faultsIn(best)}.`}` : `${H.GRADES[prefs.grade].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}`;
+        const own = jumping && prefs.own ? G.board.course(prefs.own) : null;
+        const best = me.best[own ? `own:${prefs.own}` : jumping ? `c${prefs.course}` : prefs.grade];
+        const c = own || H.COURSES[prefs.course];
+        const line = outside ? `${H.TRAILS.brook.name}: ${H.TRAILS.brook.line.toLowerCase()}. About two minutes.` : jumping ? `${own ? (own.ready ? `Your own: ${own.fences.length} fences up to ${Math.max(...own.fences.map((f) => f.h)).toFixed(2)} m.` : 'Your own, and not ready to ride yet.') : `${H.LEVELS[c.level].name}: fences from ${H.LEVELS[c.level].from.toFixed(2)} to ${H.LEVELS[c.level].to.toFixed(2)} m.`} ${best === undefined ? 'Not jumped yet.' : `Best so far: ${faultsIn(best)}.`}` : `${H.GRADES[prefs.grade].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}`;
         about.replaceChildren(h('p', {}, me.note), h('div', { class: 'hh-school' }, 'Schooling', bar(me.schooling), h('b', {}, Math.round(me.schooling * 100))), h('p', { style: 'margin: 8px 0 0; min-height: 0' }, line));
       };
       tell();
-      const select = h('select', { 'aria-label': 'Course', onchange: (e) => ((prefs.course = +e.target.value), savePrefs(), tell()) }, H.COURSES.map((c, i) => h('option', { value: String(i) }, c.name)));
-      select.value = String(prefs.course);
+      const { list } = G.board;
+      if (prefs.own && !G.board.get(prefs.own)) prefs.own = '';
+      const pickCourse = (v) => {
+        if (list.some((c) => c.id === v)) prefs.own = v;
+        else (prefs.own = ''), (prefs.course = +v);
+        savePrefs();
+        practice();
+      };
+      const named = H.COURSES.map((c, i) => h('option', { value: String(i) }, c.name));
+      const select = h('select', { 'aria-label': 'Course', onchange: (e) => pickCourse(e.target.value) }, list.length ? [h('optgroup', { label: 'The six' }, named), h('optgroup', { label: 'Yours' }, list.map((c) => h('option', { value: c.id }, c.name)))] : named);
+      select.value = prefs.own || String(prefs.course);
+      const boards = jumping && h('span', { class: 'hh-links' }, !G.board.full() && h('button', { type: 'button', class: 'hh-link', onclick: () => G.board.open(null, practice) }, 'Design a course'), prefs.own && h('button', { type: 'button', class: 'hh-link', onclick: () => G.board.open(prefs.own, practice) }, 'Change this one'));
+      const closed = jumping && prefs.own && !G.board.course(prefs.own).ready;
       const mounts = h('select', { 'aria-label': 'Horse', onchange: (e) => ((prefs.horse = e.target.value), savePrefs(), stand(), tell()) }, H.Yard.inStalls(page.yard).map((x) => h('option', { value: x.id }, x.name)));
       mounts.value = horseOf().id;
       overlay.show({
         title: 'Practice',
-        content: h('div', {}, h('div', { class: 'hh-tabs' }, settings.tabs('what', practice)), h('label', { class: 'hh-pick' }, 'Horse', mounts), about, jumping && h('label', { class: 'hh-pick' }, 'Course', select)),
+        content: h('div', {}, h('div', { class: 'hh-tabs' }, settings.tabs('what', practice)), h('label', { class: 'hh-pick' }, 'Horse', mounts), about, jumping && h('div', { class: 'hh-pick' }, h('div', { class: 'hh-both' }, h('span', {}, 'Course'), boards), select)),
         options: settings(jumping || outside ? ['help'] : ['grade', 'help'], tell),
         buttons: [
-          { label: outside ? 'Ride out' : jumping ? 'Jump the course' : 'Ride a test', primary: true, onClick: () => begin(outside ? 'hack' : jumping ? 'jump' : 'ring') },
+          { label: outside ? 'Ride out' : closed ? 'Finish the course' : jumping ? 'Jump the course' : 'Ride a test', primary: true, onClick: () => (closed ? G.board.open(prefs.own, practice) : begin(outside ? 'hack' : jumping ? 'jump' : 'ring')) },
           { label: 'Just ride', onClick: () => begin('ring', { free: true }) },
           { label: 'How to ride', onClick: () => how(null, outside ? 'hack' : jumping ? 'jump' : 'ring', practice) },
           { label: 'Back', onClick: () => (page.started ? page.open() : menu()) },
@@ -531,6 +543,21 @@ WorkGames.registerGame('hock-and-hoof', {
       });
     }
 
+    /** From which way to look at a horse in the ring: from the middle, or a bit round from there if a fence is in between. */
+    function clearSide(x, z) {
+      const from = Math.atan2(-z, -x);
+      const fences = (play.course && play.course.fences) || [];
+      const room = (a) => {
+        let least = 9;
+        for (const f of fences) for (const s of [-2.4, -0.8, 0.8, 2.4]) for (const far of [2, 3.5, 5, 6.5, 8]) {
+          least = Math.min(least, Math.hypot(x + Math.cos(a) * far - f.x - Math.sin(f.turn) * s, z + Math.sin(a) * far - f.z - Math.cos(f.turn) * s));
+        }
+        return Math.min(least, 1.8);
+      };
+      let best = from;
+      for (const off of [0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) if (room(from + off) > room(best) + 0.2) best = from + off;
+      return best;
+    }
     /** The sheet after a ride. The ring stays behind it. */
     function sheet(panel) {
       mode = 'over';
@@ -539,7 +566,7 @@ WorkGames.registerGame('hock-and-hoof', {
       const { x, z, heading } = view.horse.at;
       if (play.after) view.orbit = play.after();
       else if (play.hands) view.orbit = { far: 9.4, up: 2.05, turn: Math.PI, side: 2, look: 1.3, swing: 0.07, low: 2.3, glide: 2 };
-      else view.orbit = { far: 7.2, up: 1.8, turn: view.ground ? -heading - 0.6 : Math.atan2(-z, -x), side: 2.1 };
+      else view.orbit = { far: 7.2, up: 1.8, turn: view.ground ? -heading - 0.6 : clearSide(x, z), side: 2.1 };
       overlay.show(panel);
     }
     /**
@@ -659,6 +686,7 @@ WorkGames.registerGame('hock-and-hoof', {
         if (mode === 'ride') readouts(dt);
       } else if (G.scene === 'yard') page.live(dt);
       else {
+        G.board.step(dt);
         horse.ask.speed = horse.ask.turn = 0;
         horse.step(dt);
       }
@@ -689,6 +717,7 @@ WorkGames.registerGame('hock-and-hoof', {
     sound.on = prefs.sound === 'on';
     page = H.YardPage(G);
     H.FamilyPage(G, page);
+    G.board = H.DesignPage(G);
     stand();
     fit();
     const watcher = new ResizeObserver(fit);

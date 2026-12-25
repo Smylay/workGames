@@ -321,6 +321,8 @@
 
 /* ---------- families ---------- */
 .hh-stall.is-new { border-color: #b9791b; background: #fdf0cd; }
+.hh-both { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+.hh-both .hh-link { margin: 0; }
 .hh-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .hh-label { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 5px; font-weight: 800; }
 .hh-label span { color: var(--hh-soft); font-weight: 500; font-size: 0.96rem; }
@@ -367,3 +369,27 @@
 /* on foot, what the foal's head and ears say must stay in sight: notices go under the card */
 @media (min-width: 761px) { .hh-hud.is-foot .hh-marks { top: 158px; left: 26px; transform: none; justify-items: start; } }
 @media (min-width: 761px) and (max-height: 500px) { .hh-hud.is-foot .hh-marks { top: 108px; left: 16px; } }
+
+/* ---------- the drawing board ---------- */
+[data-theme="hock"] .kit-panel:has(.hh-drawing) { width: min(600px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px 22px 16px; }
+.hh-drawing { display: grid; gap: 8px; }
+.hh-board { display: block; width: 100%; touch-action: none; cursor: grab; border-radius: 6px; }
+.hh-board:active { cursor: grabbing; }
+.hh-note { min-height: 2.5em; margin: 0; font-size: 1.05rem; line-height: 1.25; color: #2c5f4a; font-weight: 700; }
+.hh-note.is-bad { color: #a5341d; }
+.hh-kit { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; }
+.hh-kit > strong { flex: 1 0 100%; font: 400 1.2rem "Hoof Display", Georgia, serif; }
+.hh-kit select { min-height: 42px; padding: 4px 8px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 500 1.02rem "Hoof Text", sans-serif; }
+.hh-mini { min-width: 42px; min-height: 42px; padding: 4px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.02rem "Hoof Text", sans-serif; cursor: pointer; }
+.hh-mini:hover:not(:disabled) { background: var(--hh-paper2); }
+.hh-mini[aria-pressed="true"], .hh-mini.is-main { background: var(--hh-green); color: #fdf6e6; }
+.hh-mini.is-main:hover:not(:disabled) { background: #25534f; }
+.hh-mini:disabled, .hh-needs-ready:disabled { opacity: 0.45; cursor: default; }
+.hh-step { display: flex; align-items: center; gap: 4px; }
+.hh-step span { min-width: 4.1em; text-align: center; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.hh-step .hh-mini { padding: 0; font-size: 1.25rem; }
+.hh-code { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: #fffaf0; color: var(--hh-ink); font: 600 1rem/1.4 ui-monospace, Consolas, monospace; resize: vertical; user-select: text; -webkit-user-select: text; }
+@media (max-width: 760px) {
+  [data-theme="hock"] .kit-panel:has(.hh-drawing) { max-height: calc(100dvh - 24px); padding: 12px 12px 12px; }
+  .hh-kit { gap: 6px; }
+}

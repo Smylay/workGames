@@ -93,8 +93,9 @@
   /**
    * The best way round a list of fences, as a line to follow, or what is wrong with it.
    * { path, at: metres along where each fence is, bad: [{ fence, why }] }
+   * detour: go by some other place in the ring where there is no plain way (slow); from, upto: only to these fences
    */
-  function route(fences, start, { R = 7.4, detour = false } = {}) {
+  function route(fences, start, { R = 7.4, detour = false, from: first = 0, upto = 1e9 } = {}) {
     const path = H.line(start.x, start.z, start.h);
     const at = [];
     const bad = [];
@@ -127,12 +128,15 @@
         const why = all.map((w) => fault(from, w, true, true));
         let use = all[why.indexOf('')];
         let via = null;
-        if (!use && detour) {
+        if (!use && detour && i >= first && i <= upto) {
           // no plain way: by way of some other place in the ring
           let best = 1e9;
-          for (let x = -25; x <= 25; x += 6.25) for (const z of [-12.6, -8, -3, 3, 8, 12.6]) for (let q = 0; q < 8; q++) {
+          // the nearest places first: once a way is found, those too far off to beat it need not be looked at
+          const places = [];
+          for (let x = -25; x <= 25; x += 6.25) for (const z of [-12.6, -8, -3, 3, 8, 12.6]) places.push([Math.hypot(x - from.x, z - from.z) + Math.hypot(x - to.x, z - to.z), x, z]);
+          places.sort((a, b) => a[0] - b[0]);
+          for (const [least, x, z] of places) for (let q = 0; q < 8 && least < best; q++) {
             const mid = { x, z, h: (q * Math.PI) / 4 };
-            if (Math.hypot(x - from.x, z - from.z) + Math.hypot(x - to.x, z - to.z) > best) continue;
             for (const one of ways(from, mid, R)) {
               if (one.length > best || one.length < 0.4) break;
               if (fault(from, one, true, false)) continue;
@@ -168,7 +172,7 @@
   function finishCourse(course) {
     const L = LEVELS[course.level || 1];
     course.start = course.start || { x: -21, z: RING.wide - 1.8, h: 0 };
-    const r = route(course.fences, course.start, { R: L.R });
+    const r = route(course.fences, course.start, { R: course.R || L.R, detour: !!course.detour });
     course.path = r.path;
     course.at = r.at;
     course.bad = r.bad;

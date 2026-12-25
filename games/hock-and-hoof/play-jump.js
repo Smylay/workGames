@@ -23,7 +23,8 @@
 
     /** course: a made one. slot: what its best is saved as. */
     play.begin = ({ course: given = null, slot = null } = {}) => {
-      if (given) (course = given), (play.slot = slot);
+      const own = !given && prefs.own && G.board.course(prefs.own); // one the player laid out
+      if (given || own) (course = given || own), (play.slot = own ? `own:${prefs.own}` : slot);
       else {
         course = H.makeCourse(H.COURSES[prefs.course]);
         play.slot = `c${prefs.course}`;
@@ -137,8 +138,9 @@
         ),
         buttons: [
           { label: 'Jump it again', primary: true, onClick: () => G.restart(play.again()) },
-          { label: 'Change horse or course', onClick: G.practice },
-        ],
+          course.own && { label: 'Change the course', onClick: () => G.board.open(course.id) },
+          { label: course.own ? 'Other horses and courses' : 'Change horse or course', onClick: G.practice },
+        ].filter(Boolean),
       });
       H.plan(drawing, { fences: course.fences, trail: round.trail, marks: round.marks });
     }

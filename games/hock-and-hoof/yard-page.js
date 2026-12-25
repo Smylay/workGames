@@ -425,10 +425,11 @@
           ['Rosettes and tack', 'What you have won, and the colours it opened', board],
           ['Notebook', 'What you have seen on the way', () => overlay.show({ title: 'Notebook', text: 'Things seen while riding out.', content: H.notebook(G), buttons: [{ label: 'Back', primary: true, onClick: more }] })],
           ...MORE,
+          !G.board.full() && ['Design a course', 'Lay out fences of your own, and jump them', () => (leave(), G.board.open(null, () => open()))],
           ['Practice', 'Ride anything, any time. It changes nothing here', () => (leave(), G.practice())],
           ['Settings', 'Camera, sound and picture', () => G.settingsPanel(draw)],
           ['Title page', '', () => (leave(), G.menu())],
-        ].map(([name, line, go]) => h('button', { type: 'button', class: 'hh-job', onclick: go }, h('strong', {}, name), h('span', {}, line)))),
+        ].filter(Boolean).map(([name, line, go]) => h('button', { type: 'button', class: 'hh-job', onclick: go }, h('strong', {}, name), h('span', {}, line)))),
         buttons: [{ label: 'Back', primary: true, onClick: draw }],
       });
     }

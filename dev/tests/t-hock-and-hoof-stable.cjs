@@ -70,6 +70,11 @@ const days = run('hock-yard', async (page, { shot }) => {
 
 const show = run('hock-show', async (page, { shot }) => {
   await open(page);
+  // the same rivals and the same luck each time: now and then even a careful rider is only fourth
+  await page.evaluate(() => {
+    G.page.yard.seed = 7;
+    Math.random = G.H.dice(7);
+  });
   await seen(page);
   await button(page, 'Open the yard');
   await button(page, 'End the day early');
