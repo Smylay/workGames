@@ -182,7 +182,8 @@
 .hh-pads { position: absolute; right: 12px; bottom: 92px; display: grid; grid-template-columns: auto auto; gap: 10px; }
 .hh-pads button, .hh-tap button { pointer-events: auto; touch-action: none; min-width: 62px; min-height: 62px; border: 2px solid var(--hh-ink); border-radius: 12px; background: rgba(248, 238, 216, 0.9); color: var(--hh-ink); font: 800 1rem "Hoof Text", sans-serif; }
 .hh-pads button:active { background: var(--hh-ink); color: var(--hh-paper); }
-.hh-tap { position: absolute; right: 14px; top: 150px; display: flex; gap: 8px; }
+/* below the map, which is tallest on a trail */
+.hh-tap { position: absolute; right: 14px; top: calc(28px + clamp(150px, 19vw, 250px) * 0.74); display: flex; gap: 8px; }
 .hh-tap button { min-height: 44px; padding: 0 12px; }
 
 @media (max-width: 760px) {
@@ -196,7 +197,7 @@
   .hh-gaits span { width: 62px; font-size: 0.95rem; }
   .hh-foot { bottom: 10px; }
   .hh-hint { font-size: 1rem; }
-  .hh-tap { top: 220px; right: 10px; }
+  .hh-tap { top: 232px; right: 10px; }
   .hh-horse p { min-height: 0; }
 }
 @media (max-height: 640px) {
@@ -204,7 +205,10 @@
   [data-theme="hock"] .kit-title { font-size: 1.8rem; }
   .hh-horse p { min-height: 0; }
   .hh-marks { top: 84px; }
+}
+@media (max-height: 640px) and (min-width: 700px) {
   .hh-map { width: 150px; }
+  .hh-tap { top: 142px; }
 }
 @media (max-height: 500px) {
   .hh-now { padding: 5px 10px 6px; }

@@ -133,6 +133,20 @@ const phone = run('hock-hack-phone', async (page, { shot }) => {
   await page.click('.hh-tab:text-is("Trails")');
   await button(page, 'Ride out');
   await page.evaluate(() => (G.begin('hack', { seed: 4 }), hackOn(24, 2), look()));
+  // a phone, a small one, a tablet, and a phone on its side: no button lies over the map
+  for (const [width, height] of [[1024, 768], [820, 1180], [360, 560], [915, 412], [412, 839]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.evaluate(() => (go(0.1), look()));
+    const over = await page.evaluate(() => {
+      const map = document.querySelector('.hh-map').getBoundingClientRect();
+      return [...document.querySelectorAll('.hh-touch button')].filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width && r.left < map.right && r.right > map.left && r.top < map.bottom && r.bottom > map.top;
+      }).map((b) => b.textContent);
+    });
+    assert.deepStrictEqual(over, [], `${width} by ${height}: buttons over the map`);
+  }
   await shot('riding');
   await page.tap('.hh-tap button:text-is("Look")');
   assert(/Nothing there|Sheep/.test(await text(page, '.hh-marks')), 'the Look button looks');
