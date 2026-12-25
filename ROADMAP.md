@@ -553,7 +553,7 @@ To do:
 
 ## Rally (working title)
 
-Id `rally`. The owner asked for the driving first: realistic, with road surfaces that feel different, and only blockout art until an art direction is chosen.
+Id `rally`, in the library as In Progress Rally Game. The owner asked for the driving first: realistic, with road surfaces that feel different, and only blockout art until an art direction is chosen.
 
 - [x] The car: four sprung wheels, tyres that share their grip between turning and pulling, a turbo, a clutch, differentials and a handbrake
 - [x] Eight surfaces: tarmac, wet tarmac, hard gravel, loose gravel, mud, snow, ice and grass

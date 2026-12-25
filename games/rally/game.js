@@ -192,7 +192,7 @@ WorkGames.registerGame('rally', {
       readouts();
       overlay.show({
         kicker: 'Early build',
-        title: 'Rally',
+        title: 'In Progress Rally Game',
         text: 'One car, eight kinds of ground. Arrows or WASD to drive, Space for the handbrake, and 1 to 8 change the road while you drive. P shows all the keys.',
         options: [
           {
