@@ -112,6 +112,10 @@ run(
     console.log('pellet at the ice:', JSON.stringify(ice));
     assert(ice.before > 1 && ice.after === 0, 'a slingshot hit should break the ice early');
 
+    // Height labels all sit in the same place on the gauge, so there is only ever one.
+    r = await probe({ x: 900, y: 60, vx: 300, vy: 2400 }, [], 0.3);
+    check('climbing through two heights', r, r.y > 500 && r.callouts.join() === 'CLOUDS', 'should show only the last height label');
+
     // The missile homes a little. From one and the same start, steering decides whether it hits.
     const missile = [{ kind: 'missile', x: 1900, y: 5000 }];
     const cruise = { x: 900, y: 5000, vx: 900, vy: 330 };

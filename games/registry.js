@@ -81,6 +81,7 @@ WorkGames.games = [
     playtime: '30–60 min',
     controls:
       'W A S D move, mouse to look around (click the view to capture it) or ← → and Page Up / Down, Space jump (hold to climb a ledge), click or F fire, E or right click open doors and work buttons, Shift walk, 1–6 or wheel switch weapon, Tab map, M sound, Esc pause',
+    cover: 'games/blackseam/cover.webp',
     isNew: true,
     trending: true,
   },
@@ -148,6 +149,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–90 min',
     controls: 'Mouse to aim (click to capture): the jet rolls and turns to follow. W/S throttle (hold S at idle to airbrake), A/D rudder, Q/E and arrows fly by hand, Space missile, J or left click gun, right click or T target, R special, F flares',
+    cover: 'games/contrail/cover.webp',
     isNew: true,
   },
   {
