@@ -1,0 +1,119 @@
+// Traces the outline of the grown horse, seen from the right, for small flat pictures of one (the coat book of Hock and
+// Hoof). Writes games/hock-and-hoof/silhouette.js.
+//   node dev/art/horse/silhouette.cjs
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const root = path.resolve(__dirname, '../../..');
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage();
+  await page.goto(`file://${path.join(root, 'index.html')}`);
+  for (const f of ['vendor/three.min.js', 'horse/mesh.js', 'horse/rig.js', 'horse/moves.js']) await page.addScriptTag({ path: path.join(root, 'games/_shared', f) });
+  const paths = await page.evaluate(() => {
+    const THREE = window.THREE;
+    const rig = window.HorseRig(THREE, { age: 4, rider: false, tack: 'none' });
+    const horse = window.HorseMoves.create({ bones: rig.frame.bones, x: 0, z: 0, heading: 0, seed: 3 });
+    for (let i = 0; i < 40; i++) horse.step(1 / 60);
+    const pose = () => {
+      const p = horse.pose();
+      p.ears = 0.8;
+      rig.pose(p);
+      rig.group.updateMatrixWorld(true);
+    };
+    pose();
+    rig.settle([-0.3, 0, 0]);
+    for (let i = 0; i < 60; i++) (horse.step(1 / 60), pose(), rig.flow(1 / 60, [-0.4, 0, 0]));
+    rig.finish();
+    const K = 160; // points a metre
+    const [W, H] = [460, 380];
+    const at = (v) => [(v.x + 1.35) * K, H - 14 - v.y * K];
+    const v = new THREE.Vector3();
+    /** The filled shape of some meshes, as a mask. */
+    const mask = (parts) => {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [W, H];
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.lineWidth = 1.2;
+      for (const m of rig.meshes) {
+        if (!parts.includes(m.part)) continue;
+        const pos = m.geometry.attributes.position;
+        const idx = m.geometry.index;
+        const pts = [];
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          if (m.isSkinnedMesh) m.boneTransform(i, v);
+          pts.push(at(v.applyMatrix4(m.matrixWorld)));
+        }
+        g.beginPath();
+        for (let i = 0; i < idx.count; i += 3) {
+          const [a, b, d] = [0, 1, 2].map((k) => pts[idx.getX(i + k)]);
+          g.moveTo(...a);
+          g.lineTo(...b);
+          g.lineTo(...d);
+          g.closePath();
+        }
+        g.fill('nonzero');
+        g.stroke();
+      }
+      const d = g.getImageData(0, 0, W, H).data;
+      return (x, y) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 90;
+    };
+    /** Round the outside of every separate piece bigger than this. */
+    const trace = (on, least) => {
+      const seen = new Uint8Array(W * H);
+      const out = [];
+      const DIR = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!on(x, y) || seen[y * W + x]) continue;
+        const fill = [[x, y]];
+        let n = 0;
+        seen[y * W + x] = 1;
+        while (fill.length) {
+          const [a, b] = fill.pop();
+          n++;
+          for (const [p, q] of DIR) if (on(a + p, b + q) && !seen[(b + q) * W + a + p]) (seen[(b + q) * W + a + p] = 1), fill.push([a + p, b + q]);
+        }
+        if (n < least) continue;
+        const line = [];
+        let [cx, cy, dir] = [x, y, 6];
+        do {
+          line.push([cx, cy]);
+          let k = 0;
+          for (; k < 8; k++) {
+            const d = (dir + 6 + k) % 8;
+            if (on(cx + DIR[d][0], cy + DIR[d][1])) {
+              cx += DIR[d][0];
+              cy += DIR[d][1];
+              dir = d;
+              break;
+            }
+          }
+          if (k === 8) break;
+        } while ((cx !== x || cy !== y) && line.length < 9000);
+        out.push(line);
+      }
+      return out;
+    };
+    const slim = (pts, by) => {
+      const keep = (a, b) => {
+        let [far, at_] = [0, -1];
+        const [p, q] = [pts[a], pts[b]];
+        const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        for (let i = a + 1; i < b; i++) {
+          const d = p === q || l < 2 ? Math.hypot(pts[i][0] - p[0], pts[i][1] - p[1]) : Math.abs((q[0] - p[0]) * (p[1] - pts[i][1]) - (p[0] - pts[i][0]) * (q[1] - p[1])) / l;
+          if (d > far) [far, at_] = [d, i];
+        }
+        return far > by ? [...keep(a, at_), ...keep(at_, b)] : [pts[a]];
+      };
+      return keep(0, pts.length - 1);
+    };
+    const d = (parts, least, by) => trace(mask(parts), least).map((l) => `M${slim(l, by).map((p) => p.join(' ')).join('L')}Z`).join('');
+    return { box: `0 0 ${W} ${H}`, body: d(['horse', 'ear'], 400, 0.9), mane: d(['mane'], 200, 1.4), tail: d(['tail'], 200, 1.4) };
+  });
+  await browser.close();
+  const file = path.join(root, 'games/hock-and-hoof/silhouette.js');
+  fs.writeFileSync(file, `// Generated by dev/art/horse/silhouette.cjs: the outline of a horse, for small flat pictures. Do not edit.\n(window.HockAndHoof = window.HockAndHoof || {}).OUTLINE = ${JSON.stringify(paths, null, 1)};\n`);
+  console.log(file, fs.statSync(file).size, 'bytes');
+})();

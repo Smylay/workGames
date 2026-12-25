@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Horse viewer</title>
+<meta name="claude:search" content="A viewer for the 3D horse, rider and foal made for a future riding game. Visitors ride at any speed from walk to gallop, jump and refuse fences, graze, turn, change the horse's age, coat and tack, and breed two horses to see the foal and its chances of each colour.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#ffffff, #14201d); --ink: light-dark(#1c2a27, #edf2ee); --soft: light-dark(#51625d, #a9bab4); --band: light-dark(#1f5a55, #173f3c); --line: light-dark(#d5dedb, #2c403b); }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; overflow-x: clip; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 16px; }
+  .top { background: var(--band); color: #fff; padding: 16px 0 22px; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: clamp(26px, 3.6vw, 38px); line-height: 1.1; font-weight: 700; letter-spacing: -.01em; }
+  .stage { position: relative; aspect-ratio: 16 / 9; max-height: 74vh; width: 100%; background: #10312e; border-radius: 6px; overflow: hidden; }
+  .stage canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+  .stage canvas:active { cursor: grabbing; }
+  #wait { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #dcebe7; }
+  #wait[hidden] { display: none; }
+  .now { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; min-height: 40px; margin-top: 8px; color: #dcebe7; font-variant-numeric: tabular-nums; }
+  .now b { color: #fff; font-size: 18px; }
+  #hooves { width: 62px; height: 34px; flex: none; }
+  #hooves ellipse { fill: transparent; stroke: #9dbfb8; stroke-width: 1.5; }
+  #hooves ellipse.down { fill: #ffc46b; stroke: #ffc46b; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 12px; align-items: center; }
+  [hidden] { display: none !important; }
+  fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  legend { float: left; padding: 0; margin-right: 6px; color: #dcebe7; }
+  button, select { min-height: 42px; padding: 0 14px; border: 1px solid #ffffff55; border-radius: 6px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+  select { background: #12322f; }
+  button:hover { background: #ffffff1f; }
+  button[aria-pressed=true] { background: #fff; color: #173f3c; border-color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible { outline: 3px solid #ffc46b; outline-offset: 2px; }
+  label { display: inline-flex; align-items: center; gap: 10px; color: #dcebe7; }
+  input[type=range] { width: 170px; height: 42px; accent-color: #ffc46b; }
+  output { min-width: 5.2em; color: #fff; font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; }
+  .swatch i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #00000055; flex: none; }
+  main.wrap { padding: 34px 16px 60px; }
+  h2 { margin: 0 0 8px; font-size: clamp(22px, 2.6vw, 28px); line-height: 1.15; }
+  p { margin: 0 0 12px; max-width: 72ch; }
+  .soft { color: var(--soft); }
+  table { border-collapse: collapse; width: 100%; max-width: 560px; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; width: 5em; }
+  td i { display: block; height: 10px; border-radius: 3px; border: 1px solid #00000030; }
+  td.fill { width: 40%; padding: 0 12px; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 32px 48px; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 5px 0; max-width: 72ch; }
+  kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="wrap">
+    <div class="head">
+      <h1>Horse viewer</h1>
+      <fieldset id="mode"><legend>Show</legend></fieldset>
+    </div>
+    <div class="stage"><canvas id="live" tabindex="0" aria-label="The horse. Drag to walk round it, scroll to move closer."></canvas><div id="wait">Painting…</div></div>
+    <div class="now">
+      <svg id="hooves" viewBox="0 0 62 34" role="img" aria-label="Which hooves are on the ground"><ellipse id="hHL" cx="12" cy="8" rx="8" ry="5.5"/><ellipse id="hHR" cx="12" cy="26" rx="8" ry="5.5"/><ellipse id="hFL" cx="48" cy="8" rx="8" ry="5.5"/><ellipse id="hFR" cx="48" cy="26" rx="8" ry="5.5"/></svg>
+      <b id="doing"></b><span id="facts"></span>
+    </div>
+    <div class="bar" data-for="ride">
+      <fieldset id="gait"><legend>Doing</legend></fieldset>
+      <label id="speedBox">Speed <input id="speed" type="range" min="0" max="16" step="0.1"><output id="speedOut"></output></label>
+      <label id="turnBox">Turn <input id="turn" type="range" min="-1" max="1" step="0.02" value="0"><output id="turnOut"></output></label>
+      <label id="highBox">Fence <input id="high" type="range" min="0.5" max="1.4" step="0.05" value="1"><output id="highOut"></output></label>
+    </div>
+    <div class="bar" data-for="ride">
+      <fieldset id="age"><legend>Age</legend></fieldset>
+      <fieldset id="wear"><legend>Wearing</legend></fieldset>
+    </div>
+    <div class="bar" data-for="ride">
+      <fieldset id="coat"><legend>Coat</legend></fieldset>
+    </div>
+    <div class="bar" data-for="family">
+      <label>Mother <select id="mother"></select></label>
+      <label>Father <select id="father"></select></label>
+      <button id="foal" type="button">New foal</button>
+      <fieldset id="years"><legend>Foal's age</legend></fieldset>
+    </div>
+    <div class="bar">
+      <fieldset id="view"><legend>View</legend></fieldset>
+      <fieldset id="time"><legend>Time</legend></fieldset>
+    </div>
+  </div>
+</div>
+<main class="wrap">
+  <div class="two" data-for="family">
+    <section>
+      <h2 id="foalName"></h2>
+      <p id="foalText" class="soft"></p>
+      <p class="soft">Each parent passes on one gene of each pair, as real horses do. White on the face and legs, and how dark the coat is, come out near the middle of the two parents, with some luck.</p>
+    </section>
+    <section>
+      <h2>Chances for this pair</h2>
+      <table><tbody id="odds"></tbody></table>
+    </section>
+  </div>
+  <div class="two" data-for="ride">
+    <section>
+      <h2>Controls</h2>
+      <ul>
+        <li>Drag the picture to walk round the horse. Scroll, or pinch, to move closer.</li>
+        <li>Click the picture and use <kbd>↑</kbd> and <kbd>↓</kbd> for speed, <kbd>←</kbd> and <kbd>→</kbd> to turn, and <kbd>Space</kbd> to jump.</li>
+        <li>The horse picks its own gait from the speed. The four ovals show which hooves are on the ground, seen from above, facing right.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Limits</h2>
+      <ul>
+        <li>She can only ride. Standing, walking and leading a horse on foot are not made.</li>
+        <li>She blinks, but does not talk or change expression.</li>
+        <li>The light is evening only.</li>
+        <li>The field, trees and fence are stand-ins, not game scenery.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<script src="../../games/_shared/vendor/three.min.js"></script>
+<script src="../../games/_shared/horse/mesh.js"></script>
+<script src="../../games/_shared/horse/rig.js"></script>
+<script src="../../games/_shared/horse/moves.js"></script>
+<script src="../../games/_shared/horse/coats.js"></script>
+<script src="../../games/_shared/horse/face.js"></script>
+<script src="../../games/_shared/horse/paint.js"></script>
+<script src="../../games/_shared/horse/land.js"></script>
+<script src="horse-scene.js"></script>
+<script src="horse-viewer.js"></script>
+</body>
+</html>

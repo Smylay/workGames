@@ -2,6 +2,91 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
+## Hock and Hoof (the horse game)
+
+Id `hock-and-hoof`. It is in the menu as an early version from step 1, so it can be tried as it grows.
+
+Decided by the owner:
+
+- 3D, so the camera can be chosen later. Racing is not a target.
+- The look sits between watercolour, realism and cartoon: Golden ink, below. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
+- The horse is a Quarter Horse and Thoroughbred cross, shaped to measured proportions. The rider has round wire glasses, a small braid each side, a beaded choker, a ribbed vest top and a line tattoo of clouds on her left arm.
+- The game is a set of mini-games, tied together by a stable you run.
+- It is gentle: nobody fails or goes broke, and no horse suffers. A neglected horse only performs below its best.
+- Foals grow up, compete, then retire to the field, where they can still be visited and bred from. No horse dies.
+- The mini-games are grooming, training, riding, shows and breeding, plus winning a foal's trust, designing your own course, and riding to music.
+- The rider is one fixed character. Players do not change her.
+- She is only seen when riding. In the yard the player looks through her eyes.
+- Keyboard for riding, mouse for the yard. A phone is a bonus, not a target; the ring has simple touch controls.
+- Riding matters most, so the first trail comes right after the yard.
+
+### How it fits together
+
+A day is about 5 minutes: pick three jobs out of those on offer. Each job is a mini-game of 1 to 3 minutes. Every third day is a show, which uses what the jobs built up. Two shows make a year, so a foal can be ridden after about two hours of play. The numbers are set with a scripted player in Node (`dev/tests/hock-yard.cjs`): a poor rider opens the last show after about 50 days, a fair one after 11, and a fair one wins it about once in 75 days.
+
+Each horse carries four things a player can change. Every one has to be felt in the saddle, not only read off a bar:
+
+| | Raised by | What it changes |
+| --- | --- | --- |
+| Trust | Grooming, a foal's early days | Fewer refusals, and a horse that settles sooner |
+| Schooling | Training, riding to music | Tighter turns, and how far it can stretch or shorten a stride to meet a fence |
+| Fitness | Riding out, jumping | It keeps its speed and its jump to the end of the course |
+| Shine | Grooming. Fades in a few days | Marks for turnout at shows |
+
+What a horse is born with comes from its parents: coat, how high it can jump, how fast it is, how bold it is.
+
+### The mini-games
+
+| | What the player does | Already made | Still to make |
+| --- | --- | --- | --- |
+| Training | Ride circles, bends and changes of pace at markers; marked on how true they are | All of it | None |
+| Show jumping | Choose the line and the pace; the horse does as much of the rest as its schooling allows | Jumping, refusing | Fences with poles that fall, a jump that can go wrong |
+| Breeding | Pick a pair, read the odds, raise the foal | Genetics, foals, growing up | Inherited talent, a page for the pair |
+| Grooming | Brush off mud and find the spots it likes, by watching its ears | The horse, moving ears | Mud that brushes off, brushes |
+| A foal's trust | Come closer while it is calm, stop when it tenses | Foals, moving ears, grazing | Stepping back, sniffing a hand |
+| Design a course | Lay out fences, ride it, copy a code to share it | The jumping | An editor seen from above, codes |
+| Ride to music | Change pace and turn on the beat. The tune is written to fit the horse's stride, not the other way round | Exact stride times, hoof beats | Tunes made in code |
+| Riding out | A short trail: small jumps, a stream, things to spot | Slopes, uneven ground | A landscape. By far the most art |
+
+Shows are not a ninth mini-game. A show is a day of two or three of these under show rules, against rivals, for rosettes. Four levels, with fences from 0.6 m to 1.3 m, which is the range the kit is tested for.
+
+### Rules for keeping it good
+
+- Riding comes first. If the ring is not fun by itself, stop there and fix it, because everything else rests on it.
+- No chores: no mucking out, feed bills, hoof picking or lunging. Players of horse games complain about these most.
+- A job is never compulsory, and never the same twice in a row: a new pattern, a different coat of mud, another mood.
+- Grooming a well-kept horse takes less time, not more.
+- There is no money. Rosettes open bigger shows, more stalls (3 at first, 6 at most) and new tack colours.
+- In the yard the player looks through her eyes, so she need not be drawn walking, bending or holding a brush. She is seen whenever she rides.
+- Up to about three horses on screen in full detail. More need the simpler model below.
+
+### Order of work
+
+Each step can be played when it is done.
+
+- [x] 0. Try `dev/viewer/horse.html` on a real machine. The owner says it runs well, even on a phone.
+- [x] 1. The ring: a sandy school with letters, steering, five gaits and longer or steadier strides, three cameras, and tests in three grades, made fresh each time out of eight figures and marked out of 10. Three horses for now (green Bracken, steady Pewter, wise Honey). Schooling can be felt, and good tests raise it.
+  - [ ] Nobody has said yet whether the steering feels right, and whether following a line is fun or homework. Everything ridden rests on this.
+- [x] 2. Show jumping: seven kinds of fence with poles that fall, faults, time, and six courses from 0.55 to 1.3 m (`makeCourse` makes any number more). The player steers and sets the stride; marks on the sand show where the strides will fall. How a jump goes follows from stride, pace, angle and what the horse can do, with only a little luck. Numbers checked with a scripted rider: a good one goes clear round the small courses on any horse, and needs a schooled horse for the big ones.
+- [x] 3. The yard: days, jobs, three horses, saving, four levels of show against five rivals, rosettes that open stalls and tack colours, retiring to the field. The ring and the courses are still there as Practice, which changes nothing in the yard. Rivals ease off a little each time a level is too much for the player.
+- [x] 4. Riding out: Withy Brook, a trail of 550 m and about two minutes, with five logs, a brook to ford and five things to spot out of twelve, kept in a notebook. Shy animals run from a canter. A horse that trusts its rider walks straight into the water, and one that stops at a log walks round it, so nobody is ever stuck.
+- [x] 5. Grooming: a curry comb for mud, a soft brush for dust and shine, both sides, about a minute (less for a horse that is kept clean). The horse tells you with its ears, eyes and head where it loves to be brushed; one place is always the same, the other is new each day. Mud and shine show on the horse everywhere, and every show starts with a class for the best turned out.
+- [x] 6. Breeding, growing up and retiring. Pick a mare and one of your stallions or two visitors (different after every show), and see the odds of each colour and what the foal could be born with. It comes five days later, is named, and grows up in the field. Horses can live in the field or a stall, and can go to a new home, so the field never fills for good. If a stall is free after a show, somebody offers a horse; if nobody is left to ride, one arrives. The coat book has 22 colours. Jump talent now counts at every height: before this it hardly mattered above the middle.
+- [x] 7. A foal's trust: the only job on foot, through her eyes. Walk up to a foal, wait where it asks you to, stop when its ears, head or tail say so (each foal has one of these that comes first), and hold out a hand. Over several visits it lets you stand near, sniffs your hand, has its neck scratched and follows you. If you walk on it trots off and comes round again. One visit a day is on top of the three jobs, because taking it from them made breeding a bad bargain. A foal that trusts people is worth more once it is grown.
+- [x] 8. Design a course: drag fences about on a plan of the ring, with the real ones standing behind it. It says at once whether the course can be ridden, and if not, which fence is in the way and why. A course has three to ten fences and is worked out so that a canter can make every bend. Twelve can be kept, and a code of about 30 letters sends one to somebody else. Your own courses are practice only, because an easy one would be cheap points for the yard.
+- [x] 9. Ride to music: a tune is written for each horse at the pace of its own strides, so its hooves land on the beat (within a few thousandths of a second, tested). The horse finds its way by itself; the player asks for every change of pace, turn, stretch and change of leg on the beat, read off a strip along the foot of the screen, so it works with the sound off too. Ride well and more of the band joins in. Three levels, a different ride and tune each time. It is a job of the yard, and a class at every other show from the second level up, where the schooling test would be. It learns how late a player's keyboard and screen always are and does not count that.
+  - [ ] The owner listens to it. The tunes were checked by measuring them (in key, no clipping, loud where small speakers can play), not by ear.
+- [x] 10. More trails: Skylark Down (770 m, high and open: walls and straw bales, room to gallop, no water) opens at 2 rosettes and Tern Strand (650 m: through the dunes, along the beach, a canter in the shallows) at 6. All three can be ridden in Practice from the start. There are 27 things to spot between them, and picking a trail in the yard says how many of its sights are still missing from the notebook.
+
+Ideas for later, not agreed: rivals who ride the same horses each year, classes for youngsters led in hand, cross-country (after riding out), other light than evening, a second outfit.
+
+### The assets
+
+- [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light. The other three looks and the page that compared them are gone; they are in the history up to commit `94899a9`.
+- [x] Foals inherit their coat colour, by simple genetics (`coats.js`). One real gene is left out on purpose: frame overo, because two copies of it kill the foal.
+- [x] The kit in `games/_shared/horse/`: the finished model; walk, trot, canter, gallop, jumping, refusing, grazing and standing; saddle, bridle and headcollar; 13 stock coats and all that breeding makes of them; a horse of any age from newborn to grown. The viewer is `dev/viewer/horse.html`.
+- [ ] A simpler model for horses far away. One ridden horse is 306,000 triangles, a loose one 141,000, which is fine for a few and too much for a herd.
+
 ## The Shipyards (once called Atom Works)
 
 Done before the re-theme, in the old words (atoms are now rooms, molecules ships, glyphs tools, Random Lab is Random Orders):

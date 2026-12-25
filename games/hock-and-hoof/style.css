@@ -1,0 +1,413 @@
+/* Hock and Hoof: paper, ink and evening light, to sit with the painted picture. Scoped by data-theme="hock". */
+[data-theme="hock"] {
+  --hh-paper: #f8eed8;
+  --hh-paper2: #efe0c0;
+  --hh-ink: #2b2320;
+  --hh-soft: #65564a;
+  --hh-green: #2a564e;
+  --hh-red: #b93f26;
+  --hh-line: #b9a37e;
+  background: #c9b185;
+  color: var(--hh-ink);
+  font-family: "Hoof Text", "Segoe UI", system-ui, sans-serif;
+  font-weight: 500;
+  font-variant-numeric: lining-nums;
+}
+[data-theme="hock"] .player__bar { background: none; padding: 12px 16px; }
+[data-theme="hock"] .player__title { display: none; }
+[data-theme="hock"] .player__back {
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 50%;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  font-size: 1.5rem;
+}
+.hh canvas.hh-view { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+.hh { user-select: none; -webkit-user-select: none; }
+.hh [hidden] { display: none !important; }
+.hh-wait { position: absolute; inset: 0; display: grid; place-items: center; font-family: "Hoof Display", Georgia, serif; font-size: 1.5rem; color: var(--hh-ink); background: #dcc79c; z-index: 15; }
+
+/* ---------- panels ---------- */
+[data-theme="hock"] .kit-overlay {
+  place-items: center start;
+  padding: 24px clamp(16px, 6vw, 96px);
+  background: none;
+  backdrop-filter: none;
+}
+[data-theme="hock"] .kit-panel {
+  width: min(452px, 100%);
+  padding: 26px 30px 24px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 5px 9px 4px 8px;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  box-shadow: 5px 6px 0 rgba(43, 35, 32, 0.28);
+  text-align: left;
+}
+[data-theme="hock"] .kit-title {
+  margin: 0 0 6px;
+  font-family: "Hoof Display", Georgia, serif;
+  font-size: clamp(2rem, 4.4vw, 2.9rem);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--hh-green);
+}
+[data-theme="hock"] .kit-text { margin: 0 0 14px; color: var(--hh-soft); font-size: 1.08rem; line-height: 1.4; }
+[data-theme="hock"] .kit-content { max-height: none; overflow: visible; }
+[data-theme="hock"] .kit-options { gap: 12px; margin: 0 0 20px; }
+[data-theme="hock"] .kit-option { gap: 5px; }
+[data-theme="hock"] .kit-option__label { color: var(--hh-ink); font-size: 1rem; font-weight: 800; letter-spacing: 0; text-transform: none; }
+[data-theme="hock"] .kit-seg { justify-content: flex-start; gap: 0; }
+[data-theme="hock"] .kit-seg__btn {
+  flex: 1 1 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 0;
+  margin-left: -2px;
+  background: transparent;
+  color: var(--hh-ink);
+  font-size: 1.02rem;
+  font-weight: 500;
+}
+[data-theme="hock"] .kit-seg__btn:first-child { margin-left: 0; border-radius: 6px 0 0 6px; }
+[data-theme="hock"] .kit-seg__btn:last-child { border-radius: 0 6px 6px 0; }
+[data-theme="hock"] .kit-seg__btn:hover { background: var(--hh-paper2); border-color: var(--hh-ink); }
+[data-theme="hock"] .kit-seg__btn[aria-checked="true"] { background: var(--hh-green); border-color: var(--hh-ink); color: #fdf6e6; font-weight: 800; }
+[data-theme="hock"] .kit-buttons { justify-content: flex-start; gap: 10px; }
+[data-theme="hock"] .kit-panel:has(.hh-horse) .kit-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+[data-theme="hock"] .kit-btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 2px solid var(--hh-ink);
+  border-radius: 6px;
+  background: var(--hh-paper);
+  color: var(--hh-ink);
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+[data-theme="hock"] .kit-btn:hover { background: var(--hh-paper2); }
+[data-theme="hock"] .kit-btn.btn--primary { background: var(--hh-red); color: #fff8ea; }
+[data-theme="hock"] .kit-btn.btn--primary:hover { background: #a03520; }
+[data-theme="hock"] :focus-visible { outline: 3px solid #e0a02c; outline-offset: 2px; }
+
+/* large tabs */
+.hh-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 0 14px; }
+.hh-tab { min-height: 46px; padding: 6px 10px; border: 0; border-bottom: 3px solid var(--hh-line); background: none; color: var(--hh-soft); font: 800 1.12rem "Hoof Text", sans-serif; cursor: pointer; }
+.hh-tab:hover { color: var(--hh-ink); }
+.hh-tab[aria-pressed="true"] { border-bottom-color: var(--hh-red); color: var(--hh-ink); }
+.hh-pick { display: grid; gap: 5px; margin: 0 0 12px; font-weight: 800; }
+.hh-pick select { min-height: 42px; padding: 6px 10px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 500 1.05rem "Hoof Text", sans-serif; }
+
+/* the horse picked on the start panel */
+.hh-horse { margin: 0 0 14px; padding: 10px 0 12px; border-block: 2px solid var(--hh-line); }
+.hh-horse p { margin: 0 0 8px; font-size: 1.08rem; line-height: 1.35; min-height: 2.7em; }
+.hh-school { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; font-size: 1rem; }
+.hh-school b { font-weight: 800; font-variant-numeric: lining-nums tabular-nums; }
+.hh-bar { height: 10px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper2); overflow: hidden; }
+.hh-bar i { display: block; height: 100%; background: var(--hh-green); }
+
+.hh-keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 0 0 16px; font-size: 1.05rem; line-height: 1.3; }
+.hh-keys dt { display: flex; gap: 4px; align-items: center; }
+.hh-keys dd { margin: 0; align-self: center; }
+.hh kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; border: 2px solid var(--hh-ink); border-bottom-width: 4px; border-radius: 5px; background: #fff9ea; color: var(--hh-ink); font: 800 0.95rem "Hoof Text", sans-serif; }
+.hh-keys p { grid-column: 1 / -1; margin: 6px 0 0; }
+
+/* ---------- while riding ---------- */
+.hh-hud { position: absolute; inset: 0; z-index: 11; pointer-events: none; }
+.hh-now, .hh-map { position: absolute; top: 14px; padding: 9px 14px 10px; border: 2px solid var(--hh-ink); border-radius: 5px 8px 4px 7px; background: var(--hh-paper); }
+.hh-now { left: 74px; max-width: min(360px, 46vw); }
+.hh-now strong { display: block; font-family: "Hoof Display", Georgia, serif; font-size: 1.36rem; font-weight: 400; line-height: 1.12; }
+.hh-now div { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 1.08rem; line-height: 1.25; }
+.hh-now .hh-next { color: var(--hh-soft); }
+.hh-now i { flex: none; width: 26px; height: 7px; border: 1.5px solid var(--hh-ink); border-radius: 2px; background: var(--c, #fffdf4); }
+.hh-map { right: 14px; width: clamp(150px, 19vw, 250px); padding: 6px; }
+.hh-map canvas { display: block; width: 100%; }
+
+.hh-foot { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; }
+.hh-hint { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 6px; background: rgba(43, 35, 32, 0.86); color: #fdf3dc; font-size: 1.18rem; font-weight: 800; white-space: nowrap; }
+.hh-hint:empty { visibility: hidden; }
+.hh-hint kbd { border-color: #fdf3dc; background: transparent; color: #fdf3dc; border-bottom-width: 2px; }
+.hh-gaits { display: flex; border: 2px solid var(--hh-ink); border-radius: 7px; background: var(--hh-paper); }
+.hh-gaits span { position: relative; width: 78px; padding: 6px 4px 10px; text-align: center; font-size: 1.05rem; line-height: 1.1; color: var(--hh-soft); border-left: 2px solid var(--hh-ink); }
+.hh-gaits span:first-child { border-left: 0; border-radius: 4px 0 0 4px; }
+.hh-gaits span:last-child { border-radius: 0 4px 4px 0; }
+.hh-gaits span::after { content: ""; position: absolute; inset: auto 0 0; height: 6px; background: var(--c); }
+.hh-gaits span.is-asked { background: var(--hh-ink); color: #fdf3dc; font-weight: 800; }
+.hh-gaits span.is-wanted::before { content: ""; position: absolute; left: 50%; top: -15px; border: 8px solid transparent; border-top-color: var(--hh-red); border-bottom: 0; transform: translateX(-50%); filter: drop-shadow(0 0 0 var(--hh-ink)); }
+.hh-gaits small { display: block; height: 0; overflow: visible; font-size: 0; }
+.hh-stride { font-size: 0.98rem; font-weight: 800; padding: 1px 10px; border-radius: 5px; background: var(--hh-paper); border: 2px solid var(--hh-ink); }
+
+.hh-marks { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
+.hh-mark { display: flex; align-items: center; gap: 12px; padding: 6px 16px 6px 7px; border: 2px solid var(--hh-ink); border-radius: 30px; background: var(--hh-paper); animation: hh-in 0.28s cubic-bezier(0.2, 1.3, 0.5, 1); transition: opacity 0.4s; }
+.hh-mark.is-leaving { opacity: 0; }
+.hh-mark b { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 22px; background: var(--hh-green); color: #fdf3dc; font: 400 1.3rem "Hoof Display", Georgia, serif; }
+/* a flag over the next fence, or an arrow at the edge of the screen towards it */
+.hh-flag { position: absolute; left: 0; top: 0; will-change: transform; }
+.hh-flag b { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; min-width: 38px; height: 38px; padding: 0 6px; border: 2px solid var(--hh-ink); border-radius: 20px; background: var(--hh-red); color: #fdf3dc; font: 400 1.25rem "Hoof Display", Georgia, serif; }
+.hh-flag i { position: absolute; left: -7px; top: 17px; border: 7px solid transparent; border-top-color: var(--hh-ink); border-bottom: 0; }
+.hh-flag.is-off i { left: 0; top: 0; border: 9px solid transparent; border-left: 14px solid var(--hh-ink); border-right: 0; transform-origin: 0 50%; margin-top: -9px; transform: rotate(var(--turn)) translateX(21px); }
+.hh-mark.is-fair b { background: #8a6420; }
+.hh-mark.is-poor b { background: var(--hh-red); }
+.hh-mark span { display: grid; line-height: 1.15; font-size: 1.05rem; }
+.hh-mark em { font-style: normal; color: var(--hh-soft); }
+@keyframes hh-in { from { transform: translateY(-14px) scale(0.9); opacity: 0; } }
+
+/* ---------- the judge's sheet ---------- */
+[data-theme="hock"] .kit-panel:has(.hh-sheet) { display: flex; flex-direction: column; width: min(540px, 100%); max-height: calc(100dvh - 48px); padding: 20px 26px 18px; }
+[data-theme="hock"] .kit-panel:has(.hh-sheet) .kit-content { flex: 1 1 auto; min-height: 0; display: flex; }
+.hh-sheet { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hh-total { display: flex; align-items: center; gap: 16px; margin: 0 0 6px; }
+.hh-total b { font: 400 2.9rem/1 "Hoof Display", Georgia, serif; color: var(--hh-red); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.hh-total span { font-size: 1.08rem; line-height: 1.25; }
+.hh-sheet canvas { display: block; align-self: center; width: min(100%, 56dvh); flex: none; }
+.hh-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 0 8px; font-size: 0.98rem; color: var(--hh-soft); }
+.hh-key i { display: inline-block; width: 20px; height: 4px; margin: 0 6px 3px 0; background: var(--c); }
+.hh-key i.is-dash { height: 0; background: none; border-top: 3px dashed var(--hh-ink); opacity: 0.6; }
+.hh-list { flex: 1 1 auto; min-height: 96px; overflow: auto; margin: 0 0 14px; border-block: 2px solid var(--hh-line); }
+.hh-list table { width: 100%; border-collapse: collapse; font-size: 1.04rem; line-height: 1.25; }
+.hh-list caption { caption-side: bottom; padding: 6px 0 4px; border-top: 1px solid var(--hh-line); color: var(--hh-soft); text-align: left; }
+.hh-list td { padding: 4px 8px 4px 0; border-top: 1px solid var(--hh-line); vertical-align: top; }
+.hh-list tr:first-child td { border-top: 0; }
+.hh-list td:first-child { width: 2.6em; font-weight: 800; }
+.hh-list td:last-child { color: var(--hh-soft); }
+
+/* ---------- touch ---------- */
+.hh-touch { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.hh-rein { position: absolute; left: 0; bottom: 0; top: 30%; width: 56%; pointer-events: auto; touch-action: none; }
+.hh-rein i { position: absolute; width: 124px; height: 46px; margin: -23px 0 0 -62px; border: 2px solid var(--hh-ink); border-radius: 24px; background: rgba(248, 238, 216, 0.6); }
+.hh-rein i::after { content: ""; position: absolute; top: 4px; left: calc(50% - 17px + var(--x, 0) * 38px); width: 34px; height: 34px; border-radius: 50%; background: var(--hh-ink); }
+.hh-pads { position: absolute; right: 12px; bottom: 92px; display: grid; grid-template-columns: auto auto; gap: 10px; }
+.hh-pads button, .hh-tap button { pointer-events: auto; touch-action: none; min-width: 62px; min-height: 62px; border: 2px solid var(--hh-ink); border-radius: 12px; background: rgba(248, 238, 216, 0.9); color: var(--hh-ink); font: 800 1rem "Hoof Text", sans-serif; }
+.hh-pads button:active { background: var(--hh-ink); color: var(--hh-paper); }
+/* below the map, which is tallest on a trail */
+.hh-tap { position: absolute; right: 14px; top: calc(28px + clamp(150px, 19vw, 250px) * 0.74); display: flex; gap: 8px; }
+.hh-tap button { min-height: 44px; padding: 0 12px; }
+
+@media (max-width: 760px) {
+  [data-theme="hock"] .kit-overlay { place-items: end center; padding: 70px 12px 12px; }
+  [data-theme="hock"] .kit-panel { padding: 18px 18px 16px; }
+  .hh-now { left: 66px; top: 10px; max-width: calc(100vw - 78px); padding: 7px 11px 8px; }
+  .hh-now strong { font-size: 1.15rem; }
+  .hh-now div { font-size: 0.98rem; }
+  .hh-map { top: 122px; right: 10px; width: 132px; }
+  .hh-marks { top: 278px; width: 100%; }
+  .hh-gaits span { width: 62px; font-size: 0.95rem; }
+  .hh-foot { bottom: 10px; }
+  .hh-hint { font-size: 1rem; }
+  .hh-tap { top: 232px; right: 10px; }
+  .hh-horse p { min-height: 0; }
+}
+@media (max-height: 640px) {
+  [data-theme="hock"] .kit-panel { padding: 16px 24px 14px; }
+  [data-theme="hock"] .kit-title { font-size: 1.8rem; }
+  .hh-horse p { min-height: 0; }
+  .hh-marks { top: 84px; }
+}
+@media (max-height: 640px) and (min-width: 700px) {
+  .hh-map { width: 150px; }
+  .hh-tap { top: 142px; }
+}
+@media (max-height: 500px) {
+  .hh-now { padding: 5px 10px 6px; }
+  .hh-now strong { font-size: 1.05rem; }
+  .hh-now div { margin-top: 0; font-size: 0.92rem; }
+  .hh-map { width: 132px; padding: 4px; }
+  .hh-marks { top: 90px; }
+  .hh-mark { padding: 3px 12px 3px 4px; }
+  .hh-mark b { min-width: 34px; height: 34px; font-size: 1.05rem; }
+  .hh-gaits span { width: 62px; font-size: 0.92rem; padding: 3px 4px 8px; }
+  .hh-foot { bottom: 8px; gap: 5px; }
+  .hh-hint { min-height: 32px; font-size: 1rem; }
+  .hh-tap { top: 14px; right: 160px; }
+  .hh-pads { bottom: 14px; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .hh-mark { animation: none; } }
+
+/* ---------- the yard ---------- */
+.hh-day { position: absolute; right: 14px; top: 14px; z-index: 21; display: flex; align-items: center; gap: 18px; padding: 8px 10px 8px 16px; border: 2px solid var(--hh-ink); border-radius: 5px 8px 4px 7px; background: var(--hh-paper); font-size: 1.05rem; line-height: 1.15; }
+.hh-day strong { display: block; font: 400 1.4rem/1 "Hoof Display", Georgia, serif; }
+.hh-pips { display: flex; align-items: center; gap: 6px; }
+.hh-pips i { width: 17px; height: 17px; border: 2px solid var(--hh-ink); border-radius: 50%; background: var(--hh-red); }
+.hh-pips i.is-done { background: transparent; opacity: 0.45; }
+.hh-pips em { margin-left: 4px; font-style: normal; }
+.hh-wins { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 2px 12px 2px 8px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper2); color: var(--hh-ink); font: 500 1.05rem "Hoof Text", sans-serif; cursor: pointer; }
+.hh-wins:hover { background: #e6d3aa; }
+.hh-rosette, .hh-rosette svg { display: block; }
+
+.hh-stalls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; }
+.hh-stalls.is-field { padding-top: 10px; margin-top: -4px; border-top: 2px dashed var(--hh-line); max-height: 92px; overflow: auto; }
+.hh-stall { min-height: 38px; padding: 5px 8px; border: 2px solid var(--hh-ink); border-radius: 5px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.04rem "Hoof Text", sans-serif; text-align: center; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.hh-stall:hover { background: var(--hh-paper2); }
+.hh-stall[aria-pressed="true"] { background: var(--hh-green); color: #fdf6e6; }
+.hh-stall.is-out { border-style: dashed; }
+.hh-stall.is-empty { border: 2px dashed var(--hh-line); color: var(--hh-soft); font-weight: 500; cursor: default; background: none; }
+[data-theme="hock"] .kit-panel:has(.hh-yard) { padding: 18px 24px 18px; }
+[data-theme="hock"] .kit-panel:has(.hh-yard) .kit-content { margin: 0 0 14px; }
+.hh-yard .kit-title { margin: 0; font-size: 2.2rem; }
+.hh-about { margin: 2px 0 10px; color: var(--hh-soft); font-size: 1.08rem; }
+.hh-about::first-letter { text-transform: uppercase; }
+.hh-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; margin: 0 0 14px; }
+.hh-stat { display: grid; grid-template-columns: 5.1em 1fr 1.9em; align-items: center; gap: 8px; font-size: 1.02rem; }
+.hh-stat b { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.hh-gains { display: grid; gap: 5px; margin: 2px 0 10px; padding: 8px 12px; border: 2px solid var(--hh-line); border-radius: 6px; }
+.hh-gains .hh-bar { position: relative; }
+.hh-gains .hh-bar i { position: absolute; inset: 0 auto 0 0; }
+.hh-gains .hh-bar i.is-new { background: #e0a02c; }
+.hh-jobs { display: grid; gap: 7px; }
+.hh-job { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 12px; min-height: 52px; padding: 6px 13px 8px; border: 2px solid var(--hh-ink); border-radius: 6px; background: #fdf6e6; color: var(--hh-ink); font: 500 1rem/1.25 "Hoof Text", sans-serif; text-align: left; cursor: pointer; }
+.hh-job:hover:not(:disabled) { background: var(--hh-paper2); }
+.hh-job strong { font-size: 1.14rem; font-weight: 800; }
+.hh-job em { font-style: normal; color: var(--hh-green); font-weight: 800; }
+.hh-job span { grid-column: 1 / -1; color: var(--hh-soft); }
+.hh-job span:empty { display: none; }
+.hh-job:disabled { border-color: var(--hh-line); background: none; cursor: default; }
+.hh-job:disabled strong, .hh-job:disabled em { color: var(--hh-soft); font-weight: 500; }
+.hh-job:disabled span { display: none; }
+.hh-job:disabled { min-height: 40px; align-content: center; }
+.hh-link { margin: 10px 0 0; padding: 4px 0; border: 0; background: none; color: var(--hh-soft); font: 500 1rem "Hoof Text", sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hh-link:hover { color: var(--hh-ink); }
+.hh-shows h3 { margin: 4px 0 4px; font: 400 1.35rem/1.1 "Hoof Display", Georgia, serif; }
+.hh-shows p, .hh-idle p { margin: 0 0 6px; font-size: 1.06rem; line-height: 1.35; }
+.hh-soft { color: var(--hh-soft); }
+.hh-news { margin: 0 0 12px; padding: 8px 12px; list-style: none; border: 2px solid #e0a02c; border-radius: 6px; background: #fdf0cd; font-size: 1.04rem; line-height: 1.35; }
+.hh-prizes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin: 4px 0 12px; }
+.hh-prizes figure { display: grid; justify-items: center; gap: 2px; margin: 0; font-size: 1rem; font-weight: 800; }
+.hh-prizes p { margin: 0; font-size: 1.08rem; line-height: 1.35; }
+[data-theme="hock"] .hh-places tr.is-me td { background: #f3dfae; color: var(--hh-ink); font-weight: 800; }
+.hh-places td:first-child { padding-left: 8px; }
+.hh-places td:last-child { text-align: right; padding-right: 8px; }
+.hh-places tr:last-child td { border-bottom: 0; }
+.hh-beat { margin: 0 0 14px; font-size: 1.12rem; }
+.hh-board > p { margin: 0 0 14px; font-size: 1.06rem; }
+.hh-tack { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 18px; }
+.hh-tack button { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 5px 10px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.02rem/1.15 "Hoof Text", sans-serif; text-align: left; cursor: pointer; }
+.hh-tack button i { flex: none; width: 30px; height: 30px; border: 5px solid; border-radius: 6px; }
+.hh-tack button em { display: block; font-style: normal; font-weight: 500; }
+.hh-tack button[aria-checked="true"] { background: var(--hh-paper2); box-shadow: inset 0 0 0 2px var(--hh-green); }
+.hh-tack button:disabled { border-color: var(--hh-line); color: var(--hh-soft); cursor: default; }
+.hh-tack button:disabled i { opacity: 0.35; }
+.hh-night { position: absolute; inset: 0; z-index: 22; display: grid; place-content: center; justify-items: center; gap: 4px; background: #1f2b3a; color: #f8eed8; animation: hh-night 1.5s both; pointer-events: none; font-size: 1.3rem; }
+.hh-night strong { font: 400 3rem/1 "Hoof Display", Georgia, serif; }
+@keyframes hh-night { from { opacity: 1; } 45% { opacity: 1; } to { opacity: 0; } }
+@media (max-width: 760px) {
+  .hh-day { left: 66px; right: 10px; top: 10px; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; font-size: 0.98rem; }
+  .hh-pips em, .hh-wins span:last-child { display: none; }
+  .hh-stats { gap: 5px 14px; }
+  .hh-stat { grid-template-columns: 4.9em 1fr 1.7em; gap: 5px; font-size: 0.96rem; }
+}
+@media (max-height: 640px) {
+  .hh-yard .kit-title { font-size: 1.7rem; }
+  .hh-about { margin-bottom: 6px; }
+  .hh-stats { margin-bottom: 9px; }
+  .hh-job { min-height: 44px; padding: 4px 12px 5px; }
+}
+
+/* ---------- grooming and other work by hand ---------- */
+.hh-hud.is-hands .hh-gaits, .hh-hud.is-hands .hh-map, .hh-hud.is-hands .hh-stride { display: none; }
+.hh-bench { display: flex; gap: 8px; pointer-events: auto; }
+.hh-tool { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 6px 16px 6px 11px; border: 2px solid var(--hh-ink); border-radius: 7px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.08rem "Hoof Text", sans-serif; cursor: pointer; white-space: nowrap; }
+.hh-tool:hover { background: var(--hh-paper2); }
+.hh-tool[aria-pressed="true"] { background: var(--hh-green); color: #fdf6e6; }
+.hh-tool strong { font-weight: 800; }
+@media (max-width: 760px) {
+  .hh-bench { gap: 5px; }
+  .hh-tool { padding: 5px 9px; font-size: 0.95rem; }
+  .hh-tool kbd { display: none; }
+  .hh-hud.is-hands .hh-marks { top: 124px; }
+}
+@media (max-height: 500px) { .hh-tool { min-height: 44px; padding: 3px 12px 3px 8px; } }
+
+.hh-book { max-height: min(52vh, 420px); }
+.hh-book .is-blank td { color: var(--hh-soft); }
+
+/* ---------- families ---------- */
+.hh-stall.is-new { border-color: #b9791b; background: #fdf0cd; }
+.hh-both { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; }
+.hh-both .hh-link { margin: 0; }
+.hh-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.hh-label { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 5px; font-weight: 800; }
+.hh-label span { color: var(--hh-soft); font-weight: 500; font-size: 0.96rem; }
+.hh-breed .hh-stalls { margin-bottom: 9px; }
+.hh-odds { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; margin: 0 0 12px; padding: 0; list-style: none; }
+.hh-odds li { display: grid; grid-template-columns: 58px 2.7em 1fr; align-items: center; gap: 7px; min-height: 50px; line-height: 1.15; }
+.hh-odds li.is-rest { grid-template-columns: 58px 2.7em 1fr; }
+.hh-odds li.is-rest::before { content: ""; }
+.hh-odds b { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.hh-odds em { display: block; color: #96590a; font-style: normal; font-size: 0.94rem; }
+.hh-coat { display: block; line-height: 0; }
+.hh-coat svg { display: block; max-width: 100%; height: auto; }
+.hh-stats.is-born { grid-template-columns: 1fr; gap: 5px; }
+.hh-stats.is-born .hh-stat { grid-template-columns: 5.1em 1fr 3.4em; }
+.hh-stats.is-born .hh-bar { position: relative; }
+.hh-bar i.is-hope { position: absolute; top: 0; bottom: 0; background: #e0a02c; }
+.hh-bar u { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--hh-ink); }
+.hh-soft { color: var(--hh-soft); }
+.hh-naming { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; font-weight: 800; font-size: 1.1rem; }
+.hh-name { min-height: 46px; padding: 6px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: #fffaf0; color: var(--hh-ink); font: 400 1.35rem "Hoof Display", Georgia, serif; user-select: text; -webkit-user-select: text; min-width: 0; }
+.hh-sheet .hh-link { display: block; align-self: start; justify-self: start; margin: 2px 0 14px; }
+.hh-coats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px 2px; max-height: min(56vh, 460px); overflow: auto; margin: 0 0 10px; padding: 2px; }
+.hh-coats button { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 6px 3px; border: 2px solid transparent; border-radius: 6px; background: none; color: var(--hh-ink); font: 800 0.88rem/1.1 "Hoof Text", sans-serif; cursor: pointer; }
+.hh-coats button:hover, .hh-coats button:focus-visible { border-color: var(--hh-ink); background: var(--hh-paper2); }
+.hh-coats .is-blank { color: var(--hh-soft); font-weight: 500; }
+.hh-coat.is-blank { opacity: 0.32; }
+.hh-page { min-height: 4em; margin: 0 0 12px; line-height: 1.35; }
+.hh-page em { display: block; font-style: normal; color: var(--hh-soft); }
+@media (max-width: 760px) {
+  .hh-coats { grid-template-columns: repeat(4, 1fr); }
+  .hh-odds { grid-template-columns: 1fr; gap: 2px; }
+  .hh-odds li { min-height: 40px; }
+}
+
+/* ---------- a foal's trust ---------- */
+.hh-ladder { display: grid; gap: 5px; margin: 0 0 16px; padding: 0; list-style: none; font-size: 1.06rem; }
+.hh-ladder li { display: flex; align-items: center; gap: 9px; color: var(--hh-soft); }
+.hh-ladder li b { flex: none; width: 24px; height: 24px; border: 2px solid var(--hh-line); border-radius: 50%; line-height: 20px; text-align: center; }
+.hh-ladder .is-done { color: var(--hh-ink); }
+.hh-ladder .is-done b { border-color: var(--hh-ink); background: var(--hh-green); color: #fdf6e6; }
+.hh-ladder .is-next b { border-color: var(--hh-ink); }
+.hh-ladder em { color: #96590a; font-style: normal; font-weight: 800; }
+.hh-tool { touch-action: none; }
+/* on foot, what the foal's head and ears say must stay in sight: notices go under the card */
+@media (min-width: 761px) { .hh-hud.is-foot .hh-marks { top: 158px; left: 26px; transform: none; justify-items: start; } }
+@media (min-width: 761px) and (max-height: 500px) { .hh-hud.is-foot .hh-marks { top: 108px; left: 16px; } }
+
+/* ---------- the drawing board ---------- */
+[data-theme="hock"] .kit-panel:has(.hh-drawing) { width: min(600px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px 22px 16px; }
+.hh-drawing { display: grid; gap: 8px; }
+.hh-board { display: block; width: 100%; touch-action: none; cursor: grab; border-radius: 6px; }
+.hh-board:active { cursor: grabbing; }
+.hh-note { min-height: 2.5em; margin: 0; font-size: 1.05rem; line-height: 1.25; color: #2c5f4a; font-weight: 700; }
+.hh-note.is-bad { color: #a5341d; }
+.hh-kit { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; }
+.hh-kit > strong { flex: 1 0 100%; font: 400 1.2rem "Hoof Display", Georgia, serif; }
+.hh-kit select { min-height: 42px; padding: 4px 8px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 500 1.02rem "Hoof Text", sans-serif; }
+.hh-mini { min-width: 42px; min-height: 42px; padding: 4px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.02rem "Hoof Text", sans-serif; cursor: pointer; }
+.hh-mini:hover:not(:disabled) { background: var(--hh-paper2); }
+.hh-mini[aria-pressed="true"], .hh-mini.is-main { background: var(--hh-green); color: #fdf6e6; }
+.hh-mini.is-main:hover:not(:disabled) { background: #25534f; }
+.hh-mini:disabled, .hh-needs-ready:disabled { opacity: 0.45; cursor: default; }
+.hh-step { display: flex; align-items: center; gap: 4px; }
+.hh-step span { min-width: 4.1em; text-align: center; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+.hh-step .hh-mini { padding: 0; font-size: 1.25rem; }
+.hh-code { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid var(--hh-ink); border-radius: 6px; background: #fffaf0; color: var(--hh-ink); font: 600 1rem/1.4 ui-monospace, Consolas, monospace; resize: vertical; user-select: text; -webkit-user-select: text; }
+@media (max-width: 760px) {
+  [data-theme="hock"] .kit-panel:has(.hh-drawing) { max-height: calc(100dvh - 24px); padding: 12px 12px 12px; }
+  .hh-kit { gap: 6px; }
+}
+
+/* ---------- riding to music ---------- */
+.hh-hud.is-music .hh-gaits, .hh-hud.is-music .hh-stride { display: none; }
+.hh-strip { display: block; width: min(680px, calc(100vw - 24px)); height: 92px; border: 2px solid var(--hh-ink); border-radius: 7px; background: var(--hh-paper); }
+.hh-tip { margin: 10px 0 16px; font-weight: 700; color: #2c5f4a; }
+@media (max-width: 760px) { .hh-tab { padding: 6px 4px; font-size: 1.02rem; } }
+.hh-touch.is-music .hh-pads { bottom: 158px; }
+.hh-touch.is-music .hh-pads button:last-child { grid-column: 1 / -1; min-height: 52px; }
+@media (max-height: 500px) {
+  .hh-strip { height: 78px; }
+  .hh-touch.is-music .hh-pads { bottom: 96px; grid-template-columns: repeat(3, auto); }
+  .hh-touch.is-music .hh-pads button { min-height: 48px; }
+  .hh-touch.is-music .hh-pads button:last-child { grid-column: auto; grid-row: 1 / 3; }
+}
