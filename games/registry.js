@@ -62,12 +62,13 @@ WorkGames.games = [
     id: 'copy-that',
     title: 'Copy That',
     description:
-      'Living ink is flooding the office. Aim a bank of printers that fire paper people up the floor: keep them streaming through the copier to charge its multiplier, or feed the side columns for more printers, presses and boosts. You will lose at first. Every blot you mop up pays coins for upgrades that you keep, so each run gets further.',
+      'A crowd battle inside a computer. Launch little scripts, run them through the fork to copy them by the dozen, and send hundreds of them at hundreds of bugs. Ten sectors each hide a piece of real, famous malware with a trick of its own, from the Morris Worm to WannaCry. You will lose at first, but every bug you delete pays for upgrades that you keep.',
     genre: 'arcade',
-    tags: ['Crowd battle', 'Roguelite', 'Strategy'],
+    tags: ['Crowd battle', 'Roguelite', '3D'],
     players: '1 Player',
     playtime: '1–2 min a run',
-    controls: 'Mouse, A / D or ← → to aim the printers (touch: drag). Esc or P pause, M sound',
+    controls: 'Mouse, A / D or ← → to aim (touch: drag). C camera, M sound, Esc or P pause',
+    cover: 'games/copy-that/cover.webp',
     isNew: true,
   },
   {

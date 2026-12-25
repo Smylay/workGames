@@ -1,162 +1,446 @@
-/* Copy That. Everything is scoped under .ct / ct- classes. */
+/* Copy That. Everything is scoped under .ct / ct- classes. --ct-hot, --ct-deep and --ct-far come from
+   the sector on screen (game.js, wear), and data-screen on the root says which menu is up. */
 .ct {
+  --ct-hot: #7ed3a2;
+  --ct-deep: #0e1d1f;
+  --ct-far: #1a3432;
+  --ct-text: #f3efe4;
+  --ct-dim: #b9bfb6;
+  --ct-amber: #ecc286;
+  --ct-ice: #bfeadf;
   user-select: none;
   -webkit-user-select: none;
-  background: #1c2028;
+  background: var(--ct-deep);
+  color: var(--ct-text);
+  font-family: 'Azeret Mono', ui-monospace, Consolas, monospace;
 }
 
-.ct .kit-canvas {
-  cursor: ew-resize;
-}
-
-/* ------------------------------------------------------------------ help line */
-.ct-help {
+.ct-scene,
+.ct-signs {
   position: absolute;
-  bottom: 10px;
-  left: 50%;
-  z-index: 5;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #d4dbe2;
-  font-size: 0.8rem;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translateX(-50%);
-  transition: opacity 0.6s;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ct-signs {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.ct button {
+  font-family: inherit;
+}
+
+.ct .kit-toast {
+  top: 84px;
+  border-radius: 2px;
+  background: var(--ct-hot);
+  color: #101010;
+}
+
+/* ------------------------------------------------------------------ the bar at the top */
+.ct-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 58px;
+  padding: 0 18px 0 210px;
   pointer-events: none;
 }
 
-.ct.is-playing .ct-help {
-  opacity: 1;
+.ct:not([data-screen='play']) .ct-bar {
+  display: none;
 }
 
-@media (pointer: coarse), (max-width: 520px) {
-  .ct-help {
-    display: none;
+.ct-meter {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ct-side {
+  display: grid;
+  min-width: 78px;
+  line-height: 1.05;
+  text-align: right;
+  text-shadow: 0 1px 5px #000;
+}
+
+.ct-side--bugs {
+  text-align: left;
+}
+
+.ct-side b {
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.ct-side--bugs b {
+  color: var(--ct-hot);
+}
+
+.ct-side span,
+.ct-bits span {
+  color: var(--ct-dim);
+  font-size: 0.68rem;
+}
+
+.ct-track {
+  position: relative;
+  flex: 0 1 460px;
+  height: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: var(--ct-hot);
+}
+
+.ct-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 50%;
+  border-right: 2px solid #fff;
+  background: #ece5d5;
+  transition: width 0.18s linear;
+}
+
+.ct-track em {
+  position: absolute;
+  inset: 0;
+  color: #14110d;
+  font-size: 0.76rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ct-bits {
+  display: grid;
+  min-width: 64px;
+  line-height: 1.05;
+  text-align: right;
+  text-shadow: 0 1px 5px #000;
+}
+
+.ct-bits b {
+  color: var(--ct-amber);
+  font-size: 1.15rem;
+}
+
+.ct-btn {
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 2px;
+  background: rgba(8, 12, 14, 0.62);
+  color: var(--ct-text);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ct-btn:hover,
+.ct-btn:focus-visible {
+  border-color: var(--ct-hot);
+  outline: none;
+}
+
+.ct-pause {
+  display: block;
+  width: 10px;
+  height: 12px;
+  border: solid var(--ct-text);
+  border-width: 0 3px;
+}
+
+/* ------------------------------------------------------------------ menus */
+.ct .kit-overlay {
+  background: color-mix(in srgb, var(--ct-deep) 62%, transparent);
+  backdrop-filter: none;
+}
+
+.ct .kit-panel {
+  width: min(560px, 100%);
+  padding: 1.5rem 1.6rem 1.4rem;
+  border: 1px solid color-mix(in srgb, var(--ct-hot) 45%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ct-deep) 93%, #000);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  text-align: left;
+}
+
+.ct .kit-kicker {
+  color: var(--ct-hot);
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ct .kit-title {
+  margin-bottom: 0.45rem;
+  font-size: clamp(1.4rem, 3.2vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ct .kit-text {
+  margin-bottom: 0.9rem;
+  color: var(--ct-dim);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.ct .kit-text b {
+  color: var(--ct-text);
+}
+
+.ct .kit-content {
+  max-height: none;
+  margin-bottom: 1rem;
+  overflow: visible;
+}
+
+.ct .kit-buttons {
+  justify-content: flex-start;
+}
+
+.ct .kit-btn {
+  padding: 0.62em 1.05em;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ct-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.ct .kit-btn:hover,
+.ct .kit-btn:focus-visible {
+  border-color: var(--ct-hot);
+  outline: none;
+}
+
+.ct .kit-btn.btn--primary {
+  border-color: var(--ct-hot);
+  background: var(--ct-hot);
+  color: #12100d;
+}
+
+.ct .kit-btn.btn--primary:hover,
+.ct .kit-btn.btn--primary:focus-visible {
+  background: color-mix(in srgb, var(--ct-hot) 80%, #fff);
+}
+
+/* On a wide screen the menus stand at the left and the battle carries on beside them. */
+.ct.is-docked .kit-overlay {
+  place-items: center start;
+  padding: 64px 40px 24px 46px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ct-deep) 94%, transparent) 0 470px, color-mix(in srgb, var(--ct-deep) 60%, transparent) 610px, transparent 800px);
+}
+
+.ct.is-docked .kit-panel {
+  width: 510px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ title */
+.ct-logo {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: clamp(2.3rem, 9.5vw, 3.7rem);
+  letter-spacing: -0.06em;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow:
+    0.045em -0.045em 0 color-mix(in srgb, var(--ct-hot) 65%, var(--ct-deep)),
+    0.09em -0.09em 0 color-mix(in srgb, var(--ct-hot) 38%, var(--ct-deep)),
+    0.135em -0.135em 0 color-mix(in srgb, var(--ct-hot) 20%, var(--ct-deep));
+}
+
+.ct-logo i {
+  margin-right: 0.22em;
+  color: var(--ct-hot);
+  font-style: normal;
+  text-shadow: none;
+}
+
+.ct-logo u {
+  align-self: stretch;
+  width: 0.5em;
+  margin-left: 0.16em;
+  background: var(--ct-hot);
+  animation: ct-blink 1.1s steps(1) infinite;
+}
+
+@keyframes ct-blink {
+  50% {
+    opacity: 0;
   }
 }
 
-/* ------------------------------------------------------------------ floor picker */
 .ct-pick {
   display: grid;
   gap: 8px;
-  margin-top: 0.5rem;
 }
 
-.ct-floors {
+.ct-tiles {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
-.ct-floor {
+.ct-tile {
   display: grid;
-  grid-template-columns: 1.6em 1fr auto;
+  grid-template-columns: 1.7em 1fr auto;
   align-items: center;
-  gap: 6px;
-  padding: 7px 9px;
-  border: 1px solid #39404b;
-  border-radius: 7px;
-  background: #232830;
-  color: #e9ecef;
-  font: inherit;
-  font-size: 0.85rem;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--ct-text);
+  font-size: 0.78rem;
   text-align: left;
   cursor: pointer;
 }
 
-.ct-floor:hover:not(:disabled),
-.ct-floor:focus-visible {
-  border-color: #7dffb0;
-  background: #2a3a33;
-  outline: none;
+.ct-tile b {
+  color: var(--ct-hot);
+  font-size: 0.95rem;
 }
 
-.ct-floor:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.ct-floor__n {
-  color: #7dffb0;
-  font-weight: 800;
-  text-align: center;
-}
-
-.ct-floor__name {
+.ct-tile span {
   overflow: hidden;
-  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ct-floor__best {
-  color: #9aa3ad;
-  font-size: 0.75rem;
+.ct-tile i {
+  color: var(--ct-dim);
+  font-size: 0.7rem;
+  font-style: normal;
 }
 
-.ct-floor--ot {
-  border-color: #2f5a45;
-  background: #1d2b25;
-}
-
-.ct-toggle {
-  justify-self: center;
-  padding: 4px 12px;
-  border: 1px solid #39404b;
-  border-radius: 999px;
-  background: transparent;
-  color: #c7ced6;
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.ct-toggle:hover,
-.ct-toggle:focus-visible {
-  border-color: #9aa3ad;
+.ct-tile:hover:not(:disabled),
+.ct-tile:focus-visible {
+  border-color: var(--ct-hot);
   outline: none;
 }
 
-.ct-wallet {
+.ct-tile[aria-pressed='true'] {
+  border-color: var(--ct-hot);
+  background: color-mix(in srgb, var(--ct-hot) 20%, #000);
+}
+
+.ct-tile:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ct-card,
+.ct-threat {
+  padding: 9px 12px 10px;
+  border-left: 3px solid var(--ct-hot);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ct-dim);
+  font-size: 0.79rem;
+  line-height: 1.5;
+}
+
+.ct-card {
+  min-height: 5.4em;
+}
+
+.ct-card p,
+.ct-threat {
   margin: 0;
-  color: #ffd166;
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-align: center;
 }
 
-/* ------------------------------------------------------------------ upgrades */
-/* The shop sits inside the overlay panel: no inner scroll box, and a wider panel on big screens. */
-.ct .kit-content:has(.ct-shop) {
-  max-height: none;
-  overflow: visible;
-}
-
-.ct-result {
-  display: grid;
+.ct-card__top {
+  display: flex;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.ct-result .kit-stats {
-  margin: 0;
+.ct-card b,
+.ct-threat b {
+  display: block;
+  color: var(--ct-hot);
+  font-size: 0.92rem;
 }
 
-.ct-shop {
-  display: grid;
+.ct-prefs {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.ct-shop__head {
-  margin: 0;
-  color: #9aa3ad;
-  font-size: 0.8rem;
-  text-align: center;
+.ct-paused .ct-prefs {
+  margin-top: 10px;
 }
 
-.ct-shop__head strong {
-  color: #ffd166;
+.ct-pref {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ct-dim);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.ct-pref:hover,
+.ct-pref:focus-visible {
+  border-color: var(--ct-hot);
+  color: var(--ct-text);
+  outline: none;
+}
+
+/* ------------------------------------------------------------------ results and upgrades */
+.ct-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  margin: 0 0 14px;
+}
+
+.ct-stats dt {
+  color: var(--ct-dim);
+  font-size: 0.72rem;
+}
+
+.ct-stats dd {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.ct-shop__head {
+  margin: 0 0 8px;
+  color: var(--ct-dim);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.ct-shop__head b {
+  margin-right: 10px;
+  color: var(--ct-amber);
+  font-size: 1rem;
 }
 
 .ct-shop__grid {
@@ -168,79 +452,151 @@
 .ct-up {
   display: grid;
   grid-template-columns: 1fr auto;
-  align-content: start;
-  gap: 1px 6px;
-  padding: 6px 8px;
-  border: 1px solid #3d5a4b;
-  border-radius: 7px;
-  background: #1f2a25;
-  color: #e9ecef;
-  font: inherit;
+  gap: 3px 8px;
+  padding: 8px 10px 9px;
+  border: 1px solid rgba(236, 194, 134, 0.45);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ct-text);
+  font-size: 0.8rem;
   text-align: left;
   cursor: pointer;
 }
 
-.ct-up:hover:not(:disabled),
-.ct-up:focus-visible {
-  border-color: #7dffb0;
-  background: #26382f;
-  outline: none;
-}
-
-.ct-up:disabled {
-  border-color: #353b44;
-  background: #22262d;
-  cursor: not-allowed;
-}
-
-.ct-up:disabled .ct-up__name,
-.ct-up:disabled .ct-up__info {
-  opacity: 0.55;
-}
-
 .ct-up__name {
-  overflow: hidden;
-  font-size: 0.82rem;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.ct-up__lvl {
-  color: #9aa3ad;
-  font-size: 0.72rem;
-  text-align: right;
+.ct-up__price {
+  color: var(--ct-amber);
+  font-weight: 700;
 }
 
 .ct-up__info {
   grid-column: 1 / -1;
-  color: #b8c1cc;
-  font-size: 0.7rem;
-  line-height: 1.3;
+  color: var(--ct-dim);
+  font-size: 0.72rem;
 }
 
-.ct-up__price {
+.ct-up__info b {
+  color: var(--ct-text);
+}
+
+.ct-up__lvl {
   grid-column: 1 / -1;
-  color: #ffd166;
-  font-size: 0.74rem;
-  font-weight: 700;
-  white-space: nowrap;
+  height: 3px;
+  margin-top: 2px;
+  background: linear-gradient(90deg, var(--ct-amber) calc(var(--at) * 100%), rgba(255, 255, 255, 0.14) 0);
 }
 
-.ct-up:disabled .ct-up__price {
-  color: #8a7a4a;
+.ct-up:hover:not(:disabled),
+.ct-up:focus-visible {
+  border-color: var(--ct-amber);
+  background: rgba(236, 194, 134, 0.14);
+  outline: none;
 }
 
-@media (min-width: 760px) {
-  .ct .kit-panel:has(.ct-shop) {
-    width: min(680px, 100%);
+.ct-up:disabled {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #a9ada4;
+  cursor: not-allowed;
+}
+
+.ct-up:disabled .ct-up__price,
+.ct-up:disabled .ct-up__info b {
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------ small screens */
+/* Where a menu is taller than the screen, its buttons stay in reach at the bottom. */
+@media (max-width: 560px), (max-height: 700px) {
+  .ct .kit-overlay {
+    align-items: start;
+    padding: 58px 10px 0;
   }
 
+  .ct .kit-panel {
+    padding: 1.1rem 1rem 0;
+  }
+
+  .ct .kit-buttons {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -4px;
+    padding: 10px 4px 12px;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--ct-deep) 93%, #000) 10px);
+  }
+
+  .ct-logo {
+    font-size: 2.3rem;
+  }
+}
+
+@media (max-width: 1000px) {
+  .ct-bar {
+    gap: 9px;
+    height: 50px;
+    padding: 0 12px 0 165px;
+  }
+
+  .ct-meter {
+    gap: 8px;
+  }
+
+  .ct-side {
+    min-width: 48px;
+  }
+
+  .ct-side b,
+  .ct-bits b {
+    font-size: 1rem;
+  }
+
+  .ct-bits {
+    min-width: 46px;
+  }
+}
+
+/* A phone held upright has the name of the game along the top, so the bar goes under it. */
+@media (max-width: 640px) {
+  .ct-tiles,
   .ct-shop__grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr;
+  }
+
+  .ct-tile {
+    padding: 7px 9px;
+  }
+
+  .ct-bar {
+    top: 52px;
+    height: 44px;
+    padding: 0 10px;
+  }
+
+  .ct-track em {
+    overflow: hidden;
+    font-size: 0.62rem;
+    text-overflow: ellipsis;
+  }
+
+  .ct .ct-bar .ct-btn {
+    padding: 0 8px;
+    font-size: 0.66rem;
+  }
+
+  .ct-side {
+    min-width: 40px;
+  }
+
+  .ct-side span,
+  .ct-bits span {
+    font-size: 0.6rem;
   }
 }
 
-.ct-result {
-  margin-bottom: 0.75rem;
+@media (prefers-reduced-motion: reduce) {
+  .ct-logo u {
+    animation: none;
+  }
 }

@@ -505,23 +505,29 @@ To do:
 
 ## Copy That
 
+Rebuilt inside a computer: 3D, ten sectors, and ten bosses taken from real, famous malware. It was set in an office before.
+
 Done:
 
-- [x] Crowd lane battler: aim a bank of printers that fire paper people up a corridor, against a flood of living ink and a shredder boss
-- [x] Copier charge: the copier bar starts cold (×1.5) and charges toward its hot multiplier (×4) while sheets keep walking through it, then drains when they stop. Camping the middle no longer wins on its own
-- [x] Side columns: two or three per side, different on every floor, from ten kinds (+1 printer, press ×3, fire rate, stapler, copier max, coins, ink speed, ink health, shredder bite, toner bomb). Every column stacks for the rest of the floor and doubles in price each time; only the toner bomb is a one-shot blast
-- [x] Roguelite meta: every blot and shredder hit pays coins, kept between plays and spent on eight permanent upgrades (sheet strength, fire rate, cold and hot copier, warm-up, spare printer, column prices, coin bonus). Each purchase raises the price of all of them. A fresh save cannot clear floor 1
-- [x] Camera pan: when the floor is wider than the screen (phones, three columns a side), the view follows the printers; on a 1280-wide desktop every floor fits
-- [x] Ten floors and Overtime (endless waves; it pays 10% of a floor's rate so it cannot be farmed)
-- [x] Balance checked with the autopilot from a fresh save, buying after every play: 10–19 upgrades a floor, at most 3 after any one play, 1.2 a play overall, 122 plays (about 2.7 hours) to clear floor 10. `t-copy-that.cjs` runs that campaign, and covers mouse aim, column price doubling, copier charge and drain, pause, a fresh-save loss that pays, the shop, win and unlock, a stacking debuff column, Overtime and a phone touch drag with the camera pan
+- [x] Crowd lane battler: aim a bank of terminals that launch scripts up a lane, through a fork that copies them, against a horde of bugs with a boss behind it
+- [x] Hundreds against hundreds: the fork makes three times as many copies as before, each worth a third. Every bug is drawn, and up to 1,320 scripts. In the Motherboard both sides are over 300 for about half a minute
+- [x] The fork heats up while scripts run through it and cools when they stop
+- [x] Side columns: two or three a side, different in every sector, from ten kinds. Every column stacks for the rest of the run and doubles in price each time; only the logic bomb is a one-shot blast
+- [x] Permanent upgrades: every bug and boss hit pays bits, kept between runs and spent on eight upgrades. Each purchase raises the price of all of them. A fresh save cannot clear the first sector
+- [x] Ten sectors, each with its own room, floor, kind of bug and boss: Spam Folder, Login, Spreadsheet, Group Chat, Motherboard, Terms and Conditions, Pop-Ups, Backups, Sandbox, Kernel
+- [x] Ten bosses, each with a move from what the real one did: ILOVEYOU, Mirai, Zeus, Melissa, Chernobyl, WannaCry, Blaster, Michelangelo, Stuxnet and the Morris Worm. A boss warns 1.3 seconds before it moves. Its name is a secret until you meet it, and the win screen says what the real one did
+- [x] Infinite Loop: endless waves, a boss every third wave, and then another room
+- [x] A high and a low camera (C, the button in the bar, or the title and pause screens), remembered
+- [x] Balance kept from the office version and checked with the autopilot (`t-copy-that-rules.cjs`): 132 runs from a fresh save to the end, against 122 before
+- [x] Old saves carry over (bits, upgrades, sectors, best loop). Best times start afresh, because the bosses are new
+- [x] It lowers its own quality when a PC can't keep up: the glow goes first, then sharpness, then the back rows of scripts
 
 To do:
 
-- [ ] **Human playtest.** The difficulty curve is tuned against the autopilot only. Nobody has played it by hand yet, and a person may be much better or much worse than the bot at the columns.
+- [ ] **Standing still is too good.** In sectors 5 to 8 an autopilot that never leaves the fork needs about as many upgrades as one that buys power-ups (Pop-Ups 96 against 98, Backups 108 against 112). The office version had the same fault. Power-ups there should be worth more, or the bugs tougher, and then every sector needs checking again.
+- [ ] **Human playtest.** The difficulty is tuned against the autopilot only. A person may be much better or much worse at it.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
-- [ ] **Phone layout.** In portrait the canvas leaves an empty strip at the bottom of the screen and a thin one at the right.
-- [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
-- [ ] **New look, menus and cover.** `cover.svg` still shows the first version, with two bays and a ×10 copier. See the proposal under Graphics overhaul.
+- [ ] **Slow PC check.** Without a graphics chip, at 1600 × 900, it holds about 40 fps in the first sectors and 25 in the Kernel. No real office PC has run it.
 
 ## Last Light
 
@@ -556,7 +562,7 @@ To do:
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter in WebGL: eight levels with puzzles, six weapons and a boss)
-- [x] Crowd lane battler: Copy That (printers fire paper people through a copier that charges up the longer you feed it, against living ink; a roguelite with coins and permanent upgrades)
+- [x] Crowd lane battler: Copy That (scripts run through a fork that copies them, against bugs and famous malware; a roguelite with permanent upgrades)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
@@ -584,7 +590,8 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Snake and Word Guess: rendered in Blender in their new looks (`dev/art/snake.py`, `dev/art/word-guess.py`)
 - [x] Paddle Ball: printed as a poster in its new look (`dev/covers/paddle-ball.cjs`)
 - [x] Blackseam and Contrail: rendered in Blender from the games' own models, which `dev/art/models.cjs` takes out of them (`dev/art/blackseam.py`; `dev/art/contrail.py` over a sky from `dev/art/contrail-sky.cjs`)
-- [ ] The other covers that are still `cover.svg`: Copy That, Ruin Runner, Siege Line and Trundlers. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Copy That: photographed inside the game (`dev/covers/copy-that.cjs`)
+- [ ] The other covers that are still `cover.svg`: Ruin Runner, Siege Line and Trundlers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
@@ -595,7 +602,7 @@ Games:
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
 - [x] Launch Lab: on a fast climb two height labels printed over each other. Only the last one shows now.
 - [x] Blackseam's menus: the title is a cutaway of the mine with a working for each level, and the cage rides to the one you pick. The other panels are riveted plates in the game's own pixel lettering.
-- [ ] Copy That: a new look has been proposed: every floor is a two-ink office print, but each is its own design (printing method, room, camera angle, ink creatures, paper people, boss and lettering). Waiting for the owner's answer.
+- [x] Copy That: rebuilt in 3D inside a computer, with ten rooms and ten malware bosses. See its own section.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 
