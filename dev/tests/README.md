@@ -75,6 +75,8 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-hock-and-hoof.cjs` | Hock and Hoof in the browser: a whole test ridden with the keys, the judge's sheet, saving, riding free, the cameras, pausing, and a phone both ways up |
 | `t-horse-moves.cjs` | The horse kit in Node: every gait at five ages (hooves reach the ground, stay put and stay out of it), changes of gait, turns, bumps, clearing fences, refusing, grazing, and coats inherited as often as the odds say |
 | `t-horse-viewer.cjs` | The horse viewer in the browser: every movement, age, outfit, coat and view paints a horse, the family view and its odds, the keys, and four window widths |
+| `t-rally-physics.cjs` | Rally's driving in Node: sprint, braking and cornering on every surface against ranges for a real car, locked wheels, flicks, the handbrake, pulling away, landings, the ground, and a scripted driver on both roads. `node dev/tests/rally-bench.cjs [surface]` prints the measurements, and `node dev/tests/rally-driver.cjs [loop or mixed] [surface] [skill]` prints a lap |
+| `t-rally.cjs` | Rally in the browser: menus, keys, a simulated gamepad, every surface, the clock, a marked spot, the workshop, the finish and the sound level |
 | `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |
 | `t-paddle-ball*.cjs` | Paddle Ball: the tennis rules, the serve and the balance of each level in Node, then both games (Classic and Centre Court) through their keys and menus |
 | `t-last-light-sim.cjs` | Last Light's rules in Node: maps can be crossed, every weapon works, each world can be won, circling loses |

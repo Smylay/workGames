@@ -35,6 +35,16 @@ for (const id of ['tarmac', 'ice', 'mud']) {
 }
 say('stands still, at the right height, on four wheels');
 
+// Pulling away: the driver slips the clutch, so the engine never drops to a crawl.
+for (const id of ['tarmac', 'hardpack', 'gravel', 'snow']) {
+  const rig = B.setUp(id);
+  B.run(rig, 0.6, () => ({}));
+  let low = Infinity;
+  B.run(rig, 2.5, () => ({ throttle: 1 }), (t, c) => void (t > 0.35 && (low = Math.min(low, c.rpm))));
+  between(low, 2000, 7500, `${id}: lowest revs while pulling away`);
+}
+say('pulls away without bogging down');
+
 // ---------------------------------------------------------------- sprints, stops and corners
 //            0-100 s       100-0 m      corner g
 const REAL = {
@@ -131,6 +141,17 @@ say('lifting tightens the line, a flick turns in faster, the handbrake brings th
     c.events.length = 0;
   });
   assert(landed >= 1 && landed <= 4, `one drop, ${landed} landings`);
+  // An ordinary jump is landed once: the springs must not throw the car back up.
+  const jump = B.setUp('hardpack', { kmh: 90 });
+  jump.car.y += 0.8;
+  let down = false;
+  let again = 0;
+  B.run(jump, 3, () => ({ throttle: 0.4 }), (t, c) => {
+    const any = c.wheels.some((w) => w.down);
+    down = down || any;
+    if (down && !any) again += B.Rally.DT;
+  });
+  between(again, 0, 0.08, 'seconds in the air again after landing a jump');
   between(rig.car.y, 0.4, 0.6, 'height after a drop');
   assert(!rig.car.onRoof, 'on its roof after a drop');
   // In the air the pedals still move the nose: braking drops it.
@@ -245,7 +266,10 @@ for (const def of Object.values(Rally.STAGES)) {
 const jobs = [
   ...PICK.map((s) => ({ args: ['loop', s, '0.7', 'full'], off: 16 })),
   ...['0.3', '0.6', '0.9'].map((k) => ({ args: ['mixed', 'built', k, 'full'], off: 45 })),
+  // One lap can be luck. Loose gravel is where the car would weave down a straight and spin, so several drivers try it.
+  ...['0.4', '0.5', '0.6', '0.8', '0.9'].map((k) => ({ args: ['loop', 'gravel', k, 'full'], off: 25 })),
 ];
+const loose = { off: 0, spins: 0, laps: 0 };
 const times = {};
 let next = 0;
 let left = jobs.length;
@@ -254,15 +278,20 @@ function work() {
   if (!job) return;
   execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
     const name = job.args.slice(0, 3).join(' ');
-    const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*resets (\d+)/.exec(stdout);
+    const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*most\s+(\d+)°.*resets (\d+)/.exec(stdout);
     if (error || !m) {
       console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
       process.exitCode = 1;
     } else {
       times[name] = +m[1];
       say(stdout.trim());
-      if (+m[2] > job.off || +m[3] > 1) {
-        console.log(`[rally-physics] FAILED: ${name} was off the road for ${m[2]} s and needed ${m[3]} resets`);
+      if (job.args[1] === 'gravel') {
+        loose.off += +m[2];
+        loose.spins += +m[3] > 55;
+        loose.laps += 2;
+      }
+      if (+m[2] > job.off || +m[4] > 1) {
+        console.log(`[rally-physics] FAILED: ${name} was off the road for ${m[2]} s and needed ${m[4]} resets`);
         process.exitCode = 1;
       }
     }
@@ -275,6 +304,8 @@ function done() {
   const t = (id) => times[`loop ${id} 0.7`];
   const order = ['tarmac', 'wet', 'hardpack', 'gravel', 'mud', 'ice'];
   assert(t('gravel') > t('hardpack') && t('mud') > t('gravel') && t('ice') > t('snow') && t('hardpack') > t('tarmac'), `lap times are out of order: ${order.map((id) => `${id} ${t(id)}`).join(', ')}`);
+  say(`${loose.laps} laps of loose gravel: off the road ${(loose.off / loose.laps).toFixed(1)} s a lap, ${loose.spins} spins`);
+  assert(loose.off / loose.laps < 2.5 && loose.spins <= 1, 'the car is hard to keep on loose gravel');
   say(`all of it driven on keys, ${jobs.length} runs`);
 }
 for (let i = 0; i < Math.max(2, os.cpus().length - 1); i++) work();

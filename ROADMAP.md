@@ -551,6 +551,21 @@ To do:
 - [ ] Watchers asleep in place in the caves until an engine wakes them, not only arriving afterwards.
 - [ ] Sound. There is none.
 
+## Rally (working title)
+
+Id `rally`. The owner asked for the driving first: realistic, with road surfaces that feel different, and only blockout art until an art direction is chosen.
+
+- [x] The car: four sprung wheels, tyres that share their grip between turning and pulling, a turbo, a clutch, differentials and a handbrake
+- [x] Eight surfaces: tarmac, wet tarmac, hard gravel, loose gravel, mud, snow, ice and grass
+- [x] A test loop that can be laid in any surface, and a 4 km stage that changes surface on the way
+- [x] The workshop (T): what each tyre is doing, and sliders for the tyres, the car and the hands
+- [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
+- [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
+- [ ] The sound by ear. Only its level and pitch were measured
+- [ ] An art direction, which replaces `draw.js`
+- [ ] A name
+- [ ] The rest of a game: more stages, rivals' times or a championship, a co-driver's voice, damage
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -563,6 +578,7 @@ To do:
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter in WebGL: eight levels with puzzles, six weapons and a boss)
 - [x] Crowd lane battler: Copy That (scripts run through a fork that copies them, against bugs and famous malware; a roguelite with permanent upgrades)
+- [ ] Rally driving: Rally (the driving base is in; see above)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
