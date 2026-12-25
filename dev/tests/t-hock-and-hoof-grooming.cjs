@@ -93,13 +93,15 @@ const dirty = (mud = 255, dust = 0, shine = 0) => {
 // ---------------------------------------------------------------- whole horses
 {
   const mean = (a) => a.reduce((p, q) => p + q, 0) / a.length;
-  const some = (mud, shine, skill) => [1, 2].map((i) => groom({ horse: { seed: i * 3, mud, shine }, seed: i * 7, skill }));
+  const some = (mud, shine, skill, n = 2) => Array.from({ length: n }, (_, i) => i + 1).map((i) => groom({ horse: { seed: i * 3, mud, shine }, seed: i * 7, skill }));
   const kept = some(0.1, 0.85, 1);
   const filthy = some(1, 0, 1);
-  const lazy = some(1, 0, 0);
+  const lazy = some(1, 0, 0, 5); // five, because a careless hand sometimes lands on a loved place by luck
+  const careless = some(0.4, 0.5, 0, 5);
   assert(mean(kept.map((r) => r.time)) < mean(filthy.map((r) => r.time)) * 0.75, 'a well-kept horse takes less time');
   assert(filthy.every((r) => r.quality > 0.93 && r.g.finished() && r.time < 110), `a filthy horse can be made perfect: ${filthy.map((r) => r.quality)}`);
-  assert(mean(lazy.map((r) => r.quality)) < mean(filthy.map((r) => r.quality)) - 0.12, 'but not without trying');
+  assert(mean(lazy.map((r) => r.quality)) < mean(filthy.map((r) => r.quality)) - 0.12, `but not without trying: ${lazy.map((r) => r.quality.toFixed(2))}`);
+  assert(careless.every((r) => r.quality < 0.6), `a quick wipe is worth little: ${careless.map((r) => r.quality.toFixed(2))}`);
   assert(filthy.every((r) => r.g.left() < 0.05) && lazy.every((r) => r.g.left() < 0.4));
   say(`kept ${mean(kept.map((r) => r.time)).toFixed(0)} s, filthy ${mean(filthy.map((r) => r.time)).toFixed(0)} s; quality ${mean(filthy.map((r) => r.quality)).toFixed(2)} with care, ${mean(lazy.map((r) => r.quality)).toFixed(2)} without`);
 }
