@@ -1,0 +1,377 @@
+/* Rally. Plain on purpose: no art style has been chosen yet. Everything is scoped under rl- classes. */
+.rl {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #c3ced6;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rl-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------- speed, gear, revs */
+.rl-cluster {
+  position: absolute;
+  right: max(20px, 2.4vw);
+  bottom: max(18px, 3vh);
+  width: 232px;
+  padding: 12px 16px 12px;
+  border-radius: 6px;
+  background: rgba(18, 22, 26, 0.78);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.rl-revs {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rl-revs__fill {
+  display: block;
+  height: 100%;
+  background: #f2f1ec;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.is-high .rl-revs__fill {
+  background: #e8743b;
+}
+
+.rl-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.rl-gear {
+  min-width: 1em;
+  color: #e8743b;
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.rl-speed {
+  flex: 1;
+  font-size: 3.2rem;
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: right;
+}
+
+.rl-unit {
+  width: 2.6em;
+  color: #b9c0c6;
+  font-size: 0.95rem;
+}
+
+.rl-under {
+  --rl-tone: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.rl-under::before {
+  content: '';
+  width: 26px;
+  height: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 2px;
+  background: var(--rl-tone);
+}
+
+/* ---------------------------------------------------------------- pace notes */
+.rl-notes {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #fff;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.rl-note-card {
+  display: grid;
+  justify-items: center;
+  min-width: 84px;
+  padding: 8px 12px 9px;
+  border-radius: 6px;
+  background: rgba(18, 22, 26, 0.78);
+  font-size: 0.95rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.rl-note-card:not(:first-child) {
+  opacity: 0.72;
+  transform: scale(0.84);
+  transform-origin: top;
+}
+
+.rl-note-card svg {
+  width: 46px;
+  height: 46px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rl-note-card.grade-1 svg,
+.rl-note-card.grade-2 svg {
+  stroke: #ff7a55;
+}
+
+.rl-note-card.grade-3 svg,
+.rl-note-card.grade-crest svg {
+  stroke: #ffc85a;
+}
+
+.rl-note-card span {
+  color: #c6ccd1;
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-count {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  color: #fff;
+  font-size: 7rem;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+}
+
+.rl-hint {
+  position: absolute;
+  bottom: 22%;
+  left: 50%;
+  padding: 0.6em 1.1em;
+  border-radius: 6px;
+  background: rgba(18, 22, 26, 0.86);
+  color: #fff;
+  font-weight: 700;
+  transform: translateX(-50%);
+}
+
+.rl-tell {
+  position: absolute;
+  bottom: max(18px, 3vh);
+  left: 50%;
+  padding: 0.55em 1em;
+  border-radius: 6px;
+  background: #f2f1ec;
+  color: #15191d;
+  font-weight: 700;
+  transform: translateX(-50%);
+}
+
+/* The clock needs a ground of its own: the sky behind it can be white. */
+.rl ~ .kit-hud {
+  gap: 1.4rem;
+  padding: 7px 14px 8px;
+  border-radius: 6px;
+  background: rgba(18, 22, 26, 0.78);
+  text-shadow: none;
+}
+
+.rl ~ .kit-hud .kit-hud__label {
+  color: #b9c0c6;
+}
+
+.rl-count[hidden],
+.rl-tell[hidden],
+.rl-hint[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the keys, on the pause screen */
+.rl ~ .kit-overlay .kit-panel {
+  width: min(560px, 100%);
+}
+
+.rl ~ .kit-overlay .kit-panel:has(.rl-keys) {
+  width: min(760px, 100%);
+}
+
+.rl ~ .kit-overlay .kit-content {
+  max-height: none;
+}
+
+.rl-keys {
+  columns: 2;
+  column-gap: 28px;
+  margin: 0 0 1.25rem;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.rl-keys div {
+  display: grid;
+  grid-template-columns: 6.6em 1fr;
+  gap: 10px;
+  padding-bottom: 7px;
+  break-inside: avoid;
+}
+
+.rl-keys dt {
+  font-weight: 700;
+}
+
+.rl-keys dd {
+  margin: 0;
+  color: #c8c8c8;
+}
+
+@media (max-width: 640px) {
+  .rl-keys {
+    columns: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- the workshop */
+.rl-panel {
+  position: absolute;
+  top: 64px;
+  bottom: max(18px, 3vh);
+  left: max(16px, 1.6vw);
+  z-index: 5;
+  width: 292px;
+  padding: 12px 14px 16px;
+  overflow: auto;
+  border-radius: 6px;
+  background: rgba(18, 22, 26, 0.88);
+  color: #fff;
+  font-size: 13px;
+}
+
+.rl-panel[hidden] {
+  display: none;
+}
+
+.rl-scope {
+  display: block;
+  width: 100%;
+}
+
+.rl-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rl-btn {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rl-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.rl-note {
+  min-height: 1.4em;
+  margin: 6px 0 0;
+  color: #c6ccd1;
+}
+
+.rl-text {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.rl-group {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rl-slider {
+  display: grid;
+  grid-template-columns: 112px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  min-height: 25px;
+  color: #d3d8dc;
+}
+
+.rl-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: #aab3ba;
+}
+
+.rl-slider.is-changed {
+  color: #ffb38f;
+}
+
+.rl-slider.is-changed input {
+  accent-color: #e8743b;
+}
+
+.rl-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (max-width: 900px), (max-height: 620px) {
+  .rl-cluster {
+    width: 190px;
+    padding: 9px 12px;
+  }
+
+  .rl-gear {
+    font-size: 2rem;
+  }
+
+  .rl-speed {
+    font-size: 2.4rem;
+  }
+
+  .rl-note-card {
+    min-width: 70px;
+    padding: 5px 9px 6px;
+  }
+
+  .rl-note-card svg {
+    width: 34px;
+    height: 34px;
+  }
+}

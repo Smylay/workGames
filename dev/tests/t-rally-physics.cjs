@@ -1,0 +1,280 @@
+// Rally's driving in Node. Not "does it run" but "does it drive like a car": sprints, stops and corners on every surface
+// against ranges for a real one, what a lift, a flick, a handbrake and a jump do, and a scripted driver on keys who has
+// to get round everything. About 15 seconds; the long drives run side by side.
+const assert = require('assert');
+const os = require('os');
+const { execFile } = require('child_process');
+const B = require('./rally-bench.cjs');
+const { Rally, KMH, DEG } = B;
+const { SURFACES, PICK } = Rally;
+const say = (...a) => console.log('[rally-physics]', ...a);
+const between = (v, a, b, what) => assert(v >= a && v <= b, `${what}: ${v.toFixed(3)}, wanted ${a} to ${b}`);
+
+// ---------------------------------------------------------------- the tyre curves
+for (const [id, s] of Object.entries(SURFACES)) {
+  between(Rally.curve(s, 1), 0.999, 1.001, `${id}: grip at the best slip`);
+  between(Rally.curve(s, 60), s.slide - 0.06, s.slide + 0.06, `${id}: grip in a long slide`);
+  for (let r = 0.02; r < 1; r += 0.02) assert(Rally.curve(s, r) > Rally.curve(s, r - 0.02), `${id}: grip falls before its best`);
+}
+
+// ---------------------------------------------------------------- standing still
+for (const id of ['tarmac', 'ice', 'mud']) {
+  const rig = B.setUp(id, { slope: 0.08 });
+  const at = [rig.car.x, rig.car.z];
+  B.run(rig, 2, () => ({ handbrake: 1, brake: 0 }));
+  const moved = Math.hypot(rig.car.x - at[0], rig.car.z - at[1]);
+  if (id !== 'ice') between(moved, 0, 0.1, `${id}: a parked car on a slope creeps`);
+}
+{
+  const rig = B.setUp('tarmac');
+  B.run(rig, 4, () => ({}));
+  between(rig.car.y, 0.495, 0.505, 'height at rest');
+  between(rig.car.speed, 0, 0.002, 'speed at rest');
+  const load = rig.car.wheels.reduce((s, w) => s + w.load, 0);
+  between(load, 1390 * 9.81 * 0.99, 1390 * 9.81 * 1.01, 'the wheels carry the car');
+}
+say('stands still, at the right height, on four wheels');
+
+// ---------------------------------------------------------------- sprints, stops and corners
+//            0-100 s       100-0 m      corner g
+const REAL = {
+  tarmac: [[4.4, 6.0], [36, 46], [0.8, 1.05]],
+  wet: [[5.4, 7.5], [50, 66], [0.55, 0.75]],
+  hardpack: [[5.3, 7.2], [50, 70], [0.52, 0.7]],
+  gravel: [[6, 8.5], [55, 78], [0.45, 0.62]],
+  mud: [[7, 11], [68, 100], [0.36, 0.5]],
+  snow: [[7, 11], [75, 110], [0.33, 0.48]],
+  ice: [[11, 18], [160, 230], [0.16, 0.26]],
+  grass: [[6.5, 10], [65, 95], [0.38, 0.55]],
+};
+const seen = {};
+for (const id of PICK) {
+  const go = B.sprint(id, 100);
+  const helped = B.stop(id);
+  const locked = B.stop(id, 100, { feet: 'off' });
+  const turn = B.corner(id, id === 'ice' ? 45 : 60);
+  seen[id] = { go: go.t, helped: helped.d, locked: locked.d, g: turn.g, slide: turn.slide };
+  const [a, b, c] = REAL[id];
+  between(go.t, ...a, `${id}: 0-100 km/h`);
+  between(helped.d, ...b, `${id}: 100-0 km/h`);
+  between(turn.g, ...c, `${id}: cornering`);
+  between(Math.abs(helped.yaw), 0, 8, `${id}: stops straight`);
+  say(`${SURFACES[id].name.padEnd(13)} 0-100 ${go.t.toFixed(1).padStart(4)} s   100-0 ${helped.d.toFixed(0).padStart(3)} m, wheels locked ${locked.d.toFixed(0).padStart(3)} m   corners at ${turn.g.toFixed(2)} g, ${Math.max(0, turn.slide).toFixed(0)}° sideways`);
+}
+// On loose ground a locked wheel builds a wedge in front of itself and stops sooner. On hard ground it just slides.
+for (const id of ['gravel', 'mud', 'snow']) assert(seen[id].locked < seen[id].helped, `${id}: locked wheels should win`);
+for (const id of ['tarmac', 'wet']) assert(seen[id].locked > seen[id].helped * 1.08, `${id}: locked wheels should lose`);
+// Loose ground is quickest sideways, hard ground is not.
+for (const id of ['gravel', 'mud', 'snow']) for (const hard of ['tarmac', 'wet', 'ice']) assert(seen[id].slide > seen[hard].slide + 3, `${id} should want more slide than ${hard}`);
+say('locked wheels win on gravel, mud and snow, and lose on tarmac; loose ground wants the car sideways');
+
+// ---------------------------------------------------------------- what the driver can do with it
+/** The biggest slide and yaw to the left, and where it ends. */
+function watch(id, kmh, seconds, keys, o) {
+  const rig = B.setUp(id, { kmh, ...o });
+  const out = { slide: -99, yaw: 0, worst: 0, car: rig.car };
+  B.run(rig, seconds, keys, (t, c) => {
+    out.slide = Math.max(out.slide, c.slide * DEG);
+    out.worst = Math.max(out.worst, Math.abs(c.slide) * DEG);
+    out.yaw = Math.max(out.yaw, c.turning * DEG);
+  });
+  return out;
+}
+{
+  // Lift in the middle of a corner: the weight goes forward and the nose tucks in.
+  const steady = (gas) => {
+    let g = 0;
+    const rig = B.setUp('tarmac', { kmh: 70 });
+    B.run(rig, 2.3, (t) => ({ throttle: t < 1.8 ? 0.55 : gas, steer: t > 0.3 ? 0.6 : 0, analog: true }), (t, c) => t > 1.9 && (g = Math.max(g, c.turning * c.speed / 9.81)));
+    return g;
+  };
+  const kept = steady(0.55);
+  const lifted = steady(0);
+  assert(lifted > kept + 0.04, `lifting should tighten the line: ${kept.toFixed(2)} g with the foot down, ${lifted.toFixed(2)} g without`);
+
+  // The flick: turn the wrong way first, and the car comes round faster.
+  const keys = (flick) => (t) => ({ throttle: t < 0.3 ? 0.6 : t < 0.95 ? 0 : t > 1.9 ? 1 : 0, brake: t > 0.7 && t < 1.3 ? 0.5 : 0, steer: flick && t > 0.3 && t < 0.75 ? -1 : t >= 0.75 && t < 2.2 ? 1 : 0 });
+  for (const id of ['hardpack', 'gravel', 'snow']) {
+    const plain = watch(id, 85, 3, keys(false));
+    const flick = watch(id, 85, 3, keys(true));
+    assert(flick.yaw > plain.yaw * 1.35, `${id}: a flick should turn faster: ${plain.yaw.toFixed(0)} and ${flick.yaw.toFixed(0)} degrees a second`);
+  }
+
+  // The handbrake brings the tail round, and letting go of everything ends the slide.
+  for (const id of ['tarmac', 'hardpack', 'gravel', 'snow', 'ice']) {
+    const long = id === 'ice' ? 2 : 1; // everything takes longer on ice
+    const pull = (t) => ({ steer: t > 0.2 && t < long ? 1 : 0, handbrake: t > 0.35 && t < long ? 1 : 0 });
+    const r = watch(id, 55, 6, pull);
+    const no = watch(id, 55, 6, (t) => ({ ...pull(t), handbrake: 0 }));
+    assert(r.slide > no.slide + 8, `${id}: the handbrake should bring the tail round: ${no.slide.toFixed(0)}° without, ${r.slide.toFixed(0)}° with`);
+    between(Math.abs(r.car.slide) * DEG, 0, 6, `${id}: hands off the keys after a handbrake turn, still sideways`);
+  }
+
+  // Full power and full lock: with help it is a slide that can be held, without help it is a spin.
+  const power = (t) => ({ throttle: 1, steer: t > 0.3 && t < 3 ? 1 : 0 });
+  const held = watch('gravel', 70, 5, power);
+  between(held.slide, 15, 45, 'power slide on gravel');
+  between(Math.abs(held.car.slide) * DEG, 0, 6, 'the power slide ends when the key is let go');
+  const alone = watch('gravel', 70, 5, power, { steering: 'off', feet: 'off' });
+  assert(alone.worst > 60, `with no help at all it should spin, and only reached ${alone.worst.toFixed(0)}°`);
+}
+say('lifting tightens the line, a flick turns in faster, the handbrake brings the tail round, slides can be held and caught');
+
+// ---------------------------------------------------------------- bumps, jumps and landings
+{
+  // The same drop, nose level and nose down: it lands on its wheels and settles.
+  const rig = B.setUp('hardpack', { kmh: 90 });
+  rig.car.y += 1.2;
+  let landed = 0;
+  B.run(rig, 3, () => ({ throttle: 0.3 }), (t, c) => {
+    for (const e of c.events) if (e.type === 'land') landed++;
+    c.events.length = 0;
+  });
+  assert(landed >= 1 && landed <= 4, `one drop, ${landed} landings`);
+  between(rig.car.y, 0.4, 0.6, 'height after a drop');
+  assert(!rig.car.onRoof, 'on its roof after a drop');
+  // In the air the pedals still move the nose: braking drops it.
+  const nose = (keys) => {
+    const r = B.setUp('hardpack', { kmh: 90 });
+    r.car.y += 3;
+    r.car.vy = 3;
+    B.run(r, 0.7, () => keys);
+    return Math.asin(r.car.f[1]) * DEG;
+  };
+  const braked = nose({ brake: 1 });
+  const pushed = nose({ throttle: 1 });
+  assert(braked < pushed - 2, `braking in the air should drop the nose: ${braked.toFixed(1)}° and ${pushed.toFixed(1)}°`);
+  // Rough roads shake the car, smooth ones do not, and neither throws it off the ground at 70.
+  const shake = (id) => {
+    const r = B.setUp(id, { kmh: 70, bumpy: true });
+    let sum = 0;
+    let n = 0;
+    let off = 0;
+    B.run(r, 6, (t, c) => ({ throttle: c.speed * KMH < 70 ? 0.6 : 0.1 }), (t, c) => {
+      if (t < 1) return;
+      sum += (c.gUp - 1) ** 2;
+      n++;
+      for (const w of c.wheels) if (!w.down) off++;
+    });
+    return { g: Math.sqrt(sum / n), off: off / n / 4 };
+  };
+  const [smooth, hard, loose] = ['tarmac', 'hardpack', 'gravel'].map(shake);
+  assert(smooth.g < hard.g && hard.g < loose.g, `bumps: tarmac ${smooth.g.toFixed(3)}, hard ${hard.g.toFixed(3)}, loose ${loose.g.toFixed(3)} g`);
+  for (const [id, r] of [['tarmac', smooth], ['hardpack', hard], ['gravel', loose]]) between(r.off, 0, 0.06, `${id}: share of the time a wheel is off the ground`);
+}
+say('drops land once and settle, the brakes drop the nose in the air, rough roads are felt');
+
+// ---------------------------------------------------------------- half on, half off
+{
+  // Braking with the right wheels on ice pulls the car to the left, and full help keeps it from turning round.
+  const rig = B.setUp('tarmac', { kmh: 80, right: 'ice' });
+  let most = 0;
+  B.run(rig, 3, () => ({ brake: 1 }), (t, c) => (most = Math.max(most, c.heading * DEG)));
+  assert(most > 0.5, 'braking with one side on ice should pull towards the grip');
+  assert(most < 60, `braking with one side on ice turned the car ${most.toFixed(0)}°`);
+}
+
+// ---------------------------------------------------------------- saving a spot, and the workshop's springs
+{
+  const rig = B.setUp('gravel', { kmh: 70, bumpy: true });
+  const keys = (t) => ({ throttle: 1, steer: t > 0.2 ? 1 : 0 });
+  B.run(rig, 1, keys);
+  const then = JSON.parse(JSON.stringify(rig.car.save()));
+  const drive = () => {
+    for (let i = 0; i < 1500; i++) rig.car.step({ steer: 0.1, throttle: 0.6, brake: 0, handbrake: 0 });
+    return [rig.car.x, rig.car.z, rig.car.speed];
+  };
+  const one = drive();
+  rig.car.load(then);
+  const two = drive();
+  assert(one.every((v, i) => Math.abs(v - two[i]) < 0.02), `a saved spot does not repeat: ${one} and ${two}`);
+  rig.car.spec.spring = [50000, 45000];
+  rig.car.retune();
+  rig.car.place(0, 0, 0);
+  for (let i = 0; i < 2000; i++) rig.car.step({});
+  const flat = B.setUp('tarmac', { spec: { spring: [50000, 45000] } });
+  B.run(flat, 2, () => ({}));
+  between(flat.car.y, 0.495, 0.505, 'height on stiffer springs');
+}
+say('a marked spot repeats, and stiffer springs keep the height');
+
+// ---------------------------------------------------------------- stages
+for (const def of Object.values(Rally.STAGES)) {
+  const stage = Rally.makeStage(def);
+  const out = { surface: Rally.blankSurface() };
+  // No steps in the ground: not across the road, not into the land, not past the ends.
+  let worst = 0;
+  let where = '';
+  for (let s = -12; s < stage.length + 12; s += 4) {
+    const p = stage.at(Math.max(0, Math.min(stage.length, s)));
+    const on = s < 0 ? s : s > stage.length ? s - stage.length : 0;
+    const x0 = p.x + (stage.closed ? 0 : Math.cos(p.heading) * on);
+    const z0 = p.z - (stage.closed ? 0 : Math.sin(p.heading) * on);
+    let last = null;
+    for (let d = -22; d <= 22; d += 0.05) {
+      const x = x0 + Math.sin(p.heading) * d;
+      const z = z0 + Math.cos(p.heading) * d;
+      const h = stage.shapeAt(stage.nearest(x, z), x, z);
+      if (last != null && Math.abs(h - last) > worst) {
+        worst = Math.abs(h - last);
+        where = `${s} m along, ${d} m across`;
+      }
+      last = h;
+    }
+  }
+  assert(worst < 0.13, `${def.id}: a step of ${worst.toFixed(2)} m in the ground, ${where}`);
+  // The road is where it says it is, and nothing stands on it.
+  for (let s = 0; s < stage.length; s += 7) {
+    const p = stage.at(s);
+    const here = stage.locate(p.x, p.z);
+    assert(Math.abs(here.d) < 0.2 && Math.min(Math.abs(here.s - s), stage.length - Math.abs(here.s - s)) < 1.5, `${def.id}: ${s} m is found at ${here.s}`);
+    for (const t of stage.obstacles(p.x, p.z)) assert(Math.hypot(t.x - p.x, t.z - p.z) > p.half + 0.8, `${def.id}: a tree on the road at ${s} m`);
+    for (const id of PICK) {
+      stage.override = id;
+      stage.ground(p.x, p.z, out);
+      const got = out.surface;
+      assert([got.a.id, got.b.id].includes(id), `${def.id}: laid with ${id}, but ${s} m is ${got.a.id}`);
+    }
+    stage.override = null;
+  }
+  assert(stage.notes.length > 5, `${def.id}: pace notes`);
+  say(`${def.name}: ${(stage.length / 1000).toFixed(2)} km, ${stage.notes.length} notes, no steps in the ground`);
+}
+
+// ---------------------------------------------------------------- a driver on keys gets round
+const jobs = [
+  ...PICK.map((s) => ({ args: ['loop', s, '0.7', 'full'], off: 16 })),
+  ...['0.3', '0.6', '0.9'].map((k) => ({ args: ['mixed', 'built', k, 'full'], off: 45 })),
+];
+const times = {};
+let next = 0;
+let left = jobs.length;
+function work() {
+  const job = jobs[next++];
+  if (!job) return;
+  execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
+    const name = job.args.slice(0, 3).join(' ');
+    const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*resets (\d+)/.exec(stdout);
+    if (error || !m) {
+      console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
+      process.exitCode = 1;
+    } else {
+      times[name] = +m[1];
+      say(stdout.trim());
+      if (+m[2] > job.off || +m[3] > 1) {
+        console.log(`[rally-physics] FAILED: ${name} was off the road for ${m[2]} s and needed ${m[3]} resets`);
+        process.exitCode = 1;
+      }
+    }
+    if (--left === 0) done();
+    work();
+  });
+}
+function done() {
+  if (process.exitCode) return;
+  const t = (id) => times[`loop ${id} 0.7`];
+  const order = ['tarmac', 'wet', 'hardpack', 'gravel', 'mud', 'ice'];
+  assert(t('gravel') > t('hardpack') && t('mud') > t('gravel') && t('ice') > t('snow') && t('hardpack') > t('tarmac'), `lap times are out of order: ${order.map((id) => `${id} ${t(id)}`).join(', ')}`);
+  say(`all of it driven on keys, ${jobs.length} runs`);
+}
+for (let i = 0; i < Math.max(2, os.cpus().length - 1); i++) work();

@@ -1,0 +1,571 @@
+// Rally (working title). A test bed for how a rally car drives. The looks are blockout until an art style is chosen.
+//
+//   surfaces.js  what each kind of ground does to a tyre        no page code, also runs in Node
+//   car.js       the car: engine, wheels, springs, body         the same
+//   stage.js     roads, land, trees, pace notes                 the same
+//   driver.js    keys or a gamepad → wheel, pedals, gears       the same
+//   draw.js      the blockout picture: this is what an art style replaces
+//   sound.js     engine, tyres, stones
+//   panel.js     the workshop: tyre picture and sliders
+//   game.js      this file: menus, keys, clock, saves
+WorkGames.registerGame('rally', {
+  async mount(root, { signal, storage, exit }) {
+    const kit = WorkGames.kit;
+    const { h } = WorkGames;
+    const HERE = 'games/rally/';
+    await Promise.all([kit.css(`${HERE}style.css`), kit.script('games/_shared/vendor/three.min.js')]);
+    for (const name of ['surfaces', 'car', 'stage', 'driver', 'draw', 'sound', 'panel']) await kit.script(`${HERE}${name}.js`);
+    if (signal.aborted) return undefined;
+    const THREE = window.THREE;
+    const { Rally } = globalThis;
+    const { SURFACES, PICK, STAGES, DT } = Rally;
+    const DEBUG = /[?&]debug\b/.test(location.search);
+    const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+
+    // ================================================================ choices
+    const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const prefs = {
+      road: 'loop', surface: 'hardpack', steering: 'full', feet: 'full', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
+      ...storage.get('prefs', {}),
+    };
+    if (!STAGES[prefs.road]) prefs.road = 'loop';
+    if (prefs.surface !== 'built' && !PICK.includes(prefs.surface)) prefs.surface = 'hardpack';
+    const keep = () => storage.set('prefs', prefs);
+
+    // ================================================================ page
+    const canvas = h('canvas', { class: 'rl-canvas' });
+    const speedEl = h('span', { class: 'rl-speed' }, '0');
+    const unitEl = h('span', { class: 'rl-unit' }, prefs.units);
+    const gearEl = h('span', { class: 'rl-gear' }, '1');
+    const revEl = h('span', { class: 'rl-revs__fill' });
+    const underEl = h('div', { class: 'rl-under' });
+    const cluster = h('div', { class: 'rl-cluster' }, h('div', { class: 'rl-revs' }, revEl), h('div', { class: 'rl-readout' }, gearEl, speedEl, unitEl), underEl);
+    const notesEl = h('div', { class: 'rl-notes', 'aria-hidden': 'true' });
+    const countEl = h('div', { class: 'rl-count', hidden: true });
+    const hintEl = h('div', { class: 'rl-hint', role: 'status', hidden: true });
+    const tellEl = h('div', { class: 'rl-tell', role: 'status', hidden: true });
+    const container = h('div', { class: 'rl' }, canvas, cluster, notesEl, countEl, hintEl, tellEl);
+    root.append(container);
+    const hud = kit.hud(root, [
+      { id: 'time', label: 'Lap', value: '0:00.0' },
+      { id: 'last', label: 'Last', value: '–' },
+      { id: 'best', label: 'Best', value: '–' },
+    ]);
+    const timeLabel = hud.el.querySelector('.kit-hud__label');
+    const overlay = kit.overlay(root);
+    /** One short message at a time, low down where it covers neither the road nor the pace notes. */
+    let telling = 0;
+    function tell(text, ms = 1600) {
+      clearTimeout(telling);
+      tellEl.textContent = text;
+      tellEl.hidden = false;
+      telling = setTimeout(() => (tellEl.hidden = true), ms);
+    }
+
+    let view;
+    try {
+      view = Rally.makeView(THREE, canvas);
+    } catch (error) {
+      console.warn('[rally] WebGL unavailable', error);
+      overlay.show({
+        title: '3D graphics are turned off',
+        text: 'This game needs WebGL, which this browser or PC has disabled. The other games still work.',
+        buttons: [{ label: 'Back to menu', primary: true, onClick: exit }],
+      });
+      return undefined;
+    }
+    view.calm = calm;
+    view.camera = prefs.camera;
+    const sound = Rally.makeSound();
+
+    // ================================================================ the car on its road
+    const roads = {};
+    let stage = null;
+    const car = Rally.makeCar((x, z, out) => stage.ground(x, z, out));
+    car.obstacles = (x, z) => stage.obstacles(x, z);
+    const driver = Rally.makeDriver(car, { steering: prefs.steering, feet: prefs.feet, gears: prefs.gears });
+    const panel = Rally.makePanel(container, { car, signal, storage, onChange: () => (run.counts = false) });
+
+    let mode = 'menu'; // menu | count | drive | paused | done
+    const run = { time: 0, last: null, s: 0, gone: 0, counts: true, started: false, count: 0 };
+    let spare = 0; // seconds not yet driven
+    let marked = null; // a spot to come back to
+    let away = 0; // seconds stuck, upside down or lost
+
+    const clock = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (Math.floor((t % 60) * 10) / 10).toFixed(1)}`;
+    const bestKey = () => `best:${stage.id}:${stage.override || 'built'}`;
+    function showBest() {
+      const best = storage.get(bestKey(), null);
+      hud.set('best', best == null ? '–' : clock(best));
+      hud.set('last', run.last == null ? '–' : clock(run.last));
+    }
+
+    function openRoad() {
+      if (!stage || stage.id !== prefs.road) {
+        stage = roads[prefs.road] ||= Rally.makeStage(STAGES[prefs.road]);
+        stage.override = null;
+        lay(prefs.surface, false);
+        view.show(stage);
+        run.last = null;
+        marked = null;
+      } else lay(prefs.surface);
+      timeLabel.textContent = stage.closed ? 'Lap' : 'Time';
+    }
+    /** Make the whole road one surface, or put back what it was built with. */
+    function lay(id, paint = true) {
+      prefs.surface = id;
+      keep();
+      const next = id === 'built' ? null : id;
+      if (next) panel.surface = next; // the workshop shows the tyres for what is on the road
+      if (stage.override === next) return;
+      stage.override = next;
+      run.last = null;
+      run.counts = false;
+      if (paint) view.paint();
+      showBest();
+    }
+
+    /** To the start line, standing. */
+    function toStart() {
+      const p = stage.at(stage.closed ? -12 : 14);
+      put(p);
+      Object.assign(run, { time: 0, s: p.s, gone: 0, counts: true, started: false });
+      hud.set('time', '0:00.0');
+      showBest();
+      notes(true);
+    }
+    function put(p) {
+      car.place(p.x, p.z, p.heading);
+      driver.reset();
+      view.cut = true;
+      spare = 0;
+      away = 0;
+      say(null);
+    }
+    function backOnRoad() {
+      const p = stage.at(run.s);
+      put(p);
+      if (mode !== 'drive') return;
+      if (stage.closed) run.counts = false;
+      else {
+        run.time += 5;
+        tell('Back on the road: 5 seconds');
+      }
+    }
+    function mark() {
+      marked = { car: car.save(), s: run.s, gear: driver.reverse };
+      tell('Spot marked. G brings you back here at this speed');
+    }
+    function toMark() {
+      if (!marked) {
+        tell('Press F on the way into a corner first');
+        return;
+      }
+      car.load(marked.car);
+      driver.reset();
+      Object.assign(run, { s: marked.s, counts: false });
+      view.cut = true;
+      spare = 0;
+    }
+
+    // ================================================================ menus
+    const KEYS = [
+      ['Arrows or W A S D', 'Drive. Hold Down at a standstill to reverse'], ['Space', 'Handbrake'], ['1 to 8', `The road becomes ${PICK.map((id) => SURFACES[id].name.toLowerCase()).join(', ')}`], ['0', 'The road as it was built'],
+      ['F and G', 'Mark a spot, and come back to it at the same speed'], ['T', 'Workshop: tyres and sliders'], ['C', 'Camera'], ['R', 'Back on the road'], ['Backspace', 'Start again'], ['Q and E', 'Gears, when manual'], ['M', 'Sound'], ['P or Esc', 'Pause'],
+    ];
+    const keyTable = () => h('dl', { class: 'rl-keys' }, KEYS.map(([k, what]) => h('div', {}, h('dt', {}, k), h('dd', {}, what))));
+
+    function menu() {
+      mode = 'menu';
+      loop.stop();
+      sound.hush();
+      openRoad();
+      toStart();
+      view.resize();
+      view.frame(0, car);
+      readouts();
+      overlay.show({
+        kicker: 'Early build',
+        title: 'Rally',
+        text: 'One car, eight kinds of ground. Arrows or WASD to drive, Space for the handbrake, and 1 to 8 change the road while you drive. P shows all the keys.',
+        options: [
+          {
+            id: 'road', label: 'Road', value: prefs.road,
+            choices: Object.values(STAGES).map((s) => ({ value: s.id, label: s.name })),
+            onChange(v) {
+              prefs.road = v;
+              prefs.surface = v === 'mixed' ? 'built' : prefs.surface === 'built' ? 'hardpack' : prefs.surface;
+              keep();
+              menu();
+            },
+          },
+          {
+            id: 'surface', label: 'Surface', value: prefs.surface,
+            choices: [{ value: 'built', label: prefs.road === 'mixed' ? 'As built: all of them' : 'As built' }, ...PICK.map((id) => ({ value: id, label: SURFACES[id].name }))],
+            onChange(v) {
+              lay(v);
+              view.frame(0, car);
+            },
+          },
+        ],
+        buttons: [
+          { label: 'Drive', primary: true, onClick: () => start() },
+          { label: 'Settings', onClick: () => settings(menu) },
+          { label: 'Menu', onClick: exit },
+        ],
+      });
+    }
+    function settings(back) {
+      const pick = (id, label, choices, then) => ({
+        id, label, value: prefs[id], choices: choices.map((c) => (Array.isArray(c) ? { value: c[0], label: c[1] } : { value: c, label: c })),
+        onChange(v) {
+          prefs[id] = v;
+          keep();
+          if (then) then(v);
+        },
+      });
+      const help = [['full', 'Full'], ['some', 'Some'], ['off', 'Off']];
+      overlay.show({
+        title: 'Settings',
+        text: 'The car is the same whatever you choose. Help only changes how the driver’s hands and feet use the keys.',
+        options: [
+          pick('steering', 'Steering help', help, (v) => (driver.steering = v)),
+          pick('feet', 'Pedal help', help, (v) => (driver.feet = v)),
+          pick('gears', 'Gears', [['auto', 'Automatic'], ['manual', 'Manual (Q and E)']], (v) => (driver.gears = v)),
+          pick('camera', 'Camera (C)', [['chase', 'Behind'], ['far', 'Further back'], ['bonnet', 'Bonnet']], (v) => {
+            view.camera = v;
+            view.cut = true;
+            view.frame(0, car);
+          }),
+          pick('units', 'Speed', ['km/h', 'mph'], (v) => (unitEl.textContent = v)),
+          pick('sound', 'Sound (M)', [['off', 'Off'], ['on', 'On']], hear),
+        ],
+        buttons: [{ label: 'Done', primary: true, onClick: back }],
+      });
+    }
+    function hear() {
+      sound.on = prefs.sound === 'on';
+      if (mode !== 'drive' && mode !== 'count') sound.hush();
+    }
+    function pause() {
+      if (mode !== 'drive' && mode !== 'count') return;
+      mode = 'paused';
+      loop.stop();
+      sound.hush();
+      overlay.show({
+        title: 'Paused',
+        content: keyTable(),
+        buttons: [
+          { label: 'Go on', primary: true, onClick: resume },
+          { label: 'Start again', onClick: () => start() },
+          { label: 'Settings', onClick: () => settings(() => { mode = 'drive'; pause(); }) },
+          { label: 'Change road', onClick: menu },
+        ],
+      });
+    }
+    function resume() {
+      overlay.hide();
+      mode = run.count > 0 ? 'count' : 'drive';
+      sound.wake();
+      loop.start();
+    }
+    function start() {
+      overlay.hide();
+      tellEl.hidden = true;
+      toStart();
+      panel.open = prefs.panel;
+      hear();
+      sound.wake();
+      run.count = stage.closed ? 0 : 3;
+      car.hold = run.count > 0;
+      mode = run.count > 0 ? 'count' : 'drive';
+      view.resize();
+      loop.start();
+    }
+    function finish() {
+      mode = 'done';
+      loop.stop();
+      sound.hush();
+      const counts = run.counts && !panel.tuned;
+      const { best, isNew } = counts ? kit.best(storage, bestKey(), run.time, { lowerIsBetter: true }) : { best: storage.get(bestKey(), null), isNew: false };
+      run.last = run.time;
+      showBest();
+      overlay.show({
+        kicker: isNew ? 'Best time' : 'Finish',
+        title: clock(run.time),
+        text: counts ? null : panel.tuned ? 'The workshop settings are not the normal ones, so this time is not kept.' : 'This run is not kept: it left out part of the road, or the surface changed on the way.',
+        stats: best == null ? [] : [['Best', clock(best)]],
+        buttons: [{ label: 'Again', primary: true, onClick: () => start() }, { label: 'Change road', onClick: menu }],
+      });
+    }
+
+    // ================================================================ keys and gamepad
+    let was = [];
+    const keys = kit.keyboard(signal, (event) => {
+      const c = event.code;
+      if (event.repeat) return;
+      if (mode === 'paused' && overlay.el.querySelector('.kit-title')?.textContent === 'Paused' && (c === 'Escape' || c === 'KeyP')) return resume();
+      if (mode !== 'drive' && mode !== 'count') return;
+      if (c === 'Escape' || c === 'KeyP') return pause();
+      if (c === 'KeyC') nextCamera();
+      else if (c === 'KeyM') {
+        prefs.sound = prefs.sound === 'on' ? 'off' : 'on';
+        keep();
+        hear();
+        tell(`Sound ${prefs.sound}`);
+      } else if (c === 'KeyT') {
+        panel.open = prefs.panel = !panel.open;
+        keep();
+        view.resize();
+      } else if (c === 'Backspace') {
+        event.preventDefault();
+        start();
+      } else if (mode !== 'drive') return;
+      else if (c === 'KeyR') backOnRoad();
+      else if (c === 'KeyF') mark();
+      else if (c === 'KeyG') toMark();
+      else if (c === 'KeyE') gear(1);
+      else if (c === 'KeyQ') gear(-1);
+      else if (/^Digit[0-8]$/.test(c)) {
+        const id = c === 'Digit0' ? 'built' : PICK[+c[5] - 1];
+        lay(id);
+        tell(id === 'built' ? 'The road as it was built' : SURFACES[id].name);
+      }
+    });
+    kit.onHide(signal, pause);
+    function nextCamera() {
+      const all = ['chase', 'far', 'bonnet'];
+      view.camera = prefs.camera = all[(all.indexOf(view.camera) + 1) % 3];
+      view.cut = true;
+      keep();
+    }
+    function gear(by) {
+      if (prefs.gears === 'manual') car.shift(car.gearTo + by);
+    }
+
+    const raw = { steer: 0, throttle: 0, brake: 0, handbrake: 0, analog: false };
+    function hands() {
+      raw.steer = (keys.isDown('ArrowLeft', 'KeyA') ? 1 : 0) - (keys.isDown('ArrowRight', 'KeyD') ? 1 : 0);
+      raw.throttle = keys.isDown('ArrowUp', 'KeyW') ? 1 : 0;
+      raw.brake = keys.isDown('ArrowDown', 'KeyS') ? 1 : 0;
+      raw.handbrake = keys.isDown('Space') ? 1 : 0;
+      raw.analog = false;
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = [...pads].find((p) => p && p.connected && p.mapping === 'standard');
+      if (!pad) return;
+      const down = pad.buttons.map((b) => b.pressed);
+      const hit = (i) => down[i] && !was[i];
+      const x = pad.axes[0] || 0;
+      const side = Math.max(0, (Math.abs(x) - 0.1) / 0.9);
+      const gas = pad.buttons[7] ? pad.buttons[7].value : 0;
+      const stop = pad.buttons[6] ? pad.buttons[6].value : 0;
+      // The pad takes over while it is being used, and leaves the keys alone when it lies on the desk.
+      if (side > 0 || gas > 0.05 || stop > 0.05 || down[0]) {
+        raw.analog = true;
+        if (!raw.steer) raw.steer = -Math.sign(x) * side ** 1.4;
+        raw.throttle = Math.max(raw.throttle, gas);
+        raw.brake = Math.max(raw.brake, stop);
+        raw.handbrake = Math.max(raw.handbrake, down[0] ? 1 : 0);
+      }
+      if (hit(5)) gear(1);
+      if (hit(4)) gear(-1);
+      if (hit(3)) nextCamera();
+      if (hit(8) && mode === 'drive') backOnRoad();
+      was = down;
+      if (hit(9)) pause();
+    }
+
+    // ================================================================ pace notes
+    const SVG = 'http://www.w3.org/2000/svg';
+    /** An arrow that bends as much as the corner does. */
+    function arrow(note) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', '0 0 48 48');
+      const path = document.createElementNS(SVG, 'path');
+      if (note.type === 'crest') path.setAttribute('d', 'M6 34 Q24 6 42 34');
+      else {
+        const turn = (note.hairpin ? 175 : [0, 118, 92, 72, 52, 34, 20][note.grade]) * (Math.PI / 180);
+        const side = -note.dir;
+        const r = note.hairpin ? 9 : 15;
+        // up, round, and on
+        const x0 = 24 - side * (note.hairpin ? 9 : 7);
+        const end = [x0 + side * r * (1 - Math.cos(turn)), 25 - r * Math.sin(turn)];
+        const on = note.hairpin ? 9 : 11;
+        const tip = [end[0] + side * Math.sin(turn) * on, end[1] - Math.cos(turn) * on];
+        const back = (a) => {
+          const dir = Math.atan2(-Math.cos(turn), side * Math.sin(turn)) + Math.PI + a;
+          return `${tip[0] + Math.cos(dir) * 10} ${tip[1] + Math.sin(dir) * 10}`;
+        };
+        path.setAttribute('d', `M${x0} 44 L${x0} 25 A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${end[0]} ${end[1]} L${tip[0]} ${tip[1]} M${back(0.6)} L${tip[0]} ${tip[1]} L${back(-0.6)}`);
+      }
+      svg.append(path);
+      return svg;
+    }
+    const called = (n) => (n.type === 'crest' ? (n.jump ? 'Jump' : 'Crest') : n.hairpin ? 'Hairpin' : `${n.dir > 0 ? 'Left' : 'Right'} ${n.grade}${n.long ? ' long' : ''}`);
+    let noted = '';
+    function notes(fresh) {
+      const reach = 60 + car.speed * 5;
+      const list = [];
+      const { length } = stage;
+      for (const round of stage.closed ? [0, length] : [0]) {
+        for (const n of stage.notes) {
+          const far = n.s + round - run.s;
+          if (n.end + round - run.s > (n.type === 'corner' ? 12 : 0) && far < reach && list.length < 3) list.push([n, far]);
+        }
+      }
+      const sign = list.map(([n]) => n.s).join();
+      if (fresh || sign !== noted) {
+        noted = sign;
+        notesEl.replaceChildren(...list.map(([n]) => h('div', { class: `rl-note-card grade-${n.type === 'crest' ? 'crest' : n.grade}` }, arrow(n), h('strong', {}, called(n)), h('span', {}, ''))));
+      }
+      list.forEach(([, far], i) => {
+        const text = far > 4 ? `${Math.max(10, Math.round(far / 10) * 10)} m` : 'now';
+        const el = notesEl.children[i].lastChild;
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }
+
+    // ================================================================ every frame
+    let hint = null;
+    function say(text) {
+      if (text === hint) return;
+      hint = text;
+      hintEl.textContent = text || '';
+      hintEl.hidden = !text;
+    }
+    function follow() {
+      const here = stage.locate(car.x, car.z);
+      if (here.i < 0) return;
+      let ds = here.s - run.s;
+      const L = stage.length;
+      if (stage.closed) ds -= Math.round(ds / L) * L;
+      if (Math.abs(ds) > 40 && run.started && run.counts) {
+        run.counts = false;
+        tell('You left out part of the road, so this one doesn’t count');
+      }
+      const before = run.s;
+      run.s = here.s;
+      run.gone += ds;
+      if (stage.closed) {
+        // over the line, forwards
+        if (before > L - 60 && here.s < 60 && ds > 0) {
+          if (run.started && run.gone > L * 0.9) {
+            run.last = run.time;
+            if (run.counts && !panel.tuned) {
+              const { isNew } = kit.best(storage, bestKey(), run.time, { lowerIsBetter: true });
+              tell(`${clock(run.time)}${isNew ? ', your best' : ''}`, 2600);
+            } else tell(`${clock(run.time)}, not kept`, 2600);
+            showBest();
+          }
+          Object.assign(run, { started: true, time: 0, gone: 0, counts: true });
+        }
+      } else if (here.s > L - 12) finish();
+    }
+
+    let shownAt = 0;
+    let slow = 0;
+    let frames = 0;
+    function frame(dt) {
+      if (DEBUG && window.__rally.pilot) Object.assign(raw, window.__rally.pilot());
+      else hands();
+      if (mode !== 'drive' && mode !== 'count') return;
+      if (mode === 'count') {
+        run.count -= dt;
+        countEl.hidden = false;
+        countEl.textContent = String(Math.max(1, Math.ceil(run.count)));
+        if (run.count <= 0) {
+          run.count = 0;
+          car.hold = false;
+          run.started = true;
+          mode = 'drive';
+          countEl.textContent = 'Go';
+          setTimeout(() => (countEl.hidden = true), 700);
+        } else raw.handbrake = 1;
+      }
+      spare += dt;
+      let steps = Math.floor(spare / DT);
+      spare -= steps * DT;
+      while (steps-- > 0) car.step(driver.step(raw));
+      if (mode === 'drive') {
+        if (run.started) run.time += dt;
+        follow();
+        if (mode !== 'drive') return;
+      }
+      for (const e of car.events) if (e.type === 'land' || e.type === 'hit') view.shake = Math.max(view.shake, Math.min(1.4, e.force * (e.type === 'hit' ? 1.6 : 0.7)));
+      sound.frame(car, dt);
+      car.events.length = 0;
+      view.frame(dt, car, spare);
+
+      // upside down, lost, or going nowhere with the foot down
+      const lost = run.s < 0 || stage.locate(car.x, car.z).i < 0;
+      away = car.onRoof || lost || (car.speed < 0.8 && raw.throttle > 0.5 && mode === 'drive') ? away + dt : 0;
+      say(away > 1.6 ? 'Press R to get back on the road' : null);
+
+      shownAt += dt;
+      if (shownAt > 0.05) {
+        shownAt = 0;
+        readouts();
+      }
+      // A PC without a graphics chip: fewer pixels rather than fewer pictures. Driving needs the pictures.
+      if (!DEBUG) {
+        slow += dt;
+        if (++frames === 50) {
+          if (slow / frames > 1 / 42 && view.scale > 0.45) {
+            view.scale *= 0.8;
+            view.resize();
+          }
+          slow = frames = 0;
+        }
+      }
+    }
+    let was2 = '';
+    function readouts() {
+      const v = car.speed * (prefs.units === 'mph' ? 2.23694 : 3.6);
+      speedEl.textContent = String(Math.round(v));
+      gearEl.textContent = car.gear < 0 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
+      revEl.style.transform = `scaleX(${clamp((car.rpm - 900) / 6500)})`;
+      cluster.classList.toggle('is-high', car.rpm > 6500);
+      hud.set('time', clock(run.time));
+      const w = car.wheels.find((q) => q.down);
+      const s = w && w.g.surface;
+      const name = s ? (s.t > 0.5 ? s.b : s.a) : null;
+      const text = name ? name.name : 'In the air';
+      if (text !== was2) {
+        was2 = text;
+        underEl.textContent = text;
+        underEl.style.setProperty('--rl-tone', name ? Rally.COLOURS[name.id][0] : '#ffffff');
+        if (name && !stage.override && PICK.includes(name.id)) panel.surface = name.id;
+      }
+      notes();
+      panel.frame(driver);
+    }
+
+    const loop = kit.loop(signal, frame);
+    const observer = new ResizeObserver(() => {
+      view.resize();
+      if (!loop.running) view.frame(0, car);
+    });
+    menu();
+    observer.observe(canvas);
+
+    if (DEBUG) {
+      window.__rally = {
+        car, driver, view, panel, run, raw, sound, prefs, start, menu, frame, lay, put, readouts, loop,
+        pilot: null, // () => ({ steer, throttle, brake, handbrake }): tests drive with this
+        get stage() {
+          return stage;
+        },
+        get mode() {
+          return mode;
+        },
+      };
+    }
+    return () => {
+      clearTimeout(telling);
+      loop.stop();
+      observer.disconnect();
+      sound.close();
+      view.close();
+    };
+  },
+});
