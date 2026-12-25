@@ -161,9 +161,10 @@ run(
     await page.waitForSelector('.ct-makers');
     assert((await C(page, () => document.querySelector('.ct').dataset.house)) === 'contrail', 'back to Contrail colours');
     await page.locator('[data-airframe="wren"]').click();
-    await page.getByRole('button', { name: 'Sign with Lyrae' }).click();
-    // Signing shows Lyrae's brand sheet while the base is set up.
-    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    // Signing shows Lyrae's brand sheet while the base is set up. A loading screen can be gone before a click returns on a
+    // busy computer, so start looking for it first.
+    const lyraeSheet = () => page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    await Promise.all([lyraeSheet(), page.getByRole('button', { name: 'Sign with Lyrae' }).click()]);
     await shot('sign-on');
     await page.waitForSelector('.ct-base:not([hidden])');
     const signed = await C(page, () => ({ faction: window.__contrail.run.faction, house: document.querySelector('.ct').dataset.house, head: document.querySelector('.ct-head .ct-lockup').dataset.house }));
@@ -239,9 +240,8 @@ run(
     const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
     assert(briefTerrain.toLowerCase() === cardTerrain.toLowerCase(), `the brief names the card's terrain (${briefTerrain} / ${cardTerrain})`);
-    await page.getByRole('button', { name: 'Launch' }).click();
     // A loading screen in the manufacturer's colours, naming the contract, while the theatre is built.
-    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    await Promise.all([lyraeSheet(), page.getByRole('button', { name: 'Launch' }).click()]);
     assert((await page.locator('.ct-load .ct-sheet__rows').innerText()).toLowerCase().includes('air superiority'), 'the loading screen names the contract');
     await page.waitForFunction(() => window.__contrail.state === 'flying');
     assert(await page.locator('.ct-load').isHidden(), 'the loading screen is gone in flight');
