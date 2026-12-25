@@ -8,10 +8,10 @@ const assert = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 const C = (page, fn, arg) => page.evaluate(fn, arg);
-const ARCHETYPES = ['islands', 'basin', 'coast', 'mountains', 'canyon', 'flatlands'];
+const ARCHETYPES = ['islands', 'basin', 'coast', 'mountains', 'massif', 'canyon', 'fjords', 'flatlands'];
 // Share of the operation area under water, per archetype, over several seeds.
 const A_SHOTS = new Set(['strike', 'escort']); // contracts to screenshot at the end
-const WATER = { islands: [0.55, 0.95], basin: [0.25, 0.7], coast: [0.2, 0.7], mountains: [0, 0.1], canyon: [0.02, 0.15], flatlands: [0, 0.15] };
+const WATER = { islands: [0.55, 0.95], basin: [0.25, 0.7], coast: [0.2, 0.7], mountains: [0, 0.1], massif: [0, 0.1], fjords: [0.12, 0.45], canyon: [0.02, 0.15], flatlands: [0, 0.15] };
 
 run(
   'contrail-terrain',
@@ -95,10 +95,11 @@ run(
       A.run.act = 0;
       const picks = {};
       let blends = 0;
+      let picked = 0; // seeds of its own for each contract: the same few for all of them make a poor sample
       for (const type of ['sweep', 'intercept', 'strike', 'escort', 'shipping', 'bounty', 'leviathan', 'bastion', 'wraith']) {
         picks[type] = new Set();
-        for (let s = 0; s < 60; s++) {
-          const t = A.pickTerrain(type, s * 7919 + 13);
+        for (let s = 0; s < 400; s++) {
+          const t = A.pickTerrain(type, picked++ * 104729 + 7);
           picks[type].add(t.type);
           if (t.mix) blends += 1;
         }
@@ -113,13 +114,13 @@ run(
         }
         water[type] = sum / 6;
       }
-      return { picks, blends, water };
+      return { picks, blends: blends / picked, water };
     });
-    console.log(`  picks ${JSON.stringify(matched.picks)} · ${matched.blends}/540 blended · water ${JSON.stringify(matched.water)}`);
+    console.log(`  picks ${JSON.stringify(matched.picks)} · ${(matched.blends * 100).toFixed(1)}% blended · water ${JSON.stringify(matched.water)}`);
     for (const t of ['shipping', 'bastion']) assert(matched.picks[t].every((x) => ['islands', 'basin', 'coast'].includes(x)), `${t} only gets watery terrain (${matched.picks[t]})`);
     assert(!matched.picks.strike.includes('islands'), 'strikes are never flown over the islands');
     assert(matched.picks.strike.length >= 3 && matched.picks.sweep.length >= 4, 'contracts vary their terrain');
-    assert(matched.blends > 150 && matched.blends < 350, `about 45% of terrains blend into a second type (${matched.blends}/540)`);
+    assert(matched.blends > 0.41 && matched.blends < 0.49, `about 45% of terrains blend into a second type (${matched.blends})`);
     const naval = Math.min(matched.water.shipping, matched.water.bastion);
     assert(naval > 0.3, `naval contracts get plenty of water (${JSON.stringify(matched.water)})`);
     assert(matched.water.strike < 0.15, `ground strikes are flown over land (${JSON.stringify(matched.water)})`);
@@ -157,11 +158,16 @@ run(
         A.fly('sweep', 2, null, 'flatlands', seed);
         out.flat.push(A.findSeaLane(seed).bad);
       }
+      // The climates that each kind of terrain gets, over every contract, theatre by theatre.
       const biomes = [0, 1, 2].map((act) => {
         const seen = {};
-        for (let s = 0; s < 200; s++) {
-          const b = A.pickTerrain('sweep', s * 104729 + 7, act).biome;
-          seen[b] = (seen[b] || 0) + 1;
+        let s = 0;
+        for (const type of ['sweep', 'intercept', 'strike', 'escort', 'shipping', 'bounty', 'leviathan', 'bastion', 'wraith']) {
+          for (let i = 0; i < 200; i++) {
+            const t = A.pickTerrain(type, s++ * 104729 + 7, act);
+            const of = (seen[t.type] ||= {});
+            of[t.biome] = (of[t.biome] || 0) + 1;
+          }
         }
         return seen;
       });
@@ -178,9 +184,25 @@ run(
       assert(b.laneBad <= 3, `a convoy lane fits on the basin lake (${JSON.stringify(b)})`);
     }
     assert(shape.flat.every((bad) => bad > 3), `no convoy lane on flatland lakes (${shape.flat})`);
-    assert(!shape.biomes[0].arctic && !shape.biomes[1].arctic && shape.biomes[2].arctic > 40, `arctic only in the Stormwall (${JSON.stringify(shape.biomes)})`);
-    assert(shape.biomes[0].tropical > 40 && shape.biomes[1].desert > 40, `tropical and desert lead their theatres (${JSON.stringify(shape.biomes)})`);
-    assert(shape.biomes.every((b) => Object.keys(b).length >= 3), `each theatre has at least three biomes (${JSON.stringify(shape.biomes)})`);
+    // Each terrain only gets climates that suit it, and the theatre decides which of them lead.
+    const CLIMATES = {
+      islands: ['tropical', 'temperate', 'arctic'],
+      basin: ['temperate', 'tropical', 'autumn', 'arctic'],
+      coast: ['temperate', 'tropical', 'autumn', 'arctic'],
+      flatlands: ['temperate', 'autumn', 'arctic', 'desert'],
+      mountains: ['temperate', 'autumn', 'arctic', 'desert'],
+      canyon: ['desert', 'autumn'],
+      fjords: ['arctic', 'temperate', 'autumn'],
+      massif: ['mediterranean'],
+    };
+    const total = (act, biome) => Object.values(shape.biomes[act]).reduce((n, of) => n + (of[biome] || 0), 0);
+    const leads = (act, terrain) => Object.entries(shape.biomes[act][terrain]).sort((a, b) => b[1] - a[1])[0][0];
+    for (const act of [0, 1, 2]) {
+      for (const [terrain, of] of Object.entries(shape.biomes[act])) assert(Object.keys(of).every((b) => CLIMATES[terrain].includes(b)), `${terrain} suits its climates (${Object.keys(of)})`);
+      assert(new Set(Object.values(shape.biomes[act]).flatMap((of) => Object.keys(of))).size >= 4, `theatre ${act + 1} has at least four climates`);
+    }
+    assert(!total(0, 'arctic') && !total(1, 'arctic') && total(2, 'arctic') > 360, `arctic only in the Stormwall, and often there (${JSON.stringify(shape.biomes)})`);
+    assert(leads(0, 'islands') === 'tropical' && leads(1, 'canyon') === 'desert' && leads(2, 'fjords') === 'arctic', `each theatre has its own weather (${JSON.stringify(shape.biomes)})`);
     assert(shape.arctic === 'Arctic mountains into coastal cliffs', `the biome names the terrain (${shape.arctic})`);
     await shot('arctic');
     await abort();
@@ -195,6 +217,7 @@ run(
       ['bastion', 'islands>coast'],
       ['strike', 'mountains'],
       ['strike', 'desert:canyon>flatlands'],
+      ['strike', 'autumn:canyon>mountains'],
       ['escort', 'mountains'],
       ['intercept', 'coast>mountains'],
       ['bounty', 'canyon'],

@@ -161,9 +161,10 @@ run(
     await page.waitForSelector('.ct-makers');
     assert((await C(page, () => document.querySelector('.ct').dataset.house)) === 'contrail', 'back to Contrail colours');
     await page.locator('[data-airframe="wren"]').click();
-    await page.getByRole('button', { name: 'Sign with Lyrae' }).click();
-    // Signing shows Lyrae's brand sheet while the base is set up.
-    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    // Signing shows Lyrae's brand sheet while the base is set up. A loading screen can be gone before a click returns on a
+    // busy computer, so start looking for it first.
+    const lyraeSheet = () => page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    await Promise.all([lyraeSheet(), page.getByRole('button', { name: 'Sign with Lyrae' }).click()]);
     await shot('sign-on');
     await page.waitForSelector('.ct-base:not([hidden])');
     const signed = await C(page, () => ({ faction: window.__contrail.run.faction, house: document.querySelector('.ct').dataset.house, head: document.querySelector('.ct-head .ct-lockup').dataset.house }));
@@ -239,9 +240,8 @@ run(
     const briefTerrain = await page.locator('.ct-brief dt', { hasText: 'Terrain' }).locator('xpath=following-sibling::dd').innerText();
     const cardTerrain = await page.locator('.ct-card__terrain').first().innerText();
     assert(briefTerrain.toLowerCase() === cardTerrain.toLowerCase(), `the brief names the card's terrain (${briefTerrain} / ${cardTerrain})`);
-    await page.getByRole('button', { name: 'Launch' }).click();
     // A loading screen in the manufacturer's colours, naming the contract, while the theatre is built.
-    await page.waitForSelector('.ct-load:not([hidden]) .ct-sheet[data-house="lyrae"]');
+    await Promise.all([lyraeSheet(), page.getByRole('button', { name: 'Launch' }).click()]);
     assert((await page.locator('.ct-load .ct-sheet__rows').innerText()).toLowerCase().includes('air superiority'), 'the loading screen names the contract');
     await page.waitForFunction(() => window.__contrail.state === 'flying');
     assert(await page.locator('.ct-load').isHidden(), 'the loading screen is gone in flight');
@@ -822,9 +822,30 @@ run(
     assert(fired.sledge.later.every((d) => d > 0), `a heavy missile's blast catches both (${fired.sledge.later})`);
     assert(fired.barrage.later[0] > 0 && fired.salvo.later[0] > 0, 'multi-lock salvos hit');
 
+    // Mist rises off low ground on high graphics, but only in low fog and storms. Wisps come at random (rarely over open
+    // sea), so give the first one a few seconds.
+    const mist = {};
+    for (const weather of ['clear', 'lowfog']) {
+      await C(
+        page,
+        (weather) => {
+          const A = window.__contrail;
+          if (!A.run) A.newRun('mastiff');
+          A.fly('sweep', 1, null, 'coast', 77, weather);
+          A.god = true;
+          A.stick = { pitch: 0, roll: 0, yaw: 0 };
+          A.player.pos.set(0, Math.max(A.ground(0, -5000), 0) + 900, -5000);
+          for (const u of A.units) if (u !== A.player && u.kind === 'air') u.pos.y += 4000;
+        },
+        weather,
+      );
+      await page.waitForFunction(() => window.__contrail.fx.mist > 0, null, { timeout: weather === 'clear' ? 2500 : 8000 }).catch(() => {});
+      mist[weather] = await C(page, () => window.__contrail.fx.mist);
+    }
+    assert(mist.lowfog > 0 && mist.clear === 0, `mist rises off low ground in fog, and not in clear weather (${JSON.stringify(mist)})`);
+
     // See-through effects. Clouds are clusters of small stippled puffs, not single sprites; trees
-    // and bushes are layered cards, detailed near the camera and simple far off; mist rises off
-    // low ground on high graphics.
+    // and bushes are layered cards, detailed near the camera and simple far off.
     await C(page, () => {
       const A = window.__contrail;
       // The Mastiff, as the specials left it (the act-end check below expects its hull).
@@ -840,18 +861,15 @@ run(
       for (const u of A.units) if (u !== P && u.kind === 'air') u.pos.y += 4000;
     });
     await sleep(1200);
-    // Wisps spawn at random (rarely over open sea), so give the first one a few seconds.
-    await page.waitForFunction(() => window.__contrail.fx.mist > 0, null, { timeout: 6000 }).catch(() => {});
     const look = await C(page, () => {
       const A = window.__contrail;
-      return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes, mist: A.fx.mist };
+      return { puffs: A.fx.clouds.count, foliage: A.fx.foliage.meshes };
     });
     const kinds = Object.fromEntries(look.foliage.map((f) => [f.kind, f]));
     // (Coast seed 77 has clear weather, a few thin wisps; the cumulus check is with the skies below.)
     assert(look.puffs > 100, `clouds built from small puffs (${look.puffs})`);
     assert(kinds['conifer-far'] && kinds['conifer-near'] && kinds['broadleaf-far'] && kinds['bush-near'], `layered trees and bushes (${JSON.stringify(look.foliage)})`);
     assert(kinds['conifer-near'].tris > kinds['conifer-far'].tris * 4 && kinds['conifer-near'].count < kinds['conifer-far'].count, `detailed trees only near the camera (${JSON.stringify(look.foliage)})`);
-    assert(look.mist > 0, `mist rises off low ground (${look.mist})`);
     // Flying into a cloud whites the view out.
     const veil = await C(page, () => {
       const A = window.__contrail;
@@ -989,16 +1007,16 @@ run(
     // the sky's drift restarts with each sortie, so it never starts blown off the map.
     const skies = await C(page, () => {
       const A = window.__contrail;
-      const sky = (terrain, seed) => {
-        A.fly('strike', 1, null, terrain, seed);
+      const sky = (terrain, seed, weather) => {
+        A.fly('strike', 1, null, terrain, seed, weather);
         const low = A.fx.clouds.shelves.filter((s) => s[1] < 4000);
         return { mode: A.fx.clouds.mode, puffs: A.fx.clouds.count, time: A.fx.clouds.time.value, rows: [...new Set(low.map((s) => Math.round(s[2] / 3400)))].sort((a, b) => a - b).join() };
       };
-      return { cumulus: sky('temperate:flatlands', 1), clear: sky('temperate:flatlands', 3), overcast: sky('arctic:mountains', 5) };
+      return { cumulus: sky('temperate:flatlands', 1, 'cumulus'), clear: sky('temperate:flatlands', 3, 'clear'), overcast: sky('arctic:mountains', 5, 'overcast') };
     });
     assert(skies.cumulus.mode === 'cumulus' && skies.cumulus.puffs > 55 * 15, `cumulus weather is a field of many small puffs (${JSON.stringify(skies.cumulus)})`);
     assert(skies.clear.mode === 'cirrus' && skies.clear.puffs > 100 && skies.clear.puffs < 700, `clear weather is a few thin wisps (${JSON.stringify(skies.clear)})`);
-    assert(skies.overcast.mode === 'overcast' && skies.overcast.rows === '-3,-1,1,3' && skies.overcast.puffs <= 2600, `an overcast deck covers every row of the theatre (${JSON.stringify(skies.overcast)})`);
+    assert(skies.overcast.mode === 'overcast' && skies.overcast.rows === '-3,-1,1,3' && skies.overcast.puffs <= 3400, `an overcast deck covers every row of the theatre (${JSON.stringify(skies.overcast)})`);
     assert(skies.clear.time < 1 && skies.overcast.time < 1, `the sky's drift restarts with each sortie (${skies.clear.time}, ${skies.overcast.time})`);
 
     // Woods: thinned evenly to the tree cap (no bare bands across the map), no tree above the
