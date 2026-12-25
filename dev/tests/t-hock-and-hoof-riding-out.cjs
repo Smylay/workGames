@@ -70,6 +70,61 @@ const job = run('hock-hack-job', async (page, { shot }) => {
   await shot('notebook');
 }, { args, query: '?debug' });
 
+const trails = run('hock-hack-trails', async (page, { shot }) => {
+  await open(page);
+  await page.evaluate(() => ((G.prefs.seenHack = true), G.G.savePrefs()));
+  await practice(page, 'Honey');
+  await page.click('.hh-tab:text-is("Trails")');
+  await page.click('.kit-panel button:text-is("Strand")');
+  assert(/Tern Strand/.test(await text(page, '.hh-horse')), 'the trail picked is told about');
+  await button(page, 'Ride out');
+  assert.strictEqual(await page.evaluate(() => G.play.trail.id), 'shore');
+  await page.evaluate(() => G.begin('hack', { trail: 'shore', seed: 4 }));
+  await page.evaluate(() => (hackOn(150, 3), look()));
+  assert((await page.evaluate(() => colours())) > 25);
+  await shot('beach');
+  // down to the edge of the sea, in canter
+  const sea = await page.evaluate(() => {
+    const out = G.play.out;
+    const line = G.play.trail.path.at;
+    G.play.trail.path.at = (s) => {
+      const p = line(s);
+      return { ...p, x: p.x - Math.sin(p.h) * 4.6, z: p.z - Math.cos(p.h) * 4.6 };
+    };
+    hackOn(222, 3);
+    G.play.trail.path.at = line;
+    look();
+    return { splash: out.splash, wet: out.wet, pops: document.querySelector('.hh-hud').textContent };
+  });
+  assert(sea.splash > 1.5 && sea.wet === 0, `through the waves, which are not the stream: ${JSON.stringify(sea)}`);
+  await shot('sea');
+  await page.evaluate(() => (hackOn(1e4, 3), go(3), look()));
+  assert.strictEqual(await page.evaluate(() => G.mode), 'over');
+  assert(/a canter in the sea/.test(await text(page, '.hh-total')));
+  await page.waitForTimeout(500);
+  await shot('beach-sheet');
+  await page.evaluate(() => (G.begin('hack', { trail: 'down', seed: 4 }), hackOn(240, 4), look()));
+  await shot('down');
+  assert.strictEqual(await page.evaluate(() => G.play.trail.ford), null);
+  await page.evaluate(() => (hackOn(1e4, 3), go(3)));
+  assert(!/through|undefined|null/.test(await text(page, '.hh-total')), 'no water on the down');
+
+  // from the yard, with enough rosettes for two of the three
+  await page.evaluate(() => {
+    const { yard } = G.page;
+    yard.rosettes = { 1: 3 };
+    if (!yard.offers.includes('hack')) yard.offers[0] = 'hack';
+    G.page.open('honey');
+  });
+  await page.click('.hh-job:has(strong:text-is("Ride out"))');
+  assert.strictEqual(await text(page, '.kit-title'), 'Which way?');
+  assert(await page.locator('.hh-job:has(strong:text-is("Tern Strand"))').isDisabled(), 'the beach takes more rosettes');
+  await page.evaluate(() => look());
+  await shot('which');
+  await page.click('.hh-job:has(strong:text-is("Skylark Down"))');
+  assert.strictEqual(await page.evaluate(() => [G.mode, G.play.trail.id].join()), 'ride,down');
+}, { args, query: '?debug' });
+
 const phone = run('hock-hack-phone', async (page, { shot }) => {
   await open(page);
   await page.evaluate(() => (G.prefs.seenHack = true));
@@ -85,4 +140,4 @@ const phone = run('hock-hack-phone', async (page, { shot }) => {
   await shot('sideways');
 }, { args, query: '?debug', device: 'Pixel 7' });
 
-Promise.all([whole, job, phone]);
+Promise.all([whole, job, trails, phone]);

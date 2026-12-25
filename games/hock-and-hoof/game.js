@@ -45,7 +45,7 @@ WorkGames.registerGame('hock-and-hoof', {
     const debug = /[?&]debug\b/.test(location.search);
 
     // ================================================================ what is kept
-    const prefs = { horse: 'pewter', what: 'test', grade: 1, course: 0, tune: 1, help: 'some', camera: 'behind', sound: 'off', picture: 'auto', scale: 1, seen: false, ...storage.get('prefs', {}) };
+    const prefs = { horse: 'pewter', what: 'test', grade: 1, course: 0, tune: 1, trail: 'brook', help: 'some', camera: 'behind', sound: 'off', picture: 'auto', scale: 1, seen: false, ...storage.get('prefs', {}) };
     if (!H.CAMERAS.includes(prefs.camera)) prefs.camera = 'behind';
     if (!H.GRADES[prefs.grade]) prefs.grade = 1;
     if (!H.COURSES[prefs.course]) prefs.course = 0;
@@ -358,6 +358,7 @@ WorkGames.registerGame('hock-and-hoof', {
       help: () => ({ label: play && play.hands && mode !== 'menu' || prefs.what === 'trust' ? 'Hints' : 'Help with the line', choices: [{ value: 'lots', label: 'A lot' }, { value: 'some', label: 'A little' }, { value: 'none', label: 'None' }] }),
       what: () => ({ label: 'What', choices: [{ value: 'test', label: 'Schooling' }, { value: 'jump', label: 'Jumping' }, { value: 'hack', label: 'Trails' }, { value: 'trust', label: 'Foal' }, { value: 'music', label: 'Music' }] }),
       tune: () => ({ label: 'Tune', choices: Object.keys(H.Music.LEVELS).map((n) => ({ value: +n, label: H.Music.LEVELS[n].name })) }),
+      trail: () => ({ label: 'Trail', choices: Object.keys(H.TRAILS).map((id) => ({ value: id, label: H.TRAILS[id].short })) }),
       grade: () => ({ label: 'Test', choices: Object.keys(H.GRADES).map((g) => ({ value: +g, label: H.GRADES[g].name })) }),
     };
     /** Pickers that act and are saved at once. */
@@ -434,7 +435,7 @@ WorkGames.registerGame('hock-and-hoof', {
         const own = jumping && prefs.own ? G.board.course(prefs.own) : null;
         const best = me.best[own ? `own:${prefs.own}` : jumping ? `c${prefs.course}` : music ? `m${prefs.tune}` : prefs.grade];
         const c = own || H.COURSES[prefs.course];
-        const line = music ? `${H.Music.LEVELS[prefs.tune].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}` : outside ? `${H.TRAILS.brook.name}: ${H.TRAILS.brook.line.toLowerCase()}. About two minutes.` : jumping ? `${own ? (own.ready ? `Your own: ${own.fences.length} fences up to ${Math.max(...own.fences.map((f) => f.h)).toFixed(2)} m.` : 'Your own, and not ready to ride yet.') : `${H.LEVELS[c.level].name}: fences from ${H.LEVELS[c.level].from.toFixed(2)} to ${H.LEVELS[c.level].to.toFixed(2)} m.`} ${best === undefined ? 'Not jumped yet.' : `Best so far: ${faultsIn(best)}.`}` : `${H.GRADES[prefs.grade].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}`;
+        const line = music ? `${H.Music.LEVELS[prefs.tune].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}` : outside ? `${H.TRAILS[prefs.trail].name}: ${H.TRAILS[prefs.trail].line} About two minutes, with ${H.found(G, prefs.trail)}.` : jumping ? `${own ? (own.ready ? `Your own: ${own.fences.length} fences up to ${Math.max(...own.fences.map((f) => f.h)).toFixed(2)} m.` : 'Your own, and not ready to ride yet.') : `${H.LEVELS[c.level].name}: fences from ${H.LEVELS[c.level].from.toFixed(2)} to ${H.LEVELS[c.level].to.toFixed(2)} m.`} ${best === undefined ? 'Not jumped yet.' : `Best so far: ${faultsIn(best)}.`}` : `${H.GRADES[prefs.grade].line} ${best ? `Best so far: ${best}%.` : 'Not ridden yet.'}`;
         about.replaceChildren(h('p', {}, me.note), h('div', { class: 'hh-school' }, 'Schooling', bar(me.schooling), h('b', {}, Math.round(me.schooling * 100))), h('p', { style: 'margin: 8px 0 0; min-height: 0' }, line));
       };
       tell();
@@ -456,7 +457,7 @@ WorkGames.registerGame('hock-and-hoof', {
       overlay.show({
         title: 'Practice',
         content: h('div', {}, h('div', { class: 'hh-tabs' }, settings.tabs('what', practice)), h('label', { class: 'hh-pick' }, 'Horse', mounts), about, jumping && h('div', { class: 'hh-pick' }, h('div', { class: 'hh-both' }, h('span', {}, 'Course'), boards), select)),
-        options: settings(music ? ['tune', 'sound'] : jumping || outside ? ['help'] : ['grade', 'help'], tell),
+        options: settings(music ? ['tune', 'sound'] : outside ? ['trail', 'help'] : jumping ? ['help'] : ['grade', 'help'], tell),
         buttons: [
           { label: music ? 'Strike up' : outside ? 'Ride out' : closed ? 'Finish the course' : jumping ? 'Jump the course' : 'Ride a test', primary: true, onClick: () => (closed ? G.board.open(prefs.own, practice) : begin(music ? 'music' : outside ? 'hack' : jumping ? 'jump' : 'ring')) },
           { label: 'Just ride', onClick: () => begin('ring', { free: true }) },
@@ -523,8 +524,8 @@ WorkGames.registerGame('hock-and-hoof', {
         ? [
             ...common,
             row(['Space'], 'Look, when you see something by the way'),
-            h('p', {}, 'Follow the path at any pace you like. Canter at a log and the horse jumps it by itself.'),
-            h('p', {}, 'Shy animals run from a canter, but stand for a trot. Horses think twice about water, so walk up to it.'),
+            h('p', {}, 'Follow the path at any pace you like. Canter at a log or a low wall and the horse jumps it by itself.'),
+            h('p', {}, 'Shy animals run from a canter, but stand for a trot. Horses think twice about streams, so walk up to them.'),
           ]
         : jumping
         ? [

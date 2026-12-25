@@ -168,8 +168,20 @@
       go: (x, job) => G.begin('music', { level: Yard.gradeFor(x) }, job),
     };
     JOBS.hack = {
-      line: () => `${H.TRAILS.brook.name}. ${Yard.WORK.hack.line}`,
-      go: (x, job) => G.begin('hack', { trail: 'brook', seed: yard.seed + yard.day * 31 + yard.done.length }, job),
+      line: () => {
+        const open = Yard.trails(yard);
+        return open.length > 1 ? `${open.length} trails to choose from. ${Yard.WORK.hack.line}` : `${H.TRAILS[open[0]].name}. ${Yard.WORK.hack.line}`;
+      },
+      go(x, job) {
+        const ride = (trail) => G.begin('hack', { trail, seed: yard.seed + yard.day * 31 + yard.done.length }, job);
+        const open = Yard.trails(yard);
+        if (open.length < 2) return ride(open[0]);
+        overlay.show({
+          title: 'Which way?',
+          content: h('div', { class: 'hh-jobs' }, Object.entries(H.TRAILS).map(([id, T]) => h('button', { type: 'button', class: 'hh-job', disabled: !open.includes(id), onclick: () => ride(id) }, h('strong', {}, T.name), h('em', {}, open.includes(id) ? H.found(G, id) : `at ${T.at} rosettes`), h('span', {}, T.line)))),
+          buttons: [{ label: 'Back', onClick: draw }],
+        });
+      },
     };
     const brushes = (x) => ({ horse: { ...x, age: Yard.ageOf(x, yard.day) }, seed: Yard.coat(x, yard.day).seed });
     JOBS.groom = {
@@ -390,6 +402,7 @@
       if (r.opened) lines.push(`${Yard.LEVEL[yard.level].name} is open to you now.`);
       if (r.stall) lines.push(`Another stall is ready: you have ${Yard.stalls(yard)}.`);
       for (const t of r.tack) lines.push(`New tack: ${t.name.toLowerCase()}.`);
+      for (const id of r.trails) lines.push(`A new trail to ride out on: ${H.TRAILS[id].name}.`);
       G.stand(x, true);
       G.sound.mark(r.place <= 3 ? 10 : 6);
       overlay.show({
@@ -416,6 +429,10 @@
           'div',
           { class: 'hh-board' },
           h('div', { class: 'hh-prizes' }, [1, 2, 3].map(count)),
+          h('p', {}, (() => {
+            const id = Object.keys(H.TRAILS).find((t) => H.TRAILS[t].at > n);
+            return id ? `${H.TRAILS[id].name}, the next trail, opens at ${H.TRAILS[id].at} rosettes.` : 'Every trail is open.';
+          })()),
           h('p', {}, next ? `${next - n} more ${next - n === 1 ? 'rosette' : 'rosettes'} for the next stall. You have ${Yard.stalls(yard)}.` : `All ${Yard.stalls(yard)} stalls are yours.`),
           h('div', { class: 'hh-tack', role: 'radiogroup', 'aria-label': 'Tack' }, Yard.TACK.map((t) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(yard.tack === t.id), disabled: n < t.at, onclick: () => ((yard.tack = t.id), save(), wear(), board()) }, h('i', { style: `background: ${t.pad}; border-color: ${t.trim}` }), h('span', {}, t.name, n < t.at && h('em', {}, `at ${t.at} rosettes`))))),
         ),

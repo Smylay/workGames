@@ -8,7 +8,13 @@
 //   out.look()                                              // is there something to see? Returns it, or null
 //
 // A trail is a list of places the path runs through, and what lies along it by metres from the gate (s) and metres to the
-// side (side: left is above 0). Add one to TRAILS and the rest follows. t-hock-and-hoof-trails.cjs checks that it can be ridden.
+// side (side: left is above 0). Add one to TRAILS and the rest follows. t-hock-and-hoof-trails.cjs checks that it can be ridden,
+// and `node dev/tests/hock-hacker.cjs <trail>` prints what a rider makes of it.
+//   stream, pond   water to cross and to look at, or neither. brook: what the stream is called
+//   sea            the coast: everything beyond z is water, with a beach and dunes before it. bay: how much the coast bends
+//   logs           [metres, height, look]. look: 'log', 'wall', 'bales' or 'drift'; all are jumped alike
+//   lone           how many trees stand on their own. tall: how many of all trees are narrow ones
+//   at             the rosettes it takes before the yard rides there
 (function () {
   'use strict';
   const root = typeof window !== 'undefined' ? window : globalThis;
@@ -37,11 +43,24 @@
     mill: { name: 'Windmill', line: 'Its sails have gone', far: true },
     cairn: { name: 'Cairn', line: 'Everybody adds a stone' },
     kite: { name: 'Lost kite', line: 'Too high up to reach' },
+    buzzard: { name: 'Buzzard', line: 'On a post, in a bad mood', shy: true },
+    balloon: { name: 'Balloon', line: 'Somebody up there is waving', far: true },
+    hut: { name: 'Shepherd\'s hut', line: 'The kettle is on' },
+    beacon: { name: 'Beacon', line: 'Laid, but not lit' },
+    picnic: { name: 'Picnic', line: 'Left for a moment, or for the ants' },
+    waders: { name: 'Oystercatchers', line: 'They all run the same way', shy: true },
+    seal: { name: 'Seal', line: 'Looking at you just as hard' },
+    castle: { name: 'Sandcastle', line: 'With a flag, a moat and a crab' },
+    huts: { name: 'Beach huts', line: 'One of them wants painting' },
+    pots: { name: 'Lobster pots', line: 'You smell them first' },
+    wreck: { name: 'Wreck', line: 'The ribs of something big' },
+    sail: { name: 'Red sail', line: 'Going home as well', far: true },
+    lighthouse: { name: 'Lighthouse', line: 'Not lit until dark', far: true },
   };
 
   const TRAILS = {
     brook: {
-      name: 'Withy Brook', line: 'Through the wood, over the brook and home along the hill.', seed: 11,
+      name: 'Withy Brook', short: 'Brook', line: 'Through the wood, over the brook and home along the hill.', seed: 11, at: 0, brook: 'brook', lone: 46, tall: 0.25,
       through: [[0, 0], [44, -5], [84, -22], [112, -56], [108, -98], [74, -122], [36, -108], [4, -112], [-32, -134], [-72, -116], [-88, -74], [-66, -36], [-34, -14]],
       hills: [[-80, -100, 46, 7], [40, 30, 50, 5], [130, -20, 40, 6], [20, -62, 26, 2.5]],
       stream: [[20, -190], [14, -150], [18, -110], [10, -84], [14, -60], [30, -46]],
@@ -49,6 +68,25 @@
       woods: [[104, -78, 34, 46], [70, -146, 26, 24], [60, -86, 20, 13], [-50, -152, 24, 16], [-112, -88, 22, 16]],
       logs: [[128, 0.45], [172, 0.6], [307, 0.5], [382, 0.65], [452, 0.55]],
       sights: [['sheep', 34, 17], ['scarecrow', 62, -14], ['deer', 108, -15], ['owl', 150, 8], ['fox', 190, 11], ['heron', 262, 13], ['swing', 240, -9], ['stone', 330, 11], ['hare', 352, -9], ['cairn', 402, -13], ['hives', 470, 12], ['mill', 425, -62]],
+    },
+    down: {
+      name: 'Skylark Down', short: 'Down', line: 'High, open and dry: walls, straw bales and room to gallop.', seed: 23, at: 2, lone: 12, tall: 0.05,
+      through: [[0, 0], [48, 6], [104, 0], [156, -20], [196, -58], [200, -108], [164, -144], [110, -148], [58, -132], [8, -128], [-40, -142], [-84, -124], [-100, -80], [-82, -36], [-42, -10]],
+      hills: [[160, -80, 70, 9], [-60, -90, 60, 7], [60, -60, 50, -2], [60, -200, 60, 5], [230, 10, 50, 4]],
+      woods: [[128, -78, 13, 9], [-48, -76, 12, 8], [40, -84, 9, 5]],
+      logs: [[72, 0.45, 'wall'], [130, 0.55, 'bales'], [335, 0.6, 'wall'], [440, 0.5, 'bales'], [530, 0.65, 'wall'], [690, 0.55, 'bales']],
+      sights: [['sheep', 40, -16], ['picnic', 100, 11], ['hare', 156, -10], ['boat', 186, -11], ['buzzard', 212, 9], ['beacon', 262, 12], ['balloon', 300, -58], ['fox', 372, 10], ['cairn', 412, -12], ['hut', 480, 15], ['stone', 560, -11], ['mill', 610, -60], ['kite', 655, 13]],
+    },
+    shore: {
+      name: 'Tern Strand', short: 'Strand', line: 'Down through the dunes and along the sea. Horses may paddle.', seed: 37, at: 6, brook: 'stream', lone: 16, tall: 0.7,
+      through: [[0, 0], [34, -4], [66, 8], [84, 34], [74, 56], [48, 63.4], [10, 61.4], [-30, 58.2], [-70, 57.8], [-110, 60.8], [-150, 63], [-184, 52], [-196, 24], [-184, -8], [-150, -22], [-108, -18], [-66, -24], [-30, -14]],
+      sea: { z: 64, bay: 3 },
+      hills: [[-100, -70, 60, 6], [40, -50, 50, 5], [-210, -40, 40, 4]],
+      stream: [[-64, 6], [-60, 24], [-66, 40], [-60, 58], [-62, 76]],
+      pond: [-66, 1, 6],
+      woods: [[-120, -44, 26, 20], [-20, -44, 24, 16], [60, -26, 18, 9]],
+      logs: [[56, 0.45], [178, 0.5, 'drift'], [228, 0.6, 'drift'], [305, 0.55, 'drift'], [500, 0.55], [572, 0.6]],
+      sights: [['picnic', 34, -11], ['hare', 92, 10], ['huts', 162, -17], ['castle', 196, -8], ['seal', 212, 14], ['waders', 248, -9], ['sail', 285, 55], ['wreck', 330, -12], ['pots', 352, -10], ['lighthouse', 415, 38], ['sheep', 450, 15], ['heron', 577, -20]],
     },
   };
 
@@ -118,12 +156,18 @@
     const path = loop(T.through);
     // a stream bends a little between its points
     const stream = [];
-    for (let i = 0; i < T.stream.length - 1; i++) for (let j = 0; j < 6; j++) {
-      const [a, b] = [T.stream[i], T.stream[i + 1]];
+    const bed = T.stream || [];
+    for (let i = 0; i < bed.length - 1; i++) for (let j = 0; j < 6; j++) {
+      const [a, b] = [bed[i], bed[i + 1]];
       const q = i * 6 + j;
       stream.push([lerp(a[0], b[0], j / 6) + Math.sin(q * 0.9) * 1.5, lerp(a[1], b[1], j / 6) + Math.cos(q * 0.7) * 0.8]);
     }
-    stream.push(T.stream[T.stream.length - 1]);
+    if (bed.length) stream.push(bed[bed.length - 1]);
+    /** How far inland a place is. Below 0 is out in the sea. */
+    const shore = T.sea ? (x, z) => T.sea.z + T.sea.bay * Math.sin(x / 34) - z : () => 1e9;
+    const DUNES = 22; // where the beach ends and the dunes begin
+    const beach = (d) => (d < 0 ? Math.max(-1.6, d * 0.05) : d * 0.045);
+    /** How far a place is from the water of a stream or a pond. */
     const wet = (x, z) => Math.min(offLine(stream, x, z), T.pond ? Math.max(0, Math.hypot(x - T.pond[0], z - T.pond[1]) - T.pond[2] + 2.4) : 1e9);
 
     const waves = Array.from({ length: 6 }, (_, i) => {
@@ -137,6 +181,11 @@
       for (const w of waves) y += w.h * Math.sin(x * w.x + z * w.z + w.p);
       for (const [hx, hz, r, h] of T.hills) y += h * Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (r * r * 0.5));
       y = 0.55 + Math.log(1 + Math.exp((y - 0.55) * 1.4)) / 1.4; // never down to the water by itself
+      const inland = shore(x, z);
+      if (inland < 74) {
+        const dune = 2.3 * Math.exp(-(((inland - 40) / 9) ** 2)) * (0.8 + 0.35 * Math.sin(x * 0.13) + 0.25 * Math.sin(x * 0.31 + z * 0.2));
+        y = lerp(beach(Math.min(inland, 26)) + dune * smooth(DUNES, DUNES + 8, inland), y, smooth(46, 74, inland));
+      }
       const d = wet(x, z);
       return lerp(valley(d), y, smooth(3, 20, d));
     };
@@ -145,13 +194,14 @@
     const along = Array.from({ length: N }, (_, i) => {
       const s = (i / N) * path.length;
       const { x, z } = path.at(s);
-      return { s, x, z, y: wild(x, z), wet: wet(x, z) };
+      return { s, x, z, y: wild(x, z), wet: wet(x, z), inland: shore(x, z) };
     });
+    const set = (p) => p.wet <= 6 || p.inland < 20; // beside water the path lies where the water lets it
     for (const p of along) if (p.wet < 6) p.y = Math.min(p.y, 0.12 + p.wet * 0.05);
     for (let pass = 0; pass < 3; pass++) {
       const was = along.map((p) => p.y);
       along.forEach((p, i) => {
-        if (p.wet > 6) p.y = (was[(i + N - 1) % N] + was[i] * 1.2 + was[(i + 1) % N]) / 3.2;
+        if (!set(p)) p.y = (was[(i + N - 1) % N] + was[i] * 1.2 + was[(i + 1) % N]) / 3.2;
       });
     }
     // and never steeper than this: too steep a step is shared out along the path, but the banks of the stream stay put
@@ -161,7 +211,7 @@
       const over = Math.abs(q.y - p.y) - STEEP;
       if (over <= 0) continue;
       const up = Math.sign(q.y - p.y) * over;
-      const [a, b] = p.wet <= 6 ? [0, 1] : q.wet <= 6 ? [1, 0] : [0.5, 0.5];
+      const [a, b] = set(p) ? [0, set(q) ? 0 : 1] : set(q) ? [1, 0] : [0.5, 0.5];
       p.y += up * a;
       q.y -= up * b;
     }
@@ -175,8 +225,11 @@
         Y += w * p.y;
       }
       const d = wet(x, z);
-      const y = lerp(Y / W, wild(x, z), smooth(3, 13, Math.sqrt(best)));
-      return lerp(valley(d), y, smooth(2.6, 7, d));
+      let y = lerp(Y / W, wild(x, z), smooth(3, 13, Math.sqrt(best)));
+      const inland = shore(x, z);
+      if (inland > 60) return lerp(valley(d), y, smooth(2.6, 7, d));
+      y = lerp(beach(inland), y, smooth(13, 26, inland));
+      return Math.min(y, lerp(valley(d), y, smooth(2.6, 7, d)));
     };
 
     // ---------------------------------------------------------------- the ground, as a grid of heights
@@ -185,11 +238,12 @@
     const ROOM = 62;
     [x0, z0] = [x0 - ROOM, z0 - ROOM];
     const [nx, nz] = [Math.ceil((x1 + ROOM - x0) / CELL), Math.ceil((z1 + ROOM - z0) / CELL)];
-    const EDGE = 1.4; // the country beyond the grid is flat, at this height
+    const EDGE = 1.4; // the country beyond the grid is flat, at this height, down to the sea if there is one
+    const beyond = (z) => (T.sea ? lerp(-1.6, EDGE, smooth(-24, 24, T.sea.z - z)) : EDGE);
     const Y = new Float32Array((nx + 1) * (nz + 1));
     for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
       const rim = Math.min(i, nx - i, j, nz - j) * CELL;
-      Y[i * (nz + 1) + j] = lerp(EDGE, height(x0 + i * CELL, z0 + j * CELL), smooth(0, 26, rim));
+      Y[i * (nz + 1) + j] = lerp(beyond(z0 + j * CELL), height(x0 + i * CELL, z0 + j * CELL), smooth(0, 26, rim));
     }
     /** The height of the ground: on the very triangles that are drawn. */
     const ground = (x, z) => {
@@ -206,7 +260,7 @@
     let ford = null;
     for (let s = 0; s < path.length; s += 0.25) {
       const p = path.at(s);
-      if (ground(p.x, p.z) > -0.02) continue;
+      if (ground(p.x, p.z) > -0.02 || wet(p.x, p.z) > 4) continue;
       if (!ford) ford = [s, s];
       ford[1] = s;
     }
@@ -214,16 +268,16 @@
       const p = path.at(s);
       return { x: p.x - Math.sin(p.h) * side, z: p.z - Math.cos(p.h) * side, h: p.h };
     };
-    const logs = T.logs.map(([s, h], i) => {
+    const logs = T.logs.map(([s, h, look = 'log'], i) => {
       const p = path.at(s);
-      return { type: 'log', h, x: p.x, z: p.z, turn: p.h, s, i };
+      return { type: 'log', look, h, x: p.x, z: p.z, turn: p.h, s, i };
     });
     const places = T.sights.map(([what, s, side]) => ({ what, s, side, ...beside(s, side) }));
 
     // ---------------------------------------------------------------- trees: woods, and a few on their own
     const trees = [];
     const clear = (x, z, r) =>
-      along.every((p) => Math.hypot(p.x - x, p.z - z) > r + 2.6) && wet(x, z) > 4.5 && trees.every((t) => Math.hypot(t.x - x, t.z - z) > 3.7) &&
+      along.every((p) => Math.hypot(p.x - x, p.z - z) > r + 2.6) && wet(x, z) > 4.5 && shore(x, z) > 48 && trees.every((t) => Math.hypot(t.x - x, t.z - z) > 3.7) &&
       // and never between the path and something to see
       places.every((q) => {
         if (Math.hypot(q.x - x, q.z - z) < (q.what === 'mill' ? 12 : 4.5)) return false;
@@ -236,14 +290,14 @@
       const [a, d] = [rnd() * Math.PI * 2, Math.sqrt(rnd()) * r];
       const [x, z] = [wx + Math.cos(a) * d, wz + Math.sin(a) * d];
       if (!clear(x, z, 3.4)) continue;
-      trees.push({ x, z, s: 1.5 + rnd() * 1, tall: rnd() < 0.25 });
+      trees.push({ x, z, s: 1.5 + rnd() * 1, tall: rnd() < T.tall });
       i++;
     }
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < T.lone; i++) {
       const [x, z] = [x0 + 8 + rnd() * (nx * CELL - 16), z0 + 8 + rnd() * (nz * CELL - 16)];
-      if (clear(x, z, 5)) trees.push({ x, z, s: 1.7 + rnd() * 0.9, tall: rnd() < 0.2 });
+      if (clear(x, z, 5)) trees.push({ x, z, s: 1.7 + rnd() * 0.9, tall: rnd() < T.tall * 0.8 });
     }
-    return (made[id] = { id, name: T.name, line: T.line, path, stream, pond: T.pond, ford, logs, places, trees, ground, wet, along, grid: { x0, z0, nx, nz, CELL, Y, EDGE }, woods: T.woods, start: { ...path.at(1), s: 1 }, WIDE, VERGE });
+    return (made[id] = { id, name: T.name, line: T.line, brook: T.brook, path, stream, pond: T.pond, sea: T.sea, ford, logs, places, trees, ground, wet, shore, DUNES, along, grid: { x0, z0, nx, nz, CELL, Y, EDGE, beyond }, woods: T.woods, start: { ...path.at(1), s: 1 }, WIDE, VERGE });
   }
 
   /** A trail as it is today. What is about changes: five things out of all there are, spread along the way. */
@@ -260,7 +314,7 @@
 
   /**
    * A ride out. It never goes wrong: a horse that stops at a log can be ridden round it, and one that stops at the water
-   * has a look and walks in. news: [{ kind: 'clear' | 'refuse' | 'balk' | 'ford' | 'flown' | 'home', … }]
+   * has a look and walks in. news: [{ kind: 'clear' | 'refuse' | 'balk' | 'ford' | 'splash' | 'flown' | 'home', … }]
    */
   function outing(horse, rider, trail, { schooling = 0.5, trust = 0.5, fitness = 0.5, talent = {}, seed = 1 } = {}) {
     const bold = talent.bold === undefined ? 0.5 : talent.bold;
@@ -269,7 +323,7 @@
     const { path, ground, ford } = trail;
     const line = H.follow(path, { wide: 9, from: trail.start.s });
     const me = {
-      time: 0, done: false, news: [], line, jumped: new Set(), stopped: new Set(), wet: 0, water: '', fast: 0, trail: [],
+      time: 0, done: false, news: [], line, jumped: new Set(), stopped: new Set(), wet: 0, water: '', splash: 0, fast: 0, trail: [],
       get sight() { return over.sight; },
       get locked() { return over.locked; },
       get s() { return line.s; },
@@ -282,6 +336,9 @@
     let since = 0;
     let round = null; // the log it is walking round, after a stop
     const depth = (x, z) => -ground(x, z);
+    const isSea = (x, z) => trail.shore(x, z) < 1;
+    /** Water to think about. The sea comes up to a horse by itself, so that is only fun. */
+    const strange = (x, z) => depth(x, z) > 0.03 && !isSea(x, z);
 
     me.before = (dt) => {
       me.news = [];
@@ -324,8 +381,8 @@
       }
       // the water
       const ahead = 1.35 + v * 0.35 + (v * v) / 9;
-      const soon = depth(x + fx * ahead, z + fz * ahead) > 0.03 || depth(x + fx * 1.4, z + fz * 1.4) > 0.03;
-      const now = depth(x, z) > 0.03;
+      const soon = strange(x + fx * ahead, z + fz * ahead) || strange(x + fx * 1.4, z + fz * 1.4);
+      const now = depth(x, z) > (isSea(x, z) ? 0.2 : 0.03);
       if (now) horse.ask.speed = Math.min(horse.ask.speed, 2.9);
       if (soon && !now && !used) {
         const most = lerp(1.9, 5.2, nerve);
@@ -373,7 +430,12 @@
         else if (n.kind !== 'done') me.jumped.add(n.fence);
         me.news.push({ ...n, log: true });
       }
-      const wet = depth(x, z) > 0.03;
+      if (isSea(x, z) && depth(x, z) > 0.02 && v > 4) {
+        const was = me.splash;
+        me.splash += dt;
+        if (was < 1.5 && me.splash >= 1.5) me.news.push({ kind: 'splash' });
+      }
+      const wet = strange(x, z);
       if (wet) me.wet += dt;
       else if (me.wet > 0.4 && me.water && me.water !== 'done' && !me.crossed) {
         me.crossed = true;

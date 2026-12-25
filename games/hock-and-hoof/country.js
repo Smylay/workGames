@@ -37,7 +37,7 @@
 
     // ================================================================ the ground
     {
-      const { x0, z0, nx, nz, CELL, Y, EDGE } = grid;
+      const { x0, z0, nx, nz, CELL, Y, EDGE, beyond } = grid;
       const y = (i, j) => Y[clamp(i, 0, nx) * (nz + 1) + clamp(j, 0, nz)];
       // the shade of each tree, as rounds on the ground that the sun has pushed aside
       const rounds = trees.map((t) => {
@@ -61,14 +61,16 @@
           const d = (along[i].x - x) ** 2 + (along[i].z - z) ** 2;
           if (d < best) best = d;
         }
-        if (best > 80) return 0;
+        // a beach is sand all over, with a ragged edge where the grass of the dunes begins
+        const sand = clamp((trail.DUNES + 9 + 5 * Math.sin(x * 0.21) - trail.shore(x, z)) / 9);
+        if (best > 80 || sand > 0.4) return sand * 2;
         // finer, near it
         best = 1e9;
         for (const p of along) if ((p.x - x) ** 2 + (p.z - z) ** 2 < 100) for (let s = p.s - 3; s <= p.s + 3; s += 0.5) {
           const q = path.at((s + path.length) % path.length);
           best = Math.min(best, (q.x - x) ** 2 + (q.z - z) ** 2);
         }
-        return clamp(1 - Math.sqrt(best) / 4.2);
+        return Math.max(sand * 2, clamp(1 - Math.sqrt(best) / 4.2));
       };
       const SIZE = 24;
       for (let a = 0; a < nx; a += SIZE) for (let b = 0; b < nz; b += SIZE) {
@@ -93,13 +95,32 @@
       const far = heap();
       const [x1, z1] = [x0 + nx * CELL, z0 + nz * CELL];
       const R = 520;
-      for (const [a, b, c, d] of [[x0 - R, z0 - R, x1 + R, z0], [x0 - R, z1, x1 + R, z1 + R], [x0 - R, z0, x0, z1], [x1, z0, x1 + R, z1]]) S.quad(far, [[a, EDGE, b], [a, EDGE, d], [c, EDGE, d], [c, EDGE, b]], [0, 1, 0], [1, 0]);
+      const flat = (a, b, c, d, up = EDGE, to = EDGE, worn = 0) => S.quad(far, [[a, up, b], [a, to, d], [c, to, d], [c, up, b]], [0, 1, 0], [1, worn]);
+      flat(x0 - R, z0 - R, x1 + R, z0);
+      if (!trail.sea) {
+        flat(x0 - R, z1, x1 + R, z1 + R);
+        flat(x0 - R, z0, x0, z1);
+        flat(x1, z0, x1 + R, z1);
+      } else for (const [a, c] of [[x0 - R, x0], [x1, x1 + R]]) {
+        // the coast goes on to both sides
+        const sand = trail.sea.z - 20;
+        flat(a, z0, c, sand);
+        for (let z = sand; z < z1; z += 4) flat(a, z, c, z + 4, beyond(z), beyond(z + 4), 2);
+      }
       make('field', far, group, false);
       const hills = new THREE.Group();
       hills.position.set((x0 + x1) / 2, EDGE, (z0 + z1) / 2);
       hills.scale.set(2.9, 2.7, 2.9);
       group.add(hills);
       land.hills(hills);
+      // and none of them stand in the sea: they come down to the coast as headlands
+      if (trail.sea) for (const { geometry } of hills.children) {
+        const at = geometry.attributes.position;
+        for (let i = 0; i < at.count; i++) {
+          const k = clamp(0.5 - at.getZ(i) / 34);
+          at.setY(i, at.getY(i) * k - (1 - k) * 8);
+        }
+      }
     }
 
     const lobe = new THREE.IcosahedronGeometry(1, 1).attributes.position;
@@ -141,7 +162,7 @@
         const near = trees[Math.floor(rnd() * trees.length)];
         const [a, d] = [rnd() * 6.28, span(1.5, 5)];
         const [x, z] = [near.x + Math.cos(a) * d, near.z + Math.sin(a) * d];
-        if (along.some((p) => Math.hypot(p.x - x, p.z - z) < 4.6) || trail.wet(x, z) < 3.5 || trail.places.some((q) => Math.hypot(q.x - x, q.z - z) < 3.5)) continue;
+        if (along.some((p) => Math.hypot(p.x - x, p.z - z) < 4.6) || trail.wet(x, z) < 3.5 || trail.shore(x, z) < 34 || trail.places.some((q) => Math.hypot(q.x - x, q.z - z) < 3.5)) continue;
         const y = ground(x, z);
         const { leaf } = cell(x, z);
         const s = span(0.45, 0.95);
@@ -155,26 +176,41 @@
 
     // ================================================================ grass and flowers beside the path, reeds by the water
     for (let from = 0; from < path.length; from += 42) {
+      const dry = (s) => trail.shore(path.at(s).x, path.at(s).z) > trail.DUNES - 4;
+      if (!dry(from) && !dry(from + 42)) continue;
       const some = land.grass(330, () => {
-        for (;;) {
+        for (let tries = 0; ; tries++) {
           const p = path.at(from + rnd() * 42);
           const side = (1.7 + 9 * rnd() ** 1.8) * (rnd() < 0.5 ? -1 : 1);
           const [x, z] = [p.x - Math.sin(p.h) * side, p.z - Math.cos(p.h) * side];
-          if (trail.wet(x, z) > 2.7) return [x, z];
+          if ((trail.wet(x, z) > 2.7 && trail.shore(x, z) > trail.DUNES) || tries > 60) return [x, z];
         }
       }, group);
       some.forEach((m) => drape(m));
+    }
+    if (trail.sea) {
+      // long grass on the dunes, thickest along their tops
+      const { x0, nx, CELL } = grid;
+      for (let a = 0; a < 4; a++) {
+        const wide = (nx * CELL) / 4;
+        land.grass(330, () => {
+          for (;;) {
+            const [x, z] = [x0 + (a + rnd()) * wide, trail.sea.z - trail.DUNES - 4 - 30 * rnd()];
+            if (rnd() < 0.25 + ground(x, z) * 0.22 && along.every((p) => Math.hypot(p.x - x, p.z - z) > 3)) return [x, z];
+          }
+        }, group).forEach((m) => drape(m, 3.4));
+      }
     }
     {
       const banks = [];
       for (let i = 0; i < trail.stream.length; i++) banks.push([...trail.stream[i], 2.5]);
       if (trail.pond) for (let a = 0; a < 6.28; a += 0.22) banks.push([trail.pond[0] + Math.cos(a) * trail.pond[2], trail.pond[1] + Math.sin(a) * trail.pond[2], 0.6]);
       const spots = [];
-      for (let i = 0; i < 1500 && spots.length < 420; i++) {
+      for (let i = 0; banks.length && i < 1500 && spots.length < 420; i++) {
         const [x, z, r] = banks[Math.floor(rnd() * banks.length)];
         const [a, b] = [x + span(-1, 1) * (r + 0.6), z + span(-1, 1) * (r + 0.6)];
         const d = trail.wet(a, b);
-        if (d > 1.7 && d < 3.4 && along.every((p) => Math.hypot(p.x - a, p.z - b) > 4)) spots.push([a, b]);
+        if (d > 1.7 && d < 3.4 && trail.shore(a, b) > trail.DUNES && along.every((p) => Math.hypot(p.x - a, p.z - b) > 4)) spots.push([a, b]);
       }
       if (spots.length) land.grass(spots.length, (i) => spots[i], group).forEach((m) => drape(m, 4.2));
     }
@@ -201,7 +237,33 @@
         const [x, z, r] = trail.pond;
         S.flat(h, Array.from({ length: 28 }, (_, i) => [x + Math.cos((i / 28) * 6.283) * (r + 0.7), z + Math.sin((i / 28) * 6.283) * (r + 0.7)]), 0.001, [1, 0]);
       }
-      make('water', h);
+      if (h.idx.length) make('water', h);
+    }
+    let sea = null;
+    if (trail.sea) {
+      sea = new THREE.Group();
+      group.add(sea);
+      const { x0, z0, nx, nz, CELL } = grid;
+      const [a, b, c, d] = [x0 - 520, trail.sea.z - 14, x0 + nx * CELL + 520, z0 + nz * CELL + 520];
+      const h = heap();
+      S.quad(h, [[a, 0, b], [a, 0, d], [c, 0, d], [c, 0, b]], [0, 1, 0], [1, 0]);
+      make('water', h, sea, false);
+      // white edges to the waves: one where the water ends, and two on their way in, broken here and there
+      const foam = heap();
+      const strip = (out, wide, gaps, k) => {
+        for (let x = x0 + 26; x < x0 + nx * CELL - 26; x += 1.5) {
+          const w = (u) => wide * clamp(0.55 + 0.6 * Math.sin(u * 0.19 + k) + 0.4 * Math.sin(u * 0.53 + k * 2) - gaps, 0, 1);
+          const [p, q] = [w(x), w(x + 1.5)];
+          if (p + q < 0.02) continue;
+          const z = (u) => trail.sea.z + trail.sea.bay * Math.sin(u / 34) + out + 0.5 * Math.sin(u * 0.37 + k) + 0.25 * Math.sin(u * 0.9 + k);
+          S.quad(foam, [[x, 0.012, z(x) - p / 2], [x, 0.012, z(x) + p / 2], [x + 1.5, 0.012, z(x + 1.5) + q / 2], [x + 1.5, 0.012, z(x + 1.5) - q / 2]], [0, 1, 0], [1, 0]);
+        }
+      };
+      strip(0.4, 0.5, -0.3, 0);
+      strip(5, 0.42, 0.15, 2.1);
+      strip(10.5, 0.36, 0.35, 4.4);
+      strip(18, 0.4, 0.45, 1.2);
+      make('guide', foam, sea); // white, and without lines round it
     }
 
     // ================================================================ logs, the gate and its fences
@@ -220,7 +282,7 @@
         const [x, z] = [a[0] + (b[0] - a[0]) * t + nx * s * thin, a[1] + (b[1] - a[1]) * t + nz * s * thin];
         to.pos.push(x, ground(x, z) + (m > 2 ? 0.045 : 0.03), z);
         to.nor.push(0, 1, 0);
-        to.form.push(0, 0);
+        to.form.push(0, trail.shore(x, z) < trail.DUNES + 3 ? 2 : 0); // shade on sand, or on grass
       }
       for (let i = 0; i < n; i++) for (let j = 0; j < m - 1; j++) {
         const k = o + i * m + j;
@@ -228,14 +290,45 @@
       }
     };
     const wood = heap();
+    const walls = {
+      /** A wall of loose stones, with an upright row along the top. */
+      wall(l, y, end, half) {
+        const rows = Math.max(2, Math.round((l.h - 0.13) / 0.13));
+        const high = (l.h - 0.13) / rows;
+        for (let r = 0; r < rows; r++) for (let at = -half - 0.5 + (r % 2) * 0.17; at < half + 0.5; at += 0.34) {
+          const [x, z] = end(at + span(-0.03, 0.03));
+          ball(wood, [x, y + high * (r + 0.5), z], [0.2 - r * 0.012, high * 0.62, 0.2], [rnd() < 0.3 ? P.slate : P.stone, 0.9], span(-0.12, 0.12), 7);
+        }
+        for (let at = -half - 0.4; at < half + 0.4; at += 0.2) {
+          const [x, z] = end(at);
+          ball(wood, [x, y + l.h - 0.07, z], [0.15, 0.085, 0.09], [rnd() < 0.3 ? P.slate : P.stone, 1], span(-0.25, 0.25), 7);
+        }
+      },
+      /** Straw bales end to end, and a second row if it has to be higher. */
+      bales(l, y, end, half) {
+        const rows = l.h > 0.5 ? 2 : 1;
+        const high = l.h / rows;
+        for (let r = 0; r < rows; r++) for (let i = 0; i < 4 - r; i++) {
+          const long = (half * 2) / 4;
+          const m = end(-half + long * (i + 0.5 + r * 0.5), span(-0.03, 0.03));
+          box(wood, [m[0], y + high * (r + 0.5) - 0.01, m[1]], [0.5 - r * 0.06, high - 0.02, long - 0.05], [P.straw, 1 - r * 0.02], l.turn + span(-0.04, 0.04));
+          for (const s of [-0.28, 0.28]) {
+            const t = end(-half + long * (i + 0.5 + r * 0.5) + s * long);
+            box(wood, [t[0], y + high * (r + 0.5) - 0.01, t[1]], [0.52 - r * 0.06, high, 0.025], [P.brick, 0.9], l.turn);
+          }
+        }
+      },
+    };
+    walls.drift = null; // driftwood is logs, only paler
     for (const l of trail.logs) {
       // one trunk across the path, or two with one laid on top, so that its top is at the right height
       const y = ground(l.x, l.z);
       const end = (side, on = 0) => [l.x - Math.sin(l.turn) * side + Math.cos(l.turn) * on, l.z - Math.cos(l.turn) * side - Math.sin(l.turn) * on];
       const half = H.HALF_FENCE + 0.25;
+      const bark = l.look === 'drift' ? P.stone : P.dark;
       const lay = (r, up, on, skew, long) => {
         const [a, b] = [end(-long, on - skew), end(long, on + skew)];
-        tube(wood, [a[0], y + up, a[1]], [b[0], y + up, b[1]], r, [[P.dark, 1], [P.dark, 0.9], [P.dark, 1]], 12);
+        tube(wood, [a[0], y + up, a[1]], [b[0], y + up, b[1]], r, [[bark, 1], [bark, 0.9], [bark, 1]], 12);
         for (const [p, q] of [[a, -1], [b, 1]]) {
           const e = end(long * q + 0.012 * q, on + skew * q);
           tube(wood, [p[0], y + up, p[1]], [e[0], y + up, e[1]], r * 0.86, [[P.straw, 1]], 12);
@@ -243,18 +336,21 @@
           tube(wood, [e[0], y + up, e[1]], [f[0], y + up, f[1]], r * 0.45, [[P.pale, 1]], 10);
         }
       };
-      if (l.h < 0.52) lay(l.h / 2, l.h / 2 - 0.02, 0, 0.05, half);
+      if (walls[l.look]) walls[l.look](l, y, end, half);
+      else if (l.h < 0.52) lay(l.h / 2, l.h / 2 - 0.02, 0, 0.05, half);
       else {
         const r = l.h * 0.27;
         lay(r, r, -r * 0.98, 0.04, half);
         lay(r, r, r * 0.98, -0.05, half - 0.2);
         lay(r * 0.98, r * 2.68, 0, 0.09, half + 0.15);
       }
-      // moss, and a broken branch
-      const m = end(half * 0.45, 0);
-      ball(wood, [m[0], y + l.h - 0.03, m[1]], [0.3, 0.05, 0.16], [P.green, 1], 0, 8);
-      const [p, q] = [end(-half * 0.6), end(-half * 0.6 - 0.25, 0.3)];
-      tube(wood, [p[0], y + l.h * 0.9, p[1]], [q[0], y + l.h + 0.28, q[1]], 0.035, [[P.dark, 1]], 6);
+      if (!walls[l.look]) {
+        // moss, or weed, and a broken branch
+        const m = end(half * 0.45, 0);
+        ball(wood, [m[0], y + l.h - 0.03, m[1]], [0.3, 0.05, 0.16], [P.green, 1], 0, 8);
+        const [p, q] = [end(-half * 0.6), end(-half * 0.6 - 0.25, 0.3)];
+        tube(wood, [p[0], y + l.h * 0.9, p[1]], [q[0], y + l.h + 0.28, q[1]], 0.035, [[bark, 1]], 6);
+      }
       const [sx, sz] = [SHADE[0] * l.h * 0.55, SHADE[1] * l.h * 0.55];
       const [a, b] = [end(-half), end(half)];
       dark([a[0] + sx, a[1] + sz], [b[0] + sx, b[1] + sz], 0.18 + l.h * 0.62);
@@ -303,6 +399,17 @@
     make('field', shade, group, false);
 
     // ================================================================ things to see. x is forward, y up, z to the right
+    /** Add one made on its own to a group of them, there and turned so. */
+    const put = (h, q, x, z, turn = 0) => {
+      const [c, n] = [Math.cos(turn), Math.sin(turn)];
+      const o = h.pos.length / 3;
+      for (let i = 0; i < q.pos.length; i += 3) {
+        h.pos.push(x + q.pos[i] * c + q.pos[i + 2] * n, q.pos[i + 1], z - q.pos[i] * n + q.pos[i + 2] * c);
+        h.nor.push(q.nor[i] * c + q.nor[i + 2] * n, q.nor[i + 1], -q.nor[i] * n + q.nor[i + 2] * c);
+      }
+      h.form.push(...q.form);
+      h.idx.push(...q.idx.map((k) => k + o));
+    };
     const leg = (h, x, z, top, r, c) => tube(h, [x, top, z], [x, 0, z], r, [[c, 1]], 5);
     const MODELS = {
       heron(h) {
@@ -332,9 +439,7 @@
             leg(q, 0.3, s * 0.08, 0.75, 0.026, P.dark);
             leg(q, -0.3, s * 0.08, 0.75, 0.028, P.dark);
           }
-          for (let i = 0; i < q.pos.length; i += 3) q.pos[i] += x, q.pos[i + 2] += z;
-          const o = h.pos.length / 3;
-          h.pos.push(...q.pos), h.nor.push(...q.nor), h.form.push(...q.form), h.idx.push(...q.idx.map((k) => k + o));
+          put(h, q, x, z);
         };
         one(0, 0, false);
         one(-1.1, 1.3, true);
@@ -380,13 +485,7 @@
             leg(q, 0.24, s * 0.12, 0.42, 0.032, P.black);
             leg(q, -0.24, s * 0.12, 0.42, 0.032, P.black);
           }
-          const [c, n] = [Math.cos(turn), Math.sin(turn)];
-          const o = h.pos.length / 3;
-          for (let i = 0; i < q.pos.length; i += 3) {
-            h.pos.push(x + q.pos[i] * c + q.pos[i + 2] * n, q.pos[i + 1], z - q.pos[i] * n + q.pos[i + 2] * c);
-            h.nor.push(q.nor[i] * c + q.nor[i + 2] * n, q.nor[i + 1], -q.nor[i] * n + q.nor[i + 2] * c);
-          }
-          h.form.push(...q.form), h.idx.push(...q.idx.map((k) => k + o));
+          put(h, q, x, z, turn);
         };
         one(0, 0, 0.3, false);
         one(-1.7, 1.1, 2.2, true);
@@ -469,7 +568,241 @@
         for (let i = 0; i < 5; i++) ball(h, [c[0] + 0.05, c[1] - 0.8 - i * 0.24, c[2] + Math.sin(i * 1.4) * 0.12], [0.03, 0.05, 0.09], [i % 2 ? P.yellow : P.white, 1], 0, 6);
       },
     };
-    const SHADOW = { heron: 0.3, deer: 0.5, hare: 0.2, fox: 0.32, sheep: 0.5, scarecrow: 0.35, hives: 0.7, stone: 0.6, swing: 1.8, owl: 0.12, boat: 1.1, mill: 2.4, cairn: 0.6, kite: 1.8 };
+    Object.assign(MODELS, {
+      buzzard(h) {
+        tube(h, [0, -0.1, 0], [0, 1.25, 0], 0.06, [[P.pale, 1]], 6);
+        ball(h, [0, 1.47, 0], [0.13, 0.25, 0.14], [P.dark, 1], -0.15, 10);
+        ball(h, [0.07, 1.47, 0], [0.09, 0.19, 0.1], [P.straw, 1], -0.15);
+        ball(h, [0.05, 1.75, 0], [0.095, 0.09, 0.085], [P.dark, 1]);
+        tube(h, [0.12, 1.75, 0], [0.18, 1.7, 0], 0.018, [[P.yellow, 1]], 5);
+        for (const s of [-1, 1]) {
+          ball(h, [0.12, 1.78, s * 0.05], [0.014, 0.014, 0.012], [P.black, 1], 0, 6);
+          ball(h, [-0.04, 1.42, s * 0.12], [0.1, 0.23, 0.05], [P.brick, 1], -0.2, 8);
+          leg(h, 0.05, s * 0.05, 1.27, 0.02, P.yellow);
+        }
+        ball(h, [-0.11, 1.17, 0], [0.05, 0.14, 0.09], [P.dark, 1], -0.2, 8);
+      },
+      balloon(h) {
+        const y = 26;
+        const R = [[0.35, -4.4], [1.5, -3.2], [2.7, -1.6], [3.4, 0.2], [3.3, 1.8], [2.4, 3.1], [1.1, 3.8], [0.05, 4]];
+        const n = 16;
+        // in gores, each of one colour
+        for (let i = 0; i < n; i++) for (let j = 1; j < R.length; j++) {
+          const at = (k, a) => [Math.cos((a / n) * 6.283) * R[k][0], y + R[k][1], Math.sin((a / n) * 6.283) * R[k][0]];
+          const m = ((i + 0.5) / n) * 6.283;
+          const up = (R[j - 1][0] - R[j][0]) / Math.hypot(R[j][0] - R[j - 1][0], R[j][1] - R[j - 1][1]);
+          S.quad(h, [at(j - 1, i), at(j, i), at(j, i + 1), at(j - 1, i + 1)], [Math.cos(m) * Math.sqrt(1 - up * up), up, Math.sin(m) * Math.sqrt(1 - up * up)], [[P.red, P.white, P.yellow, P.white][(i + (j > 3 && j < 6 ? 1 : 0)) % 4], 1]);
+        }
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) tube(h, [a * 0.3, y - 4.4, b * 0.3], [a * 0.42, y - 6, b * 0.42], 0.025, [[P.dark, 1]], 4);
+        box(h, [0, y - 6.4, 0], [1, 0.85, 1], [P.straw, 1]);
+        box(h, [0, y - 5.95, 0], [1.1, 0.1, 1.1], [P.dark, 1]);
+        for (const [z, c] of [[-0.2, P.blue], [0.24, P.red]]) {
+          ball(h, [0.1, y - 5.75, z], [0.15, 0.3, 0.17], [c, 1], 0, 8);
+          ball(h, [0.1, y - 5.36, z], [0.1, 0.12, 0.1], [P.skin, 1], 0, 8);
+        }
+        tube(h, [0.1, y - 5.65, 0.35], [0.2, y - 5.1, 0.62], 0.05, [[P.red, 1]], 6);
+      },
+      hut(h) {
+        box(h, [0, 1.55, 0], [2, 1.6, 3.6], [P.green, 1]);
+        for (const z of [-1.4, 0, 1.4]) box(h, [1.01, 1.55, z], [0.04, 1.6, 0.05], [P.white, 0.95]);
+        // a tin roof, bent over it
+        for (let i = 0; i < 6; i++) {
+          const at = (k) => [Math.cos(Math.PI * (k / 6)) * 1.14, 2.32 + Math.sin(Math.PI * (k / 6)) * 0.52];
+          const [p, q] = [at(i), at(i + 1)];
+          const m = Math.PI * ((i + 0.5) / 6);
+          S.quad(h, [[p[0], p[1], -1.95], [p[0], p[1], 1.95], [q[0], q[1], 1.95], [q[0], q[1], -1.95]], [Math.cos(m), Math.sin(m), 0], [P.slate, 1]);
+        }
+        for (const s of [-1, 1]) {
+          ball(h, [0, 2.33, s * 1.84], [1, 0.46, 0.03], [P.green, 0.95], 0, 14);
+          for (const x of [-0.95, 0.95]) {
+            const o = x + 0.12 * Math.sign(x);
+            tube(h, [x, 0.42, s * 1.15], [o, 0.42, s * 1.15], 0.42, [[P.dark, 1]], 14);
+            tube(h, [o, 0.42, s * 1.15], [o + 0.02 * Math.sign(x), 0.42, s * 1.15], 0.31, [[P.red, 1]], 12);
+          }
+        }
+        box(h, [1.02, 1.45, -0.7], [0.06, 1.35, 0.75], [P.red, 1]);
+        box(h, [1.02, 1.75, 0.75], [0.06, 0.6, 0.7], [P.white, 1]);
+        box(h, [1.05, 1.75, 0.75], [0.04, 0.48, 0.58], [P.gloom, 1]);
+        for (let i = 0; i < 3; i++) box(h, [1.25 + i * 0.22, 0.6 - i * 0.2, -0.7], [0.26, 0.06, 0.7], [P.pale, 1]);
+        tube(h, [-0.3, 2.6, 1.2], [-0.3, 3.35, 1.2], 0.07, [[P.black, 1]], 7);
+        tube(h, [-0.3, 3.35, 1.2], [-0.3, 3.42, 1.2], 0.12, [[P.black, 1]], 8);
+      },
+      beacon(h) {
+        for (const a of [0.5, 2.6, 4.7]) tube(h, [Math.cos(a) * 0.75, -0.1, Math.sin(a) * 0.75], [0, 2.3, 0], 0.05, [[P.dark, 1]], 6);
+        tube(h, [0, 0, 0], [0, 3.4, 0], 0.075, [[P.dark, 1]], 8);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * 6.283;
+          tube(h, [Math.cos(a) * 0.16, 3.35, Math.sin(a) * 0.16], [Math.cos(a) * 0.42, 4, Math.sin(a) * 0.42], 0.022, [[P.black, 1]], 5);
+          const b = a + 6.283 / 8;
+          for (const [r, y] of [[0.42, 4], [0.29, 3.68]]) tube(h, [Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(b) * r, y, Math.sin(b) * r], 0.02, [[P.black, 1]], 5);
+          tube(h, [Math.cos(a * 3) * 0.2, 3.5, Math.sin(a * 3) * 0.2], [-Math.cos(a * 3 + 0.4) * 0.24, 4.2 + (i % 3) * 0.1, -Math.sin(a * 3 + 0.4) * 0.24], 0.04, [[P.straw, 1]], 5);
+        }
+      },
+      picnic(h) {
+        for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) box(h, [-0.75 + i * 0.3, 0.03, -0.75 + j * 0.3], [0.3, 0.03, 0.3], [(i + j) % 2 ? P.red : P.white, 1]);
+        box(h, [-0.35, 0.21, 0.35], [0.34, 0.32, 0.55], [P.straw, 1], 0.3);
+        box(h, [-0.52, 0.46, 0.3], [0.05, 0.3, 0.55], [P.straw, 0.95], 0.3);
+        tube(h, [0.15, 0.04, 0.5], [0.15, 0.3, 0.5], 0.045, [[P.green, 1]], 8);
+        tube(h, [0.15, 0.3, 0.5], [0.15, 0.4, 0.5], 0.018, [[P.green, 1]], 6);
+        tube(h, [0.3, 0.05, -0.2], [0.3, 0.13, -0.2], 0.19, [[P.pale, 1]], 14);
+        ball(h, [0.3, 0.15, -0.2], [0.15, 0.09, 0.15], [P.brick, 1], 0, 10);
+        for (const z of [-0.6, 0.05]) tube(h, [0.62, 0.05, z], [0.62, 0.065, z], 0.12, [[P.white, 1]], 12);
+        ball(h, [-0.1, 0.09, -0.5], [0.05, 0.05, 0.05], [P.red, 1], 0, 7);
+        ball(h, [0.03, 0.09, -0.58], [0.05, 0.05, 0.05], [P.red, 1], 0, 7);
+      },
+      waders(h) {
+        [[0, 0, 0.2], [-0.8, 0.7, 1.2], [0.4, 1.3, -0.5], [-1.3, -0.6, 0.4], [-0.3, -1.4, 2.4], [0.9, -0.8, 0]].forEach(([x, z, turn], i) => {
+          const q = heap();
+          ball(q, [0, 0.32, 0], [0.19, 0.1, 0.09], [P.white, 1], 0.05);
+          ball(q, [-0.02, 0.365, 0], [0.2, 0.08, 0.085], [P.black, 1], 0.05);
+          const low = i % 3 === 2;
+          const [hx, hy] = low ? [0.24, 0.27] : [0.17, 0.5];
+          tube(q, [0.12, 0.38, 0], [hx, hy, 0], 0.05, [[P.black, 1]], 7);
+          ball(q, [hx, hy, 0], [0.065, 0.055, 0.05], [P.black, 1], 0, 8);
+          tube(q, [hx + 0.05, hy, 0], [hx + 0.22, hy - (low ? 0.14 : 0.03), 0], 0.015, [[P.orange, 1]], 5);
+          leg(q, 0.01, 0.03, 0.26, 0.012, P.orange);
+          leg(q, -0.02, -0.03, 0.26, 0.012, P.orange);
+          put(h, q, x, z, turn);
+        });
+      },
+      seal(h) {
+        // on a rock of its own
+        ball(h, [0, 0.05, 0], [1.1, 0.62, 0.8], [P.slate, 1], 0.05, 12);
+        ball(h, [-0.9, -0.1, 0.5], [0.7, 0.5, 0.6], [P.slate, 0.95], 0, 10);
+        ball(h, [-0.1, 0.78, 0], [0.62, 0.23, 0.26], [P.stone, 1], 0.12, 12);
+        ball(h, [0.36, 0.98, 0], [0.26, 0.26, 0.2], [P.stone, 1], 0.5, 10);
+        ball(h, [0.54, 1.2, 0], [0.17, 0.14, 0.14], [P.stone, 1], 0, 10);
+        ball(h, [0.69, 1.16, 0], [0.07, 0.06, 0.08], [P.white, 1], 0, 8);
+        ball(h, [0.75, 1.185, 0], [0.022, 0.02, 0.03], [P.black, 1], 0, 6);
+        for (const s of [-1, 1]) {
+          ball(h, [0.64, 1.245, s * 0.07], [0.022, 0.026, 0.02], [P.black, 1], 0, 6);
+          ball(h, [0.32, 0.72, s * 0.24], [0.16, 0.035, 0.09], [P.slate, 1], -0.2, 8);
+          ball(h, [-0.72, 0.72, s * 0.09], [0.15, 0.03, 0.08], [P.slate, 1], -0.2, 8);
+        }
+      },
+      castle(h) {
+        const C = P.straw;
+        ball(h, [0, 0, 0], [0.75, 0.16, 0.75], [C, 0.95], 0, 14);
+        for (const [x, z] of [[-0.36, -0.36], [0.36, -0.36], [0.36, 0.36], [-0.36, 0.36]]) {
+          tube(h, [x, 0.05, z], [x, 0.42, z], 0.13, [[C, 1]], 10);
+          for (let i = 0; i < 4; i++) box(h, [x + Math.cos(i * 1.57) * 0.09, 0.45, z + Math.sin(i * 1.57) * 0.09], [0.06, 0.07, 0.06], [C, 1]);
+        }
+        for (const s of [-1, 1]) {
+          box(h, [0, 0.2, s * 0.36], [0.6, 0.26, 0.09], [C, 1]);
+          box(h, [s * 0.36, 0.2, 0], [0.09, 0.26, 0.6], [C, 1]);
+        }
+        tube(h, [0, 0.05, 0], [0, 0.66, 0], 0.19, [[C, 1]], 12);
+        box(h, [0.41, 0.16, 0], [0.02, 0.17, 0.13], [P.dark, 1]);
+        tube(h, [0, 0.66, 0], [0, 1.02, 0], 0.012, [[P.dark, 1]], 5);
+        S.quad(h, [[0, 1.02, 0], [0, 0.84, 0], [0, 0.87, 0.24], [0, 0.97, 0.24]], [1, 0, 0], [P.red, 1]);
+        S.quad(h, [[0, 1.02, 0], [0, 0.97, 0.24], [0, 0.87, 0.24], [0, 0.84, 0]], [-1, 0, 0], [P.red, 1]);
+        // the crab, and a bucket
+        ball(h, [0.95, 0.06, 0.3], [0.08, 0.045, 0.11], [P.orange, 1], 0, 8);
+        for (const s of [-1, 1]) ball(h, [1.04, 0.07, 0.3 + s * 0.11], [0.045, 0.03, 0.03], [P.orange, 1], 0, 6);
+        tube(h, [0.7, 0, -0.7], [0.7, 0.24, -0.7], 0.12, [[P.blue, 1]], 10);
+      },
+      huts(h) {
+        [[P.red, -4.6], [P.white, -2.3], [P.teal, 0], [P.yellow, 2.3], [P.blue, 4.6]].forEach(([c, z], i) => {
+          box(h, [0, 0.1, z], [2.5, 0.35, 1.9], [P.pale, 0.9]);
+          box(h, [0, 1.2, z], [2.1, 1.9, 1.7], [c, 1]);
+          // white stripes on every other one, a door, and a roof with a point
+          if (i % 2 === 0) for (const s of [-0.62, -0.3, 0.3, 0.62]) box(h, [1.06, 1.2, z + s], [0.02, 1.9, 0.12], [P.white, 1]);
+          box(h, [1.08, 1, z], [0.05, 1.45, 0.62], [i === 1 ? P.blue : P.white, 1]);
+          box(h, [1.11, 1, z], [0.03, 1.3, 0.05], [P.dark, 0.8]);
+          const top = 2.95;
+          for (const x of [1.05, -1.05]) S.quad(h, x > 0 ? [[x, 2.1, z - 0.85], [x, top - 0.1, z], [x, top - 0.1, z], [x, 2.1, z + 0.85]] : [[x, 2.1, z + 0.85], [x, top - 0.1, z], [x, top - 0.1, z], [x, 2.1, z - 0.85]], [Math.sign(x), 0, 0], [c, 1]);
+          for (const s of [-1, 1]) {
+            const [e, f] = [[2.02, z + s * 1], [top, z]];
+            const up = [0, 1 / 1.37, (s * 0.93) / 1.37];
+            const q = [[1.3, e[0], e[1]], [1.3, f[0], f[1]], [-1.2, f[0], f[1]], [-1.2, e[0], e[1]]];
+            S.quad(h, s > 0 ? q : q.reverse(), up, [P.slate, 1]);
+            tube(h, [1.3, e[0], e[1]], [1.3, f[0], f[1]], 0.06, [[P.white, 1]], 5);
+          }
+        });
+      },
+      pots(h) {
+        const pot = (x, y, z, turn) => {
+          const q = heap();
+          box(q, [0, 0.03, 0], [0.8, 0.05, 0.5], [P.dark, 1]);
+          for (const a of [-0.36, 0, 0.36]) for (let i = 0; i < 5; i++) {
+            const at = (k) => [a, 0.05 + Math.sin(Math.PI * (k / 5)) * 0.36, Math.cos(Math.PI * (k / 5)) * 0.24];
+            tube(q, at(i), at(i + 1), 0.022, [[P.straw, 1]], 5);
+          }
+          for (let i = 0; i <= 5; i++) {
+            const a = Math.PI * (i / 5);
+            tube(q, [-0.38, 0.05 + Math.sin(a) * 0.36, Math.cos(a) * 0.24], [0.38, 0.05 + Math.sin(a) * 0.36, Math.cos(a) * 0.24], 0.014, [[P.teal, 1]], 4);
+          }
+          for (let i = 1; i < q.pos.length; i += 3) q.pos[i] += y;
+          put(h, q, x, z, turn);
+        };
+        pot(0, 0, -0.35, 1.5);
+        pot(0.05, 0, 0.35, 1.6);
+        pot(0, 0, 1.05, 1.45);
+        pot(0, 0.42, 0, 1.55);
+        pot(0.02, 0.42, 0.7, 1.4);
+        pot(0, 0.84, 0.35, 1.7);
+        for (const [x, z, c] of [[0.5, -0.2, P.orange], [0.62, 0.15, P.orange], [0.45, 0.9, P.white]]) ball(h, [x, 0.13, z], [0.14, 0.14, 0.14], [c, 1], 0, 9);
+        for (let i = 0; i < 12; i++) tube(h, [0.5 + Math.cos(i * 0.9) * 0.2, 0.03 + i * 0.006, 0.5 + Math.sin(i * 0.9) * 0.2], [0.5 + Math.cos(i * 0.9 + 0.9) * 0.2, 0.036 + i * 0.006, 0.5 + Math.sin(i * 0.9 + 0.9) * 0.2], 0.02, [[P.pale, 1]], 5);
+      },
+      wreck(h) {
+        // a keel half sunk in the sand, with what is left of its ribs
+        tube(h, [0.3, 0.1, -3.4], [0.1, 0.25, 3.3], 0.16, [[P.dark, 1]], 8);
+        tube(h, [0.1, 0.2, 3.2], [0, 2.3, 4.2], 0.13, [[P.dark, 1]], 8);
+        [[-2.9, 0.9, 0.4], [-2, 1.5, 0.9], [-1.1, 1.9, 1.7], [-0.2, 1.2, 2.1], [0.7, 2.1, 1.9], [1.6, 2, 1.4], [2.5, 1.7, 1.6]].forEach(([z, a, b]) => {
+          for (const [s, high] of [[1, a], [-1, b]]) {
+            const P0 = [0.2, 0.15, z];
+            const P1 = [0.2 + s * 0.85, 0.35, z];
+            const P2 = [0.2 + s * 1.15, 0.35 + high * 0.55, z + 0.03];
+            const P3 = [0.2 + s * 1.05, 0.35 + high, z + 0.08];
+            tube(h, P0, P1, 0.085, [[P.dark, 1]], 6);
+            tube(h, P1, P2, 0.08, [[P.dark, 1]], 6);
+            tube(h, P2, P3, 0.07, [[P.dark, 1]], 6);
+          }
+        });
+        for (const y of [0.75, 1.1]) tube(h, [1.3, y, -0.3], [1.28, y + 0.05, 2.6], 0.05, [[P.pale, 1]], 5);
+      },
+      sail(h) {
+        ball(h, [0, 0.25, 0], [3, 0.75, 0.95], [P.dark, 1], 0, 16);
+        tube(h, [-2.7, 0.85, 0], [2.8, 0.95, 0], 0.09, [[P.white, 1]], 6);
+        tube(h, [0.5, 0.5, 0], [0.5, 7.4, 0], 0.08, [[P.pale, 1]], 7);
+        for (const s of [1, -1]) {
+          const turn = (q) => (s > 0 ? q : q.reverse());
+          S.quad(h, turn([[0.4, 1.4, s * 0.03], [-2.9, 1.7, s * 0.03], [-1.9, 6.4, s * 0.03], [0.4, 5.6, s * 0.03]]), [0, 0, s], [P.red, 1]);
+          S.quad(h, turn([[0.62, 6.4, s * 0.03], [0.62, 1.6, s * 0.03], [3.3, 1.2, s * 0.03], [3.3, 1.2, s * 0.03]]), [0, 0, s], [P.brick, 1]);
+        }
+        tube(h, [0.5, 5.4, 0], [-1.95, 6.5, 0], 0.06, [[P.pale, 1]], 6);
+        ball(h, [-1.7, 1.15, 0], [0.22, 0.4, 0.24], [P.yellow, 1], 0, 8);
+        ball(h, [-1.7, 1.62, 0], [0.15, 0.17, 0.15], [P.skin, 1], 0, 8);
+      },
+      lighthouse(h) {
+        ball(h, [0, 0, 0], [4.4, 1.1, 4.2], [P.stone, 1], 0, 14);
+        for (let i = 0; i < 7; i++) tube(h, [0, 0.4 + i * 1.75, 0], [0, 2.15 + i * 1.75, 0], 1.9 - i * 0.13, [[i % 2 ? P.red : P.white, 1]], 18);
+        const y = 12.65;
+        tube(h, [0, y, 0], [0, y + 0.22, 0], 1.6, [[P.black, 1]], 18);
+        for (let i = 0; i < 10; i++) {
+          const [a, b] = [(i / 10) * 6.283, ((i + 1) / 10) * 6.283];
+          tube(h, [Math.cos(a) * 1.5, y + 0.2, Math.sin(a) * 1.5], [Math.cos(a) * 1.5, y + 0.95, Math.sin(a) * 1.5], 0.04, [[P.black, 1]], 5);
+          tube(h, [Math.cos(a) * 1.5, y + 0.95, Math.sin(a) * 1.5], [Math.cos(b) * 1.5, y + 0.95, Math.sin(b) * 1.5], 0.04, [[P.black, 1]], 5);
+        }
+        tube(h, [0, y + 0.2, 0], [0, y + 1.9, 0], 0.85, [[P.yellow, 1]], 14);
+        for (let i = 0; i < 8; i++) tube(h, [Math.cos(i * 0.785) * 0.87, y + 0.2, Math.sin(i * 0.785) * 0.87], [Math.cos(i * 0.785) * 0.87, y + 1.9, Math.sin(i * 0.785) * 0.87], 0.05, [[P.black, 1]], 5);
+        ball(h, [0, y + 1.9, 0], [1.05, 0.75, 1.05], [P.red, 1], 0, 14);
+        tube(h, [0, y + 2.5, 0], [0, y + 3.4, 0], 0.05, [[P.black, 1]], 5);
+        box(h, [1.88, 1.5, 0], [0.2, 2, 1], [P.green, 1]);
+        for (const u of [4.6, 8.1]) box(h, [1.75 - u * 0.07, u, 0.3], [0.2, 0.8, 0.55], [P.gloom, 1]);
+        // the keeper's house
+        box(h, [-1, 1.5, 4.4], [3, 2.4, 3.4], [P.white, 1]);
+        for (const s of [-1, 1]) {
+          const q = [[-1 + s * 1.75, 2.6, 6.3], [-1 + s * 1.75, 2.6, 2.5], [-1, 3.9, 2.5], [-1, 3.9, 6.3]];
+          S.quad(h, s > 0 ? q : q.reverse(), [s * 0.6, 0.8, 0], [P.slate, 1]);
+        }
+        for (const z of [3.7, 5.2]) box(h, [0.52, 1.6, z], [0.06, 0.8, 0.6], [P.gloom, 1]);
+      },
+    });
+    // stood in the water: at its height, whatever the ground does
+    const AFLOAT = new Set(['seal', 'sail']);
+    const BIRDS = new Set(['heron', 'buzzard', 'waders']);
+    const SHADOW = { buzzard: 0.14, balloon: 0, hut: 1.3, beacon: 0.25, picnic: 0.6, waders: 0.35, seal: 0, castle: 0.55, huts: 1.6, pots: 0.7, wreck: 0.9, sail: 0, lighthouse: 1.7, heron: 0.3, deer: 0.5, hare: 0.2, fox: 0.32, sheep: 0.5, scarecrow: 0.35, hives: 0.7, stone: 0.6, swing: 1.8, owl: 0.12, boat: 1.1, mill: 2.4, cairn: 0.6, kite: 1.8 };
     let shown = [];
     /** What is about today. */
     function about(sights) {
@@ -485,13 +818,13 @@
         // most things face the path, animals stand side on to it
         const p = path.at(q.s);
         const to = Math.atan2(-(p.z - q.z), p.x - q.x);
-        mesh.rotation.y = to + ({ deer: 1.1, fox: 1.4, heron: 1.2, hare: 0.5, boat: 1.2 }[q.what] || 0);
-        mesh.position.set(q.x, ground(q.x, q.z) - (q.what === 'heron' ? 0.05 : 0.02), q.z);
+        mesh.rotation.y = to + ({ deer: 1.1, fox: 1.4, heron: 1.2, hare: 0.5, boat: 1.2, sail: 1.7, seal: 0.4, waders: 0.9, wreck: 0.5 }[q.what] || 0);
+        mesh.position.set(q.x, AFLOAT.has(q.what) ? 0 : ground(q.x, q.z) - (q.what === 'heron' ? 0.05 : 0.02), q.z);
         const d = heap();
         const r = SHADOW[q.what];
-        const up = { swing: 4, kite: 4.4, mill: 5, scarecrow: 1.2, owl: 0.9 }[q.what] || r;
-        dark([q.x, q.z], [q.x + SHADE[0] * up * 1.4, q.z + SHADE[1] * up * 1.4], r, d);
-        const under = make('field', d);
+        const up = { swing: 4, kite: 4.4, mill: 5, scarecrow: 1.2, owl: 0.9, buzzard: 1.2, beacon: 2.6, hut: 2, huts: 1.8, wreck: 1, lighthouse: 5 }[q.what] || r;
+        if (r) dark([q.x, q.z], [q.x + SHADE[0] * up * 1.4, q.z + SHADE[1] * up * 1.4], r, d);
+        const under = r ? make('field', d) : null;
         return { q, mesh, under, green, run: 0 };
       });
       paint.scenery(shown.flatMap((s) => [s.mesh, s.under, s.green].filter(Boolean)));
@@ -502,7 +835,7 @@
       if (!s) return;
       const a = Math.atan2(-(q.z - from.z), q.x - from.x);
       Object.assign(s, { run: 0.001, a });
-      s.under.visible = false;
+      if (s.under) s.under.visible = false;
       s.mesh.rotation.y = a;
     }
 
@@ -520,14 +853,21 @@
       }
     }
     const floor = (x, z) => Math.max(0, ground(x, z));
+    let tide = 0;
     function step(dt) {
+      if (sea) {
+        // the waves come up the beach and go again
+        tide += dt;
+        sea.position.y = 0.028 * Math.sin(tide * 0.8) + 0.012 * Math.sin(tide * 1.9);
+        sea.position.z = -0.35 * Math.sin(tide * 0.8);
+      }
       dust.step(dt, ground);
       drops.step(dt, floor);
       for (const s of shown) {
         if (!s.run) continue;
         s.run += dt;
-        const bird = s.q.what === 'heron';
-        const v = bird ? 5 : 8.5;
+        const bird = BIRDS.has(s.q.what);
+        const v = s.q.what === 'waders' ? 8 : bird ? 5 : 8.5;
         const { mesh } = s;
         mesh.position.x += Math.cos(s.a) * v * dt;
         mesh.position.z -= Math.sin(s.a) * v * dt;
@@ -542,7 +882,7 @@
     return {
       group, meshes: land.meshes, ground, hoof, step, about, flee, id: trail.id,
       /** A place to look at something, at about the height of its middle. */
-      eye: (q) => [q.x, ground(q.x, q.z) + ({ mill: 6, swing: 2, kite: 3.6, owl: 1.6, scarecrow: 1.4 }[q.what] || 0.6), q.z],
+      eye: (q) => [q.x, Math.max(0, ground(q.x, q.z)) + ({ mill: 6, swing: 2, kite: 3.6, owl: 1.6, scarecrow: 1.4, balloon: 24, buzzard: 1.6, beacon: 3, hut: 1.6, huts: 1.6, seal: 1, sail: 3.4, lighthouse: 8, wreck: 1.2 }[q.what] || 0.6), q.z],
       dispose: () => land.meshes.forEach((m) => m.geometry.dispose()),
     };
   };

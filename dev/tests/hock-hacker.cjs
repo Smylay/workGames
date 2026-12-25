@@ -64,7 +64,7 @@ if (require.main === module) {
   let k = 0;
   for (let s = 0; s < T.path.length; s++) k = Math.max(k, Math.abs(T.path.at(s).k));
   console.log(`${T.name}: ${T.path.length} m, steepest ${(Math.max(...slopes.map(Math.abs)) * 100).toFixed(0)}%, tightest bend ${(1 / k).toFixed(1)} m, ford ${T.ford}, ${T.trees.length} trees`);
-  for (const l of T.logs) console.log(`  log at ${l.s}: bend before ${Math.max(...[-14, -10, -6, -3, 0, 4].map((d) => Math.abs(T.path.at(l.s + d).k))).toFixed(3)}, slope ${((T.ground(...Object.values(T.path.at(l.s + 4)).slice(0, 2)) - T.ground(...Object.values(T.path.at(l.s - 8)).slice(0, 2))) / 12 * 100).toFixed(0)}%, water ${T.wet(l.x, l.z).toFixed(0)} m off`);
+  for (const l of T.logs) console.log(`  log at ${l.s}: bend before ${Math.max(...[-14, -10, -6, -3, 0, 4].map((d) => Math.abs(T.path.at(l.s + d).k))).toFixed(3)}, slope ${((T.ground(...Object.values(T.path.at(l.s + 4)).slice(0, 2)) - T.ground(...Object.values(T.path.at(l.s - 8)).slice(0, 2))) / 12 * 100).toFixed(0)}%${T.ford ? `, water ${T.wet(l.x, l.z).toFixed(0)} m off` : ''}`);
   for (const which of H.HORSES) for (const skill of [0.1, 0.9]) {
     const rides = Array.from({ length: n }, (_, i) => hack({ trail: id, seed: i + 1, horse: which, skill }));
     console.log(which.name.padEnd(8), skill, rides.map((r) => `${r.out.time.toFixed(0)} s, seen ${r.out.seen.length}/${r.trail.sights.length}, logs ${r.out.jumped.size}/${r.trail.logs.length} (${r.out.stopped.size} stops), brook ${r.out.water}, off ${r.most.off.toFixed(1)}${r.out.done ? '' : ' UNFINISHED'}`).join(' | '));

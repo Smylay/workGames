@@ -160,7 +160,7 @@
 [data-theme="hock"] .kit-panel:has(.hh-sheet) .kit-content { flex: 1 1 auto; min-height: 0; display: flex; }
 .hh-sheet { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .hh-total { display: flex; align-items: center; gap: 16px; margin: 0 0 6px; }
-.hh-total b { font: 400 2.9rem/1 "Hoof Display", Georgia, serif; color: var(--hh-red); font-variant-numeric: lining-nums tabular-nums; }
+.hh-total b { font: 400 2.9rem/1 "Hoof Display", Georgia, serif; color: var(--hh-red); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
 .hh-total span { font-size: 1.08rem; line-height: 1.25; }
 .hh-sheet canvas { display: block; align-self: center; width: min(100%, 56dvh); flex: none; }
 .hh-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 0 8px; font-size: 0.98rem; color: var(--hh-soft); }

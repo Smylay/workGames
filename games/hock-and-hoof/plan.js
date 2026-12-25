@@ -177,7 +177,21 @@
       pen.stroke();
       pen.setLineDash([]);
     };
-    line(T.stream, 5, '#7fa9b8');
+    if (T.sea) {
+      // a strip of beach, and the sea
+      const coast = (out) => {
+        pen.beginPath();
+        for (let x = x0 - 80; x <= x1 + 80; x += 4) pen.lineTo(x, T.sea.z + T.sea.bay * Math.sin(x / 34) - out);
+        pen.lineTo(x1 + 80, z1 + 200);
+        pen.lineTo(x0 - 80, z1 + 200);
+        pen.fill();
+      };
+      pen.fillStyle = '#efdcab';
+      coast(T.DUNES);
+      pen.fillStyle = '#7fa9b8';
+      coast(0);
+    }
+    if (T.stream.length) line(T.stream, 5, '#7fa9b8');
     if (T.pond) {
       pen.fillStyle = '#7fa9b8';
       pen.beginPath();
@@ -203,8 +217,10 @@
       pen.strokeStyle = INK;
       pen.lineWidth = thin * 0.6;
       pen.beginPath();
-      pen.arc(q.x, q.z, q.what === 'mill' ? 0 : thin * 2.1, 0, 7);
-      if (q.what !== 'mill') pen.fill(), pen.stroke();
+      // what is a long way off is marked at the edge of the map
+      pen.arc(Math.max(x0 + 4, Math.min(x1 - 4, q.x)), Math.max(z0 + 4, Math.min(z1 - 4, q.z)), thin * 2.1, 0, 7);
+      pen.fill();
+      pen.stroke();
     }
     const home = T.path.at(0);
     pen.fillStyle = INK;

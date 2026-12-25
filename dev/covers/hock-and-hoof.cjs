@@ -1,4 +1,4 @@
-// Photographs the menu cover for Hock and Hoof inside the real game: Honey cantering along the line at evening.
+// Photographs the menu cover for Hock and Hoof inside the real game: Honey cantering through the edge of the sea at evening.
 // Development only.
 //
 //   node dev/covers/hock-and-hoof.cjs out/              writes out/hock-and-hoof.png
@@ -9,7 +9,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const [out = '.', W = 1920, T = 1080] = process.argv.slice(2);
+const [out = '.', W = 1920, T = 1080, turn = 0.6] = process.argv.slice(2); // turn: where the camera stands, 0 is straight ahead
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -17,42 +17,43 @@ const [out = '.', W = 1920, T = 1080] = process.argv.slice(2);
   page.on('pageerror', (e) => console.log('page error:', e.message));
   await page.goto(`file://${ROOT}/index.html?debug#/play/hock-and-hoof`);
   await page.waitForFunction(() => window.__hockAndHoof);
-  await page.evaluate(() => {
-    const { loop, view, H } = window.__hockAndHoof;
+  await page.evaluate((turn) => {
+    const g = window.__hockAndHoof;
+    const { loop, view, H } = g;
     loop.stop();
-    const test = H.build([['circle20', 'canter'], ['large', 'canter']], { rein: 1 });
-    view.arena.setTest(test);
+    g.prefs.seenHack = true;
+    g.begin('hack', { trail: 'shore', seed: 4 });
+    const { trail } = g.play;
     view.mount(window.HorseCoats.STOCK.palomino, 5);
-    const at = test.path.at(20);
-    const horse = view.place(at.x, at.z, at.h);
-    const rider = H.rider(horse, { schooling: 1 });
+    // a little out from the path, where the sea just covers the sand
+    const at = (s) => {
+      const p = trail.path.at(s);
+      return { ...p, x: p.x - Math.sin(p.h) * 4.4, z: p.z - Math.cos(p.h) * 4.4 };
+    };
+    const from = at(280);
+    const horse = view.place(from.x, from.z, from.h);
+    const rider = H.rider(horse, { schooling: 1, ring: { long: 1e4, wide: 1e4 } });
     rider.ask(3);
     horse.speed = 5.6;
-    let s = 20;
+    let s = 280;
     const go = (until) => {
       while (until()) {
-        const p = test.path.at(s + horse.speed * 0.3);
-        const q = test.path.at(s);
-        const off = -(horse.at.x - q.x) * Math.sin(q.h) - (horse.at.z - q.z) * Math.cos(q.h);
-        rider.step(1 / 60, {}, { k: p.k, off, turned: H.near(horse.at.heading - q.h), help: 1 });
+        const to = at(s + 6);
+        rider.step(1 / 60, { steer: Math.max(-1, Math.min(1, 3 * H.near(Math.atan2(-(to.z - horse.at.z), to.x - horse.at.x) - horse.at.heading))) });
         horse.step(1 / 60);
         s += horse.speed / 60;
         view.frame(1 / 60, { draw: false });
       }
     };
-    go(() => s < 50);
-    // the moment in the stride when she is gathered in the air
-    go(() => {
-      const { phase } = horse.stride();
-      return Math.abs(phase - 0.62) > 0.03 && s < 66;
-    });
-    view.arena.showLine(s - 6);
-    view.orbit = { far: 5.9, up: 1.15, turn: -horse.at.heading - 0.78, side: 0.1 };
+    go(() => s < 312);
+    // the moment in the stride when the horse is gathered in the air
+    go(() => Math.abs(horse.stride().phase - 0.62) > 0.03 && s < 330);
+    view.orbit = { far: 5.9, up: 1.15, turn: -horse.at.heading + turn, side: 0.1 };
     document.querySelector('.kit-overlay').style.display = 'none';
-    document.querySelector('.player__bar').style.display = 'none';
+    for (const el of document.querySelectorAll('.player__bar, .hh-hud, .hh-touch')) el.style.display = 'none';
     view.size(innerWidth, innerHeight, 1.4);
     view.frame(1 / 600);
-  });
+  }, +turn);
   await page.screenshot({ path: path.join(out, 'hock-and-hoof.png') });
   await browser.close();
 })();

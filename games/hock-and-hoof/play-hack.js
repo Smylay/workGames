@@ -1,4 +1,4 @@
-// Hock and Hoof: the play for riding out. A path, a few logs, a brook, and things to spot for the notebook.
+// Hock and Hoof: the play for riding out. A path, a few things to jump, water, and things to spot for the notebook.
 (function () {
   'use strict';
   const H = (window.HockAndHoof = window.HockAndHoof || {});
@@ -28,7 +28,7 @@
         view.outside(null);
       },
     };
-    play.begin = ({ trail: id = 'brook', seed = G.kit.randInt(1e6) } = {}) => {
+    play.begin = ({ trail: id = prefs.trail, seed = G.kit.randInt(1e6) } = {}) => {
       trail = H.makeTrail(id, seed, { known: Object.keys(book()) });
       if (!country || country.id !== id || country.view !== view) {
         if (country) country.dispose();
@@ -59,16 +59,21 @@
     };
 
     const lower = (t) => t[0].toLowerCase() + t.slice(1);
+    const JUMPS = { log: 'A fallen log', wall: 'A low wall', bales: 'Straw bales', drift: 'Driftwood' };
+    const OVER = { log: 'Over the log', wall: 'Over the wall', bales: 'Over the bales', drift: 'Over the driftwood' };
     function tell(n) {
       if (n.kind === 'clear') {
-        G.pop({ badge: '✓', title: 'Over the log', note: n.neat ? 'Spot on' : n.note || 'Clear', tone: 'good' });
+        G.pop({ badge: '✓', title: OVER[trail.logs[n.fence].look], note: n.neat ? 'Spot on' : n.note || 'Clear', tone: 'good' });
         G.sound.mark(n.neat ? 8 : 6);
       } else if (n.kind === 'refuse') G.pop({ badge: '!', title: 'Not that one', note: `${me.name} goes round it`, tone: 'fair' });
       else if (n.kind === 'balk') G.pop({ badge: '!', title: `${me.name} stops to look`, note: 'Water needs thinking about', tone: 'fair' });
-      else if (n.kind === 'ford') G.pop({ badge: '✓', title: 'Across the brook', note: n.straight ? 'Straight in, no fuss' : 'In the end', tone: n.straight ? 'good' : 'fair' });
-      else if (n.kind === 'flown') {
+      else if (n.kind === 'ford') G.pop({ badge: '✓', title: `Across the ${trail.brook}`, note: n.straight ? 'Straight in, no fuss' : 'In the end', tone: n.straight ? 'good' : 'fair' });
+      else if (n.kind === 'splash') {
+        G.pop({ badge: '✓', title: 'Through the waves', note: 'Wet to the knees', tone: 'good' });
+        G.sound.mark(8);
+      } else if (n.kind === 'flown') {
         country.flee(trail.sights.find((q) => q.what === n.what), view.horse.at);
-        G.pop({ badge: '!', title: `There goes a ${lower(H.SIGHTS[n.what].name)}`, note: 'Too fast to be quiet', tone: 'fair' });
+        G.pop({ badge: '!', title: n.what === 'waders' ? 'There they go' : `There goes a ${lower(H.SIGHTS[n.what].name)}`, note: 'Too fast to be quiet', tone: 'fair' });
       } else if (n.kind === 'home') {
         doneFor = 0.001;
         G.rider.ask(1);
@@ -112,6 +117,7 @@
         if (shy && rider.gait > 2) return say('quiet', 'Something shy ahead.', key(touch ? 'Slower' : '↓'), 'to a trot');
         if (trail.ford && !out.water && trail.ford[0] - out.s > 0 && trail.ford[0] - out.s < 26 && rider.gait > 1) return say('ford', 'Water ahead.', key(touch ? 'Slower' : '↓'), 'to a walk');
       }
+      if (trail.sea && !out.splash && prefs.help !== 'none' && rider.gait > 2 && trail.shore(horse.at.x, horse.at.z) < 7) return say('sea', touch ? 'Left' : key('←'), 'to canter in the shallows');
       if (G.rode < 16 && G.rode > 3) return say('teach', touch ? 'Press Look when you see something' : [key('Space')], touch ? '' : 'when you see something');
       return say('');
     }
@@ -121,7 +127,7 @@
       const log = trail.logs.find((l) => l.s > s - 1);
       const wet = trail.ford && trail.ford[0] > s ? trail.ford[0] : 1e9;
       const next = Math.min(log ? log.s : 1e9, wet);
-      const what = next === 1e9 ? 'Home' : next === wet ? 'The brook' : 'A fallen log';
+      const what = next === 1e9 ? 'Home' : next === wet ? `The ${trail.brook}` : JUMPS[log.look];
       const far = Math.max(0, Math.round((next === 1e9 ? trail.path.length : next) - s));
       G.card({ name: trail.name, way: `${what} in ${far} m`, next: `Seen ${out.seen.length} of ${trail.sights.length}` });
       G.pointAt(null);
@@ -137,7 +143,7 @@
         content: h(
           'div',
           { class: 'hh-sheet' },
-          h('p', { class: 'hh-total' }, h('b', {}, `${seen.length} of ${trail.sights.length}`), h('span', {}, 'things spotted. ', h('br'), `${jumped.size} of ${trail.logs.length} logs jumped, ${out.water === 'straight' ? 'and straight through the brook' : 'and through the brook after a look'}.`)),
+          h('p', { class: 'hh-total' }, h('b', {}, `${seen.length} of ${trail.sights.length}`), h('span', {}, 'things spotted. ', h('br'), `${[`${jumped.size} of ${trail.logs.length} jumps cleared`, trail.ford && (out.water === 'straight' ? `straight through the ${trail.brook}` : `through the ${trail.brook} after a look`), out.splash > 1.5 && 'a canter in the sea'].filter(Boolean).join(', ')}.`)),
           drawing,
           h('div', { class: 'hh-list', tabindex: '0' }, h('table', {}, h('tbody', {}, [
             ...seen.map((q) => h('tr', {}, h('td', {}, fresh.includes(q.what) ? 'New' : '✓'), h('td', {}, H.SIGHTS[q.what].name), h('td', {}, H.SIGHTS[q.what].line))),
@@ -155,6 +161,12 @@
     return play;
   };
 
+  /** How much of what there is to see on a trail is in the notebook. */
+  H.found = (G, id) => {
+    const book = G.storage.get('notebook', {});
+    const all = H.TRAILS[id].sights.map(([what]) => what);
+    return `${all.filter((w) => book[w]).length} of ${all.length} sights in your notebook`;
+  };
   /** The notebook: everything that can be seen, and what has been. */
   H.notebook = (G) => {
     const { h, storage } = G;

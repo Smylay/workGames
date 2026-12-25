@@ -22,7 +22,7 @@
     sand: 33, board: 34, sign: 35, print: 36, guide: 37, clod: 38,
     // painted timber, brick, straw and so on: form.x picks a colour from COLOURS.paint, form.y is how open to the sky it is
     wood: 39,
-    // stone setts in a stable yard, open water, and grass with a path worn in it (form.y: how worn)
+    // stone setts in a stable yard, open water, and grass with a path worn in it (form.y: how worn; above 1 it is a beach, darker where the sea has been)
     setts: 40, water: 41, field: 42,
   };
   // Neighbours that should not get a hard line between them share a number.
@@ -437,7 +437,10 @@
           c = mix(cA[2], mix(cA[0], cA[1], smoothstep(0.25, 0.8, k)), 0.75);
           float worn = smoothstep(0.35, 0.65, vForm.y + (n3(vWorld * 1.7) - 0.5) * 0.55);
           c = mix(c, mix(cSand[0], cSand[1], 0.35 + 0.5 * n3(vWorld * 0.7)), worn * 0.9);
-          c *= mix(0.8, 1.1, smoothstep(0.45, 0.85, dot(n, uSun))); // slopes that face away from the sun are duller
+          float beach = clamp(vForm.y - 1.0, 0.0, 1.0);
+          float damp = smoothstep(0.2, 0.06, vWorld.y + (n3(vWorld * vec3(0.5, 0.0, 1.3)) - 0.5) * 0.12);
+          c = mix(c, mix(mix(cSand[0], cSand[1], 0.05 + 0.4 * n3(vWorld * vec3(0.35, 0.35, 0.8))), cSand[1] * vec3(0.86, 0.85, 0.9), damp), beach);
+          c *= mix(mix(0.8, 1.1, smoothstep(0.45, 0.85, dot(n, uSun))), 1.0, beach); // slopes that face away from the sun are duller
         }
         else if (is(35.0)) c = texture(tSign, vForm).rgb;
         else if (is(36.0)) {

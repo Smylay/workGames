@@ -26,19 +26,20 @@ for (const id of Object.keys(H.TRAILS)) {
     assert(l.s > 40 && l.s < path.length - 18, `${id}: the log at ${l.s} is too near the gate`);
   }
   T.logs.forEach((l, i) => assert(!i || l.s - T.logs[i - 1].s > 34, `${id}: logs too close together at ${l.s}`));
+  assert(T.logs.every((l) => ['log', 'wall', 'bales', 'drift'].includes(l.look)));
   // the water can be forded: not too deep, not too wide
   if (T.ford) {
     let deep = 0;
     for (let s = T.ford[0]; s < T.ford[1]; s += 0.5) deep = Math.min(deep, T.ground(at(s).x, at(s).z));
     assert(deep > -0.45 && T.ford[1] - T.ford[0] < 11, `${id}: the ford is ${(-deep).toFixed(2)} m deep and ${(T.ford[1] - T.ford[0]).toFixed(1)} m wide`);
   }
-  // everything there is to see can be seen from the path, and is not in the water (a heron may paddle)
+  // everything there is to see can be seen from the path, and is not in the water, unless it belongs there
   assert(T.places.length >= 9 && new Set(T.places.map((p) => p.what)).size === T.places.length, `${id}: at least nine different things to see`);
   for (const q of T.places) {
     assert(H.SIGHTS[q.what], `${id}: what is a ${q.what}?`);
     const near = Math.min(...T.along.map((p) => Math.hypot(p.x - q.x, p.z - q.z)));
     assert(near > 4 && near < (H.SIGHTS[q.what].far ? 85 : 24), `${id}: the ${q.what} is ${near.toFixed(0)} m from the path`);
-    assert(q.what === 'heron' || T.ground(q.x, q.z) > 0.05, `${id}: the ${q.what} is in the water`);
+    assert(['heron', 'seal', 'sail'].includes(q.what) || T.ground(q.x, q.z) > 0.05, `${id}: the ${q.what} is in the water`);
   }
   // two rides are not the same, and one seed always is
   const about = (seed) => H.makeTrail(id, seed).sights.map((q) => q.what).join();
@@ -54,7 +55,7 @@ for (const id of Object.keys(H.TRAILS)) {
     assert(r.out.done, `${id}: ${horse.name} never came home (skill ${skill}, seed ${seed}): ${r.out.s.toFixed(0)} of ${path.length} m`);
     assert(r.most.off < H.makeTrail(id, 1).VERGE + 1.5, `${id}: ${r.most.off.toFixed(1)} m from the path`);
     assert(sunk < 0.02, `${id}: a hoof ${sunk.toFixed(2)} m off the ground`);
-    assert(r.out.water, `${id}: the water was never noticed`);
+    assert(!T.ford || r.out.water, `${id}: the water was never noticed`);
     seen[skill] += r.out.seen.length;
     times.push(r.out.time);
   }
@@ -62,11 +63,16 @@ for (const id of Object.keys(H.TRAILS)) {
   say(`${T.name}: ${path.length} m, ${Math.min(...times).toFixed(0)} to ${Math.max(...times).toFixed(0)} s, steepest ${(steep * 100).toFixed(0)}%; ${seen[0.1]} and ${seen[0.9]} things seen by a poor and a good rider`);
 }
 
+assert(Object.keys(H.TRAILS).length >= 3);
+assert(Object.values(H.TRAILS).some((t) => t.at === 0), 'one trail is open from the start');
+for (const what of Object.keys(H.SIGHTS)) assert(Object.values(H.TRAILS).some((t) => t.sights.some(([q]) => q === what)), `there is no ${what} anywhere`);
+
 // ---------------------------------------------------------------- left to itself
-{
-  // turned off the path and ridden hard at the trees: it turns back by itself
+for (const id of Object.keys(H.TRAILS)) {
+  if (only && only !== id) continue;
+  // turned off the path and ridden hard at the trees, or the sea: it turns back by itself
   const { Moves, bonesOf } = require('./hock-jumper.cjs');
-  const trail = H.makeTrail('brook', 1);
+  const trail = H.makeTrail(id, 1);
   for (const way of [-1, 1]) {
     const horse = Moves.create({ bones: bonesOf(), x: trail.start.x, z: trail.start.z, heading: trail.start.h, seed: 2, ground: trail.ground });
     const rider = H.rider(horse, { ...H.HORSES[1], ring: { long: 1e4, wide: 1e4 } });
@@ -80,8 +86,36 @@ for (const id of Object.keys(H.TRAILS)) {
       out.after(1 / 60);
       off = Math.max(off, Math.min(...trail.along.map((p) => Math.hypot(p.x - horse.at.x, p.z - horse.at.z))));
     }
-    assert(off < 15, `steering ${way} all the time ends ${off.toFixed(1)} m from the path`);
+    assert(off < 15, `${id}: steering ${way} all the time ends ${off.toFixed(1)} m from the path`);
   }
+}
+if (!only || only === 'shore') {
+  // along the beach: a horse kept to the left canters through the shallows, never deep, and does not mind
+  const { Moves, bonesOf } = require('./hock-jumper.cjs');
+  const trail = H.makeTrail('shore', 1);
+  const at = trail.path.at(155);
+  const horse = Moves.create({ bones: bonesOf(), x: at.x, z: at.z, heading: at.h, seed: 2, ground: trail.ground });
+  const rider = H.rider(horse, { ...H.HORSES[0], ring: { long: 1e4, wide: 1e4 } });
+  const out = H.outing(horse, rider, { ...trail, start: { ...at, s: 155 }, logs: [] }, H.HORSES[0]);
+  const news = [];
+  let deep = 0;
+  for (let t = 0; t < 14; t += 1 / 60) {
+    if (rider.gait < 3) rider.faster();
+    const to = trail.path.at(out.s + 8);
+    const [x, z] = [to.x - Math.sin(to.h) * 4.6, to.z - Math.cos(to.h) * 4.6];
+    const a = H.near(Math.atan2(-(z - horse.at.z), x - horse.at.x) - horse.at.heading);
+    rider.step(1 / 60, { steer: Math.max(-1, Math.min(1, a * 4)) });
+    out.before(1 / 60);
+    horse.step(1 / 60);
+    out.after(1 / 60);
+    news.push(...out.news.map((n) => n.kind));
+    deep = Math.max(deep, -trail.ground(horse.at.x, horse.at.z));
+  }
+  assert(news.includes('splash') && !news.includes('balk'), `a canter through the shallows: ${news}`);
+  assert(deep > 0.03 && deep < 0.35, `the water is ${deep.toFixed(2)} m deep`);
+  assert(!news.includes('ford'), 'the sea is not a stream');
+}
+if (!only || only === 'brook') {
   // a horse that trusts nobody still gets over the water and past a log
   const r = hack({ seed: 5, horse: { ...H.HORSES[0], trust: 0, schooling: 0, talent: { bold: 0, jump: 0, pace: 0.5 } }, skill: 0, pace: 4 });
   assert(r.out.done && r.out.water === 'balk' && r.out.crossed, 'the least willing horse gets home too');

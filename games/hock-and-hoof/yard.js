@@ -64,7 +64,7 @@
   const WORK = {
     flat: { name: 'Schooling test', what: 'Schooling', line: 'Circles, bends and changes of pace' },
     jump: { name: 'Jump a course', what: 'Fitness, trust', line: 'A new course every day' },
-    hack: { name: 'Ride out', what: 'Fitness, trust', line: 'Logs, a brook, and things to spot' },
+    hack: { name: 'Ride out', what: 'Fitness, trust', line: 'Things to jump, and things to spot' },
     music: { name: 'Ride to music', what: 'Schooling, trust', line: 'Every change on the beat of a tune' },
     groom: {
       name: 'Groom', what: 'Trust, shine', line: 'Get the mud off, and find where it loves to be brushed',
@@ -197,6 +197,8 @@
   // ================================================================ stalls and rosettes
   const rosettes = (yard) => Object.values(yard.rosettes).reduce((a, b) => a + b, 0);
   const stalls = (yard) => STALLS[STALL_AT.filter((n) => rosettes(yard) >= n).length - 1];
+  /** The trails that can be ridden from the yard. */
+  const trails = (yard) => Object.keys(H.TRAILS || {}).filter((id) => H.TRAILS[id].at <= rosettes(yard));
   const inStalls = (yard) => yard.horses.filter((h) => stageOf(h, yard.day) === 'working');
   /** Tack to choose from, and the rosettes each takes. pad and trim: the cloth under the saddle and its edge. */
   const TACK = [
@@ -278,7 +280,7 @@
     table.forEach((a, i) => (a.place = i && a.score === table[i - 1].score ? table[i - 1].place : i + 1));
     const place = table.find((r) => r.id === 'me').place;
     const won = [...s.classes.map((c) => ({ name: c.name, place: c.table.find((r) => r.id === 'me').place })), { name: 'Overall', place }].filter((w) => w.place <= 3);
-    const before = { stalls: stalls(yard), tack: TACK.filter((t) => rosettes(yard) >= t.at).length };
+    const before = { stalls: stalls(yard), tack: TACK.filter((t) => rosettes(yard) >= t.at).length, trails: trails(yard).length };
     for (const w of won) yard.rosettes[w.place] = (yard.rosettes[w.place] || 0) + 1;
     const h = yard.horses.find((x) => x.id === s.horse);
     if (h) {
@@ -292,7 +294,7 @@
     yard.shown = yard.day;
     yard.shows = (yard.shows || 0) + 1;
     if (place === 1 && s.level === 4) yard.champion = (yard.champion || 0) + 1;
-    return { table, place, won, opened, stall: stalls(yard) > before.stalls, tack: TACK.filter((t) => rosettes(yard) >= t.at).slice(before.tack) };
+    return { table, place, won, opened, stall: stalls(yard) > before.stalls, tack: TACK.filter((t) => rosettes(yard) >= t.at).slice(before.tack), trails: trails(yard).slice(before.trails) };
   }
 
   // ================================================================ opening the yard
@@ -325,7 +327,7 @@
 
   H.Yard = {
     YEAR, SHOW, JOBS, GROWN, REST, OLD, WORK, LEVEL, CLASS, classesOf, RIVALS, TACK, PAR, NIGHT, NAMES, STALL_AT,
-    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isFree, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
+    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isFree, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, trails, inStalls,
     LEVELS: Object.keys(LEVEL).map(Number), START, show, judged, settle, rank, rivalsIn, nameFor, morning,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = H;
