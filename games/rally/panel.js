@@ -45,7 +45,6 @@
     ['quick', 'Hands, slow', 1, 14, 0.2, 'How fast a key turns the wheel'],
     ['calm', 'Hands, fast', 0.5, 14, 0.1, 'The same at 130 km/h'],
     ['back', 'Unwinding', 1, 20, 0.5, 'How fast it comes back when you let go'],
-    ['follow', 'Self-centring', 0, 1, 0.01, 'Steering help on Some: how much a slide straightens itself with no key pressed. 0 keeps turning, 1 is the same as Full'],
     ['foresee', 'Catching slides', 0, 0.5, 0.01, 'Seconds the hands think ahead'],
   ];
   const dig = (o, path) => path.split('.').reduce((q, k) => q[k], o);
