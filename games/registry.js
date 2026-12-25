@@ -66,7 +66,7 @@ WorkGames.games = [
     genre: 'arcade',
     tags: ['Crowd battle', 'Roguelite', '3D'],
     players: '1 Player',
-    playtime: '1–2 min a run',
+    playtime: '1–3 min a run',
     controls: 'Mouse, A / D or ← → to aim (touch: drag). C camera, M sound, Esc or P pause',
     cover: 'games/copy-that/cover.webp',
     isNew: true,

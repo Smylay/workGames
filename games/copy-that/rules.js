@@ -34,15 +34,14 @@
   // The fork makes CROWD times as many copies as the prices and strengths below are worked out
   // for, and each is worth that much less: it fills the lane without changing who wins.
   const CROWD = 3;
-  const FIGHTERS = COLS * 18 * CROWD; // scripts that fight at once (deeper rows only push)
-  const SPEND = 0.5; // each fighting script spends itself at this rate, hitting for its strength
+  const SPEND = 0.5; // each script in the crowd spends itself at this rate, hitting for its strength
   const PUSH_SPEED = 34;
   const BOSS_HOLD = 120 * CROWD; // scripts needed in front of a boss to stop it walking
   const BOSS_BITE = 40 * CROWD; // a boss eats at full speed once this many are in reach
   // The fork heats up while scripts keep running through it and cools when they stop.
   const FED_GRACE = 0.35;
   const RAMP = 12; // seconds from cold to hot, before upgrades
-  const DRAIN = 6; // seconds from hot to cold
+  const DRAIN = 9; // seconds from hot to cold: long enough to go and buy something
   // Economy. Deleting a whole sector (bugs and boss) pays PAY0 * PAY_G^k bits on sector k, and
   // every bug pays its share, so a lost run still earns. Clearing it adds CLEAR_BONUS of that.
   // Upgrade prices climb PRICE_GROWTH with every upgrade bought: a little faster than PAY_G every
@@ -205,23 +204,23 @@
   // speed: how fast they walk (lane units a second); push: how hard they shove; cost: scales
   // column prices; left and right: the side columns, nearest the lane first.
   const SECTORS = [
-    { id: 'spam', name: 'Spam Folder', tough: 8.4, left: ['terminal', 'overclock'], right: ['tricore', 'miner'], size: 0.72 },
-    { id: 'login', name: 'Login', tough: 21.7, left: ['terminal', 'throttle'], right: ['tricore', 'overclock'], size: 0.76 },
-    { id: 'sheet', name: 'Spreadsheet', tough: 17.1, left: ['terminal', 'miner', 'bomb'], right: ['tricore', 'patch'], size: 0.8 },
-    { id: 'chat', name: 'Group Chat', tough: 38.5, left: ['overclock', 'terminal'], right: ['tricore', 'debugger', 'throttle'], size: 0.86 },
-    { id: 'board', name: 'Motherboard', tough: 23, left: ['terminal', 'debugger', 'miner'], right: ['ram', 'tricore', 'overclock'], size: 0.92 },
-    { id: 'terms', name: 'Terms and Conditions', tough: 34, left: ['terminal', 'bomb', 'lock'], right: ['tricore', 'throttle', 'patch'], size: 0.96 },
-    { id: 'popups', name: 'Pop-Ups', tough: 41.3, left: ['overclock', 'terminal', 'ram'], right: ['tricore', 'debugger', 'miner'], size: 1 },
-    { id: 'backups', name: 'Backups', tough: 39.6, left: ['terminal', 'throttle', 'bomb'], right: ['tricore', 'ram', 'lock'], size: 1.04 },
-    { id: 'sandbox', name: 'Sandbox', tough: 62, left: ['debugger', 'terminal', 'patch'], right: ['tricore', 'overclock', 'miner'], size: 1.08 },
-    { id: 'kernel', name: 'Kernel', tough: 72, left: ['terminal', 'ram', 'throttle'], right: ['tricore', 'lock', 'patch'], size: 1.16 },
+    { id: 'spam', name: 'Spam Folder', tough: 8.7, left: ['terminal', 'overclock'], right: ['tricore', 'miner'], size: 0.72 },
+    { id: 'login', name: 'Login', tough: 24.5, left: ['terminal', 'throttle'], right: ['tricore', 'overclock'], size: 0.76 },
+    { id: 'sheet', name: 'Spreadsheet', tough: 20.3, left: ['terminal', 'miner', 'bomb'], right: ['tricore', 'patch'], size: 0.8 },
+    { id: 'chat', name: 'Group Chat', tough: 94, left: ['overclock', 'terminal'], right: ['tricore', 'debugger', 'throttle'], size: 0.86 },
+    { id: 'board', name: 'Motherboard', tough: 51, left: ['terminal', 'debugger', 'miner'], right: ['ram', 'tricore', 'overclock'], size: 0.92 },
+    { id: 'terms', name: 'Terms and Conditions', tough: 86, left: ['terminal', 'bomb', 'lock'], right: ['tricore', 'throttle', 'patch'], size: 0.96 },
+    { id: 'popups', name: 'Pop-Ups', tough: 111, left: ['overclock', 'terminal', 'ram'], right: ['tricore', 'debugger', 'miner'], size: 1 },
+    { id: 'backups', name: 'Backups', tough: 142, left: ['terminal', 'throttle', 'bomb'], right: ['tricore', 'ram', 'lock'], size: 1.04 },
+    { id: 'sandbox', name: 'Sandbox', tough: 200, left: ['debugger', 'terminal', 'patch'], right: ['tricore', 'overclock', 'miner'], size: 1.08 },
+    { id: 'kernel', name: 'Kernel', tough: 430, left: ['terminal', 'ram', 'throttle'], right: ['tricore', 'lock', 'patch'], size: 1.16 },
   ];
   SECTORS.forEach((f, k) => {
     f.look = k;
     f.bugs = Math.round(360 * Math.pow(1.25, k));
-    f.speed = 15 + 0.8 * k;
+    f.speed = 15;
     f.push = 0.35 + 0.05 * k;
-    f.cost = 1 + 0.15 * k;
+    f.cost = 1 + 0.03 * k;
     f.pay = PAY0 * Math.pow(PAY_G, k);
     f.boss = { ...BOSSES[k], kind: k, size: f.size, speed: 11 + 0.4 * k };
   });
@@ -789,14 +788,15 @@
         on('shots', { n: G.lv.debugger });
       }
 
-      // The front. Scripts trade blows strength for strength: the front rows spend themselves at
-      // SPEND a second each, and every script spent takes its strength off the bugs.
+      // The front. Scripts trade blows strength for strength: they spend themselves at SPEND a
+      // second each, and every script spent takes its strength off the bugs. The whole crowd counts:
+      // while only the front rows did, more terminals were worth nothing once the lane was full.
       f = front();
       G.contact = false;
       if (f != null && G.crowd > 0 && G.zB >= f - 0.5) {
         G.contact = true;
         if (G.bugs > 0) {
-          G.spendAcc += SPEND * Math.min(G.crowd, FIGHTERS) * DT;
+          G.spendAcc += SPEND * G.crowd * DT;
           const spent = Math.min(Math.floor(G.spendAcc), G.crowd);
           G.spendAcc -= Math.floor(G.spendAcc);
           if (spent) {
@@ -807,7 +807,7 @@
           // Tug of war in strength: a crowd stronger than the bugs' shove pushes them back, a
           // weaker one gives way.
           if (G.bugs > 0) {
-            const pB = Math.min(G.crowd, FIGHTERS * 2) * P.str;
+            const pB = G.crowd * P.str;
             const pR = Math.max(1e-6, Math.min(G.bugs, COLS * 18) * tough() * G.cfg.push);
             const v = pB >= pR ? PUSH_SPEED * Math.min(1, (pB - pR) / pR) : -G.cfg.speed * slowed() * Math.min(1, ((pR - pB) / pR) * 2);
             G.zR = Math.min(PUSH_LIMIT, G.zR + v * DT);

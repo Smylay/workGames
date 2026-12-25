@@ -190,7 +190,9 @@ async function sectors(page, { shot }) {
       C.start(i);
       C.look.lock = true;
       C.simulate(20, 'show');
-      // now that the boss is there, let it do its thing
+      // It comes into view later in the later sectors. The Kernel's takes over a minute, which is too long here.
+      for (let k = 0; k < 15 && !C.game.boss.seen && i < 9; k++) C.simulate(2, 'show');
+      // then, let it do its thing
       const G = C.game;
       if (G.boss && G.boss.every) G.boss.cast = 0.5;
       C.drive('show');

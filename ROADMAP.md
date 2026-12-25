@@ -510,7 +510,7 @@ Rebuilt inside a computer: 3D, ten sectors, and ten bosses taken from real, famo
 Done:
 
 - [x] Crowd lane battler: aim a bank of terminals that launch scripts up a lane, through a fork that copies them, against a horde of bugs with a boss behind it
-- [x] Hundreds against hundreds: the fork makes three times as many copies as before, each worth a third. Every bug is drawn, and up to 1,320 scripts. In the Motherboard both sides are over 300 for about half a minute
+- [x] Hundreds against hundreds: the fork makes three times as many copies as before, each worth a third. Every bug is drawn, and up to 1,320 scripts. In the Motherboard both sides are over 300 for about 45 seconds
 - [x] The fork heats up while scripts run through it and cools when they stop
 - [x] Side columns: two or three a side, different in every sector, from ten kinds. Every column stacks for the rest of the run and doubles in price each time; only the logic bomb is a one-shot blast
 - [x] Permanent upgrades: every bug and boss hit pays bits, kept between runs and spent on eight upgrades. Each purchase raises the price of all of them. A fresh save cannot clear the first sector
@@ -518,13 +518,13 @@ Done:
 - [x] Ten bosses, each with a move from what the real one did: ILOVEYOU, Mirai, Zeus, Melissa, Chernobyl, WannaCry, Blaster, Michelangelo, Stuxnet and the Morris Worm. A boss warns 1.3 seconds before it moves. Its name is a secret until you meet it, and the win screen says what the real one did
 - [x] Infinite Loop: endless waves, a boss every third wave, and then another room
 - [x] A high and a low camera (C, the button in the bar, or the title and pause screens), remembered
-- [x] Balance kept from the office version and checked with the autopilot (`t-copy-that-rules.cjs`): 132 runs from a fresh save to the end, against 122 before
+- [x] Balance checked with the autopilot (`t-copy-that-rules.cjs`): good play needs the same number of upgrades in each sector as in the office version, and a fresh save takes 119 runs to the end, against 122
+- [x] Standing still no longer wins. In sectors 5 to 8 a player who never left the fork needed about as many upgrades as one who bought power-ups, because only 1,188 scripts could fight at once and more terminals added nothing. Now the whole crowd fights, bugs are tougher but walk at one speed in every sector, column prices hardly climb from sector to sector, and the fork takes 9 seconds to cool instead of 6. Standing still needs 13 to 25 more upgrades in most sectors, 40 in Group Chat, and never clears the Kernel. The test holds every sector to 10 or more
 - [x] Old saves carry over (bits, upgrades, sectors, best loop). Best times start afresh, because the bosses are new
 - [x] It lowers its own quality when a PC can't keep up: the glow goes first, then sharpness, then the back rows of scripts
 
 To do:
 
-- [ ] **Standing still is too good.** In sectors 5 to 8 an autopilot that never leaves the fork needs about as many upgrades as one that buys power-ups (Pop-Ups 96 against 98, Backups 108 against 112). The office version had the same fault. Power-ups there should be worth more, or the bugs tougher, and then every sector needs checking again.
 - [ ] **Human playtest.** The difficulty is tuned against the autopilot only. A person may be much better or much worse at it.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
 - [ ] **Slow PC check.** Without a graphics chip, at 1600 × 900, it holds about 40 fps in the first sectors and 25 in the Kernel. No real office PC has run it.

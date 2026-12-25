@@ -111,16 +111,15 @@ const run = (i, n, seed, policy) => {
 };
 const fresh = run(0, 0, 1);
 assert(fresh.G.over === 'lose' && fresh.G.bits > 10 && fresh.G.bits < 120, `a fresh save loses the first sector and earns a little (${fresh.G.bits})`);
-// With what the autopilot needs and a few more, standing still loses. (Not so in sectors 5 to 8: see ROADMAP.md.)
-for (const [i, n] of [
-  [0, 22],
-  [1, 36],
-  [3, 64],
-  [9, 156],
-]) {
-  assert.strictEqual(run(i, n, 1, 'bot').G.over, 'win', `${SECTORS[i].name} falls to ${n} upgrades`);
-  assert.strictEqual(run(i, n, 1, 'center').G.over, 'lose', `${SECTORS[i].name} is not won by standing still`);
-}
+// What the autopilot needs in each sector. Standing still on the fork must be worth a lot less than going shopping, so
+// it has to lose with 10 upgrades more than that. (It used to win sectors 5 to 8 with about as many.)
+[16, 28, 42, 57, 69, 80, 98, 112, 126, 146].forEach((need, i) => {
+  const wins = (n, policy) => [1, 2, 3].filter((seed) => run(i, n, seed, policy).G.over === 'win').length;
+  assert(wins(need + 2, 'bot') >= 2, `${SECTORS[i].name} should fall to ${need + 2} upgrades`);
+  assert(wins(need - 8, 'bot') === 0, `${SECTORS[i].name} should not fall to ${need - 8} upgrades`);
+  assert(wins(need + 10, 'center') === 0, `${SECTORS[i].name} should not be won by standing still with ${need + 10} upgrades`);
+});
+say('standing still loses in every sector');
 assert.strictEqual(run(4, 100, 1, 'left').G.over, 'lose', 'and nothing is won by only shopping');
 {
   // hundreds against hundreds, which is what the game is for
