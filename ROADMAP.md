@@ -2,6 +2,91 @@
 
 Ideas raised so far, so they don't get lost between sessions. Tick items off in the PR that does them.
 
+## Hock and Hoof (the horse game)
+
+Id `hock-and-hoof`. It is in the menu as an early version from step 1, so it can be tried as it grows.
+
+Decided by the owner:
+
+- 3D, so the camera can be chosen later. Racing is not a target.
+- The look sits between watercolour, realism and cartoon: Golden ink, below. The rider is a woman with long, flowing brown-blonde hair in ordinary riding clothes. She is not a jockey: no silks, no helmet.
+- The horse is a Quarter Horse and Thoroughbred cross, shaped to measured proportions. The rider has round wire glasses, a small braid each side, a beaded choker, a ribbed vest top and a line tattoo of clouds on her left arm.
+- The game is a set of mini-games, tied together by a stable you run.
+- It is gentle: nobody fails or goes broke, and no horse suffers. A neglected horse only performs below its best.
+- Foals grow up, compete, then retire to the field, where they can still be visited and bred from. No horse dies.
+- The mini-games are grooming, training, riding, shows and breeding, plus winning a foal's trust, designing your own course, and riding to music.
+- The rider is one fixed character. Players do not change her.
+- She is only seen when riding. In the yard the player looks through her eyes.
+- Keyboard for riding, mouse for the yard. A phone is a bonus, not a target; the ring has simple touch controls.
+- Riding matters most, so the first trail comes right after the yard.
+
+### How it fits together
+
+A day is about 5 minutes: pick three jobs out of those on offer. Each job is a mini-game of 1 to 3 minutes. Every third day is a show, which uses what the jobs built up. Two shows make a year, so a foal can be ridden after about two hours of play. The numbers are set with a scripted player in Node (`dev/tests/hock-yard.cjs`): a poor rider opens the last show after about 50 days, a fair one after 11, and a fair one wins it about once in 75 days.
+
+Each horse carries four things a player can change. Every one has to be felt in the saddle, not only read off a bar:
+
+| | Raised by | What it changes |
+| --- | --- | --- |
+| Trust | Grooming, a foal's early days | Fewer refusals, and a horse that settles sooner |
+| Schooling | Training, riding to music | Tighter turns, and how far it can stretch or shorten a stride to meet a fence |
+| Fitness | Riding out, jumping | It keeps its speed and its jump to the end of the course |
+| Shine | Grooming. Fades in a few days | Marks for turnout at shows |
+
+What a horse is born with comes from its parents: coat, how high it can jump, how fast it is, how bold it is.
+
+### The mini-games
+
+| | What the player does | Already made | Still to make |
+| --- | --- | --- | --- |
+| Training | Ride circles, bends and changes of pace at markers; marked on how true they are | All of it | None |
+| Show jumping | Choose the line and the pace; the horse does as much of the rest as its schooling allows | Jumping, refusing | Fences with poles that fall, a jump that can go wrong |
+| Breeding | Pick a pair, read the odds, raise the foal | Genetics, foals, growing up | Inherited talent, a page for the pair |
+| Grooming | Brush off mud and find the spots it likes, by watching its ears | The horse, moving ears | Mud that brushes off, brushes |
+| A foal's trust | Come closer while it is calm, stop when it tenses | Foals, moving ears, grazing | Stepping back, sniffing a hand |
+| Design a course | Lay out fences, ride it, copy a code to share it | The jumping | An editor seen from above, codes |
+| Ride to music | Change pace and turn on the beat. The tune is written to fit the horse's stride, not the other way round | Exact stride times, hoof beats | Tunes made in code |
+| Riding out | A short trail: small jumps, a stream, things to spot | Slopes, uneven ground | A landscape. By far the most art |
+
+Shows are not a ninth mini-game. A show is a day of two or three of these under show rules, against rivals, for rosettes. Four levels, with fences from 0.6 m to 1.3 m, which is the range the kit is tested for.
+
+### Rules for keeping it good
+
+- Riding comes first. If the ring is not fun by itself, stop there and fix it, because everything else rests on it.
+- No chores: no mucking out, feed bills, hoof picking or lunging. Players of horse games complain about these most.
+- A job is never compulsory, and never the same twice in a row: a new pattern, a different coat of mud, another mood.
+- Grooming a well-kept horse takes less time, not more.
+- There is no money. Rosettes open bigger shows, more stalls (3 at first, 6 at most) and new tack colours.
+- In the yard the player looks through her eyes, so she need not be drawn walking, bending or holding a brush. She is seen whenever she rides.
+- Up to about three horses on screen in full detail. More need the simpler model below.
+
+### Order of work
+
+Each step can be played when it is done.
+
+- [x] 0. Try `dev/viewer/horse.html` on a real machine. The owner says it runs well, even on a phone.
+- [x] 1. The ring: a sandy school with letters, steering, five gaits and longer or steadier strides, three cameras, and tests in three grades, made fresh each time out of eight figures and marked out of 10. Three horses for now (green Bracken, steady Pewter, wise Honey). Schooling can be felt, and good tests raise it.
+  - [ ] Nobody has said yet whether the steering feels right, and whether following a line is fun or homework. Everything ridden rests on this.
+- [x] 2. Show jumping: seven kinds of fence with poles that fall, faults, time, and six courses from 0.55 to 1.3 m (`makeCourse` makes any number more). The player steers and sets the stride; marks on the sand show where the strides will fall. How a jump goes follows from stride, pace, angle and what the horse can do, with only a little luck. Numbers checked with a scripted rider: a good one goes clear round the small courses on any horse, and needs a schooled horse for the big ones.
+- [x] 3. The yard: days, jobs, three horses, saving, four levels of show against five rivals, rosettes that open stalls and tack colours, retiring to the field. The ring and the courses are still there as Practice, which changes nothing in the yard. Rivals ease off a little each time a level is too much for the player.
+- [x] 4. Riding out: Withy Brook, a trail of 550 m and about two minutes, with five logs, a brook to ford and five things to spot out of twelve, kept in a notebook. Shy animals run from a canter. A horse that trusts its rider walks straight into the water, and one that stops at a log walks round it, so nobody is ever stuck.
+- [x] 5. Grooming: a curry comb for mud, a soft brush for dust and shine, both sides, about a minute (less for a horse that is kept clean). The horse tells you with its ears, eyes and head where it loves to be brushed; one place is always the same, the other is new each day. Mud and shine show on the horse everywhere, and every show starts with a class for the best turned out.
+- [x] 6. Breeding, growing up and retiring. Pick a mare and one of your stallions or two visitors (different after every show), and see the odds of each colour and what the foal could be born with. It comes five days later, is named, and grows up in the field. Horses can live in the field or a stall, and can go to a new home, so the field never fills for good. If a stall is free after a show, somebody offers a horse; if nobody is left to ride, one arrives. The coat book has 22 colours. Jump talent now counts at every height: before this it hardly mattered above the middle.
+- [x] 7. A foal's trust: the only job on foot, through her eyes. Walk up to a foal, wait where it asks you to, stop when its ears, head or tail say so (each foal has one of these that comes first), and hold out a hand. Over several visits it lets you stand near, sniffs your hand, has its neck scratched and follows you. If you walk on it trots off and comes round again. One visit a day is on top of the three jobs, because taking it from them made breeding a bad bargain. A foal that trusts people is worth more once it is grown.
+- [x] 8. Design a course: drag fences about on a plan of the ring, with the real ones standing behind it. It says at once whether the course can be ridden, and if not, which fence is in the way and why. A course has three to ten fences and is worked out so that a canter can make every bend. Twelve can be kept, and a code of about 30 letters sends one to somebody else. Your own courses are practice only, because an easy one would be cheap points for the yard.
+- [x] 9. Ride to music: a tune is written for each horse at the pace of its own strides, so its hooves land on the beat (within a few thousandths of a second, tested). The horse finds its way by itself; the player asks for every change of pace, turn, stretch and change of leg on the beat, read off a strip along the foot of the screen, so it works with the sound off too. Ride well and more of the band joins in. Three levels, a different ride and tune each time. It is a job of the yard, and a class at every other show from the second level up, where the schooling test would be. It learns how late a player's keyboard and screen always are and does not count that.
+  - [ ] The owner listens to it. The tunes were checked by measuring them (in key, no clipping, loud where small speakers can play), not by ear.
+- [x] 10. More trails: Skylark Down (770 m, high and open: walls and straw bales, room to gallop, no water) opens at 2 rosettes and Tern Strand (650 m: through the dunes, along the beach, a canter in the shallows) at 6. All three can be ridden in Practice from the start. There are 27 things to spot between them, and picking a trail in the yard says how many of its sights are still missing from the notebook.
+
+Ideas for later, not agreed: rivals who ride the same horses each year, classes for youngsters led in hand, cross-country (after riding out), other light than evening, a second outfit.
+
+### The assets
+
+- [x] Pick a look: **Golden ink**, the drawing of Ink and wash with the light and colours of Painted light. The other three looks and the page that compared them are gone; they are in the history up to commit `94899a9`.
+- [x] Foals inherit their coat colour, by simple genetics (`coats.js`). One real gene is left out on purpose: frame overo, because two copies of it kill the foal.
+- [x] The kit in `games/_shared/horse/`: the finished model; walk, trot, canter, gallop, jumping, refusing, grazing and standing; saddle, bridle and headcollar; 13 stock coats and all that breeding makes of them; a horse of any age from newborn to grown. The viewer is `dev/viewer/horse.html`.
+- [ ] A simpler model for horses far away. One ridden horse is 306,000 triangles, a loose one 141,000, which is fine for a few and too much for a herd.
+
 ## The Shipyards (once called Atom Works)
 
 Done before the re-theme, in the old words (atoms are now rooms, molecules ships, glyphs tools, Random Lab is Random Orders):
@@ -420,23 +505,29 @@ To do:
 
 ## Copy That
 
+Rebuilt inside a computer: 3D, ten sectors, and ten bosses taken from real, famous malware. It was set in an office before.
+
 Done:
 
-- [x] Crowd lane battler: aim a bank of printers that fire paper people up a corridor, against a flood of living ink and a shredder boss
-- [x] Copier charge: the copier bar starts cold (×1.5) and charges toward its hot multiplier (×4) while sheets keep walking through it, then drains when they stop. Camping the middle no longer wins on its own
-- [x] Side columns: two or three per side, different on every floor, from ten kinds (+1 printer, press ×3, fire rate, stapler, copier max, coins, ink speed, ink health, shredder bite, toner bomb). Every column stacks for the rest of the floor and doubles in price each time; only the toner bomb is a one-shot blast
-- [x] Roguelite meta: every blot and shredder hit pays coins, kept between plays and spent on eight permanent upgrades (sheet strength, fire rate, cold and hot copier, warm-up, spare printer, column prices, coin bonus). Each purchase raises the price of all of them. A fresh save cannot clear floor 1
-- [x] Camera pan: when the floor is wider than the screen (phones, three columns a side), the view follows the printers; on a 1280-wide desktop every floor fits
-- [x] Ten floors and Overtime (endless waves; it pays 10% of a floor's rate so it cannot be farmed)
-- [x] Balance checked with the autopilot from a fresh save, buying after every play: 10–19 upgrades a floor, at most 3 after any one play, 1.2 a play overall, 122 plays (about 2.7 hours) to clear floor 10. `t-copy-that.cjs` runs that campaign, and covers mouse aim, column price doubling, copier charge and drain, pause, a fresh-save loss that pays, the shop, win and unlock, a stacking debuff column, Overtime and a phone touch drag with the camera pan
+- [x] Crowd lane battler: aim a bank of terminals that launch scripts up a lane, through a fork that copies them, against a horde of bugs with a boss behind it
+- [x] Hundreds against hundreds: the fork makes three times as many copies as before, each worth a third. Every bug is drawn, and up to 1,320 scripts. In the Motherboard both sides are over 300 for about 45 seconds
+- [x] The fork heats up while scripts run through it and cools when they stop
+- [x] Side columns: two or three a side, different in every sector, from ten kinds. Every column stacks for the rest of the run and doubles in price each time; only the logic bomb is a one-shot blast
+- [x] Permanent upgrades: every bug and boss hit pays bits, kept between runs and spent on eight upgrades. Each purchase raises the price of all of them. A fresh save cannot clear the first sector
+- [x] Ten sectors, each with its own room, floor, kind of bug and boss: Spam Folder, Login, Spreadsheet, Group Chat, Motherboard, Terms and Conditions, Pop-Ups, Backups, Sandbox, Kernel
+- [x] Ten bosses, each with a move from what the real one did: ILOVEYOU, Mirai, Zeus, Melissa, Chernobyl, WannaCry, Blaster, Michelangelo, Stuxnet and the Morris Worm. A boss warns 1.3 seconds before it moves. Its name is a secret until you meet it, and the win screen says what the real one did
+- [x] Infinite Loop: endless waves, a boss every third wave, and then another room
+- [x] A high and a low camera (C, the button in the bar, or the title and pause screens), remembered
+- [x] Balance checked with the autopilot (`t-copy-that-rules.cjs`): good play needs the same number of upgrades in each sector as in the office version, and a fresh save takes 119 runs to the end, against 122
+- [x] Standing still no longer wins. In sectors 5 to 8 a player who never left the fork needed about as many upgrades as one who bought power-ups, because only 1,188 scripts could fight at once and more terminals added nothing. Now the whole crowd fights, bugs are tougher but walk at one speed in every sector, column prices hardly climb from sector to sector, and the fork takes 9 seconds to cool instead of 6. Standing still needs 13 to 25 more upgrades in most sectors, 40 in Group Chat, and never clears the Kernel. The test holds every sector to 10 or more
+- [x] Old saves carry over (bits, upgrades, sectors, best loop). Best times start afresh, because the bosses are new
+- [x] It lowers its own quality when a PC can't keep up: the glow goes first, then sharpness, then the back rows of scripts
 
 To do:
 
-- [ ] **Human playtest.** The difficulty curve is tuned against the autopilot only. Nobody has played it by hand yet, and a person may be much better or much worse than the bot at the columns.
+- [ ] **Human playtest.** The difficulty is tuned against the autopilot only. A person may be much better or much worse at it.
 - [ ] **Sound check.** The synthesised sound has never been listened to by a person.
-- [ ] **Phone layout.** In portrait the canvas leaves an empty strip at the bottom of the screen and a thin one at the right.
-- [ ] **Slow PC check.** Performance has not been measured on a slow office PC.
-- [ ] **Cover art.** `cover.svg` still shows the first version, with two bays and a ×10 copier.
+- [ ] **Slow PC check.** Without a graphics chip, at 1600 × 900, it holds about 40 fps in the first sectors and 25 in the Kernel. No real office PC has run it.
 
 ## Last Light
 
@@ -460,6 +551,22 @@ To do:
 - [ ] Watchers asleep in place in the caves until an engine wakes them, not only arriving afterwards.
 - [ ] Sound. There is none.
 
+## Rally (working title)
+
+Id `rally`, in the library as In Progress Rally Game. The owner asked for the driving first: realistic, with road surfaces that feel different, and only blockout art until an art direction is chosen.
+
+- [x] The car: four sprung wheels, tyres that share their grip between turning and pulling, a turbo, a clutch, differentials and a handbrake
+- [x] Eight surfaces: tarmac, wet tarmac, hard gravel, loose gravel, mud, snow, ice and grass
+- [x] A test loop that can be laid in any surface, and a 4 km stage that changes surface on the way
+- [x] The workshop (T): what each tyre is doing, and sliders for the tyres, the car and the hands
+- [x] A rough road with eight kinds of bumps, and how long each tyre stays on the ground: live in the workshop, and as a table at the finish
+- [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
+- [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
+- [ ] The sound by ear. Only its level and pitch were measured
+- [ ] An art direction, which replaces `draw.js`
+- [ ] A name
+- [ ] The rest of a game: more stages, rivals' times or a championship, a co-driver's voice, damage
+
 ## New games
 
 - [x] Lemmings-style: Trundlers
@@ -471,7 +578,8 @@ To do:
 - [x] Base-building RTS: Brinkhold (rival fortresses on the two walls of a chasm; v2 adds crew, structure and research)
 - [x] Endless motorway traffic weaver: Fast Lane
 - [x] Retro first-person shooter: Blackseam (an original deep-mine horror shooter in WebGL: eight levels with puzzles, six weapons and a boss)
-- [x] Crowd lane battler: Copy That (printers fire paper people through a copier that charges up the longer you feed it, against living ink; a roguelite with coins and permanent upgrades)
+- [x] Crowd lane battler: Copy That (scripts run through a fork that copies them, against bugs and famous malware; a roguelite with permanent upgrades)
+- [ ] Rally driving: Rally (the driving base is in; see above)
 - [ ] Tower defence: maze-building on an open field, where your towers make the path
 - [ ] Deckbuilder roguelike in the style of Slay the Spire: a branching map, card rewards and relics
 - [ ] Peggle-style: aim, bounce through pegs, clear the orange ones
@@ -498,7 +606,9 @@ Covers: replace the art on the menu for every game. Keep the subject in the midd
 - [x] Launch Lab: taken from the game's own picture and scaled up with whole pixels (`dev/covers/launch-lab.cjs`)
 - [x] Snake and Word Guess: rendered in Blender in their new looks (`dev/art/snake.py`, `dev/art/word-guess.py`)
 - [x] Paddle Ball: printed as a poster in its new look (`dev/covers/paddle-ball.cjs`)
-- [ ] The other covers that are still `cover.svg`. Games that are getting a visual overhaul get theirs in the same PR.
+- [x] Blackseam and Contrail: rendered in Blender from the games' own models, which `dev/art/models.cjs` takes out of them (`dev/art/blackseam.py`; `dev/art/contrail.py` over a sky from `dev/art/contrail-sky.cjs`)
+- [x] Copy That: photographed inside the game (`dev/covers/copy-that.cjs`)
+- [ ] The other covers that are still `cover.svg`: Ruin Runner, Siege Line and Trundlers. Games that are getting a visual overhaul get theirs in the same PR.
 
 Games:
 
@@ -507,6 +617,9 @@ Games:
 - [x] Throughput: rebuilt as a city traffic game in a warm miniature look
 - [x] Launch Lab: Golden Hour look. It started as Pixel Sunset, picked from five mockups (`dev/mockups/launch-lab-looks.html`), and was then redesigned around one low sun that lights everything. The world is drawn into a 480 × 270 buffer and enlarged. Four places by height (test range, cloud sea, aurora, orbit), impact frames on big hits, fire that turns to smoke, fireworks, distance gates, re-entry flames, and a matching HUD, shop and cover. The art is painted once by `dev/art/launch-lab.cjs` and shipped as `atlas.js`. Reduced motion turns off the shake and the impact frames. `t-launch-lab-look.cjs` covers it.
 - [x] Launch Lab: eleven new obstacles. On the ground: wrecking ball, tesla coils, pinball bumpers, fireworks crate. In the air: hot-air balloon, twister, frost cloud, homing missile, slipstream, comet, black hole. Prices are unchanged: over 240 simulated runs a level, average earnings came out between 0.97 and 1.14 times what they were. `t-launch-lab-hitbox.cjs` checks what each one does and how to avoid it.
+- [x] Launch Lab: on a fast climb two height labels printed over each other. Only the last one shows now.
+- [x] Blackseam's menus: the title is a cutaway of the mine with a working for each level, and the cage rides to the one you pick. The other panels are riveted plates in the game's own pixel lettering.
+- [x] Copy That: rebuilt in 3D inside a computer, with ten rooms and ten malware bosses. See its own section.
 - [ ] Try Launch Lab on a slow office PC. In headless Chromium at 1920 × 1080 with the GPU off it holds 57 to 60 fps in busy staged scenes, using 4 to 5 ms of script a frame. If a PC can't keep up, the game switches to a cheaper way of enlarging the picture. No real low-end machine has run it.
 - [ ] Try both racers on a slow office PC. High graphics costs about twice what it did, so it now lowers its own resolution when a PC can't keep up; Low costs about the same as before.
 

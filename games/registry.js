@@ -46,15 +46,29 @@ WorkGames.games = [
     cover: 'games/chess/cover.webp',
   },
   {
+    id: 'hock-and-hoof',
+    title: 'Hock and Hoof',
+    description:
+      'Run a small yard, one long summer evening after another. Three jobs a day: school a horse in the ring, jump a course, ride to a tune written for its stride, brush off the mud, make friends with a nervous foal, or ride out through the woods, over the down and along the beach. Every third day is a show, and rosettes open more stalls, trails and tack. Breed your own foals and collect their colours. Each horse answers in its own way: green Bracken drifts and dawdles, wise old Honey turns on a sixpence. Nobody fails and nothing goes wrong for long.',
+    genre: 'arcade',
+    tags: ['Horses', 'Riding', 'Breeding', '3D'],
+    players: '1 Player',
+    playtime: '1–3 min a ride, 5 min a day',
+    controls: '↑ ↓ change gait, ← → steer, hold E for longer or Q for steadier strides, C camera, P pause (W A S D also work; touch controls on a phone)',
+    isNew: true,
+    cover: 'games/hock-and-hoof/cover.webp',
+  },
+  {
     id: 'copy-that',
     title: 'Copy That',
     description:
-      'Living ink is flooding the office. Aim a bank of printers that fire paper people up the floor: keep them streaming through the copier to charge its multiplier, or feed the side columns for more printers, presses and boosts. You will lose at first. Every blot you mop up pays coins for upgrades that you keep, so each run gets further.',
+      'A crowd battle inside a computer. Launch little scripts, run them through the fork to copy them by the dozen, and send hundreds of them at hundreds of bugs. Ten sectors each hide a piece of real, famous malware with a trick of its own, from the Morris Worm to WannaCry. You will lose at first, but every bug you delete pays for upgrades that you keep.',
     genre: 'arcade',
-    tags: ['Crowd battle', 'Roguelite', 'Strategy'],
+    tags: ['Crowd battle', 'Roguelite', '3D'],
     players: '1 Player',
-    playtime: '1–2 min a run',
-    controls: 'Mouse, A / D or ← → to aim the printers (touch: drag). Esc or P pause, M sound',
+    playtime: '1–3 min a run',
+    controls: 'Mouse, A / D or ← → to aim (touch: drag). C camera, M sound, Esc or P pause',
+    cover: 'games/copy-that/cover.webp',
     isNew: true,
   },
   {
@@ -68,6 +82,7 @@ WorkGames.games = [
     playtime: '30–60 min',
     controls:
       'W A S D move, mouse to look around (click the view to capture it) or ← → and Page Up / Down, Space jump (hold to climb a ledge), click or F fire, E or right click open doors and work buttons, Shift walk, 1–6 or wheel switch weapon, Tab map, M sound, Esc pause',
+    cover: 'games/blackseam/cover.webp',
     isNew: true,
     trending: true,
   },
@@ -135,6 +150,7 @@ WorkGames.games = [
     players: '1 Player',
     playtime: '5–90 min',
     controls: 'Mouse to aim (click to capture): the jet rolls and turns to follow. W/S throttle (hold S at idle to airbrake), A/D rudder, Q/E and arrows fly by hand, Space missile, J or left click gun, right click or T target, R special, F flares',
+    cover: 'games/contrail/cover.webp',
     isNew: true,
   },
   {
@@ -164,6 +180,19 @@ WorkGames.games = [
     isNew: true,
     featured: true,
     trending: true,
+  },
+  {
+    id: 'rally',
+    title: 'In Progress Rally Game',
+    cover: 'games/rally/cover.svg',
+    description:
+      'An early build that puts the driving first. One four-wheel-drive rally car, eight surfaces from tarmac to ice, and a different way to drive each of them. A test loop you can re-lay at a keypress, a 4 km stage with everything on it, a rough road that measures every tyre, and a workshop to change how it feels. The looks are only blocks for now.',
+    genre: 'arcade',
+    tags: ['Racing', 'Driving', '3D', 'Early build'],
+    players: '1 Player',
+    playtime: '3–15 min',
+    controls: 'Arrow keys or WASD, Space handbrake, 1–8 surface, C camera, R back on the road, T workshop, Esc pause. Or a gamepad',
+    isNew: true,
   },
   {
     id: 'siege-line',

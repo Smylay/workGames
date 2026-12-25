@@ -30,6 +30,7 @@ node dev/tests/t-atom-works-puzzles.cjs # one test
 - **A test file** runs that test.
 - **`games/registry.js` or a cover** runs the smoke tests.
 - **A shared helper other than the kit** (such as `games/_shared/gif.js`) runs the tests of the games that load it.
+- **The viewer pages in `dev/viewer/`** run the tests named after them.
 - **Docs, the generators in `dev/art/`, `dev/covers/` and `dev/models/`, and the design pages in `dev/mockups/`** run nothing.
 - **Anything shared by every game** runs the whole suite: `src/`, `index.html`, `kit.js`, `vendor/` or `harness.cjs`.
 
@@ -54,6 +55,29 @@ Screenshots go to `dev/tests/shots/`, which git also ignores. A failing test sav
 | `t-looks.cjs` | Every game with two looks (`kit.looks`): the default, switching, remembering, nothing left behind on leaving, and the same seeded round played in both. `node dev/tests/t-looks.cjs snake` runs one game |
 | `t-chess*.cjs` | Chess: the rules, the six levels and every puzzle in Node, then the page: a game with mouse and keyboard, clocks, the review, the puzzles, giving up on 3D, a phone |
 | `t-gif-encoder.cjs` | The shared GIF encoder: Chromium decodes back exactly the frames that went in |
+| `t-hock-and-hoof-rules.cjs` | Hock and Hoof's rules in Node: the figures join up, tests differ, marks are fair, a better rider scores more, no horse goes through the fence, schooling can be felt. `node dev/tests/hock-rider.cjs [tests] [grade]` prints the marks by horse, help and skill |
+| `t-hock-and-hoof-courses.cjs` | Hock and Hoof's show jumping in Node: every course fits in the ring and can be ridden, better riding and better horses get fewer faults, stops always lead on, nobody jumps a fence by turning past it. `node dev/tests/hock-jumper.cjs [courses] [level]` prints the faults by horse and skill |
+| `t-hock-and-hoof-jumping.cjs` | Hock and Hoof's show jumping in the browser: a course jumped with the keys, poles that fall and are put back, the marks on the sand, the sheet and what is saved |
+| `t-hock-and-hoof-design.cjs` | Courses the player lays out, in Node: what counts as ridable gets ridden, what does not says why, fences stay in the ring, and codes bring back the same course |
+| `t-hock-and-hoof-board.cjs` | The drawing board in the browser: dragging and turning fences with the mouse and keys, riding the course, keeping it, codes, and a phone |
+| `t-hock-and-hoof-music.cjs` | Riding to music in Node: every ride fits its tune and its horse, hooves land on the beat, all notes are in key, better hands score more, hammering on the keys does not pay. `node dev/tests/hock-dancer.cjs [rides] [level]` prints scores by horse and skill |
+| `t-hock-and-hoof-dance.cjs` | Riding to music in the browser: with the keys, the band joining in and leaving, pausing, a job of the yard, a class at a show, and a phone both ways up |
+| `t-hock-and-hoof-yard.cjs` | The yard's rules in Node: days, jobs, ageing, retiring, shows and prizes, and how fast a poor, fair and good player gets on. `node dev/tests/hock-yard.cjs [yards] [days]` prints it |
+| `t-hock-and-hoof-trails.cjs` | The trails in Node: slopes, bends, jumps, the ford, the sea and everything to see are fair, everything in the notebook can be found somewhere, and the worst rider on the least willing horse still gets home. `node dev/tests/hock-hacker.cjs [trail] [rides]` prints the rides by horse and skill |
+| `t-hock-and-hoof-riding-out.cjs` | Riding out in the browser: looking at things, the notebook, the brook, the sheet, the same as a job of the yard, the beach and the down, picking a trail, and a phone |
+| `t-hock-and-hoof-grooming.cjs` | Grooming in Node: what each brush does, how a horse shows what it likes, and that a clean horse takes less time. `node dev/tests/hock-groomer.cjs [horses]` prints times and quality |
+| `t-hock-and-hoof-brushes.cjs` | Grooming in the browser: with the mouse, as a job, as the turnout class of a show, and on a phone |
+| `t-hock-and-hoof-trust.cjs` | Winning a foal's trust in Node: every foal warns before it goes, reading it well is quicker and better, and everybody gets there. `node dev/tests/hock-friend.cjs [goes]` prints how it goes by foal and skill |
+| `t-hock-and-hoof-friends.cjs` | Winning a foal's trust in the browser: with the keys from the yard, following, practice, and a phone |
+| `t-hock-and-hoof-family.cjs` | Breeding in Node: colours come out as often as the odds say, what foals inherit, growing up, stalls and the field, and that there is always a horse to ride |
+| `t-hock-and-hoof-foals.cjs` | Breeding in the browser: a pair, the birth and the name, four years on, the coat book, a horse looking for a home, and a phone |
+| `t-hock-and-hoof-stable.cjs` | The yard in the browser: a job from start to finish, the end of a day, a whole show with prizes, retiring a horse, saving, and a phone |
+| `t-hock-and-hoof.cjs` | Hock and Hoof in the browser: a whole test ridden with the keys, the judge's sheet, saving, riding free, the cameras, pausing, and a phone both ways up |
+| `t-horse-moves.cjs` | The horse kit in Node: every gait at five ages (hooves reach the ground, stay put and stay out of it), changes of gait, turns, bumps, clearing fences, refusing, grazing, and coats inherited as often as the odds say |
+| `t-horse-viewer.cjs` | The horse viewer in the browser: every movement, age, outfit, coat and view paints a horse, the family view and its odds, the keys, and four window widths |
+| `t-rally-physics.cjs` | Rally's driving in Node: sprint, braking and cornering on every surface against ranges for a real car, locked wheels, flicks, the handbrake, pulling away, landings, the ground, and a scripted driver on both roads. `node dev/tests/rally-bench.cjs [surface]` prints the measurements, and `node dev/tests/rally-driver.cjs [loop or mixed] [surface] [skill]` prints a lap |
+| `t-rally-contact.cjs` | Rally's tyres on bumps, in Node: one wheel over a plank and holes against the geometry of a round wheel, the recorder against a made-up car, washboard at three speeds, landings, and the scripted driver on the rough road. `node dev/tests/rally-contact.cjs [km/h] [surface or built]` prints every tyre in every section |
+| `t-rally.cjs` | Rally in the browser: menus, keys, a simulated gamepad, every surface, the clock, a marked spot, the workshop, the finish, the rough road (is it drawn where the tyres find it?) with its table, and the sound level |
 | `t-last-light.cjs` | Last Light in the browser: the menu and settings, a run in each world, upgrades, winning, losing, the Climb, phone, no WebGL |
 | `t-paddle-ball*.cjs` | Paddle Ball: the tennis rules, the serve and the balance of each level in Node, then both games (Classic and Centre Court) through their keys and menus |
 | `t-last-light-sim.cjs` | Last Light's rules in Node: maps can be crossed, every weapon works, each world can be won, circling loses |
