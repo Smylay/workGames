@@ -138,7 +138,7 @@
           // In the air the feet go by the sound of it: wheels that stand still or race are no use for the landing.
           const slip = L.down || R.down ? (L.rhoX + R.rhoX) / 2 : v > 5 ? (((L.spin + R.spin) / 2) * car.spec.wheel - car.forward) / v / Math.max(L.g.surface.kx, 0.05) : 0;
           spin = Math.max(spin, dir * slip);
-          lockUp = Math.max(lockUp, -dir * slip);
+          if (!a || !car.brakes.tail) lockUp = Math.max(lockUp, -dir * slip); // rear wheels that are meant to drag may
         }
         // Slow wheels slip a great deal without it meaning anything.
         const slow = smooth(1, 5, pace);
@@ -151,14 +151,15 @@
         const tooFast = clamp((spin - most) / (most * 0.8)) * lerp(0.5, 1, slow);
         // A car that is already sideways needs its front tyres to come back, and sliding slows it down anyway.
         const sideways = help.sense * smooth(0.2, 0.6, Math.abs(car.slide)) * smooth(2, 5, pace);
-        const spare = feet.lock * Math.sqrt(1 - 0.72 * me.hand * me.hand) * (1 - 0.6 * sideways);
-        const tooSlow = clamp((lockUp - spare) / (spare * 0.7)) * smooth(1.5, 4, pace);
+        const { brakes } = car;
+        const spare = feet.lock * Math.sqrt(1 - brakes.turn * me.hand * me.hand) * (1 - brakes.slide * sideways);
+        const tooSlow = brakes.locks ? 0 : clamp((lockUp - spare) / (spare * 0.7)) * smooth(1.5, 4, pace);
         me.easeGas += (tooFast - me.easeGas) * Math.min(1, dt * (tooFast > me.easeGas ? 16 : 7));
         me.easeStop += (tooSlow - me.easeStop) * Math.min(1, dt * (tooSlow > me.easeStop ? 26 : 12));
       } else me.easeGas = me.easeStop = 0;
       const up = raw.analog ? 20 : 7;
       me.gas += clamp(gas - me.gas, -11 * dt, up * dt);
-      me.stop += clamp(stop - me.stop, -14 * dt, (raw.analog ? 20 : 8) * dt);
+      me.stop += clamp(stop - me.stop, -14 * dt, (raw.analog ? 20 : 8) * car.brakes.pedal * dt);
       out.throttle = me.gas * (1 - 0.9 * me.easeGas);
       out.brake = me.stop * (1 - 0.92 * me.easeStop);
       out.handbrake = clamp(raw.handbrake || 0);

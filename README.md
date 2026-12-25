@@ -217,6 +217,7 @@ This makes a ridden bay horse and canters it past an empty sky. Call `frame` fro
 | --- | --- |
 | What a surface feels like (grip, how far the car slides before it lets go, drag, bumps) | `SURFACES` in `surfaces.js`. Each number is explained at the top. |
 | The car (weight, power, gears, springs, dampers, differentials) | `SPEC` in `car.js` |
+| The brake settings on the B key | `BRAKES` in `car.js`. Real is what the tyres can hold; the others add grip while you brake. |
 | How the keys turn into steering and pedals, and how much help there is | `HANDS` in `driver.js` |
 | A road | `STAGES` in `stage.js` |
 | A kind of bumps (washboard, potholes, ruts) | `ROUGH` in `stage.js`. A road uses one with `go(70, { rough: 'potholes' })`. |
