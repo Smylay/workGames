@@ -573,6 +573,8 @@ Id `rally`, in the library as In Progress Rally Game. The owner asked for the dr
 - [x] The workshop (T): what each tyre is doing, and sliders for the tyres, the car and the hands
 - [x] A rough road with eight kinds of bumps, and how long each tyre stays on the ground: live in the workshop, and as a table at the finish
 - [x] A car that goes on turning (Frank's verdict: it kept coming back to the middle as if it was damped). It was the steering help, not the car: with no key pressed the hands caught every slide, so on loose gravel the turn was gone after 0.18 s and the nose swung 12° back. Steering help now starts on Some: the wheels stay nearly straight until the other key is pressed, and only then do the hands catch the slide. A very wide slide they hold. Full is what it was. The workshop has a slider for it (Self-centring)
+- [x] Brake settings to try (the owner's verdict: the brakes are far too weak). The brakes were not the limit, the tyres were: about 0.6 g on gravel, as on a real road. B goes through Real, Strong, Fierce, Swing and Locking while driving; all but Real have extra grip under braking. The game starts on Strong, and each setting has its own best times
+- [ ] Which brakes stay. Once one is picked, drop the others and make its numbers the car's
 - [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
 - [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
 - [ ] The sound by ear. Only its level and pitch were measured

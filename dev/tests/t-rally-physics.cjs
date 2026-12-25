@@ -238,6 +238,71 @@ say('drops land once and settle, the brakes drop the nose in the air, rough road
   assert(most < 60, `braking with one side on ice turned the car ${most.toFixed(0)}°`);
 }
 
+// ---------------------------------------------------------------- the brake settings
+{
+  const { BRAKES } = Rally;
+  /** From 95 to 48 km/h as the game starts, with the steering held at `steer`. turn: degrees that the way bends per 10 m. */
+  const slow = (id, brakes, steer = 0) => {
+    const rig = B.setUp(id, { kmh: 95, bumpy: true, steering: 'some' });
+    const { car } = rig;
+    car.brakes = BRAKES[brakes];
+    B.run(rig, 0.5, () => ({ throttle: 0.4 }));
+    const [v, x, z, way] = [car.speed, car.x, car.z, Math.atan2(-car.vz, car.vx)];
+    let most = 0;
+    const t = B.run(rig, 12, () => ({ brake: 1, steer }), (_, c) => {
+      most = Math.max(most, Math.abs(c.slide) * DEG);
+      return c.speed < v / 2;
+    });
+    const d = Math.hypot(car.x - x, car.z - z);
+    return { d, g: (v - car.speed) / t / 9.81, most, turn: (((Math.atan2(-car.vz, car.vx) - way) * DEG) / d) * 10 };
+  };
+  for (const id of PICK) {
+    const at = Object.fromEntries(Object.keys(BRAKES).map((b) => [b, [slow(id, b), slow(id, b, 1)]]));
+    const [real, held] = at.real;
+    for (const [b, [straight]] of Object.entries(at)) assert(straight.most < 8, `${id}, ${b}: ${straight.most.toFixed(0)}° sideways after braking in a straight line`);
+    between(at.strong[0].d / real.d, 0.68, 0.84, `${id}: strong brakes against real ones`);
+    between(at.fierce[0].d / real.d, 0.5, 0.72, `${id}: fierce brakes against real ones`);
+    // In a corner they stop harder as well, and the car still turns about as much. (On ice it hardly turns with any.)
+    for (const b of ['strong', 'fierce']) {
+      const corner = at[b][1];
+      assert(corner.d < held.d * 0.97, `${id}: ${b} brakes should stop harder in a corner too: ${corner.d.toFixed(0)} m, real ones ${held.d.toFixed(0)} m`);
+      assert(corner.turn > held.turn * 0.75 - 0.3, `${id}: ${b} brakes take away the steering: ${corner.turn.toFixed(1)}° in 10 m, real ones ${held.turn.toFixed(1)}°`);
+    }
+    // Locked wheels do not steer. They dig in on loose ground and slide on hard ground.
+    assert(Math.abs(at.locking[1].turn) < 0.5, `${id}: locked wheels steer ${at.locking[1].turn.toFixed(1)}° in 10 m`);
+    if (['gravel', 'snow'].includes(id)) assert(at.locking[0].d < at.strong[0].d, `${id}: locking should stop sooner than strong`);
+    if (['tarmac', 'wet'].includes(id)) assert(at.locking[0].d > at.strong[0].d * 1.05, `${id}: locking should stop later than strong`);
+    say(`${SURFACES[id].name.padEnd(13)} braking ${Object.entries(at).map(([b, [s, c]]) => `${b} ${s.g.toFixed(2)} g, ${c.g.toFixed(2)} in a corner`).join('   ')}`);
+  }
+  // Swing: brake, tap the steering, and the tail comes round on hard ground. The other key catches it.
+  const tap = (id, brakes) => {
+    const rig = B.setUp(id, { kmh: 90, bumpy: true, steering: 'some' });
+    rig.car.brakes = BRAKES[brakes];
+    let most = 0;
+    B.run(rig, 1.8, (t) => ({ throttle: t < 0.5 ? 0.4 : 0, brake: t > 0.5 ? 1 : 0, steer: t > 0.7 && t < 1.05 ? 1 : 0 }), (_, c) => (most = Math.max(most, c.slide * DEG)));
+    B.run(rig, 1.8, () => ({ throttle: 0.6, steer: rig.car.slide > 0.08 ? -1 : 0 }));
+    return { most, end: Math.abs(rig.car.slide) * DEG };
+  };
+  for (const id of ['tarmac', 'hardpack']) {
+    const [plain, swing] = [tap(id, 'strong'), tap(id, 'swing')];
+    assert(swing.most > plain.most * 1.6, `${id}: swing brakes should bring the tail round: ${swing.most.toFixed(0)}°, strong ones ${plain.most.toFixed(0)}°`);
+    between(swing.end, 0, 15, `${id}: the slide of swing brakes, caught`);
+  }
+  // On a slope the car stands still with any brakes, facing up or down.
+  for (const b of Object.keys(BRAKES)) {
+    for (const slope of [0.15, -0.15]) {
+      const rig = B.setUp('gravel', { slope });
+      rig.car.brakes = BRAKES[b];
+      rig.car.hold = true;
+      B.run(rig, 1.5, () => ({ brake: 1 }));
+      const x = rig.car.x;
+      B.run(rig, 2, () => ({ brake: 1 }));
+      assert(Math.abs(rig.car.x - x) < 0.08, `${b} brakes: the car moves ${(rig.car.x - x).toFixed(2)} m on a slope`);
+    }
+  }
+}
+say('every brake setting stops straight; strong and fierce still steer, locked wheels do not, swing brings the tail round');
+
 // ---------------------------------------------------------------- saving a spot, and the workshop's springs
 {
   const rig = B.setUp('gravel', { kmh: 70, bumpy: true });
@@ -314,6 +379,7 @@ const jobs = [
 ];
 // As the game starts: the car does not catch its own slides, so it is slower and wilder. But it has to get round.
 jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.8'], ['loop', 'gravel', '0.4'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full'], off: 100, resets: 9 })));
+jobs.push(...[['loop', 'hardpack', '0.5', 'strong'], ['loop', 'gravel', '0.7', 'strong'], ['mixed', 'built', '0.7', 'strong'], ['loop', 'tarmac', '0.6', 'fierce'], ['loop', 'hardpack', '0.6', 'swing']].map(([a, b, c, brakes]) => ({ args: [a, b, c, 'some', 'full', brakes], off: 140, resets: 12 })));
 const wild = { off: 0, laps: 0 };
 const loose = { off: 0, spins: 0, laps: 0 };
 const times = {};
@@ -323,20 +389,21 @@ function work() {
   const job = jobs[next++];
   if (!job) return;
   execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
-    const name = job.args.slice(0, job.args[3] === 'full' ? 3 : 4).join(' ');
+    const brakes = job.args[5];
+    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : [])].join(' ');
     const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*most\s+(\d+)°.*resets (\d+)/.exec(stdout);
     if (error || !m) {
       console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
       process.exitCode = 1;
     } else {
       times[name] = +m[1];
-      say(stdout.trim() + (job.args[3] === 'full' ? '' : '   (steering help: some)'));
+      say(stdout.trim() + (job.args[3] === 'full' ? '' : `   (steering help: some${brakes ? `, ${brakes} brakes` : ''})`));
       if (job.args[1] === 'gravel' && job.args[3] === 'full') {
         loose.off += +m[2];
         loose.spins += +m[3] > 55;
         loose.laps += 2;
       }
-      if (job.args[0] === 'loop' && job.args[3] === 'some') {
+      if (job.args[0] === 'loop' && job.args[3] === 'some' && !brakes) {
         wild.off += +m[2];
         wild.laps += 2;
       }

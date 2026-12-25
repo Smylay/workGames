@@ -55,6 +55,7 @@
     brakes: 6600, // Nm, all four together
     bias: 0.6, // share of that at the front
     handbrake: 3600,
+    bite: 1, // extra grip under braking, on top of what the brake setting gives. 1 is none
     engineSpin: 0.13,
     gears: [-12.8, 0, 13.4, 9.2, 6.85, 5.4, 4.35], // R, N, 1 to 5, final drive included
     drive: 0.9, // what is left after the gears
@@ -65,6 +66,24 @@
     power: 1, // share of the torque below
     idle: 1100,
     limit: 7400,
+  };
+  // Brake settings (B in the game). A car stops as hard as its tyres can hold the road, on tarmac as on snow, and the
+  // brakes above can already lock every wheel. So stronger brakes alone change nothing: `bite` is grip that is made up.
+  //   bite    grip along the road while the brake is down, times what the surface has. Cornering keeps the real grip
+  //   power   the brakes themselves, times SPEC.brakes, so that they can use the bite
+  //   front   added to SPEC.bias: the harder a car stops, the less its rear tyres can hold
+  //   pedal   how fast a key puts the foot down, times the normal speed
+  //   turn    how much of the brake pedal help takes away while the steering is held over (0 to 1). With less than 0.7
+  //           the car stops harder in a corner and runs straight on
+  //   slide   the same while the car is sideways
+  //   tail    the brake lets go of the drive to the rear and drags those wheels, like a touch of handbrake
+  //   locks   pedal help leaves locked wheels alone
+  const BRAKES = {
+    real: { name: 'Real', about: 'what the tyres can really hold', bite: 1, power: 1, front: 0, pedal: 1, turn: 0.72, slide: 0.6 },
+    strong: { name: 'Strong', about: 'a third more than real', bite: 1.35, power: 1.4, front: 0.05, pedal: 1.6, turn: 0.72, slide: 0.6 },
+    fierce: { name: 'Fierce', about: 'two thirds more than real', bite: 1.7, power: 1.8, front: 0.1, pedal: 2, turn: 0.72, slide: 0.6 },
+    swing: { name: 'Swing', about: 'strong, and the tail comes round on hard ground', bite: 1.35, power: 1.4, front: 0.05, pedal: 1.6, turn: 0.72, slide: 0.6, tail: 0.1 },
+    locking: { name: 'Locking', about: 'strong, but locked wheels do not steer', bite: 1.35, power: 1.4, front: 0.05, pedal: 1.6, turn: 0, slide: 0, locks: true },
   };
   // Nm at full boost, by rpm. The air restrictor is what flattens it at the top.
   const TORQUE = [[0, 90], [1500, 170], [2000, 250], [2500, 335], [3000, 390], [3500, 415], [4000, 420], [4500, 416], [5000, 402], [5500, 370], [6000, 334], [6500, 298], [7000, 256], [7500, 205], [9000, 60]];
@@ -124,6 +143,7 @@
 
     const car = {
       spec: S,
+      brakes: BRAKES.real, // one of BRAKES
       x: 0, y: 0, z: 0,
       vx: 0, vy: 0, vz: 0,
       qx: 0, qy: 0, qz: 0, qw: 1,
@@ -248,7 +268,8 @@
         }
       }
       const ratio = S.gears[car.gear + 1];
-      const rearFree = handbrake > 0.1;
+      const tail = (car.brakes.tail || 0) * clamp(brake * 12);
+      const rearFree = handbrake > 0.1 || tail > 0;
       const wf = (W[0].spin + W[1].spin) / 2;
       const wr = (W[2].spin + W[3].spin) / 2;
       const shaft = rearFree ? wf : (wf + wr) / 2;
@@ -318,9 +339,10 @@
         twist(L, -J, dt);
         twist(R, J, dt);
       }
+      const front = Math.min(0.9, S.bias + car.brakes.front);
       for (const w of W) {
-        let hold = brake * S.brakes * (w.axle ? 1 - S.bias : S.bias) * 0.5;
-        if (w.axle) hold += handbrake * S.handbrake * 0.5;
+        let hold = brake * S.brakes * car.brakes.power * (w.axle ? 1 - front : front) * 0.5;
+        if (w.axle) hold += Math.max(handbrake, tail) * S.handbrake * 0.5;
         if (hold > 0) twist(w, clamp(-w.spin * Iw, -hold * dt, hold * dt), dt);
       }
     }
@@ -330,6 +352,7 @@
     }
 
     // ---------------------------------------------------------------- tyre
+    let bite = 1; // how much harder the tyres hold along the road just now
     /** Forces of one tyre along and across the wheel, into w.fx and w.fy. */
     function tyre(w, s, dt) {
       const load = w.load;
@@ -385,6 +408,7 @@
         fx += push * sx * (w.spin * roll > w.vx === w.vx > 0 ? 0.35 : 1); // digging in with a spinning wheel helps less
         fy += push * sy;
       }
+      if (bite !== 1 && fx * w.vx < 0) fx *= bite;
       w.fx = fx;
       w.fy = fy;
       const drag = s.roll * load * S.wheel;
@@ -460,6 +484,7 @@
       const handbrake = (car.handbrake = clamp(input.handbrake || 0));
       const steer = (car.steer = clamp(input.steer || 0, -S.lock, S.lock));
       drive(dt, throttle, brake, handbrake);
+      bite = 1 + (S.bite * car.brakes.bite - 1) * clamp(brake * 12); // whole even when pedal help has nearly let go
       F[0] = F[1] = F[2] = T[0] = T[1] = T[2] = E[0] = E[1] = E[2] = 0;
       let lift = 0; // along the struts: carried by the sprung part
       let touching = 0;
@@ -803,5 +828,5 @@
     return Object.assign(car, { place, step, shift, rpmIn, retune, save, load, hang, rest });
   }
 
-  Object.assign(Rally, { makeCar, SPEC, HULL, DT, torqueAt, FOOT });
+  Object.assign(Rally, { makeCar, SPEC, BRAKES, HULL, DT, torqueAt, FOOT });
 })();

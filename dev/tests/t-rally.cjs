@@ -53,6 +53,16 @@ run('rally', async (page, { shot }) => {
   await shot('menu');
   assert.strictEqual(await page.evaluate(() => window.__rally.driver.steering), 'some', 'the car goes on turning unless you ask for full help');
 
+  // Every button of the start screen and the settings is in view on a small laptop.
+  const inView = (label) => page.locator('.kit-panel .btn, .kit-panel button').filter({ hasText: new RegExp(`^${label}$`) }).last().evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight);
+  assert(await inView('Drive'), 'Drive is below the edge of the screen');
+  await page.click('.kit-panel >> text=Settings');
+  assert(await inView('Done'), 'Done is below the edge of the screen');
+  await page.click('text=Done');
+  await page.click('.kit-seg__btn:text-is("Fierce")');
+  assert.strictEqual(await page.evaluate(() => window.__rally.car.brakes.name), 'Fierce', 'brakes from the start screen');
+  await page.click('.kit-seg__btn:text-is("Strong")');
+
   // ---- real keys, in real time
   await page.keyboard.press('Enter');
   await page.keyboard.down('ArrowUp');
@@ -111,6 +121,25 @@ run('rally', async (page, { shot }) => {
   const back = await drive(page, {}, 0);
   assert(Math.abs(back.kmh - at.kmh) < 25 && Math.abs(back.heading - at.heading) < 0.2, `G should bring back the spot: ${JSON.stringify([at, back])}`);
 
+  // ---- brakes: B goes through them while driving, and a time belongs to the brakes it was driven with
+  const brakes = () => page.evaluate(() => { const r = window.__rally; return { on: r.car.brakes.name, pref: r.prefs.brakes, tell: document.querySelector('.rl-tell').textContent, counts: r.run.counts }; });
+  assert.strictEqual((await brakes()).on, 'Strong', 'the game starts with strong brakes');
+  const stops = {};
+  for (const name of ['Fierce', 'Swing', 'Locking', 'Real', 'Strong']) {
+    await page.evaluate(() => { const r = window.__rally; r.run.time = 5; r.run.counts = true; r.loop.start(); });
+    await page.keyboard.press('KeyB');
+    const now = await brakes();
+    assert(now.on === name && now.tell.startsWith(`${name} brakes`), `B should bring ${name}: ${JSON.stringify(now)}`);
+    assert(!now.counts, 'a lap with two kinds of brakes must not be kept');
+    // from the marked spot, so that every setting brakes at the same place and speed
+    await page.keyboard.press('KeyG');
+    const from = (await drive(page, {}, 0)).s;
+    stops[name] = (await drive(page, { brake: 1 }, 1)).kmh;
+    assert(from > 0);
+    if (name === 'Fierce') await shot('brakes');
+  }
+  assert(stops.Fierce < stops.Strong - 3 && stops.Strong < stops.Real - 3, `after a second of braking: ${JSON.stringify(stops)} km/h`);
+
   // ---- cameras
   for (const camera of ['far', 'bonnet', 'chase']) {
     await page.evaluate(() => window.__rally.loop.start());
@@ -141,6 +170,14 @@ run('rally', async (page, { shot }) => {
   assert(lap.last > 3, 'a lap was timed');
   const best = await stored(page, 'best:loop:hardpack');
   assert(best, 'the best lap is kept');
+  assert(await stored(page, 'best:loop:hardpack:strong'), 'under the brakes it was driven with');
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('.kit-hud__item, .kit-hud > *')].map((e) => e.textContent).find((t) => t.startsWith('Best')));
+  const strong = await shown();
+  await page.evaluate(() => window.__rally.loop.start());
+  for (let i = 0; i < 4; i++) await page.keyboard.press('KeyB'); // from strong round to real
+  assert((await shown()).includes('–') && !strong.includes('–'), `real brakes have a best of their own: ${strong}, ${await shown()}`);
+  await page.keyboard.press('KeyB');
+  assert.strictEqual(await shown(), strong, 'and strong ones still have theirs');
   await carry(page, 12, 200);
   lap = await carry(page, 700, L + 12);
   assert.strictEqual(await stored(page, 'best:loop:hardpack'), best, 'a shortcut must not be kept');

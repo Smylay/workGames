@@ -34,6 +34,8 @@
     ['bar.0', 'Front anti-roll bar', 0, 40000, 500, 'Stiffer: less turn-in'],
     ['bar.1', 'Rear anti-roll bar', 0, 40000, 500, 'Stiffer: the tail comes round sooner'],
     ['bias', 'Brakes at the front', 0.4, 0.85, 0.01, 'Share of the braking. Lower: the tail comes round under braking'],
+    ['bite', 'Brake grip', 0.6, 2, 0.05, 'Grip under braking, on top of the brake setting (B). This is what makes the car stop harder'],
+    ['brakes', 'Brake power', 2000, 16000, 100, 'Nm. More than the tyres can hold only locks the wheels'],
     ['handbrake', 'Handbrake', 1000, 6000, 100, 'Nm'],
     ['lsd.rear.1', 'Rear diff on power', 0, 0.9, 0.02, ''],
     ['lsd.rear.2', 'Rear diff off power', 0, 0.9, 0.02, 'Higher: steadier when you lift'],
