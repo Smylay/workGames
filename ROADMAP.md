@@ -572,6 +572,7 @@ Id `rally`, in the library as In Progress Rally Game. The owner asked for the dr
 - [x] A test loop that can be laid in any surface, and a 4 km stage that changes surface on the way
 - [x] The workshop (T): what each tyre is doing, and sliders for the tyres, the car and the hands
 - [x] A rough road with eight kinds of bumps, and how long each tyre stays on the ground: live in the workshop, and as a table at the finish
+- [x] A car that goes on turning (Frank's verdict: it kept coming back to the middle as if it was damped). It was the steering help, not the car: with no key pressed the hands caught every slide, so on loose gravel the turn was gone after 0.18 s and the nose swung 12° back. Steering help now starts on Some: the wheels stay nearly straight until the other key is pressed, and only then do the hands catch the slide. A very wide slide they hold. Full is what it was. The workshop has a slider for it (Self-centring)
 - [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
 - [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
 - [ ] The sound by ear. Only its level and pitch were measured
