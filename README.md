@@ -209,6 +209,23 @@ function frame(dt, time) {
 
 This makes a ridden bay horse and canters it past an empty sky. Call `frame` from the game's loop. To jump a fence, call `horse.jump({ height: 1.1, distance: 24 })`; the horse adjusts its own strides to meet it.
 
+## The rally car
+
+`games/rally/` is a car, eight kinds of ground and three roads, with a picture made of boxes until an art style is chosen. The driving doesn't depend on the picture: `surfaces.js`, `car.js`, `contact.js`, `stage.js` and `driver.js` have no page code.
+
+| To change | Edit |
+| --- | --- |
+| What a surface feels like (grip, how far the car slides before it lets go, drag, bumps) | `SURFACES` in `surfaces.js`. Each number is explained at the top. |
+| The car (weight, power, gears, springs, dampers, differentials) | `SPEC` in `car.js` |
+| How the keys turn into steering and pedals, and how much help there is | `HANDS` in `driver.js` |
+| A road | `STAGES` in `stage.js` |
+| A kind of bumps (washboard, potholes, ruts) | `ROUGH` in `stage.js`. A road uses one with `go(70, { rough: 'potholes' })`. |
+| The look | `draw.js`. Its parts are listed at its top; a new look has to offer the same ones. |
+
+Press T while driving to open the workshop, which changes the main numbers live. **Copy settings** puts them on the clipboard, so they can be made permanent in the files above.
+
+The rough road shows how well the car keeps its wheels down. The workshop draws the load on each tyre as you drive, with red marks where it's in the air, and the finish has a table of every section and tyre with the change since your last run.
+
 ## Third-party code
 
 `games/_shared/vendor/three.min.js` is [three.js](https://threejs.org) r149 (MIT licence, see `three.LICENSE.txt`), used by the 3D games. It is the last release with a plain-script build, so it loads from `file://`. It's only loaded when a 3D game starts.

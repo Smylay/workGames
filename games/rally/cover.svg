@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <rect width="1600" height="900" fill="#c3ced6"/>
+  <path d="M0 420 L240 330 L520 400 L820 300 L1130 390 L1400 320 L1600 380 L1600 900 L0 900Z" fill="#a3b0a0"/>
+  <path d="M0 470 L1600 440 L1600 900 L0 900Z" fill="#7f9464"/>
+  <!-- trees -->
+  <g fill="#5d7350">
+    <path d="M150 520 l70 -230 l70 230z M330 490 l52 -170 l52 170z M1250 480 l55 -180 l55 180z M1410 520 l75 -240 l75 240z M20 500 l50 -160 l50 160z"/>
+  </g>
+  <!-- the road, sweeping through -->
+  <path d="M700 455 C1080 470 1330 560 1040 660 C860 720 620 760 420 900 L1500 900 C1600 760 1640 600 1330 520 C1120 465 900 448 760 446Z" fill="#c9a468"/>
+  <path d="M900 900 C1000 780 1330 700 1310 610" fill="none" stroke="#a9854d" stroke-width="16"/>
+  <path d="M1130 900 C1200 800 1450 720 1390 620" fill="none" stroke="#a9854d" stroke-width="16"/>
+  <!-- dust -->
+  <g fill="#dcc394">
+    <circle cx="1130" cy="610" r="86" opacity=".9"/><circle cx="1235" cy="585" r="104" opacity=".75"/><circle cx="1345" cy="555" r="84" opacity=".55"/><circle cx="1060" cy="650" r="58" opacity=".9"/>
+  </g>
+  <!-- the car, sideways, made of boxes -->
+  <g transform="translate(790 560) rotate(-5)">
+    <ellipse cx="10" cy="118" rx="330" ry="34" fill="#000" opacity=".3"/>
+    <path d="M-300 28 L-262 -34 L270 -34 L304 10 L304 86 L-300 86Z" fill="#f2f1ec"/>
+    <path d="M-300 28 L-300 86 L-190 86 L-190 28Z" fill="#e8743b"/>
+    <path d="M-128 -34 L-62 -122 L150 -122 L214 -34Z" fill="#3d4a56"/>
+    <path d="M-66 -128 L154 -128 L160 -112 L-74 -112Z" fill="#e8743b"/>
+    <path d="M44 -122 L58 -122 L64 -34 L46 -34Z" fill="#f2f1ec"/>
+    <path d="M206 -92 L322 -100 L322 -84 L206 -78Z M250 -84 L266 -84 L266 -34 L246 -34Z" fill="#2b3036"/>
+    <rect x="-300" y="78" width="604" height="20" fill="#2b3036"/>
+    <rect x="-296" y="4" width="26" height="22" fill="#fff6d8"/>
+    <rect x="288" y="4" width="16" height="26" fill="#c8382b"/>
+    <g fill="#23262a"><circle cx="-192" cy="84" r="58"/><circle cx="192" cy="84" r="58"/></g>
+    <g fill="#d9d6cc"><circle cx="-192" cy="84" r="31"/><circle cx="192" cy="84" r="31"/></g>
+    <g fill="#23262a"><rect x="-198" y="52" width="12" height="64"/><rect x="-224" y="78" width="64" height="12"/><rect x="186" y="52" width="12" height="64"/><rect x="160" y="78" width="64" height="12"/></g>
+  </g>
+</svg>

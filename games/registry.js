@@ -182,6 +182,19 @@ WorkGames.games = [
     trending: true,
   },
   {
+    id: 'rally',
+    title: 'In Progress Rally Game',
+    cover: 'games/rally/cover.svg',
+    description:
+      'An early build that puts the driving first. One four-wheel-drive rally car, eight surfaces from tarmac to ice, and a different way to drive each of them. A test loop you can re-lay at a keypress, a 4 km stage with everything on it, a rough road that measures every tyre, and a workshop to change how it feels. The looks are only blocks for now.',
+    genre: 'arcade',
+    tags: ['Racing', 'Driving', '3D', 'Early build'],
+    players: '1 Player',
+    playtime: '3–15 min',
+    controls: 'Arrow keys or WASD, Space handbrake, 1–8 surface, C camera, R back on the road, T workshop, Esc pause. Or a gamepad',
+    isNew: true,
+  },
+  {
     id: 'siege-line',
     title: 'Siege Line',
     description:
