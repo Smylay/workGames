@@ -301,5 +301,20 @@
   .hh-job { min-height: 44px; padding: 4px 12px 5px; }
 }
 
+/* ---------- grooming and other work by hand ---------- */
+.hh-hud.is-hands .hh-gaits, .hh-hud.is-hands .hh-map, .hh-hud.is-hands .hh-stride { display: none; }
+.hh-bench { display: flex; gap: 8px; pointer-events: auto; }
+.hh-tool { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 6px 16px 6px 11px; border: 2px solid var(--hh-ink); border-radius: 7px; background: var(--hh-paper); color: var(--hh-ink); font: 800 1.08rem "Hoof Text", sans-serif; cursor: pointer; white-space: nowrap; }
+.hh-tool:hover { background: var(--hh-paper2); }
+.hh-tool[aria-pressed="true"] { background: var(--hh-green); color: #fdf6e6; }
+.hh-tool strong { font-weight: 800; }
+@media (max-width: 760px) {
+  .hh-bench { gap: 5px; }
+  .hh-tool { padding: 5px 9px; font-size: 0.95rem; }
+  .hh-tool kbd { display: none; }
+  .hh-hud.is-hands .hh-marks { top: 112px; }
+}
+@media (max-height: 500px) { .hh-tool { min-height: 44px; padding: 3px 12px 3px 8px; } }
+
 .hh-book { max-height: min(52vh, 420px); }
 .hh-book .is-blank td { color: var(--hh-soft); }

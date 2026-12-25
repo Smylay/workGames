@@ -72,6 +72,19 @@
       tone(t, 0.35, f, f, 0.09, 'triangle');
       if (mark >= 7) tone(t + 0.11, 0.45, f * 1.5, f * 1.5, 0.08, 'triangle');
     };
+    /** One rub of a brush on a coat. hard: 0 a soft brush, 1 a comb. */
+    me.brush = (hard, speed) => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      noise(t, 0.09 + 0.05 * Math.random(), (hard ? 900 : 2300) + 260 * Math.min(4, speed), 0.6, (hard ? 0.09 : 0.05) * Math.min(1, 0.4 + speed * 0.25));
+    };
+    /** A horse letting its breath go. */
+    me.sigh = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      noise(t, 0.55, 620, 0.5, 0.12);
+      noise(t + 0.12, 0.5, 260, 0.8, 0.1);
+    };
     /** Landing after a fence: heavier than a stride. */
     me.land = () => {
       if (!ready()) return;

@@ -521,7 +521,7 @@
         // 1 pricked, 0 easy, -1 laid back
         const back = e < 0 ? -e : 0;
         const flick = ears[m];
-        const q = pitch(-back * 62 - (e < 0.3 ? 6 : -6 * e) + flick * 10, -m * (back * 26 - e * 8 + flick * 34));
+        const q = pitch(back * 76 - 7 * Math.max(0, e) + flick * 10, -m * (back * 26 - e * 8 + flick * 34));
         put(m > 0 ? 'earR' : 'earL', Wq.head.clone().multiply(q));
       }
       const r = p.rider;
@@ -1215,9 +1215,11 @@
         for (const q of [m.material].flat()) if (q && q.dispose) q.dispose();
       }
       skeleton.dispose();
+      if (me.mud) me.mud.dispose(); // paint.js keeps a picture of its mud here
       group.removeFromParent();
     }
-    return { group, meshes, bones: byName, skeleton, bind, pose, flow: (dt, blow) => flow(dt, blow), finish, settle, show, seat, lids, carry, sole, dispose, at: Wp, anchors: A, age, grown: T, frame: { bones: BONES, height: 1.6 * (grow ? (bind.chest.y + 0.25 * wide('chest')) / 1.6 : 1) } };
+    const me = { group, meshes, bones: byName, skeleton, bind, pose, flow: (dt, blow) => flow(dt, blow), finish, settle, show, seat, lids, carry, sole, dispose, at: Wp, anchors: A, age, grown: T, frame: { bones: BONES, height: 1.6 * (grow ? (bind.chest.y + 0.25 * wide('chest')) / 1.6 : 1) } };
+    return me;
   };
   window.HorseRig.grown = grown;
 })();

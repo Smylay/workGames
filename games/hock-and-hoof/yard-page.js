@@ -19,6 +19,12 @@
     let who = null; // the horse being looked at
     let news = null; // what there is to tell this morning
     const Cap = (t) => t[0].toUpperCase() + t.slice(1);
+    const brushed = {}; // coats as the brush left them today, by horse: { day, data }
+    /** What a horse looks like today: as it was left, if it was groomed, or as mud and shine say. */
+    const coat = (x) => {
+      const b = brushed[x.id];
+      return { ...Yard.coat(x, yard.day), data: b && b.day === yard.day ? b.data : undefined };
+    };
     const wear = () => {
       const t = Yard.TACK.find((x) => x.id === yard.tack) || Yard.TACK[0];
       view.paint.tack(t.pad, t.trim);
@@ -72,11 +78,11 @@
     // ================================================================ the scene
     const rides = () => Yard.inStalls(yard);
     const inField = () => yard.horses.filter((x) => Yard.stageOf(x, yard.day) !== 'working');
-    const part = (x, at, tack = 'collar') => ({ id: x.id, genes: x.genes, seed: x.seed, age: Yard.ageOf(x, yard.day), tack, x: at.x, z: at.z, h: at.h });
+    const part = (x, at, tack = 'collar') => ({ id: x.id, genes: x.genes, seed: x.seed, age: Yard.ageOf(x, yard.day), tack, x: at.x, z: at.z, h: at.h, coat: coat(x) });
     let staged = '';
     /** The horse stands in the yard, or in the field, with one or two others near it. */
     function stage() {
-      const key = `${who.id} ${yard.day} ${yard.horses.length} ${who.retired}`;
+      const key = `${who.id} ${yard.day} ${yard.horses.length} ${who.retired} ${who.mud} ${who.shine}`;
       if (key === staged && G.scene === 'yard') return;
       staged = key;
       G.scene = 'yard';
@@ -148,6 +154,17 @@
       line: () => `${H.TRAILS.brook.name}. ${Yard.WORK.hack.line}`,
       go: (x, job) => G.begin('hack', { trail: 'brook', seed: yard.seed + yard.day * 31 + yard.done.length }, job),
     };
+    const brushes = (x) => ({ horse: { ...x, age: Yard.ageOf(x, yard.day) }, seed: Yard.coat(x, yard.day).seed });
+    JOBS.groom = {
+      line: (x) => (x.mud < 0.25 && x.shine > 0.6 ? 'Hardly a mark on it: this will not take long' : x.mud > 0.6 ? 'It has been rolling. Get the mud off' : Yard.WORK.groom.line),
+      go: (x, job) => G.begin('groom', brushes(x), job),
+    };
+    /** A groom is over: what came of it. */
+    function groomed(x, result) {
+      if (result.likes) x.likes = result.likes;
+      brushed[x.id] = { day: yard.day, data: result.coat };
+      return Yard.train(x, 'groom', result.quality, yard.day, { mud: result.mud });
+    }
     /** A job in the day: what the ride is told, and what happens after it. */
     function work(x, id) {
       return {
@@ -156,7 +173,7 @@
         title: `${Yard.WORK[id].name}, ${x.name}`,
         leave: { label: 'Back to the yard', go: () => open(x.id) },
         done(result) {
-          const did = Yard.train(x, id, result.quality, yard.day);
+          const did = id === 'groom' ? groomed(x, result) : Yard.train(x, id, result.quality, yard.day);
           yard.done.push({ horse: x.id, job: id });
           if (result.best) Object.assign(x.best, result.best);
           save();
@@ -165,8 +182,9 @@
       };
     }
 
-    function jobs() {
-      return h('div', { class: 'hh-jobs' }, Object.keys(Yard.WORK).filter((id) => yard.offers.includes(id) && JOBS[id]).map((id) => {
+    /** The jobs of today. field: only those that can be done with a horse that is not ridden. */
+    function jobs(field = false) {
+      return h('div', { class: 'hh-jobs' }, Object.keys(Yard.WORK).filter((id) => yard.offers.includes(id) && JOBS[id] && (!field || Yard.WORK[id].who)).map((id) => {
         const why = Yard.cannot(yard, who, id);
         return h('button', { type: 'button', class: 'hh-job', disabled: !!why, onclick: () => JOBS[id].go(who, work(who, id)) }, h('strong', {}, Yard.WORK[id].name), h('em', {}, why || Yard.WORK[id].what), h('span', {}, JOBS[id].line(who)));
       }));
@@ -206,9 +224,9 @@
           news && h('ul', { class: 'hh-news' }, news.map((n) => h('li', {}, n))),
           picker(),
           h('h2', { class: 'kit-title' }, who.name),
-          h('p', { class: 'hh-about' }, about(who)),
+          h('p', { class: 'hh-about' }, about(who), who.likes && `. Loves having ${H.PLACES[who.likes].name} brushed`),
           s === 'working' || s === 'retired' ? h('div', { class: 'hh-stats' }, STATS.map(([k, name]) => stat(name, who[k]))) : null,
-          show ? shows() : s === 'working' ? jobs() : h('div', { class: 'hh-idle' }, h('p', {}, idleLine(who, s)), ...PANELS.map((f) => f(who, s)).filter(Boolean), jobsFor(s)),
+          show ? shows() : s === 'working' ? jobs() : h('div', { class: 'hh-idle' }, h('p', {}, idleLine(who, s)), ...PANELS.map((f) => f(who, s)).filter(Boolean), jobs(true)),
           !show && s === 'working' && age >= Yard.REST && h('button', { type: 'button', class: 'hh-link', onclick: () => retire(who) }, `Retire ${who.name} to the field`),
         ),
         buttons,
@@ -216,7 +234,6 @@
       const at = document.activeElement;
       if (!at || !at.classList.contains('btn--primary')) overlay.el.querySelector('.hh-stall[aria-pressed="true"]').focus({ preventScroll: true });
     }
-    const jobsFor = () => null;
     const PANELS = []; // more to say about a horse in the field
     const idleLine = (x, s) => (s === 'retired' ? 'Retired, with nothing to do but eat and be admired.' : s === 'foal' ? 'With its mother in the field, learning what legs are for.' : `Growing up in the field. Old enough to ride at ${Yard.GROWN}.`);
 
@@ -280,15 +297,18 @@
       const [top] = so;
       const target = c.kind === 'jump' ? (top.faults ? `${top.faults - 1 ? `${top.faults - 1} faults or fewer` : 'a clear round'}` : `a clear round under ${top.time.toFixed(1)} seconds`) : `${top.score}% or better`;
       const go = () => {
-        if (c.kind === 'turnout') return finish({ score: Yard.turnout(x) });
         return CLASSES[c.kind](x, c, ride);
       };
       const ride = {
         horse: x,
         kind: 'show',
         title: `${s.name}: ${c.name.toLowerCase()}`,
-        leave: { label: 'Give up this class', go: () => finish(c.kind === 'jump' ? { faults: 99, time: 0 } : { score: 0 }) },
+        leave: { label: c.kind === 'turnout' ? 'Stop there' : 'Give up this class', go: () => finish(c.kind === 'jump' ? { faults: 99, time: 0 } : { score: c.kind === 'turnout' ? Yard.turnout(x) : 0 }) },
         done(result) {
+          if (c.kind === 'turnout') {
+            groomed(x, result);
+            return { button: { label: 'Go before the judge', onClick: () => finish({ score: Yard.turnout(x) }) } };
+          }
           if (result.best) Object.assign(x.best, result.best);
           return { button: { label: 'See the results', onClick: () => finish(c.kind === 'jump' ? { faults: result.faults, time: result.time } : { score: result.score }) } };
         },
@@ -299,12 +319,16 @@
       };
       overlay.show({
         title: c.name,
-        text: `${s.name}, class ${s.at + 1} of ${s.classes.length}. ${c.kind === 'turnout' ? 'No riding: the judge looks at how well the horse is turned out.' : 'You ride last.'}`,
+        text: `${s.name}, class ${s.at + 1} of ${s.classes.length}. ${c.kind === 'turnout' ? 'No riding: the judge wants a clean horse with a shine on it.' : 'You ride last.'}`,
         content: h('div', { class: 'hh-sheet' }, table(so, s, (r) => scoreOf(c.kind, r)), h('p', { class: 'hh-beat' }, 'To win: ', h('b', {}, target))),
-        buttons: [{ label: c.kind === 'turnout' ? 'Go before the judge' : 'Ride', primary: true, onClick: go }, { label: 'Miss this class', onClick: ride.leave.go }],
+        buttons: [
+          { label: c.kind === 'turnout' ? `Groom ${x.name} first` : 'Ride', primary: true, onClick: go },
+          c.kind === 'turnout' ? { label: 'Go as you are', onClick: ride.leave.go } : { label: 'Miss this class', onClick: ride.leave.go },
+        ],
       });
     }
     const CLASSES = {
+      turnout: (x, c, ride) => G.begin('groom', brushes(x), ride),
       flat: (x, c, ride) => G.begin('ring', { grade: c.grade }, ride),
       jump: (x, c, ride) => G.begin('jump', { course: c.course }, ride),
     };
@@ -396,7 +420,7 @@
     }
     wear();
     return {
-      open, draw, live, leave, save, startAgain, JOBS, CLASSES, PANELS, NEWS, MORE, rosette, stat, gains, find, about, work, Cap,
+      open, draw, live, leave, save, coat, startAgain, JOBS, CLASSES, PANELS, NEWS, MORE, rosette, stat, gains, find, about, work, Cap,
       get yard() { return yard; },
       get who() { return who; },
       set who(x) { who = x; },

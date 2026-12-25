@@ -5,6 +5,7 @@
 //
 //   const paint = HorsePaint(THREE, renderer);
 //   paint.dress(rig, HorseCoats.look(genes, age));   // each horse has its own colours
+//   paint.dress(rig, look, { data, wide, tall, x0, cell });   // and mud: see groom.js for the squares. Then rig.mud.needsUpdate
 //   paint.scenery(meshes);                           // anything else: a mesh with a `part` from PARTS
 //   paint.size(width, height);
 //   paint.render(scene, camera, { time, focus: [x, y, z], hide: [meshes that cast no shadow] });
@@ -172,6 +173,7 @@
       uniform vec3 uPatch; // how much is white, where it falls, foal fluff
       uniform vec2 uLids; // how far shut its eyes and hers are
       uniform float uEyeBig;
+      uniform sampler2D tMud; uniform vec4 uMud; // mud, dust and shine on each side, and where: left edge, width, height, 1 if any
       uniform vec3 uEye, uNostril; uniform vec4 uMouth, uPoll; uniform vec2 uMuzzle, uHead;
       uniform sampler2D tFace, tShut, tTattoo, tSign;
       uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[8]; uniform vec3 cPaint[16];
@@ -318,7 +320,22 @@
         vec3 c = vec3(0.5);
         float gloss = 0.0, soft = 0.0, ao = vForm.x;
         vec3 slide = vec3(uSlide.x, 0.0, uSlide.y);
-        if (is(10.0)) { gloss = 0.3; c = horse(p, n, gloss); }
+        if (is(10.0)) {
+          gloss = 0.3; c = horse(p, n, gloss);
+          if (uMud.w > 0.5 && p.y < uMud.z) {
+            // left side in the lower half of the picture, right in the upper; they meet along the back
+            vec2 q = vec2((p.x - uMud.x) / uMud.y, p.y / uMud.z * 0.5);
+            vec3 m = mix(texture(tMud, q).rgb, texture(tMud, q + vec2(0.0, 0.5)).rgb, smoothstep(-0.02, 0.02, p.z));
+            float grain = texture(tNoise, vec2(p.x + p.z * 0.5, p.y) * 2.3).a;
+            float cake = smoothstep(0.42, 0.5, m.r + (n3(p * 26.0) - 0.5) * 0.4);
+            c = mix(c, vec3(0.66, 0.56, 0.43) * (0.9 + 0.2 * grain), clamp(m.g * 0.62, 0.0, 0.5));
+            c = mix(c, vec3(0.45, 0.35, 0.24) * (0.82 + 0.4 * n3(p * 45.0)), cake * 0.96);
+            // brushed hair catches the light along the big muscles
+            float sheen = smoothstep(0.55, 0.95, m.b) * smoothstep(0.7, 0.95, p.y);
+            c = mix(c, mix(c * 1.12, cLight, 0.22), sheen * 0.75 * smoothstep(0.5, 0.78, n3(p * vec3(3.0, 6.5, 3.0) + 7.0)) * smoothstep(0.0, 0.5, n.y + 0.35));
+            gloss = mix(0.12, 0.62, m.b) * (1.0 - cake);
+          }
+        }
         else if (is(11.0)) { c = back ? mix(cDeep, cPoints, 0.4) : mix(cBase, cPoints, smoothstep(2.09, 2.18, p.y) * uCoat.y * 0.8); if (back) ao *= 0.6; }
         else if (is(12.0) || is(13.0) || is(28.0)) {
           float t = vStrand.x;
@@ -463,9 +480,11 @@
         oLight = vec4(nl, lit, clamp(ao * (1.0 - crease * smoothstep(0.55, 0.95, vForm.y)), 0.0, 1.0), spec + floor(clamp(rim, 0.0, 0.99) * 50.0) * 4.0);
       }`;
     // One program for the lot; each horse carries its own colours.
+    const clean = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    clean.needsUpdate = true;
     const skinOf = () => ({
       cBase: { value: col('#fff') }, cDeep: { value: col('#fff') }, cLight: { value: col('#fff') }, cPoints: { value: col('#fff') }, cMane: { value: col('#fff') }, cMuzzle: { value: col('#fff') }, cIris: { value: col('#fff') },
-      uCoat: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector4() }, uSocks: { value: new THREE.Vector4() }, uPatch: { value: new THREE.Vector3() }, uLids: { value: new THREE.Vector2() }, uEyeBig: { value: 1.34 },
+      uCoat: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector4() }, uSocks: { value: new THREE.Vector4() }, uPatch: { value: new THREE.Vector3() }, uLids: { value: new THREE.Vector2() }, uEyeBig: { value: 1.34 }, tMud: { value: clean }, uMud: { value: new THREE.Vector4() },
     });
     const none = skinOf();
     const material = (part, strands, own) => new THREE.ShaderMaterial({
@@ -479,7 +498,7 @@
       for (const m of meshes) m.material = mats[m.part] || (mats[m.part] = material(m.part, false, none));
     };
     /** Paint a horse from HorseRig in a coat from HorseCoats.look(). Call it again to change the coat. */
-    function dress(rig, coat) {
+    function dress(rig, coat, mud = null) {
       if (!rig.skin) {
         rig.skin = skinOf();
         rig.skin.uLids.value = rig.lids;
@@ -497,6 +516,19 @@
       u.uMark.value.set(coat.star, coat.blaze, coat.snip, coat.dun);
       u.uSocks.value.fromArray(coat.legs);
       u.uPatch.value.set(coat.patch, coat.seed, coat.fluff);
+      if (rig.mud && (!mud || rig.mud.image.data !== mud.data)) {
+        rig.mud.dispose();
+        rig.mud = null;
+      }
+      if (mud) {
+        if (!rig.mud) {
+          rig.mud = new THREE.DataTexture(mud.data, mud.wide, mud.tall * 2);
+          rig.mud.magFilter = rig.mud.minFilter = THREE.LinearFilter;
+        }
+        rig.mud.needsUpdate = true;
+        u.uMud.value.set(mud.x0, mud.wide * mud.cell, mud.tall * mud.cell, 1);
+      } else u.uMud.value.w = 0;
+      u.tMud.value = rig.mud || clean;
     }
 
     // ------------------------------------------------------------ screen passes

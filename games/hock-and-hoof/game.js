@@ -4,7 +4,7 @@
 // file of its own (play-*.js), which gets G, everything made here that it can use. The rules have no page code:
 //   ring.js   the letters, the figures, the tests and the marks    course.js  fences, courses and jumping them
 //   ride.js   what the player asks for, and how a horse answers    yard.js    days, jobs, growing older, shows
-//   trail.js  the ground, the path and what lies along it
+//   trail.js  the ground, the path and what lies along it         groom.js   mud, brushes and what a horse thinks of them
 // and these only draw:
 //   view.js   the horses and the camera   arena.js  the ring    barn.js   the stables   jumps.js  the fences
 //   country.js the land round a trail
@@ -17,6 +17,7 @@
 //   step(dt)         one step of the rules, while mode is 'ride'
 //   readouts(dt), key(code), again(), paused()   what is on screen, extra keys, starting over, words for the pause panel
 //   map(canvas), leave()   a map of its own instead of the ring's; tidying up when another place is shown
+//   hands, pointer(kind, x, y)   nobody rides: the mouse does the work ('move', 'down', 'up'; -1 to 1 across the picture)
 // When it is over it calls G.over(result, panel). A ride is either practice, or belongs to a job of the yard or a class of
 // a show (G.job), which then says what comes of it and which button follows.
 WorkGames.registerGame('hock-and-hoof', {
@@ -32,7 +33,7 @@ WorkGames.registerGame('hock-and-hoof', {
     root.append(wait);
     await kit.script('games/_shared/vendor/three.min.js');
     for (const f of ['mesh', 'rig', 'moves', 'coats', 'face', 'paint', 'land']) await kit.script(`games/_shared/horse/${f}.js`);
-    for (const f of ['ring', 'ride', 'course', 'yard', 'trail', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'yard-page']) await kit.script(`${base}${f}.js`);
+    for (const f of ['ring', 'ride', 'course', 'yard', 'trail', 'groom', 'shapes', 'arena', 'barn', 'country', 'jumps', 'view', 'plan', 'sound', 'play-ring', 'play-jump', 'play-hack', 'play-groom', 'yard-page']) await kit.script(`${base}${f}.js`);
     await Promise.all(['400 40px "Hoof Display"', '500 16px "Hoof Text"', '800 16px "Hoof Text"'].map((f) => document.fonts.load(f))).catch(() => {});
     if (signal.aborted) return undefined;
     const H = window.HockAndHoof;
@@ -47,7 +48,7 @@ WorkGames.registerGame('hock-and-hoof', {
     /** A horse of the yard that can be ridden, as the plays need it. */
     const horseOf = (id = prefs.horse) => {
       const x = (job && job.horse) || H.Yard.inStalls(page.yard).find((q) => q.id === id) || H.Yard.inStalls(page.yard)[0];
-      return { ...x, pace: H.Yard.paceOf(x), age: H.Yard.ageOf(x, page.yard.day) };
+      return { ...x, pace: H.Yard.paceOf(x), age: H.Yard.ageOf(x, page.yard.day), coat: page.coat(x) };
     };
 
     // ================================================================ page
@@ -66,7 +67,8 @@ WorkGames.registerGame('hock-and-hoof', {
     const Cap = (t) => t[0].toUpperCase() + t.slice(1);
     const colour = { ...H.GAIT_COLOURS, trot: '#fffdf4' };
     const steps = H.GAITS.map((g) => h('span', { style: `--c: ${g === 'halt' ? 'transparent' : colour[g]}` }, Cap(g)));
-    const foot = h('div', { class: 'hh-foot' }, hint, strideTag, h('div', { class: 'hh-gaits' }, steps));
+    const bench = h('div', { class: 'hh-bench', hidden: true });
+    const foot = h('div', { class: 'hh-foot' }, hint, strideTag, h('div', { class: 'hh-gaits' }, steps), bench);
     const flag = h('div', { class: 'hh-flag', hidden: true }, h('b'), h('i'));
     const hud = h('div', { class: 'hh-hud', hidden: true }, flag, now, h('div', { class: 'hh-map' }, map), marks, foot);
     root.append(canvas, hud);
@@ -124,7 +126,7 @@ WorkGames.registerGame('hock-and-hoof', {
     const showHud = (on) => {
       hud.hidden = !on;
       if (touch) {
-        touch.el.hidden = !on;
+        touch.el.hidden = !on || play.hands;
         touch.look.hidden = !(play && play.look);
       }
     };
@@ -137,7 +139,7 @@ WorkGames.registerGame('hock-and-hoof', {
       play = rider = null;
       G.scene = 'ring';
       showHud(false);
-      view.mount(me.genes, me.seed, me.age || H.Yard.ageOf(me, page.yard.day));
+      view.mount(me.genes, me.seed, me.age || H.Yard.ageOf(me, page.yard.day), page.coat(me));
       view.arena.setTest(null);
       jumps.set(null);
       view.arena.rake();
@@ -155,7 +157,7 @@ WorkGames.registerGame('hock-and-hoof', {
 
     /** Put her on a horse, somewhere in the ring, and give the player the reins. */
     function saddle({ me = horseOf(), at, card = true, ring = undefined }) {
-      view.mount(me.genes, me.seed, me.age);
+      view.mount(me.genes, me.seed, me.age, me.coat);
       view.place(at.x, at.z, at.h);
       G.scene = 'ring';
       view.arena.rake();
@@ -166,12 +168,30 @@ WorkGames.registerGame('hock-and-hoof', {
       view.cut = true;
       rode = mapFor = 0;
       teach = !prefs.seen;
+      ready();
+      now.hidden = !card;
+      return me;
+    }
+    function ready() {
       said = '';
       marks.replaceChildren();
-      now.hidden = !card;
       flag.hidden = true;
+      hud.classList.toggle('is-hands', !!play.hands);
       showHud(true);
-      return me;
+    }
+    /** The same for a play with nobody riding: the play has set out its horses and its camera by itself. */
+    function sit({ scene = 'yard' } = {}) {
+      rider = null;
+      G.scene = scene;
+      rode = 0;
+      now.hidden = false;
+      jumps.set(null);
+      ready();
+    }
+    /** Buttons for a play, along the foot of the screen. None: put them away. */
+    function setBench(...nodes) {
+      bench.replaceChildren(...nodes);
+      bench.hidden = !nodes.length;
     }
     /** Start a mini-game. For: the job or class it belongs to; nothing for practice. */
     function begin(id, options = {}, For = null) {
@@ -190,7 +210,7 @@ WorkGames.registerGame('hock-and-hoof', {
       }
       return restart(options);
     }
-    const FIRST = { ring: 'seen', jump: 'seenJump', hack: 'seenHack' };
+    const FIRST = { ring: 'seen', jump: 'seenJump', hack: 'seenHack', groom: 'seenGroom' };
     function restart(options) {
       jumps.set(null);
       view.arena.setTest(null);
@@ -205,13 +225,13 @@ WorkGames.registerGame('hock-and-hoof', {
       if (mode !== 'ride') return;
       mode = 'paused';
       overlay.show({
-        title: 'Whoa there',
+        title: play.hands ? 'Taking a moment' : 'Whoa there',
         text: job ? `${job.title}. ${play.paused}` : play.paused,
-        options: settings(['camera', 'sound', 'help']),
+        options: settings(play.hands ? ['sound', 'help'] : ['camera', 'sound', 'help']),
         buttons: [
-          { label: 'Ride on', primary: true, onClick: resume },
+          { label: play.hands ? 'Carry on' : 'Ride on', primary: true, onClick: resume },
           !(job && job.kind === 'show') && { label: 'Start again', onClick: () => restart(play.again()) },
-          job ? { label: job.leave.label, onClick: job.leave.go } : { label: 'Stop riding', onClick: practice },
+          job ? { label: job.leave.label, onClick: job.leave.go } : { label: play.hands ? 'Stop' : 'Stop riding', onClick: practice },
         ].filter(Boolean),
       });
     }
@@ -231,7 +251,7 @@ WorkGames.registerGame('hock-and-hoof', {
     }
 
     // ================================================================ readouts
-    const touchy = () => touch && !touch.el.hidden;
+    const touchy = () => touch && (play && play.hands ? true : !touch.el.hidden);
     const key = (k) => h('kbd', {}, k);
     let said = '';
     function say(id, ...parts) {
@@ -298,6 +318,7 @@ WorkGames.registerGame('hock-and-hoof', {
     }
 
     function readouts(dt) {
+      if (play.hands) return play.readouts(dt);
       const want = play.wants ? play.wants() : null;
       steps.forEach((el, i) => {
         el.classList.toggle('is-asked', i === rider.gait);
@@ -311,6 +332,7 @@ WorkGames.registerGame('hock-and-hoof', {
         if (play.map) play.map(map);
         else H.plan(map, { ...play.plan(), horse: view.horse.at });
       }
+      return undefined;
     }
 
     // ================================================================ menus
@@ -422,7 +444,15 @@ WorkGames.registerGame('hock-and-hoof', {
         row(['↑', '↓'], 'One gait faster or slower: halt, walk, trot, canter, gallop'),
         row(['←', '→'], 'Steer. Tap for a little, hold for more'),
       ];
-      const content = id === 'hack'
+      const content = id === 'groom'
+        ? [
+            row(['1'], 'Curry comb: rubs the mud loose. Too hard for legs and heads'),
+            row(['2'], 'Soft brush: takes off the dust and makes the coat shine'),
+            row(['3'], 'The other side of the horse'),
+            h('p', {}, touch ? 'Rub with a finger.' : 'Hold the mouse button and rub.'),
+            h('p', {}, 'A horse talks with its ears. When they go soft and its eyes close, the brush is near a place it loves. When they go flat back, stop that. Find two places it loves: one is always the same, the other is new every day.'),
+          ]
+        : id === 'hack'
         ? [
             ...common,
             row(['Space'], 'Look, when you see something by the way'),
@@ -448,11 +478,11 @@ WorkGames.registerGame('hock-and-hoof', {
             h('p', {}, 'A horse needs a moment to answer, a green one longer, so ask a little early. W, A, S and D work as well.'),
           ];
       overlay.show({
-        title: jumping ? 'How to jump' : id === 'hack' ? 'Riding out' : 'How to ride',
+        title: jumping ? 'How to jump' : id === 'hack' ? 'Riding out' : id === 'groom' ? 'Grooming' : 'How to ride',
         content: h('dl', { class: 'hh-keys' }, content),
         buttons: [
           {
-            label: then ? 'Ride' : 'Back',
+            label: !then ? 'Back' : play.hands ? 'Start' : 'Ride',
             primary: true,
             onClick() {
               if (!then) return back();
@@ -473,7 +503,8 @@ WorkGames.registerGame('hock-and-hoof', {
       showHud(false);
       // seen from the middle of the ring, so that no rail is in the way; out on a trail, from in front
       const { x, z, heading } = view.horse.at;
-      view.orbit = { far: 7.2, up: 1.8, turn: view.ground ? -heading - 0.6 : Math.atan2(-z, -x), side: 2.1 };
+      if (play.hands) view.orbit = { far: 9.4, up: 2.05, turn: Math.PI, side: 2, look: 1.3, swing: 0.07, low: 2.3, glide: 2 };
+      else view.orbit = { far: 7.2, up: 1.8, turn: view.ground ? -heading - 0.6 : Math.atan2(-z, -x), side: 2.1 };
       overlay.show(panel);
     }
     /**
@@ -508,6 +539,7 @@ WorkGames.registerGame('hock-and-hoof', {
       const c = event.code;
       if (mode === 'paused' && (c === 'KeyP' || c === 'Escape')) return resume();
       if (mode !== 'ride') return undefined;
+      if (play.hands) return c === 'KeyP' || c === 'Escape' ? pause() : play.key && play.key(c);
       if (c === 'ArrowUp' || c === 'KeyW') rider.faster();
       else if (c === 'ArrowDown' || c === 'KeyS') rider.slower();
       else if (c === 'KeyC') turnCamera();
@@ -516,6 +548,20 @@ WorkGames.registerGame('hock-and-hoof', {
       return undefined;
     });
     kit.onHide(signal, () => !debug && pause());
+
+    // the mouse, or one finger, for the plays that are done by hand
+    let finger = null;
+    const point = (kind) => (e) => {
+      if (mode !== 'ride' || !play.pointer) return;
+      if (kind === 'down') {
+        finger = e.pointerId;
+        canvas.setPointerCapture(e.pointerId);
+      } else if (finger !== null && e.pointerId !== finger) return;
+      if (kind === 'up') finger = null;
+      const box = canvas.getBoundingClientRect();
+      play.pointer(kind, ((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
+    };
+    for (const [type, kind] of [['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'up']]) canvas.addEventListener(type, point(kind), { signal });
 
     let touch = null;
     function makeTouch() {
@@ -591,9 +637,10 @@ WorkGames.registerGame('hock-and-hoof', {
     // ================================================================ what a play can use
     const G = {
       H, h, kit, root, storage, prefs, savePrefs, view, jumps, sound, overlay, marks,
-      begin, restart, pause, menu, practice, home, stand, saddle, sheet, over, horseOf, settings, settingsPanel: more, bar, how,
+      begin, restart, pause, menu, practice, home, stand, saddle, sit, bench: setBench, sheet, over, horseOf, settings, settingsPanel: more, bar, how,
       scene: 'ring', // what is on screen: 'ring', 'yard' or a place of its own
       card, pop, say, sayGait, sayStride, sideOf, pointAt, key, touchy, colour,
+      get mode() { return mode; },
       get job() { return job; },
       get page() { return page; },
       get rider() { return rider; },

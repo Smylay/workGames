@@ -3,9 +3,10 @@
 //   const view = HockAndHoof.View(canvas);
 //   view.size(cssWidth, cssHeight, quality);
 //   view.mount(coat, seed);  view.place(x, z, heading);   // view.horse is then the HorseMoves to ride
-//   view.cast([{ genes, seed, age, tack, x, z, h }, …]);  // loose horses instead: view.actors[i].horse, and .rig
+//   view.cast([{ genes, seed, age, tack, x, z, h, coat }, …]);  // loose horses instead: view.actors[i].horse, and .rig
 //   view.orbit = { far, up, turn, side }                  // the camera beside the first horse, or beside orbit.at
 //   view.camera = 'behind' | 'above' | 'saddle'
+//   view.actors[i].mood = (pose) => …, .eyes = 0 to 1     // how it feels: changes to its pose, and its eyes shutting
 //   view.outside(country)                                 // out of the ring, into a trail (country.js); null: back again
 //   view.glance(place)                                    // turn to look at something for a moment
 //   view.frame(dt)
@@ -100,6 +101,7 @@
       pose(a);
       a.rig.settle([-0.5, 0, 0]);
     };
+    me.settle = settle;
     function put(a, x, z, heading) {
       a.horse = window.HorseMoves.create({ bones: a.rig.frame.bones, x, z, heading, seed: a.seed, ground: me.ground });
       settle(a);
@@ -108,11 +110,13 @@
     const visible = () => {
       for (const r of [ridden, ...spare.map((q) => q.rig)]) r.group.visible = me.actors.some((a) => a.rig === r);
     };
+    /** A dirty coat or a shining one, as the painter wants it. coat: { mud, shine, seed }, or data made already. */
+    const dirt = (coat) => coat && { data: coat.data || H.coatOf(coat), wide: H.COAT.NX, tall: H.COAT.NY, x0: H.COAT.X0, cell: H.COAT.CELL };
     /** Sit her on a horse with this coat. */
-    me.mount = (genes, seed = 1, age = 7) => {
+    me.mount = (genes, seed = 1, age = 7, coat = null) => {
       const was = me.actors[0];
       ridden.show({ rider: true, tack: 'saddle' });
-      paint.dress(ridden, window.HorseCoats.look(genes, age));
+      paint.dress(ridden, window.HorseCoats.look(genes, age), dirt(coat));
       me.actors = [{ rig: ridden, seed, age: 4, horse: was && was.horse }];
       visible();
     };
@@ -130,7 +134,7 @@
         taken.add(rig);
         rig.show({ rider: false, tack: c.tack || 'collar' });
         for (const m of rig.meshes) if (hidden.has(m.part) && !m.ghost) m.visible = false;
-        paint.dress(rig, window.HorseCoats.look(c.genes, c.age));
+        paint.dress(rig, window.HorseCoats.look(c.genes, c.age), dirt(c.coat));
         const a = { rig, age, seed: c.seed || 1, id: c.id };
         put(a, c.x, c.z, c.h);
         return a;
@@ -138,11 +142,13 @@
       visible();
       return me.actors;
     };
-    function pose({ rig, horse }) {
+    function pose({ rig, horse, mood }) {
       const { x, y, z, heading } = horse.at;
       rig.group.position.set(x, y, z);
       rig.group.rotation.y = heading;
-      rig.pose(horse.pose());
+      const p = horse.pose();
+      if (mood) mood(p);
+      rig.pose(p);
       rig.group.updateMatrixWorld(true);
     }
 
@@ -220,6 +226,7 @@
       for (const a of me.actors) {
         pose(a);
         a.rig.flow(dt, [-a.horse.speed - 0.5, 0, 0]);
+        if (a.eyes) a.rig.lids.x = Math.max(a.rig.lids.x, a.eyes);
       }
       aim(dt);
       if (!draw) return;

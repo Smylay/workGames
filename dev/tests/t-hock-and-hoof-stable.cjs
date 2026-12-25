@@ -84,7 +84,7 @@ const show = run('hock-show', async (page, { shot }) => {
     assert(/To win: /.test(await text(page, '.hh-beat')));
     assert.strictEqual(await page.locator('.hh-places tr').count(), 5, 'five rivals have been');
     if (kind === 'flat') await page.evaluate(() => look()), await shot('class');
-    await button(page, kind === 'turnout' ? 'Go before the judge' : 'Ride');
+    await button(page, kind === 'turnout' ? 'Go as you are' : 'Ride');
     if (kind === 'flat') {
       await page.keyboard.press('KeyP');
       assert.strictEqual(await page.locator('.kit-btn:text-is("Start again")').count(), 0, 'no second try at a show');

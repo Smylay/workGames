@@ -4,7 +4,7 @@
 //   node dev/tests/hock-yard.cjs [yards] [days]
 const path = require('path');
 const base = path.resolve(__dirname, '..', '..', 'games', 'hock-and-hoof');
-for (const f of ['ring', 'ride', 'course', 'yard']) require(path.join(base, `${f}.js`));
+for (const f of ['ring', 'ride', 'course', 'yard', 'groom']) require(path.join(base, `${f}.js`));
 const H = globalThis.HockAndHoof;
 const { Yard } = H;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -27,7 +27,7 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1 } = {}) {
   const rnd = H.dice(seed * 77);
   const log = { opened: { 1: 1 }, places: { 1: [], 2: [], 3: [], 4: [] }, day: [] };
   const work = (h, job) => {
-    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24) }[job];
+    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24), groom: () => lerp(0.4, 1, skill ** 0.5) }[job];
     Yard.train(h, job, q ? q() : lerp(0.5, 1, skill), yard.day);
     yard.done.push({ horse: h.id, job });
   };
@@ -38,6 +38,7 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1 } = {}) {
       const worth = (h) => h.schooling + h.trust * 0.5 + h.fitness * 0.4 + h.talent.jump * yard.level * 0.4;
       const h = able.sort((a, b) => worth(b) - worth(a))[0];
       s.horse = h.id;
+      if (s.classes[0].kind === 'turnout') Yard.train(h, 'groom', lerp(0.4, 1, skill ** 0.5), yard.day);
       s.classes.forEach((c, i) => Yard.judged(s, i, c.kind === 'jump' ? round(h, s.level, skill, rnd) : c.kind === 'turnout' ? { score: Yard.turnout(h) } : { score: Math.round(flat(h, c.grade, skill, rnd)) }, 60));
       const r = Yard.settle(yard, s);
       log.places[s.level].push(r.place);
