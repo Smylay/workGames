@@ -2,6 +2,7 @@
 //
 //   surfaces.js  what each kind of ground does to a tyre        no page code, also runs in Node
 //   car.js       the car: engine, wheels, springs, body         the same
+//   contact.js   how well each tyre stays on the ground         the same
 //   stage.js     roads, land, trees, pace notes                 the same
 //   driver.js    keys or a gamepad → wheel, pedals, gears       the same
 //   draw.js      the blockout picture: this is what an art style replaces
@@ -14,7 +15,7 @@ WorkGames.registerGame('rally', {
     const { h } = WorkGames;
     const HERE = 'games/rally/';
     await Promise.all([kit.css(`${HERE}style.css`), kit.script('games/_shared/vendor/three.min.js')]);
-    for (const name of ['surfaces', 'car', 'stage', 'driver', 'draw', 'sound', 'panel']) await kit.script(`${HERE}${name}.js`);
+    for (const name of ['surfaces', 'car', 'contact', 'stage', 'driver', 'draw', 'sound', 'panel']) await kit.script(`${HERE}${name}.js`);
     if (signal.aborted) return undefined;
     const THREE = window.THREE;
     const { Rally } = globalThis;
@@ -81,10 +82,14 @@ WorkGames.registerGame('rally', {
     // ================================================================ the car on its road
     const roads = {};
     let stage = null;
-    const car = Rally.makeCar((x, z, out) => stage.ground(x, z, out));
+    const under = (x, z, out) => stage.ground(x, z, out);
+    under.long = (x, z, out) => stage.ground.long(x, z, out);
+    under.short = (x, z, out) => stage.ground.short(x, z, out);
+    const car = Rally.makeCar(under);
     car.obstacles = (x, z) => stage.obstacles(x, z);
     const driver = Rally.makeDriver(car, { steering: prefs.steering, feet: prefs.feet, gears: prefs.gears });
-    const panel = Rally.makePanel(container, { car, signal, storage, onChange: () => (run.counts = false) });
+    const record = Rally.makeRecorder(car, (i) => (i >= 0 && stage.within[i] >= 0 ? stage.sections[stage.within[i]].id : null));
+    const panel = Rally.makePanel(container, { car, record, signal, storage, onChange: () => (run.counts = false) });
 
     let mode = 'menu'; // menu | count | drive | paused | done
     const run = { time: 0, last: null, s: 0, gone: 0, counts: true, started: false, count: 0 };
@@ -130,6 +135,7 @@ WorkGames.registerGame('rally', {
       const p = stage.at(stage.closed ? -12 : 14);
       put(p);
       Object.assign(run, { time: 0, s: p.s, gone: 0, counts: true, started: false });
+      record.clear();
       hud.set('time', '0:00.0');
       showBest();
       notes(true);
@@ -194,7 +200,7 @@ WorkGames.registerGame('rally', {
             choices: Object.values(STAGES).map((s) => ({ value: s.id, label: s.name })),
             onChange(v) {
               prefs.road = v;
-              prefs.surface = v === 'mixed' ? 'built' : prefs.surface === 'built' ? 'hardpack' : prefs.surface;
+              prefs.surface = v !== 'loop' ? 'built' : prefs.surface === 'built' ? 'hardpack' : prefs.surface;
               keep();
               menu();
             },
@@ -281,6 +287,7 @@ WorkGames.registerGame('rally', {
       mode = run.count > 0 ? 'count' : 'drive';
       view.resize();
       loop.start();
+      if (stage.sections.length && !panel.open) tell('Press T to see what each tyre is doing', 3200);
     }
     function finish() {
       mode = 'done';
@@ -294,9 +301,60 @@ WorkGames.registerGame('rally', {
         kicker: isNew ? 'Best time' : 'Finish',
         title: clock(run.time),
         text: counts ? null : panel.tuned ? 'The workshop settings are not the normal ones, so this time is not kept.' : 'This run is not kept: it left out part of the road, or the surface changed on the way.',
+        content: stage.sections.length ? contactTable() : null,
         stats: best == null ? [] : [['Best', clock(best)]],
         buttons: [{ label: 'Again', primary: true, onClick: () => start() }, { label: 'Change road', onClick: menu }],
       });
+    }
+
+    /** How each tyre stayed on the ground, section by section, against the last time. */
+    function contactTable() {
+      const key = `contact:${stage.id}:${stage.override || 'built'}`;
+      const before = storage.get(key, {});
+      const now = {};
+      const percent = (v) => Math.round(v * 100);
+      const rows = [];
+      const lines = ['section, km/h, on the ground % (front left, front right, rear left, rear right), load spread, longest hop ms'];
+      for (const q of stage.sections) {
+        const tyres = record.report(q.id);
+        if (!tyres || tyres.some((t) => t.time < 0.5)) {
+          rows.push(h('tr', {}, h('th', { scope: 'row' }, q.name), h('td', { colspan: 7 }, 'not driven')));
+          continue;
+        }
+        const down = tyres.map((t) => percent(t.down));
+        const speed = Math.round((tyres[0].speed + tyres[1].speed) / 2);
+        const spread = tyres.reduce((sum, t) => sum + t.spread, 0) / 4;
+        const hop = Math.round(Math.max(...tyres.map((t) => t.hop)) * 1000);
+        now[q.id] = down;
+        lines.push([q.name, speed, down.join(' '), spread.toFixed(2), hop].join(', '));
+        const old = before[q.id];
+        const change = (v, i) => (old && v !== old[i] ? `${v > old[i] ? '+' : '−'}${Math.abs(v - old[i])}` : '');
+        rows.push(
+          h('tr', { title: q.about }, h('th', { scope: 'row' }, q.name), h('td', {}, String(Math.round(speed * (prefs.units === 'mph' ? 0.621371 : 1)))), down.map((v, i) => h('td', {}, `${v}%`, h('small', {}, change(v, i)))), h('td', {}, spread.toFixed(2)), h('td', {}, hop < 2 ? '–' : `${hop} ms`)),
+        );
+      }
+      storage.set(key, { ...before, ...now });
+      const heads = [prefs.units, 'Front left', 'Front right', 'Rear left', 'Rear right', 'Load spread', 'Longest hop'];
+      const text = h('textarea', { class: 'rl-text', rows: '5', readonly: '', hidden: true, 'aria-label': 'Contact numbers' });
+      const copy = h('button', {
+        class: 'rl-btn', type: 'button',
+        async onclick() {
+          text.value = [`Rally, ${stage.name}, ${stage.override || 'as built'}`, ...lines, `settings: ${panel.settings}`].join('\n');
+          try {
+            await navigator.clipboard.writeText(text.value);
+            copy.textContent = 'Copied';
+          } catch {
+            text.hidden = false;
+            text.select();
+          }
+        },
+      }, 'Copy these numbers');
+      return h(
+        'div', {},
+        h('table', { class: 'rl-contact' }, h('caption', { class: 'rl-about' }, 'How long each tyre was on the ground. Small numbers: the change since your last run.'), h('thead', {}, h('tr', {}, h('th', {}, ''), heads.map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, rows)),
+        h('p', { class: 'rl-about' }, 'Load spread is how much the load jumps about. Up to 0.25 a tyre stays down, and from 0.3 it starts to leave the ground.'),
+        copy, text,
+      );
     }
 
     // ================================================================ keys and gamepad
@@ -383,6 +441,7 @@ WorkGames.registerGame('rally', {
       svg.setAttribute('viewBox', '0 0 48 48');
       const path = document.createElementNS(SVG, 'path');
       if (note.type === 'crest') path.setAttribute('d', 'M6 34 Q24 6 42 34');
+      else if (note.type === 'rough') path.setAttribute('d', 'M5 28 Q9 14 14 28 T24 28 T34 28 T43 28');
       else {
         const turn = (note.hairpin ? 175 : [0, 118, 92, 72, 52, 34, 20][note.grade]) * (Math.PI / 180);
         const side = -note.dir;
@@ -401,7 +460,7 @@ WorkGames.registerGame('rally', {
       svg.append(path);
       return svg;
     }
-    const called = (n) => (n.type === 'crest' ? (n.jump ? 'Jump' : 'Crest') : n.hairpin ? 'Hairpin' : `${n.dir > 0 ? 'Left' : 'Right'} ${n.grade}${n.long ? ' long' : ''}`);
+    const called = (n) => (n.type === 'rough' ? n.name : n.type === 'crest' ? (n.jump ? 'Jump' : 'Crest') : n.hairpin ? 'Hairpin' : `${n.dir > 0 ? 'Left' : 'Right'} ${n.grade}${n.long ? ' long' : ''}`);
     let noted = '';
     function notes(fresh) {
       const reach = 60 + car.speed * 5;
@@ -416,7 +475,7 @@ WorkGames.registerGame('rally', {
       const sign = list.map(([n]) => n.s).join();
       if (fresh || sign !== noted) {
         noted = sign;
-        notesEl.replaceChildren(...list.map(([n]) => h('div', { class: `rl-note-card grade-${n.type === 'crest' ? 'crest' : n.grade}` }, arrow(n), h('strong', {}, called(n)), h('span', {}, ''))));
+        notesEl.replaceChildren(...list.map(([n]) => h('div', { class: `rl-note-card grade-${n.type === 'corner' ? n.grade : 'crest'}` }, arrow(n), h('strong', {}, called(n)), h('span', {}, ''))));
       }
       list.forEach(([, far], i) => {
         const text = far > 4 ? `${Math.max(10, Math.round(far / 10) * 10)} m` : 'now';
@@ -445,6 +504,9 @@ WorkGames.registerGame('rally', {
       }
       const before = run.s;
       run.s = here.s;
+      const past = stage.sections.find((q) => before < q.to + 4 && here.s >= q.to + 4 && ds > 0);
+      const tyres = past && record.report(past.id);
+      if (tyres) tell(`${past.name}: tyres on the ground ${Math.round((tyres.reduce((sum, t) => sum + t.down, 0) / 4) * 100)}% of the time`, 2600);
       run.gone += ds;
       if (stage.closed) {
         // over the line, forwards
@@ -485,7 +547,10 @@ WorkGames.registerGame('rally', {
       spare += dt;
       let steps = Math.floor(spare / DT);
       spare -= steps * DT;
-      while (steps-- > 0) car.step(driver.step(raw));
+      while (steps-- > 0) {
+        car.step(driver.step(raw));
+        if (mode === 'drive') record.step();
+      }
       if (mode === 'drive') {
         if (run.started) run.time += dt;
         follow();
@@ -550,7 +615,7 @@ WorkGames.registerGame('rally', {
 
     if (DEBUG) {
       window.__rally = {
-        car, driver, view, panel, run, raw, sound, prefs, start, menu, frame, lay, put, readouts, loop,
+        car, driver, view, panel, record, run, raw, sound, prefs, start, menu, frame, lay, put, readouts, loop,
         pilot: null, // () => ({ steer, throttle, brake, handbrake }): tests drive with this
         get stage() {
           return stage;

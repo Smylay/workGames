@@ -92,7 +92,7 @@
       return normal;
     }
 
-    function sheet(points, uvs, index, centre) {
+    function sheet(points, uvs, index, centre, slopes, shade) {
       const n = points.length / 3;
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(points), 3));
@@ -100,13 +100,14 @@
       geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       geo.setIndex(index);
       const normals = new Float32Array(n * 3);
-      for (let v = 0; v < n * 3; v += 3) normals.set(slopeAt(centre[v + 1], centre[v + 2]), v);
+      if (slopes) normals.set(slopes);
+      else for (let v = 0; v < n * 3; v += 3) normals.set(slopeAt(centre[v + 1], centre[v + 2]), v);
       geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, ground);
       mesh.matrixAutoUpdate = false;
       world.add(mesh);
-      sheets.push({ points: centre, colours: geo.attributes.color, mesh });
+      sheets.push({ points: centre, colours: geo.attributes.color, mesh, shade });
     }
 
     function buildRoad() {
@@ -124,6 +125,7 @@
         for (let r = r0; r <= r1; r++) {
           const i = closed ? (r * STEP) % n : Math.min(n - 1, r * STEP);
           const hw = half[i];
+          const cut = stage.sections.some((q) => i > q.from && i < q.to); // buildRough draws the road itself here
           const line = [];
           for (const side of [-1, 1]) {
             const end = room[side < 0 ? 0 : 1][i];
@@ -138,7 +140,7 @@
             const x = px[i] - tz[i] * d;
             const z = pz[i] + tx[i] * d;
             const own = Math.abs(d) < hw + 0.5 ? i : stage.nearest(x, z);
-            points.push(x, stage.shapeAt(own, x, z) - drop, z);
+            points.push(x, stage.shapeAt(own, x, z) - drop - (cut && Math.abs(d) < hw + 0.5 ? 0.4 : 0), z);
             uvs.push(d / 3.4, (r * STEP) / 3.4);
             at.push(own, x, z);
           }
@@ -152,6 +154,55 @@
         // Rows run along the road and columns to the right of it, so these triangles face up.
         for (let q = 0; q < index.length; q += 3) [index[q + 1], index[q + 2]] = [index[q + 2], index[q + 1]];
         sheet(points, uvs, index, at);
+      }
+    }
+
+    /** The washboard, the holes and the rest, point by point as fine as each needs: what you see is what the tyres feel. */
+    function buildRough() {
+      const { n, px, pz, tx, tz, half } = stage;
+      for (const q of stage.sections) {
+        const wide = half[Math.round((q.from + q.to) / 2)] + 0.9;
+        const cols = Math.ceil((wide * 2) / q.mesh[1]) + 1;
+        const all = Math.round((q.to - q.from) / q.mesh[0]);
+        const piece = Math.max(4, Math.round(14 / q.mesh[0])); // rows in one mesh: 14 m, so that what is behind is not drawn
+        const point = (r, c) => {
+          const s = q.from + ((q.to - q.from) * r) / all;
+          const d = -wide + (2 * wide * c) / (cols - 1);
+          const i = Math.min(n - 2, Math.floor(s));
+          const t = s - i;
+          const own = t < 0.5 ? i : i + 1;
+          const x = lerp(px[i], px[i + 1], t) - lerp(tz[i], tz[i + 1], t) * d;
+          const z = lerp(pz[i], pz[i + 1], t) + lerp(tx[i], tx[i + 1], t) * d;
+          const fine = stage.fineAt(own, x, z);
+          return { own, x, y: stage.shapeAt(own, x, z) + fine, z, fine, u: d / 3.4, v: s / 3.4 };
+        };
+        for (let r0 = 0; r0 < all; r0 += piece) {
+          const r1 = Math.min(all, r0 + piece);
+          // one row more at each end, for the slopes there
+          const rows = [];
+          for (let r = r0 - 1; r <= r1 + 1; r++) rows.push(Array.from({ length: cols }, (_, c) => point(clamp(r, 0, all), c)));
+          const points = [], uvs = [], at = [], shade = [], normals = [], index = [];
+          for (let r = 1; r < rows.length - 1; r++) {
+            for (let c = 0; c < cols; c++) {
+              const p = rows[r][c];
+              const a = rows[r - 1][c], b = rows[r + 1][c];
+              const l = rows[r][Math.max(0, c - 1)], m = rows[r][Math.min(cols - 1, c + 1)];
+              const ax = b.x - a.x, ay = b.y - a.y, az = b.z - a.z, bx = m.x - l.x, by = m.y - l.y, bz = m.z - l.z;
+              const nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax;
+              const k = 1 / (Math.hypot(nx, ny, nz) || 1);
+              normals.push(nx * k, ny * k, nz * k);
+              points.push(p.x, p.y, p.z);
+              uvs.push(p.u, p.v);
+              at.push(p.own, p.x, p.z);
+              shade.push(clamp(1 + p.fine * 5, 0.55, 1.18)); // hollows are darker
+              if (r < rows.length - 2 && c < cols - 1) {
+                const o = (r - 1) * cols + c;
+                index.push(o, o + 1, o + cols, o + 1, o + cols + 1, o + cols);
+              }
+            }
+          }
+          sheet(points, uvs, index, at, normals, shade);
+        }
       }
     }
 
@@ -326,6 +377,7 @@
       }
       sheets = [];
       buildRoad();
+      buildRough();
       buildLand();
       buildTrees();
       buildPosts();
@@ -337,9 +389,12 @@
     }
     function paint() {
       marks.clear();
-      for (const { points, colours, mesh } of sheets) {
+      for (const { points, colours, mesh, shade } of sheets) {
         const a = colours.array;
-        for (let i = 0, o = 0; i < points.length; i += 3, o += 3) colourAt(points[i], points[i + 1], points[i + 2], a, o);
+        for (let i = 0, o = 0; i < points.length; i += 3, o += 3) {
+          colourAt(points[i], points[i + 1], points[i + 2], a, o);
+          if (shade) for (let q = 0; q < 3; q++) a[o + q] *= shade[i / 3];
+        }
         colours.needsUpdate = true;
         mesh.updateMatrix();
       }
@@ -418,7 +473,8 @@
             const b = (j / (NZ - 1) - 0.5) * (2.7 + high);
             const wx = x + c * a - s * b;
             const wz = z + s * a + c * b;
-            p.setXYZ(j * NX + i, wx, stage.shapeAt(stage.nearest(wx, wz), wx, wz) + 0.03, wz);
+            const own = stage.nearest(wx, wz);
+            p.setXYZ(j * NX + i, wx, stage.shapeAt(own, wx, wz) + (stage.within[own] >= 0 ? Math.max(0, stage.fineAt(own, wx, wz)) : 0) + 0.03, wz);
           }
         }
         p.needsUpdate = true;

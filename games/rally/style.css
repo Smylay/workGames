@@ -217,8 +217,57 @@
   width: min(760px, 100%);
 }
 
+.rl ~ .kit-overlay .kit-panel:has(.rl-contact) {
+  width: min(860px, 100%);
+}
+
 .rl ~ .kit-overlay .kit-content {
   max-height: none;
+}
+
+/* ---------------------------------------------------------------- how each tyre stayed on the ground, at the finish */
+.rl-contact {
+  width: 100%;
+  margin: 0 0 0.6rem;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rl-contact th {
+  padding: 5px 8px;
+  color: #c6ccd1;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.rl-contact td {
+  padding: 5px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rl-contact th:first-child {
+  text-align: left;
+}
+
+.rl-contact tbody th {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.rl-contact small {
+  display: inline-block;
+  min-width: 2.2em;
+  color: #aeb6bc;
+  font-size: 0.82em;
+}
+
+.rl-about {
+  margin: 0 0 1rem;
+  color: #c6ccd1;
+  font-size: 0.88rem;
+  text-align: left;
 }
 
 .rl-keys {
@@ -275,6 +324,33 @@
 .rl-scope {
   display: block;
   width: 100%;
+}
+
+.rl-key {
+  margin: 4px 0 0;
+  color: #c6ccd1;
+  font-size: 12px;
+}
+
+.rl-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin: 0 5px 0 0;
+  border-radius: 2px;
+  background: #338ced;
+}
+
+.rl-key i.is-rest {
+  height: 2px;
+  margin-bottom: 3px;
+  margin-left: 6px;
+  background: #878d92;
+}
+
+.rl-key i.is-air {
+  margin-left: 6px;
+  background: #dc3c3d;
 }
 
 .rl-tools {

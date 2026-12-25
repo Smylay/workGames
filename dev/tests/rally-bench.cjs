@@ -3,7 +3,7 @@
 //   node dev/tests/rally-bench.cjs gravel     one surface, with more detail
 // t-rally-physics.cjs checks the same numbers against ranges for a real car.
 const path = require('path');
-for (const f of ['surfaces', 'car', 'stage', 'driver']) require(path.join(__dirname, '../../games/rally', `${f}.js`));
+for (const f of ['surfaces', 'car', 'contact', 'stage', 'driver']) require(path.join(__dirname, '../../games/rally', `${f}.js`));
 const Rally = globalThis.Rally;
 const { SURFACES, PICK, DT } = Rally;
 const KMH = 3.6;
@@ -12,14 +12,19 @@ const DEG = 180 / Math.PI;
 /** Endless ground: one surface (or one on each side of z = 0), flat or sloping, smooth or bumpy. */
 function flat(id, { bumpy = false, slope = 0, right = id } = {}) {
   const ny = 1 / Math.hypot(1, slope);
-  return (x, z, out) => {
+  const ground = (x, z, out) => {
     Rally.blend(out.surface, SURFACES[z > 0 ? right : id], SURFACES[id], 0);
-    out.h = x * slope + (bumpy ? Rally.bumps(x, z, out.surface.rough) : 0);
+    out.h = x * slope;
     out.nx = -slope * ny;
     out.ny = ny;
     out.nz = 0;
     return out;
   };
+  if (bumpy) {
+    ground.long = (x, z, out) => Rally.longBumps(x, z, out.surface.rough);
+    ground.short = (x, z, out) => Rally.shortBumps(x, z, out.surface.rough);
+  }
+  return ground;
 }
 
 /** A car on a surface with a driver, already rolling at `kmh`. */

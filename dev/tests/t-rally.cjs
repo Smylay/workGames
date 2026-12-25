@@ -226,6 +226,99 @@ run('rally', async (page, { shot }) => {
   await shot('finish');
   assert(await stored(page, 'best:mixed:built'), 'the stage time is kept');
 
+  // ---- the rough road: drawn as it is driven, each tyre on show, and a table at the end
+  await page.click('text=Change road');
+  await page.click('.kit-seg__btn:text-is("Rough road")');
+  await sleep(300);
+  await shot('rough-menu');
+  await page.click('.btn--primary');
+  assert.strictEqual(await page.evaluate(() => window.__rally.stage.override), null, 'the rough road starts as it was built');
+  const gaps = await page.evaluate(() => {
+    // Look straight down at the road in every section: the picture must be where the tyres find the ground.
+    const { stage, view } = window.__rally;
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const out = { road: Infinity };
+    for (const q of stage.sections) {
+      let worst = 0;
+      let deep = 0;
+      for (let k = 0; k < 60; k++) {
+        const p = stage.at(q.from + 4 + ((q.to - q.from - 8) * (k + 0.37)) / 60);
+        const d = -2.6 + ((k * 7) % 53) / 10;
+        const x = p.x + Math.sin(p.heading) * d;
+        const z = p.z + Math.cos(p.heading) * d;
+        const i = stage.nearest(x, z);
+        const want = stage.shapeAt(i, x, z) + stage.fineAt(i, x, z);
+        ray.set(new THREE.Vector3(x, want + 3, z), down);
+        ray.far = 3.5;
+        const hit = ray.intersectObjects(view.scene.children, true).find((h) => h.object.geometry.attributes.color && h.object.geometry.index);
+        worst = Math.max(worst, hit ? Math.abs(hit.point.y - want) : 9);
+        deep = Math.max(deep, Math.abs(stage.fineAt(i, x, z)));
+      }
+      out[q.id] = { worst, deep };
+    }
+    delete out.road;
+    return out;
+  });
+  assert.strictEqual(Object.keys(gaps).length, 8, 'eight kinds of bumps');
+  for (const [id, { worst, deep }] of Object.entries(gaps)) assert(worst < Math.max(0.015, deep * 0.3), `${id}: the picture is ${(worst * 100).toFixed(1)} cm away from where the tyres find the ground`);
+  await drive(page, {}, 3.2);
+  await page.evaluate(() => { const r = window.__rally; r.panel.open = true; r.put(r.stage.at(60)); });
+  await drive(page, { throttle: 0.6 }, 5);
+  await shot('rough-washboard');
+  const contact = await page.evaluate(() => {
+    const { record, stage, car } = window.__rally;
+    const i = stage.sections.findIndex((q) => q.id === 'washboard');
+    return { tyres: record.report('washboard'), lately: [0, 1, 2, 3].map((q) => record.lately(q)), i, at: stage.within[stage.nearest(car.x, car.z)] };
+  });
+  assert(contact.tyres && contact.tyres.length === 4 && contact.tyres.every((t) => t.time > 0.5 && t.down > 0.5 && t.down < 1), `washboard should make every tyre skip a little: ${JSON.stringify(contact)}`);
+  assert.strictEqual(contact.i, 0);
+  const strips = () => page.evaluate(() => {
+    const c = document.querySelectorAll('.rl-scope')[1];
+    const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let load = 0, air = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200) { if (px[i + 2] > 200 && px[i] < 90) load++; else if (px[i] > 190 && px[i + 1] < 90) air++; }
+    return { load, air };
+  });
+  const inked = await strips();
+  assert(inked.load > 800 && inked.air > 30, `the strips should show load and air: ${JSON.stringify(inked)}`);
+  await page.evaluate(() => (window.__rally.panel.open = false));
+
+  // twice to the finish, so that the second table shows what changed
+  const ends = [];
+  for (const kmh of [50, 60]) {
+    ends.push(await page.evaluate((kmh) => {
+      const r = window.__rally;
+      r.start();
+      r.loop.stop();
+      const draw = r.view.renderer.render;
+      r.view.renderer.render = () => {};
+      r.pilot = () => {
+        const { car, stage } = r;
+        const p = stage.at(stage.locate(car.x, car.z).s + 6 + car.speed * 0.45);
+        let e = Math.atan2(-(p.z - car.z), p.x - car.x) - car.heading;
+        e = Math.atan2(Math.sin(e), Math.cos(e));
+        return { steer: Math.max(-1, Math.min(1, e * 5)), throttle: car.speed * 3.6 < kmh ? 0.7 : 0.05, brake: car.speed * 3.6 > kmh + 6 ? 0.4 : 0, handbrake: 0, analog: true };
+      };
+      let t = 0;
+      for (; t < 200 && r.mode !== 'done'; t += 1 / 30) r.frame(1 / 30);
+      r.pilot = null;
+      r.view.renderer.render = draw;
+      return { t, mode: r.mode };
+    }, kmh));
+    assert.strictEqual(ends.at(-1).mode, 'done', `at ${kmh} km/h it did not reach the finish`);
+  }
+  await sleep(300);
+  await shot('rough-finish');
+  const rows = await page.locator('.rl-contact tbody tr').allInnerTexts();
+  assert.strictEqual(rows.length, 8, 'a line for every section');
+  assert(rows.every((r) => (r.match(/%/g) || []).length === 4), `four tyres in every line: ${JSON.stringify(rows)}`);
+  assert(await page.locator('.rl-contact small').filter({ hasText: /[+−]\d/ }).count(), 'the change since the last run');
+  await page.click('text=Copy these numbers');
+  await sleep(100);
+  const copied = await page.locator('.kit-overlay .rl-text').inputValue();
+  assert(/Washboard, \d+, \d+ \d+ \d+ \d+/.test(copied) && /settings: normal/.test(copied), `the copied numbers: ${copied}`);
+
   await page.click('text=Change road');
   await page.click('.kit-panel >> text=Menu');
   await page.waitForSelector('.hero');

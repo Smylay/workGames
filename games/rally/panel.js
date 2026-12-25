@@ -2,7 +2,7 @@
 // number that decides how the car feels. "Copy settings" gives only what was changed, as text, so that numbers found by
 // driving can go back into surfaces.js, car.js and driver.js.
 //
-//   const panel = Rally.makePanel(root, { car, signal, storage, onChange });
+//   const panel = Rally.makePanel(root, { car, record, signal, storage, onChange });   // record: see contact.js
 //   panel.open = true;  panel.frame(driver);  panel.tuned   // true: something differs from the defaults
 (() => {
   const Rally = (globalThis.Rally = globalThis.Rally || {});
@@ -23,6 +23,7 @@
     ['rough', 'Bumps', 0, 4500, 10, 'How rough it is'],
   ];
   const CAR = [
+    ['tyreSpring', 'Tyre stiffness', 110000, 320000, 2500, 'N/m. Lower tyre pressure makes it softer, and it stays on the ground better'],
     ['power', 'Power', 0.5, 1.6, 0.02, '1 is about 285 hp'],
     ['spring.0', 'Front springs', 15000, 80000, 500, 'N/m at the wheel'],
     ['spring.1', 'Rear springs', 15000, 80000, 500, 'N/m at the wheel'],
@@ -53,7 +54,9 @@
     keys.reduce((q, k) => q[k], o)[last] = v;
   };
 
-  function makePanel(root, { car, signal, storage, onChange = () => {} }) {
+  const CORNERS = ['Front left', 'Front right', 'Rear left', 'Rear right'];
+
+  function makePanel(root, { car, record, signal, storage, onChange = () => {} }) {
     const { h } = WorkGames;
     // What the numbers were before anybody touched them. Kept on Rally, because the game can be opened twice.
     const stock = (Rally.stock ||= {
@@ -87,6 +90,9 @@
 
     const scope = h('canvas', { class: 'rl-scope', width: 520, height: 330, 'aria-hidden': 'true' });
     const g = scope.getContext('2d');
+    // How each tyre was loaded over the last seconds.
+    const chart = h('canvas', { class: 'rl-scope', width: 520, height: 252, 'aria-hidden': 'true' });
+    const cg = chart.getContext('2d');
     const lists = {};
     const names = {};
     const group = (id, title) => {
@@ -111,6 +117,9 @@
       ),
       note,
       copied,
+      h('h3', { class: 'rl-group' }, 'On the ground'),
+      chart,
+      h('p', { class: 'rl-key' }, h('i', { class: 'is-load' }), 'load ', h('i', { class: 'is-rest' }), 'at rest ', h('i', { class: 'is-air' }), 'in the air, last 4 seconds'),
       ...group('surfaces', 'Tyres'),
       ...group('car', 'Car'),
       ...group('driver', 'Hands (keyboard)'),
@@ -187,18 +196,22 @@
       }
       g.clearRect(0, 0, 520, 330);
       g.lineWidth = 2;
-      // Tyres: the block is the load, its colour the slip. Green is below the best slip, red is far past it.
+      // Tyres: each stands on six patches, brighter the more load they carry. The colour is the slip: green is below the
+      // best slip, red is far past it.
       for (const w of car.wheels) {
         const x = 78 + (w.i % 2) * 104;
         const y = 84 + w.axle * 150;
         g.save();
         g.translate(x, y);
         g.rotate(-w.steer);
-        const r = clamp(w.load / 9000) ** 0.5;
         g.strokeStyle = 'rgba(255,255,255,0.35)';
         g.strokeRect(-23, -46, 46, 92);
-        g.fillStyle = !w.down ? 'transparent' : w.rho < 1 ? HOT[0] : w.rho < 2.5 ? HOT[1] : HOT[2];
-        g.fillRect(-23 * r, -46 * r, 46 * r, 92 * r);
+        g.fillStyle = w.rho < 1 ? HOT[0] : w.rho < 2.5 ? HOT[1] : HOT[2];
+        for (let q = 0; q < 6; q++) {
+          g.globalAlpha = clamp(w.cells[q] / 1400) ** 0.6;
+          if (w.down) g.fillRect(-21 + (q % 3) * 14.5, q < 3 ? -44 : 1, 13, 43);
+        }
+        g.globalAlpha = 1;
         // the force it puts into the car: up the picture is forwards
         g.strokeStyle = '#fff';
         g.beginPath();
@@ -246,6 +259,41 @@
           g.fillRect(336, y - 13, 160 * clamp(v), 12);
         }
       });
+      if (record) strips();
+    }
+
+    /** One strip for each tyre: the least and the most load in every fiftieth of a second, and where it left the ground. */
+    function strips() {
+      const { strips: s } = record;
+      const X = 126, WIDE = 310, HIGH = 46, MOST = 3; // of the resting load
+      cg.clearRect(0, 0, 520, 252);
+      cg.font = '23px system-ui, sans-serif';
+      for (let i = 0; i < 4; i++) {
+        const base = 50 + i * 64;
+        const y = (load) => base - (Math.min(MOST, load / s.rest[i]) / MOST) * HIGH;
+        cg.fillStyle = 'rgba(255,255,255,0.18)';
+        cg.fillRect(X, y(s.rest[i]), WIDE, 1);
+        cg.fillRect(X, base, WIDE, 1);
+        for (let j = 1; j < s.span; j++) {
+          const k = (s.at + 1 + j) % s.span; // the oldest first; the newest is still being filled
+          const low = s.low[i][k];
+          if (k === s.at || Number.isNaN(low) || low === Infinity) continue;
+          const x = X + (WIDE * j) / s.span;
+          const top = y(s.high[i][k]);
+          cg.fillStyle = '#338ced';
+          if (s.high[i][k] > 0) cg.fillRect(x, top, 1.8, Math.max(2, y(low) - top));
+          if (s.air[i][k] > 0) {
+            cg.fillStyle = '#dc3c3d';
+            cg.fillRect(x, base + 2, 1.8, 6);
+          }
+        }
+        cg.textAlign = 'left';
+        cg.fillStyle = '#c6ccd1';
+        cg.fillText(CORNERS[i], 4, base - 14);
+        cg.textAlign = 'right';
+        cg.fillStyle = '#fff';
+        cg.fillText(`${Math.floor(record.lately(i) * 100)}%`, 514, base - 14);
+      }
     }
 
     apply();
@@ -257,6 +305,9 @@
       frame,
       get tuned() {
         return tuned();
+      },
+      get settings() {
+        return tuned() ? JSON.stringify(tune) : 'normal';
       },
       get open() {
         return !el.hidden;

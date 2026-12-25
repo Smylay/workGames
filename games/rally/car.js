@@ -1,6 +1,7 @@
 // Rally: the car. No page code, so it also runs in Node.
 //
 //   const car = Rally.makeCar(ground);        // ground(x, z, out): fills out.h, out.nx, out.ny, out.nz and out.surface
+//                                             // ground.long(x, z, out), ground.short(x, z, out): metres of bump on top
 //   car.place(x, z, heading);
 //   car.step({ steer, throttle, brake, handbrake });   // one thousandth of a second
 //   const then = car.save(); car.load(then);           // back to where it was, at the same speed
@@ -11,6 +12,8 @@
 //   Axes      x forward, y up, z right (body); y up (world). Heading 0 looks along +x, and turns left as it grows.
 //   Wheels    0 front left, 1 front right, 2 rear left, 3 rear right. Each has its own mass, spring, damper and spin.
 //   Tyres     grip against slip from surfaces.js, shared between turning and driving, with a short lag as the tyre winds up.
+//   Contact   a tyre stands on six patches: left, middle and right, each front and back. A bump under one of them lifts,
+//             tilts and holds back the wheel; a hole narrower than the wheel is only dipped into. See FOOT.
 //   Drive     engine with a turbo that lags, clutch, five gears, four-wheel drive with the front and rear locked together,
 //             a limited-slip differential at each end. The handbrake locks the rear wheels and lets go of their drive.
 //
@@ -34,7 +37,7 @@
     cg: 0.5, // height of the centre of mass
     wheel: 0.32, // tyre radius
     wheelSpin: 1.15, // inertia of a wheel with its share of the shafts
-    tyreSpring: 215000,
+    tyreSpring: 185000, // N/m. Tyre pressure, in effect: the best cure for a tyre that will not stay on the ground
     tyreDamp: 420,
     travel: 0.255, // suspension travel, from hanging to the end of the bump stop
     spring: [33000, 29000], // front, rear, at the wheel
@@ -76,6 +79,20 @@
     return 0;
   }
 
+  // The tyre on bumpy ground, the way the enveloping model of MF-Swift does it (Schmeitz, Pacejka; the sizes below are not
+  // theirs, they were checked against a round wheel, see t-rally-contact.cjs): the ground is felt through the
+  // round front and back of the tyre, two cams that roll one behind the other. The height of each is the highest it is
+  // pushed by anything under its curve. The difference between the two is the slope that the wheel climbs.
+  const FOOT = {
+    step: 0.05, // metres between the points looked at along the wheel
+    reach: 6, // points looked at to the front and to the back of the hub
+    apart: 1, // each cam is this many points from the middle: 0.1 m between the two
+    across: 0.07, // the middle of the left and right thirds of the tread
+    lean: 0.6, // a tyre that leans against a side slope takes back part of the push of that slope
+  };
+  /** How far the round of the tyre is above its lowest point, so many metres along: an ellipse with blunt ends. */
+  const cam = (along, radius) => radius * (1 - (1 - Math.min(1, Math.abs(along) / radius) ** 1.8) ** (1 / 1.8));
+
   // Where the bodywork can touch the ground, in body axes from the centre of mass.
   const HULL = [];
   for (const side of [-1, 1]) {
@@ -87,6 +104,7 @@
 
   function makeCar(ground, spec = {}) {
     const S = { ...SPEC, ...spec };
+    const bumpy = !!ground.short;
     const sprung = S.mass - 4 * S.corner;
     const base = S.front + S.rear;
     const side = S.track / 2;
@@ -129,6 +147,7 @@
       slide: 0, // radians between where the nose points and where the car goes; positive: the nose is to the left
       turning: 0, // rad/s, positive left
       gLong: 0, gLat: 0, gUp: 1, // smoothed, in g
+      lift: 1, // the push up on the body this very moment, in g
       air: 0, // seconds since a wheel last touched
       time: 0,
       events: [], // { type: 'shift' | 'land' | 'hit' | 'scrape' | 'limiter', force }, for whoever makes the noise
@@ -147,6 +166,9 @@
       ux: 0, uy: 0, // how far the tyre is wound up, 1 is its best slip
       load: restLoad[i < 2 ? 0 : 1],
       down: true, // on the ground
+      cells: new Float64Array(6), // N on each patch: front left, middle, right, then back left, middle, right
+      climb: 0, tilt: 0, // slope of the bump it is on, along the wheel (up is positive) and across (up to the right)
+      deep: false, // on the bump stop
       vx: 0, vy: 0, // speed of the tyre over the ground, along and across the wheel
       fx: 0, fy: 0,
       rho: 0, // slip, where 1 is the best grip
@@ -163,7 +185,7 @@
     function place(x, z, heading = 0) {
       ground(x, z, hullG);
       Object.assign(car, {
-        x, z, y: hullG.h + S.cg,
+        x, z, y: hullG.h + (bumpy ? ground.long(x, z, hullG) : 0) + S.cg,
         vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
         gear: 1, gearTo: 1, shifting: 0, boost: 0, throttle: 0, brake: 0, handbrake: 0, pull: 0, engine: S.idle / RPM, steer: 0,
         speed: 0, forward: 0, slide: 0, turning: 0, gLong: 0, gLat: 0, gUp: 1, air: 0,
@@ -369,6 +391,51 @@
       w.spin -= (dt * (fx * roll + drag * clamp(w.spin * 2, -1, 1))) / S.wheelSpin;
     }
 
+    // ---------------------------------------------------------------- the tyre on the ground
+    const cams = Array.from({ length: FOOT.reach - FOOT.apart + 1 }, (_, j) => cam(j * FOOT.step, S.wheel));
+    const line = new Float64Array(FOOT.reach * 2 + 1); // height of the bumps under the wheel, from back to front
+    const rise = new Float64Array(6); // how far each patch is pushed up
+    /** Load of a patch that is squeezed by c metres: the rubber, and below it the rim. */
+    const patch = (c) => (c <= 0 ? 0 : (S.tyreSpring / 6) * c + (c > 0.055 ? 116667 * (c - 0.055) : 0));
+    function flatFoot(w, bare) {
+      w.load = patch(bare) * 6;
+      w.cells.fill(w.load / 6);
+      return Math.max(0, bare);
+    }
+    /** Stand the wheel on the bumps: sets w.load, w.cells, w.climb and w.tilt, and returns how far the tyre is squeezed. */
+    function footprint(w, x, z, ax, az, lx, lz, bare) {
+      const { step, reach, apart, across } = FOOT;
+      const g = w.g;
+      const end = reach * step;
+      // The long bumps are nearly a plane under one tyre: three points give it.
+      const mid = ground.long(x, z, g);
+      const along = (ground.long(x + ax * end, z + az * end, g) - ground.long(x - ax * end, z - az * end, g)) / (2 * reach);
+      const side = ground.long(x + lx * across, z + lz * across, g) - mid;
+      for (let t = 0; t < 3; t++) {
+        const bx = x + lx * across * (t - 1);
+        const bz = z + lz * across * (t - 1);
+        const base = mid + side * (t - 1);
+        for (let j = -reach; j <= reach; j++) line[j + reach] = base + along * j + ground.short(bx + ax * step * j, bz + az * step * j, g);
+        for (let c = 0; c < 2; c++) {
+          const at = reach + (c ? -apart : apart);
+          let top = line[at];
+          for (let j = 1; j < cams.length; j++) top = Math.max(top, line[at + j] - cams[j], line[at - j] - cams[j]);
+          rise[c * 3 + t] = top * g.ny;
+        }
+      }
+      let load = 0;
+      let squash = 0;
+      for (let q = 0; q < 6; q++) {
+        const c = bare + rise[q];
+        load += w.cells[q] = patch(c);
+        if (c > 0) squash += c / 6;
+      }
+      w.load = load;
+      w.climb = clamp((rise[0] + rise[1] + rise[2] - rise[3] - rise[4] - rise[5]) / 3 / (2 * apart * step), -0.8, 0.8);
+      w.tilt = clamp(((rise[2] + rise[5] - rise[0] - rise[3]) / 2 / (2 * across)) * FOOT.lean, -0.6, 0.6);
+      return squash;
+    }
+
     // ---------------------------------------------------------------- one step
     const F = [0, 0, 0]; // across the struts: carried by the whole car
     const T = [0, 0, 0];
@@ -411,24 +478,15 @@
         const g = w.g;
         ground(hx, hz, g);
         const nx = g.nx, ny = g.ny, nz = g.nz;
-        const squash = S.wheel - (hy - g.h) * ny;
         // Steering: the inner wheel turns a little more than the outer.
         const d = a ? 0 : steer * (1 + 0.12 * steer * (i % 2 ? -1 : 1));
         w.steer = d;
         let up = 0;
         let fx = 0, fy = 0, fz = 0;
-        if (squash > 0) {
-          const reach = S.wheel - squash;
-          const cx = rx - nx * reach;
-          const cy = ry - ny * reach;
-          const cz = rz - nz * reach;
-          const vx = car.vx + car.wy * cz - car.wz * cy + u[0] * w.sv;
-          const vy = car.vy + car.wz * cx - car.wx * cz + u[1] * w.sv;
-          const vz = car.vz + car.wx * cy - car.wy * cx + u[2] * w.sv;
-          const vn = vx * nx + vy * ny + vz * nz;
-          let load = S.tyreSpring * squash - S.tyreDamp * vn;
-          if (squash > 0.055) load += 700000 * (squash - 0.055) - 5000 * vn; // down to the rim
-          w.load = load = Math.max(0, load);
+        const bare = S.wheel - (hy - g.h) * ny; // squeeze of the tyre if there were no bumps
+        let load = 0;
+        if (bare > -0.3) {
+          // The way the wheel points, along the ground, and to its right.
           const cd = Math.cos(d), sd = Math.sin(d);
           let ax = f[0] * cd - r[0] * sd;
           let ay = f[1] * cd - r[1] * sd;
@@ -441,31 +499,62 @@
           ax /= al;
           ay /= al;
           az /= al;
-          const lx = ay * nz - az * ny; // across the wheel, to the right
+          const lx = ay * nz - az * ny;
           const ly = az * nx - ax * nz;
           const lz = ax * ny - ay * nx;
-          w.vx = vx * ax + vy * ay + vz * az;
-          w.vy = vx * lx + vy * ly + vz * lz;
-          tyre(w, g.surface, dt);
-          w.px = car.x + cx;
-          w.py = car.y + cy;
-          w.pz = car.z + cz;
-          fx = nx * load + ax * w.fx + lx * w.fy;
-          fy = ny * load + ay * w.fx + ly * w.fy;
-          fz = nz * load + az * w.fx + lz * w.fy;
-          up = fx * u[0] + fy * u[1] + fz * u[2];
-          // What the strut cannot carry goes straight into the body: driving forces at the hub, side forces at the ground.
-          const sideUp = (lx * u[0] + ly * u[1] + lz * u[2]) * w.fy;
-          const sX = lx * w.fy - u[0] * sideUp;
-          const sY = ly * w.fy - u[1] * sideUp;
-          const sZ = lz * w.fy - u[2] * sideUp;
-          push(F, sX, sY, sZ, cx, cy, cz);
-          push(F, fx - u[0] * up - sX, fy - u[1] * up - sY, fz - u[2] * up - sZ, rx, ry, rz);
+
+          const squash = bumpy ? footprint(w, hx, hz, ax, az, lx, lz, bare) : flatFoot(w, bare);
+          load = w.load;
+          if (load > 0) {
+            // The slope of the bump turns the push of the ground: back when the wheel climbs, sideways in a rut.
+            let ex = nx - ax * w.climb - lx * w.tilt;
+            let ey = ny - ay * w.climb - ly * w.tilt;
+            let ez = nz - az * w.climb - lz * w.tilt;
+            const el = 1 / Math.sqrt(1 + w.climb * w.climb + w.tilt * w.tilt);
+            ex *= el;
+            ey *= el;
+            ez *= el;
+            const reach = S.wheel - squash;
+            const cx = rx - ex * reach;
+            const cy = ry - ey * reach;
+            const cz = rz - ez * reach;
+            const vx = car.vx + car.wy * cz - car.wz * cy + u[0] * w.sv;
+            const vy = car.vy + car.wz * cx - car.wx * cz + u[1] * w.sv;
+            const vz = car.vz + car.wx * cy - car.wy * cx + u[2] * w.sv;
+            const vn = vx * nx + vy * ny + vz * nz;
+            load -= S.tyreDamp * vn;
+            if (squash > 0.055) load -= 5000 * vn; // down to the rim
+            w.load = load = Math.max(0, load);
+            w.vx = vx * ax + vy * ay + vz * az;
+            w.vy = vx * lx + vy * ly + vz * lz;
+            tyre(w, g.surface, dt);
+            w.px = car.x + cx;
+            w.py = car.y + cy;
+            w.pz = car.z + cz;
+            // Grip works along the face of the bump, the load straight out of it.
+            const px = ax + ex * w.climb, py = ay + ey * w.climb, pz = az + ez * w.climb;
+            const sx = lx + ex * w.tilt, sy = ly + ey * w.tilt, sz = lz + ez * w.tilt;
+            fx = ex * load + px * w.fx + sx * w.fy;
+            fy = ey * load + py * w.fx + sy * w.fy;
+            fz = ez * load + pz * w.fx + sz * w.fy;
+            up = fx * u[0] + fy * u[1] + fz * u[2];
+            // What the strut cannot carry goes straight into the body: driving forces at the hub, side forces at the ground.
+            const sideUp = (lx * u[0] + ly * u[1] + lz * u[2]) * w.fy;
+            const sX = lx * w.fy - u[0] * sideUp;
+            const sY = ly * w.fy - u[1] * sideUp;
+            const sZ = lz * w.fy - u[2] * sideUp;
+            push(F, sX, sY, sZ, cx, cy, cz);
+            push(F, fx - u[0] * up - sX, fy - u[1] * up - sY, fz - u[2] * up - sZ, rx, ry, rz);
+          }
+        }
+        if (load > 0) {
           touching++;
           w.down = true;
         } else {
           w.down = false;
           w.load = 0;
+          w.cells.fill(0);
+          w.climb = w.tilt = 0;
           w.fx = w.fy = 0;
           w.rho = w.rhoX = w.rub = 0;
           w.ux *= 0.99;
@@ -483,6 +572,7 @@
         damp *= 1 + (v > 0 ? S.catch[0] : S.catch[1]) * far;
         let strut = S.preload + S.spring[a] * w.s + damp + S.bar[a] * (w.s - other.s);
         const deep = w.s - (S.travel - 0.065);
+        w.deep = deep > 0;
         // The bump stop is rubber in oil: it takes the blow, and gives little of it back.
         if (deep > 0) strut += (160000 * deep + 3600000 * deep * deep) * (v > 0 ? 1 : Math.max(0.25, 1 + 3 * v)) + (v > 0 ? 5000 * v : 0);
         if (w.s < 0.012) strut += 120000 * (w.s - 0.012) + 2500 * Math.min(0, v);
@@ -575,6 +665,7 @@
       car.slide = car.speed > 1 ? Math.atan2(across, Math.abs(fwd)) : 0;
       car.turning = car.wx * u[0] + car.wy * u[1] + car.wz * u[2];
       const e = dt * 12;
+      car.lift = (ax * u[0] + ay * u[1] + az * u[2]) / G;
       car.gLong += ((ax * f[0] + ay * f[1] + az * f[2]) / G - car.gLong) * e;
       car.gLat += ((ax * r[0] + ay * r[1] + az * r[2]) / G - car.gLat) * e;
       car.gUp += ((ax * u[0] + ay * u[1] + az * u[2]) / G - car.gUp) * e;
@@ -613,7 +704,8 @@
         const ry = f[1] * bx + u[1] * by + r[1] * bz;
         const rz = f[2] * bx + u[2] * by + r[2] * bz;
         ground(car.x + rx, car.z + rz, hullG);
-        const deep = (hullG.h - car.y - ry) * hullG.ny;
+        const bump = bumpy ? ground.long(car.x + rx, car.z + rz, hullG) + ground.short(car.x + rx, car.z + rz, hullG) : 0;
+        const deep = (hullG.h + bump - car.y - ry) * hullG.ny;
         if (deep <= 0) continue;
         const { nx, ny, nz } = hullG;
         const vx = car.vx + car.wy * rz - car.wz * ry;
@@ -711,5 +803,5 @@
     return Object.assign(car, { place, step, shift, rpmIn, retune, save, load, hang, rest });
   }
 
-  Object.assign(Rally, { makeCar, SPEC, HULL, DT, torqueAt });
+  Object.assign(Rally, { makeCar, SPEC, HULL, DT, torqueAt, FOOT });
 })();

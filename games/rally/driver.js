@@ -37,16 +37,18 @@
     back: 7.5, // how fast it unwinds
     rate: 2.6, // the fastest hands: radians a second at the road wheels
     swing: [1.8, 4.2], // turning this many times faster than the grip can hold, the hands stop adding to it
+    jump: 0.3, // share of a small slide that they correct while the front is in the air
+    settle: 0.35, // seconds after a landing until the hands are back at work
     foresee: 0.2, // seconds ahead: the wheel is unwound before the tail has come back, or it swings past
   };
 
   function makeDriver(car, options = {}) {
-    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0 };
+    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1 };
     const out = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
     const W = car.wheels;
 
     function reset() {
-      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0 });
+      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1 });
     }
 
     function step(raw, dt = DT) {
@@ -65,11 +67,18 @@
       const across = -(car.vx * car.r[0] + car.vy * car.r[1] + car.vz * car.r[2]) + car.turning * car.spec.front;
       // How fast the nose swings away from the way the car is going.
       const flying = car.air > 0.04; // then only point the wheels where the car will land
-      const swing = flying ? 0 : car.turning + (car.gLat * 9.81) / Math.max(pace, 5);
+      // A landing presses the tyres down many times harder than usual, and every turn of the wheel counts for as much more.
+      // So the hands go quiet when the front leaves the ground, and come back once it has settled.
+      me.calm = clamp(me.calm + (W[0].down || W[1].down ? dt / HANDS.settle : -dt / 0.06));
+      const swing = flying ? 0 : (car.turning + (car.gLat * 9.81) / Math.max(pace, 5)) * me.calm;
       const going = car.forward > 0.5 ? Math.atan2(across, car.forward) - HANDS.foresee * swing : 0;
       me.travel += (going - me.travel) * Math.min(1, dt * 22);
       const help = HELP[me.steering];
-      const caster = help.caster * smooth(2, 7, car.forward) * (1 - smooth(1.2, 1.7, Math.abs(me.travel)));
+      // Front wheels that already point where the car goes push nothing sideways as they land, and then the rear lands and
+      // snaps the car round by itself. So over a jump the wheel is held nearly straight, unless the car is well sideways.
+      // Without this, one run in ten over a row of jumps ended more than 25 degrees sideways; with it none did.
+      const firm = lerp(lerp(HANDS.jump, 1, smooth(0.14, 0.35, Math.abs(me.travel))), 1, me.calm);
+      const caster = help.caster * firm * smooth(2, 7, car.forward) * (1 - smooth(1.2, 1.7, Math.abs(me.travel)));
       const best = Math.atan((W[0].g.surface.ky + W[1].g.surface.ky) / 2);
       const lock = car.spec.lock;
       const grip = Math.max(0.085, best * lerp(HANDS.reach, HANDS.fast, smooth(14, 36, pace)));
@@ -84,7 +93,7 @@
       // Nor into one that already swings that way by itself: that is how a car starts to weave down a straight.
       const hold = (W[0].g.surface.mu * 9.81) / Math.max(pace, 5);
       if (help.sense) ask *= 1 - help.sense * 0.75 * smooth(HANDS.swing[0], HANDS.swing[1], (car.turning * Math.sign(me.hand)) / Math.max(hold, 0.1)) * smooth(7, 12, pace);
-      if (flying && help.caster) ask *= 0.25;
+      if (help.caster) ask *= lerp(0.25, 1, flying ? 0 : me.calm);
       const target = clamp(me.travel * caster + ask, -lock, lock);
       me.wheel += clamp(target - me.wheel, -HANDS.rate * dt, HANDS.rate * dt);
       out.steer = me.wheel;

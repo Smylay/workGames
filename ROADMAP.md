@@ -559,6 +559,7 @@ Id `rally`. The owner asked for the driving first: realistic, with road surfaces
 - [x] Eight surfaces: tarmac, wet tarmac, hard gravel, loose gravel, mud, snow, ice and grass
 - [x] A test loop that can be laid in any surface, and a 4 km stage that changes surface on the way
 - [x] The workshop (T): what each tyre is doing, and sliders for the tyres, the car and the hands
+- [x] A rough road with eight kinds of bumps, and how long each tyre stays on the ground: live in the workshop, and as a table at the finish
 - [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
 - [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
 - [ ] The sound by ear. Only its level and pitch were measured

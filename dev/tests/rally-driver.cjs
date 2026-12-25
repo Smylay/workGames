@@ -36,16 +36,18 @@ function plan(stage, push) {
 /**
  * Drive a stage. Returns the time and everything that went wrong.
  * skill: 0 careful and slow to react, 1 quick. laps: for the loop. trace(t, car, where, keys) is called every 0.1 s.
+ * kmh: never faster than this. watch(car) is called once at the start, and what it returns after every step.
  */
-function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit = 600, trace, spec } = {}) {
+function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit = 600, trace, spec, kmh = Infinity, watch } = {}) {
   const push = 0.72 + 0.26 * skill;
   const late = Math.round((0.2 - 0.1 * skill) / DT); // reaction, in steps
-  const target = plan(stage, push);
+  const target = plan(stage, push).map((v) => Math.min(v, kmh / KMH));
   const car = Rally.makeCar(stage.ground, spec);
   car.obstacles = stage.obstacles;
   const start = stage.at(stage.closed ? 0 : 6);
   car.place(start.x, start.z, start.heading);
   const driver = Rally.makeDriver(car, { steering: help, feet });
+  const seen = watch ? watch(car) : null;
   const queue = [];
   let keys = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
   let steer = 0;
@@ -122,6 +124,7 @@ function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit
       keys = next;
     }
     car.step(driver.step(keys));
+    if (seen) seen();
     if (car.air > 0) air = car.air;
     else if (air) {
       out.air = Math.max(out.air, air);

@@ -2,12 +2,15 @@
 //
 //   const stage = Rally.makeStage(Rally.STAGES.loop);
 //   stage.ground(x, z, out);      // height, slope and surface under a wheel (car.js asks this 4,000 times a second)
+//   stage.ground.long(x, z, out), stage.ground.short(x, z, out)   // the bumps on top of that height, long and short ones
+//   stage.fineAt(i, x, z);        // both together, for drawing
 //   stage.locate(x, z);           // { s, d, i }: metres along the road, metres right of its middle
 //   stage.at(s);                  // { x, y, z, heading, k, half } on the middle of the road
 //   stage.override = 'ice';       // the whole road made of one surface; null is as built
 //
 // A road is written as a list of pieces: go(80) is 80 m straight, left(90, 38) turns 90 degrees on a 38 m radius. Any
 // piece can climb ({ up: 4 }) or hold a crest ({ crest: 0.9 }), and on('gravel', { half: 2.8 }) changes what follows.
+// go(70, { rough: 'potholes' }) builds something from ROUGH into the road, whatever the surface.
 // Corners, climbs and changes of surface are eased into each other. Heights and surfaces are worked out from the same
 // functions for the wheels and for the drawing, so what you see is what you drive on.
 (() => {
@@ -70,12 +73,80 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  /** Height of the bumps for a surface's `rough`: three sizes of bump, as deep as ISO 8608 says they are. */
-  const BUMPS = [[5.2, 2.83], [2.2, 1.92], [0.95, 1.14]].map(([size, k]) => [1 / size, k * 0.1 * 1.4]);
-  function bumps(x, z, rough) {
-    const a = Math.sqrt(rough * 1e-6);
-    return a * (noise(x * BUMPS[0][0], z * BUMPS[0][0]) * BUMPS[0][1] + noise(x * BUMPS[1][0] + 31.7, z * BUMPS[1][0]) * BUMPS[1][1] + noise(x * BUMPS[2][0], z * BUMPS[2][0] + 11.3) * BUMPS[2][1]);
-  }
+  // Bumps for a surface's `rough`: four sizes of bump, as deep as ISO 8608 says they are. The two long ones hardly change
+  // under one tyre, so car.js asks for them less often than for the two short ones.
+  const BUMPS = [[5.2, 2.83], [2.2, 1.92], [0.95, 1.14], [0.42, 0.76]].map(([size, k]) => [1 / size, k * 0.1 * 1.4]);
+  const long = (x, z, rough) => Math.sqrt(rough * 1e-6) * (noise(x * BUMPS[0][0], z * BUMPS[0][0]) * BUMPS[0][1] + noise(x * BUMPS[1][0] + 31.7, z * BUMPS[1][0]) * BUMPS[1][1]);
+  const short = (x, z, rough) => Math.sqrt(rough * 1e-6) * (noise(x * BUMPS[2][0], z * BUMPS[2][0] + 11.3) * BUMPS[2][1] + noise(x * BUMPS[3][0] + 7.9, z * BUMPS[3][0]) * BUMPS[3][1]);
+  const bumps = (x, z, rough) => long(x, z, rough) + short(x, z, rough);
+
+  // ---------------------------------------------------------------- what can be built into a road
+  // Each is made for one way of upsetting a car. make(len, half, rnd) gives (u, d) => metres, for u metres into the section
+  // and d metres to the right of the middle. `mesh`: metres between the points it is drawn with, along and across.
+  const spread = (len, half, rnd, count, gap, one) => {
+    // Round things strewn about, none on top of another, and quick to find by the metre they are in.
+    const list = [];
+    for (let tries = 0; list.length < count && tries < count * 30; tries++) {
+      const o = one(rnd);
+      o.u = 3 + rnd() * (len - 6);
+      if (Math.abs(o.d) + o.r > half - 0.2 || list.some((q) => Math.hypot(q.u - o.u, q.d - o.d) < q.r + o.r + gap)) continue;
+      list.push(o);
+    }
+    const metres = Array.from({ length: Math.ceil(len) + 1 }, (_, m) => list.filter((o) => o.u + o.r > m - 0.5 && o.u - o.r < m + 1.5));
+    return (u, d) => {
+      let h = 0;
+      for (const o of metres[clamp(Math.floor(u), 0, metres.length - 1)]) {
+        const q = ((u - o.u) ** 2 + (d - o.d) ** 2) / (o.r * o.r);
+        if (q < 1) h += o.h * o.shape(q);
+      }
+      return h;
+    };
+  };
+  const track = (rnd) => (rnd() < 0.5 ? -0.8 : 0.8) + (rnd() - 0.5) * 0.9; // about where the wheels go
+  const ROUGH = {
+    washboard: {
+      name: 'Washboard', about: 'Ripples 60 cm apart and 4 cm high: the wheels hop, the body stays still', mesh: [0.1, 0.4],
+      make: () => (u, d) => 0.02 * Math.sin((u * Math.PI * 2) / 0.6 + noise(u / 9, d / 4) * 1.6) * (0.85 + 0.3 * noise(u / 5, d / 2 + 4)),
+    },
+    potholes: {
+      name: 'Potholes', about: 'Holes 5 to 11 cm deep, mostly where the wheels go', mesh: [0.12, 0.12],
+      make: (len, half, rnd) => spread(len, half, rnd, Math.round(len * 0.55), 0.15, (r) => ({ d: track(r), r: 0.3 + r() * 0.35, h: -0.05 - r() * 0.06, shape: (q) => 1 - smooth(0.25, 1, q) })),
+    },
+    ruts: {
+      name: 'Ruts', about: 'Two grooves 9 cm deep that wander from side to side and lead the wheels', mesh: [0.5, 0.06],
+      make: () => (u, d) => {
+        const mid = 0.55 * Math.sin(u / 7.5);
+        const l = (d - mid + 0.8) / 0.2;
+        const r = (d - mid - 0.8) / 0.2;
+        const groove = (q) => -0.09 * Math.exp(-(q ** 4)) + 0.025 * Math.exp(-((Math.abs(q) - 1.7) ** 2) * 3);
+        return groove(l) + groove(r);
+      },
+    },
+    twist: {
+      name: 'Twist', about: 'Humps 10 cm high under one side, then the other: it wrings the car', mesh: [0.12, 0.2],
+      make: () => (u, d) => {
+        const n = Math.floor(u / 2.6);
+        const q = (u - n * 2.6) / 1.5; // 1.5 m long, then 1.1 m flat
+        return q >= 1 ? 0 : 0.1 * Math.sin(Math.PI * q) ** 2 * smooth(0.15, 0.4, n % 2 ? d : -d);
+      },
+    },
+    stones: {
+      name: 'Stones', about: 'Rocks 3 to 7 cm high, set fast in the road', mesh: [0.09, 0.09],
+      make: (len, half, rnd) => spread(len, half, rnd, Math.round(len * 1.8), 0.1, (r) => ({ d: (r() - 0.5) * 2 * half, r: 0.12 + r() * 0.14, h: 0.03 + r() * 0.04, shape: (q) => (1 - q) ** 0.7 })),
+    },
+    whoops: {
+      name: 'Whoops', about: 'Waves 14 m long and 30 cm high: the whole car goes up and down', mesh: [0.5, 1.2],
+      make: () => (u) => 0.15 * (1 - Math.cos((u * Math.PI * 2) / 14)),
+    },
+    broken: {
+      name: 'Broken bends', about: 'The surface has come apart, all sizes of bump, while the car is turning', mesh: [0.25, 0.3],
+      make: () => (u, d) => bumps(u + 300, d + 60, 5200),
+    },
+    ripples: {
+      name: 'Braking ripples', about: 'What braking cars dig before a corner: 80 cm apart, 5 cm high', mesh: [0.12, 0.4],
+      make: (len) => (u, d) => 0.026 * Math.sin((u * Math.PI * 2) / 0.8 + noise(u / 6, d / 3) * 1.2) * smooth(0, 0.35, u / len),
+    },
+  };
 
   // ---------------------------------------------------------------- writing roads
   const go = (len, o = {}) => ({ len, turn: 0, ...o });
@@ -192,6 +263,38 @@
         go(70, { up: -2 }),
         left(52, 70, { up: -1 }),
         go(170),
+      ],
+    },
+    rough: {
+      id: 'rough',
+      name: 'Rough road',
+      seed: 23,
+      hills: 7,
+      road: [
+        on('hardpack', { half: 3.6, edge: 'flat', trees: 0.12 }),
+        go(75),
+        go(70, { rough: 'washboard' }),
+        go(35),
+        go(75, { rough: 'potholes' }),
+        go(15),
+        left(55, 75),
+        go(20),
+        go(75, { rough: 'ruts' }),
+        go(35),
+        go(68, { rough: 'twist' }),
+        go(15),
+        right(80, 60),
+        go(20),
+        go(70, { rough: 'stones' }),
+        go(35),
+        go(98, { rough: 'whoops' }),
+        go(45),
+        right(62, 52, { rough: 'broken' }),
+        left(62, 52, { rough: 'broken' }),
+        go(110),
+        go(60, { rough: 'ripples' }),
+        left(95, 24),
+        go(120),
       ],
     },
   };
@@ -333,6 +436,39 @@
         to[q] = b;
         mix[q] = (j + EASE + 0.5) / (EASE * 2);
       }
+    }
+
+    // ---- what is built into it
+    const sections = []; // { id, name, about, mesh, from, to, height(u, d) }, in metres along the road
+    const within = new Int16Array(n).fill(-1); // the section that each point of the road is in
+    {
+      const rnd = dice(def.seed + 77);
+      let s = 0;
+      for (const p of road.pieces) {
+        const last = sections[sections.length - 1];
+        if (p.rough && last && last.id === p.rough && last.to === s) last.to = s + p.len;
+        else if (p.rough) sections.push({ id: p.rough, name: ROUGH[p.rough].name, about: ROUGH[p.rough].about, mesh: ROUGH[p.rough].mesh, from: s, to: s + p.len });
+        s += p.len;
+      }
+      sections.forEach((q, j) => {
+        q.from = 2 * Math.ceil(q.from / 2); // the road is drawn in rows 2 m apart
+        q.to = 2 * Math.floor(q.to / 2);
+        q.height = ROUGH[q.id].make(q.to - q.from, half[Math.round((q.from + q.to) / 2)], rnd);
+        within.fill(j, q.from, q.to + 1);
+      });
+    }
+    /** Height of what is built into the road at a point whose nearest point of the road is i. */
+    function built(i, x, z) {
+      if (i < 0 || within[i] < 0) return 0;
+      const ex = x - px[i];
+      const ez = z - pz[i];
+      const d = -ex * tz[i] + ez * tx[i];
+      const edge = 1 - smooth(half[i] - 0.4, half[i] + 0.2, Math.abs(d));
+      if (edge <= 0) return 0;
+      const q = sections[within[i]];
+      const u = i - q.from + (ex * tx[i] + ez * tz[i]) / (1 + K[i] * d);
+      const len = q.to - q.from;
+      return q.height(clamp(u, 0, len), d) * edge * smooth(0, 3, u) * (1 - smooth(len - 3, len, u));
     }
 
     // ---- the map that finds the nearest point
@@ -541,6 +677,7 @@
       id: def.id, name: def.name, def, closed, n, length: closed ? n : n - 1,
       px, py, pz, tx, tz, k: K, half, room, styles, pads,
       minX, minZ, maxX, maxZ, gw, gh, grid: GRID, land, away, owner,
+      sections, within,
       override: null,
       trees: [], notes: [],
     };
@@ -604,9 +741,16 @@
       out.nz = (h - hz) / l;
       out.ny = e / l;
       surfaceAt(i, x, z, out.surface);
-      out.h = h + bumps(x, z, out.surface.rough);
+      out.h = h;
       out.i = i;
       return out;
+    }
+    ground.long = (x, z, out) => long(x, z, out.surface.rough);
+    ground.short = sections.length ? (x, z, out) => short(x, z, out.surface.rough) + built(out.i, x, z) : (x, z, out) => short(x, z, out.surface.rough);
+    const under = { surface: Rally.blankSurface() };
+    function fineAt(i, x, z) {
+      surfaceAt(i, x, z, under.surface);
+      return bumps(x, z, under.surface.rough) + built(i, x, z);
     }
 
     function locate(x, z) {
@@ -663,7 +807,7 @@
     }
 
     stage.notes = notes(stage, crest);
-    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, surfaceAt, landAt, crest });
+    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, fineAt, surfaceAt, landAt, crest });
   }
 
   // ---------------------------------------------------------------- pace notes
@@ -696,10 +840,11 @@
       const grade = (GRADES.find(([r]) => radius < r) || [0, 6])[1];
       list.push({ type: 'corner', s, end: i - quiet, dir: sign, grade, radius, angle, hairpin: grade === 1 && angle > 140, long: (i - quiet - s) > 85 });
     }
+    for (const q of stage.sections) list.push({ type: 'rough', s: q.from, end: q.to, name: q.name });
     for (let j = 1; j < n - 1; j++) if (crest[j] > 0.3 && crest[j] >= crest[j - 1] && crest[j] > crest[j + 1]) list.push({ type: 'crest', s: j, end: j + 6, jump: crest[j] >= 0.95 });
     list.sort((a, b) => a.s - b.s);
     return closed ? list : list.filter((q) => q.s < n - 20);
   }
 
-  Object.assign(Rally, { STAGES, makeStage, noise, dice, bumps });
+  Object.assign(Rally, { STAGES, ROUGH, makeStage, noise, dice, bumps, longBumps: long, shortBumps: short });
 })();
