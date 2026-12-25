@@ -172,6 +172,15 @@
       line: (x) => (x.mud < 0.25 && x.shine > 0.6 ? 'Hardly a mark on it: this will not take long' : x.mud > 0.6 ? 'It has been rolling. Get the mud off' : Yard.WORK.groom.line),
       go: (x, job) => G.begin('groom', brushes(x), job),
     };
+    JOBS.trust = {
+      line: (x) => (x.learnt >= 4 ? 'It follows you anywhere. Lead it a little further' : `Next: ${H.Trust.STAGES[H.Trust.aimOf(x)].name}`),
+      go: (x, job) => {
+        const as = (q) => ({ ...q, bold: q.talent.bold, age: Yard.ageOf(q, yard.day), coat: coat(q) });
+        // its mother, or whoever else is out there with it
+        const other = (x.from && find(x.from.dam.id)) || inField().find((q) => q !== x && Yard.ageOf(q, yard.day) >= 1);
+        G.begin('trust', { foal: as(x), other: other && as(other), seed: yard.seed + yard.day * 37 + yard.done.length }, job);
+      },
+    };
     /** A groom is over: what came of it. */
     function groomed(x, result) {
       if (result.likes) x.likes = result.likes;
@@ -186,6 +195,7 @@
         title: `${Yard.WORK[id].name}, ${x.name}`,
         leave: { label: 'Back to the yard', go: () => open(x.id) },
         done(result) {
+          if (id === 'trust') x.learnt = Math.max(x.learnt || 0, result.reached);
           const did = id === 'groom' ? groomed(x, result) : Yard.train(x, id, result.quality, yard.day);
           yard.done.push({ horse: x.id, job: id });
           if (result.best) Object.assign(x.best, result.best);
@@ -197,9 +207,9 @@
 
     /** The jobs of today. field: only those that can be done with a horse that is not ridden. */
     function jobs(field = false) {
-      return h('div', { class: 'hh-jobs' }, Object.keys(Yard.WORK).filter((id) => yard.offers.includes(id) && JOBS[id] && (!field || Yard.WORK[id].who)).map((id) => {
+      return h('div', { class: 'hh-jobs' }, Object.keys(Yard.WORK).filter((id) => yard.offers.includes(id) && JOBS[id] && (!field || Yard.WORK[id].who) && (!Yard.WORK[id].young || Yard.ageOf(who, yard.day) < Yard.GROWN)).map((id) => {
         const why = Yard.cannot(yard, who, id);
-        return h('button', { type: 'button', class: 'hh-job', disabled: !!why, onclick: () => JOBS[id].go(who, work(who, id)) }, h('strong', {}, Yard.WORK[id].name), h('em', {}, why || Yard.WORK[id].what), h('span', {}, JOBS[id].line(who)));
+        return h('button', { type: 'button', class: 'hh-job', disabled: !!why, onclick: () => JOBS[id].go(who, work(who, id)) }, h('strong', {}, Yard.WORK[id].name), h('em', {}, why || (Yard.isFree(yard, id) ? `${Yard.WORK[id].what}, on top of your ${Yard.JOBS === 3 ? 'three' : Yard.JOBS} jobs` : Yard.WORK[id].what)), h('span', {}, JOBS[id].line(who)));
       }));
     }
     let level = 0; // the show picked

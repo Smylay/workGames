@@ -42,8 +42,8 @@
     grass: ['#66752f', '#bfa54c'], ground: '#87883f', hill1: '#86a6c6', hill2: '#5f8a70', leaf: ['#4d6c33', '#b8a447'], trunk: '#4a3a2c', flower: ['#f1c24e', '#d8694a', '#f2e6c8'],
     pole: ['#b23a2c', '#f0e6d2'], post: '#8a6a48',
     sand: ['#cfb489', '#a88a5e'], board: '#efe8da', guide: ['#3f78a8', '#fffdf4', '#cf4a2c', '#5a2d6e', '#3a2a24', '#3f8f4e', '#e8a127', '#fff6dc'], // guide: walk, trot, canter, gallop, halt, good, nearly, a plain mark
-    //      white      red        blue       green      yellow     dark wood  pale wood  black      brick      stone      straw      slate      teal       orange     plum       shade inside
-    paint: ['#f1e9da', '#b8402a', '#35638c', '#3f6b4a', '#e2b04a', '#5b4030', '#b48a5a', '#2f2826', '#a8583f', '#a59a8a', '#d9b468', '#5d6470', '#2f6b66', '#cf7a35', '#6b4668', '#3a2c28'],
+    //      white      red        blue       green      yellow     dark wood  pale wood  black      brick      stone      straw      slate      teal       orange     plum       shade inside  skin
+    paint: ['#f1e9da', '#b8402a', '#35638c', '#3f6b4a', '#e2b04a', '#5b4030', '#b48a5a', '#2f2826', '#a8583f', '#a59a8a', '#d9b468', '#5d6470', '#2f6b66', '#cf7a35', '#6b4668', '#3a2c28', '#cf9170'],
     top: '#f5f2ea', trim: '#3f6a62', breeches: '#c8b096', boots: '#4a2a1a', leather: '#6b3a1e', pad: '#e8e4d8', skin: '#eab79a', hair: ['#77522c', '#c4965a', '#e8c890'],
   };
 
@@ -176,7 +176,7 @@
       uniform sampler2D tMud; uniform vec4 uMud; // mud, dust and shine on each side, and where: left edge, width, height, 1 if any
       uniform vec3 uEye, uNostril; uniform vec4 uMouth, uPoll; uniform vec2 uMuzzle, uHead;
       uniform sampler2D tFace, tShut, tTattoo, tSign;
-      uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[8]; uniform vec3 cPaint[16];
+      uniform vec3 cSand[2]; uniform vec3 cBoard; uniform vec3 cGuide[8]; uniform vec3 cPaint[17];
       uniform vec3 cA[24];
       ${NOISE}
       bool is(float p) { return abs(uPart - p) < 0.5; }

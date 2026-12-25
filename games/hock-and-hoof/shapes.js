@@ -9,7 +9,7 @@
   'use strict';
   const H = (window.HockAndHoof = window.HockAndHoof || {});
   // the colours of painted timber: the order of COLOURS.paint in paint.js
-  const PAINT = { white: 0, red: 1, blue: 2, green: 3, yellow: 4, dark: 5, pale: 6, black: 7, brick: 8, stone: 9, straw: 10, slate: 11, teal: 12, orange: 13, plum: 14, gloom: 15 };
+  const PAINT = { white: 0, red: 1, blue: 2, green: 3, yellow: 4, dark: 5, pale: 6, black: 7, brick: 8, stone: 9, straw: 10, slate: 11, teal: 12, orange: 13, plum: 14, gloom: 15, skin: 16 };
 
   H.PAINT = PAINT;
   H.Shapes = function (land) {

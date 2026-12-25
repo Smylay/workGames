@@ -85,6 +85,29 @@
       noise(t, 0.55, 620, 0.5, 0.12);
       noise(t + 0.12, 0.5, 260, 0.8, 0.1);
     };
+    /** Her own step in the grass. */
+    me.step = () => ready() && noise(audio.currentTime, 0.16, 1500, 0.5, 0.045);
+    /** A snort: breath in bursts. */
+    me.snort = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      for (let i = 0; i < 7; i++) noise(t + i * 0.045, 0.06, 760 - i * 40, 0.8, 0.2 - i * 0.02);
+    };
+    /** Something in the hedge. */
+    me.rustle = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      for (let i = 0; i < 9; i++) noise(t + i * 0.07 + Math.random() * 0.05, 0.05 + Math.random() * 0.06, 2600 + Math.random() * 1800, 0.9, 0.09);
+    };
+    /** A mare calling, some way off: a high shake that falls. */
+    me.call = () => {
+      if (!ready()) return;
+      const t = audio.currentTime;
+      for (let i = 0; i < 13; i++) {
+        const f = (900 - i * 38) * (i % 2 ? 1 : 1.14);
+        tone(t + i * 0.075, 0.1, f, f * 0.94, 0.055 * (1 - i / 16), 'sawtooth');
+      }
+    };
     /** Landing after a fence: heavier than a stride. */
     me.land = () => {
       if (!ready()) return;

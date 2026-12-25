@@ -5,7 +5,7 @@
 const path = require('path');
 const base = path.resolve(__dirname, '..', '..', 'games', 'hock-and-hoof');
 for (const f of ['ring', 'ride', 'course', 'yard', 'family', 'groom']) require(path.join(base, `${f}.js`));
-const H = globalThis.HockAndHoof;
+const H = (globalThis.window || globalThis).HockAndHoof; // hock-rider.cjs makes a window
 const { Yard, Family } = H;
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -27,7 +27,7 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1, breeding = true
   const rnd = H.dice(seed * 77);
   const log = { opened: { 1: 1 }, places: { 1: [], 2: [], 3: [], 4: [] }, day: [], foals: 0, bred: 0, homebred: 0, stuck: 0, news: [] };
   const work = (h, job) => {
-    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24), groom: () => lerp(0.4, 1, skill ** 0.5) }[job];
+    const q = { flat: () => Yard.quality(flat(h, Yard.gradeFor(h), skill, rnd)), jump: () => Math.max(0, 1 - round(h, Yard.levelFor(h), skill, rnd).faults / 24), groom: () => lerp(0.4, 1, skill ** 0.5), trust: () => lerp(0.55, 1, skill) }[job];
     Yard.train(h, job, q ? q() : lerp(0.5, 1, skill), yard.day);
     yard.done.push({ horse: h.id, job });
   };
@@ -79,7 +79,10 @@ function play({ seed = 1, days = 60, skill = 0.5, attention = 1, breeding = true
       while (Yard.left(yard) && rnd() < attention) {
         const jobs = [];
         const pick = Yard.inStalls(yard).sort((a, b) => b.schooling * 2 + b.talent.jump * 2 + b.trust - (a.schooling * 2 + a.talent.jump * 2 + a.trust)).slice(0, 3);
-        for (const h of pick) for (const job of yard.offers) if (!Yard.cannot(yard, h, job)) jobs.push([({ flat: 1 - h.schooling, jump: 0.8 - h.fitness, groom: 0.75 - h.shine, hack: 0.9 - h.fitness, music: 0.8 - h.schooling }[job] || 0) + rnd() * 0.3, h, job]);
+        // and one growing up, until it trusts people
+        const young = yard.horses.filter((h) => Yard.ageOf(h, yard.day) < Yard.GROWN && h.trust < 0.85).sort((a, b) => b.talent.jump - a.talent.jump)[0];
+        if (young && Yard.isFree(yard, 'trust') && !Yard.cannot(yard, young, 'trust')) work(young, 'trust');
+        for (const h of pick) for (const job of yard.offers) if (!Yard.cannot(yard, h, job)) jobs.push([({ flat: 1 - h.schooling, jump: 0.8 - h.fitness, groom: 0.75 - h.shine, hack: 0.9 - h.fitness, music: 0.8 - h.schooling, trust: 0.8 - h.trust }[job] || 0) + rnd() * 0.3, h, job]);
         if (!jobs.length) break;
         const [, h, job] = jobs.sort((a, b) => b[0] - a[0])[0];
         work(h, job);

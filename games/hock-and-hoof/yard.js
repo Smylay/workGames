@@ -69,6 +69,12 @@
       name: 'Groom', what: 'Trust, shine', line: 'Get the mud off, and find where it loves to be brushed',
       who: (h, yard) => (ageOf(h, yard.day) < 1 ? `${h.name} is too shy of brushes yet` : ''),
     },
+    // open: whether there is such a job today. free: see isFree. young: nothing for a grown horse
+    trust: {
+      name: 'Make friends', what: 'Trust', line: 'Walk up to it, and stop when it asks you to',
+      who: (h, yard) => (ageOf(h, yard.day) >= GROWN ? `${h.name} knows you by now` : ''),
+      open: (yard) => yard.horses.some((h) => ageOf(h, yard.day) < GROWN), free: true, young: true,
+    },
   };
   const grow = (h, what, by, most = 1) => {
     const from = h[what];
@@ -85,8 +91,9 @@
       jump: () => [grow(h, 'fitness', 0.08, fit), grow(h, 'trust', 0.04 * q), grow(h, 'schooling', 0.022 * q * learn)],
       hack: () => [grow(h, 'fitness', 0.13, fit), grow(h, 'trust', 0.05 * q)],
       groom: () => [grow(h, 'trust', 0.1 * q), groomed(h, q, mud)],
+      trust: () => [grow(h, 'trust', 0.2 * q)],
     }[job]();
-    if (job !== 'groom') {
+    if (!WORK[job].who) {
       // work leaves its mark on a coat
       h.rides++;
       h.mud = clamp(h.mud + { flat: 0.04, jump: 0.05, hack: 0.14 }[job]);
@@ -114,24 +121,25 @@
   /** Which jobs are on offer today. Never more than four, and not the same four every day. */
   function offers(yard) {
     const all = Object.keys(WORK).filter((w) => !WORK[w].open || WORK[w].open(yard));
-    if (all.length <= 4) return all;
+    const rest = all.filter((w) => !WORK[w].free);
+    if (rest.length <= 4) return all;
     const rnd = H.dice(yard.seed * 31 + yard.day * 7);
-    const always = all.filter((w) => WORK[w].always && WORK[w].always(yard));
-    const rest = all.filter((w) => !always.includes(w));
     // yesterday's two that were left out come first
     const missed = rest.filter((w) => !(yard.offered || []).includes(w));
     const pool = rest.filter((w) => !missed.includes(w)).map((w) => [rnd(), w]).sort((a, b) => a[0] - b[0]).map(([, w]) => w);
-    const pick = [...always, ...missed, ...pool].slice(0, 4);
-    return all.filter((w) => pick.includes(w));
+    const pick = [...missed, ...pool].slice(0, 4);
+    return all.filter((w) => WORK[w].free || pick.includes(w));
   }
   const isShow = (day) => day % SHOW === 0;
-  const left = (yard) => (isShow(yard.day) ? 0 : JOBS - yard.done.length);
+  /** The first job of this kind today is one more than the three: time spent with a foal is not taken from the others. */
+  const isFree = (yard, job) => !!WORK[job].free && !yard.done.some((d) => d.job === job);
+  const left = (yard) => (isShow(yard.day) ? 0 : JOBS - yard.done.length + new Set(yard.done.filter((d) => WORK[d.job].free).map((d) => d.job)).size);
   /** Why this horse cannot do this job now, or '' if it can. */
   function cannot(yard, h, job) {
     const s = stageOf(h, yard.day);
     const W = WORK[job];
     if (isShow(yard.day)) return 'It is a show day';
-    if (!left(yard)) return 'The day is done';
+    if (!left(yard) && !isFree(yard, job)) return 'The day is done';
     if (!yard.offers.includes(job)) return 'Not today';
     if (yard.done.some((d) => d.horse === h.id && d.job === job)) return 'Done today';
     if (W.who) return W.who(h, yard) || '';
@@ -168,7 +176,7 @@
       if (was < 1 && age >= 1) news.push({ kind: 'yearling', horse: h.id });
       if (was < GROWN && age >= GROWN) {
         // what it knows is what it learnt by trusting people
-        h.schooling = Math.max(h.schooling, 0.05 + 0.3 * h.trust);
+        h.schooling = Math.max(h.schooling, 0.05 + 0.5 * h.trust ** 1.5);
         // no stall for it: it waits in the field until there is one
         if (inStalls(yard).length > stalls(yard)) h.out = true;
         news.push({ kind: h.out ? 'waiting' : 'grown', horse: h.id });
@@ -313,7 +321,7 @@
 
   H.Yard = {
     YEAR, SHOW, JOBS, GROWN, REST, OLD, WORK, LEVEL, CLASS, RIVALS, TACK, PAR, NIGHT, NAMES, STALL_AT,
-    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
+    open, fresh, make, train, quality, turnout, coat, gradeFor, levelFor, offers, cannot, cannotShow, left, isFree, isShow, endDay, grow, ageOf, stageOf, sexOf, ageText, paceOf, rosettes, stalls, inStalls,
     LEVELS: Object.keys(LEVEL).map(Number), START, show, judged, settle, rank, rivalsIn, nameFor, morning,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = H;

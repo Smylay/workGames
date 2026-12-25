@@ -191,12 +191,12 @@
   .hh-now { left: 66px; top: 10px; max-width: calc(100vw - 78px); padding: 7px 11px 8px; }
   .hh-now strong { font-size: 1.15rem; }
   .hh-now div { font-size: 0.98rem; }
-  .hh-map { top: 112px; right: 10px; width: 132px; }
-  .hh-marks { top: 268px; width: 100%; }
+  .hh-map { top: 122px; right: 10px; width: 132px; }
+  .hh-marks { top: 278px; width: 100%; }
   .hh-gaits span { width: 62px; font-size: 0.95rem; }
   .hh-foot { bottom: 10px; }
   .hh-hint { font-size: 1rem; }
-  .hh-tap { top: 210px; right: 10px; }
+  .hh-tap { top: 220px; right: 10px; }
   .hh-horse p { min-height: 0; }
 }
 @media (max-height: 640px) {
@@ -312,7 +312,7 @@
   .hh-bench { gap: 5px; }
   .hh-tool { padding: 5px 9px; font-size: 0.95rem; }
   .hh-tool kbd { display: none; }
-  .hh-hud.is-hands .hh-marks { top: 112px; }
+  .hh-hud.is-hands .hh-marks { top: 124px; }
 }
 @media (max-height: 500px) { .hh-tool { min-height: 44px; padding: 3px 12px 3px 8px; } }
 
@@ -354,3 +354,16 @@
   .hh-odds { grid-template-columns: 1fr; gap: 2px; }
   .hh-odds li { min-height: 40px; }
 }
+
+/* ---------- a foal's trust ---------- */
+.hh-ladder { display: grid; gap: 5px; margin: 0 0 16px; padding: 0; list-style: none; font-size: 1.06rem; }
+.hh-ladder li { display: flex; align-items: center; gap: 9px; color: var(--hh-soft); }
+.hh-ladder li b { flex: none; width: 24px; height: 24px; border: 2px solid var(--hh-line); border-radius: 50%; line-height: 20px; text-align: center; }
+.hh-ladder .is-done { color: var(--hh-ink); }
+.hh-ladder .is-done b { border-color: var(--hh-ink); background: var(--hh-green); color: #fdf6e6; }
+.hh-ladder .is-next b { border-color: var(--hh-ink); }
+.hh-ladder em { color: #96590a; font-style: normal; font-weight: 800; }
+.hh-tool { touch-action: none; }
+/* on foot, what the foal's head and ears say must stay in sight: notices go under the card */
+@media (min-width: 761px) { .hh-hud.is-foot .hh-marks { top: 158px; left: 26px; transform: none; justify-items: start; } }
+@media (min-width: 761px) and (max-height: 500px) { .hh-hud.is-foot .hh-marks { top: 108px; left: 16px; } }

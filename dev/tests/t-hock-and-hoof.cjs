@@ -121,6 +121,22 @@ const phone = run('hock-phone', async (page, { shot }) => {
     return bad;
   });
   assert.deepStrictEqual(await fits(), []);
+  // whatever the test asks for: long instructions take a second line
+  const long = await page.evaluate(() => {
+    let most = 0;
+    for (let i = 0; i < 24; i++) {
+      G.begin('ring', { grade: 1 + (i % 3) });
+      for (const f of G.test.figures) {
+        G.judge.s = f.from + 0.5;
+        G.play.readouts(1);
+        most = Math.max(most, document.querySelector('.hh-now').getBoundingClientRect().bottom);
+      }
+    }
+    const top = document.querySelector('.hh-map').getBoundingClientRect().top;
+    G.begin('ring', { grade: 1 });
+    return top - most;
+  });
+  assert(long > 0, `the longest instruction is ${long} px clear of the map`);
   for (let i = 0; i < 2; i++) await page.tap('.hh-pads button:text-is("Faster")');
   assert.strictEqual(await page.evaluate(() => (go(3), G.view.horse.gait)), 'trot');
   // drag to the left with a thumb, and let go

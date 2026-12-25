@@ -139,7 +139,7 @@
     const born = (x) => h('div', { class: 'hh-stats is-born' }, Family.TALENTS.map((k) => page.stat(TALENT[k], x.talent[k])));
 
     // ================================================================ the yard and the field
-    page.PANELS.push((x, s) => (s === 'foal' || s === 'youngster') && born(x));
+    page.PANELS.push((x, s) => (s === 'foal' || s === 'youngster') && h('div', {}, h('div', { class: 'hh-stats is-born' }, page.stat('Trust', x.trust)), born(x)));
     page.LINKS.push((x, s) => {
       const { yard } = page;
       const links = [];
