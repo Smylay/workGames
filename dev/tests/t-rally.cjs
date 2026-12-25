@@ -251,7 +251,8 @@ run('rally', async (page, { shot }) => {
         const want = stage.shapeAt(i, x, z) + stage.fineAt(i, x, z);
         ray.set(new THREE.Vector3(x, want + 3, z), down);
         ray.far = 3.5;
-        const hit = ray.intersectObjects(view.scene.children, true).find((h) => h.object.geometry.attributes.color && h.object.geometry.index);
+        view.detail(x, z); // far away the bumps are drawn coarser
+        const hit = ray.intersectObjects(view.scene.children, true).find((h) => h.object.visible && h.object.geometry.attributes.color && h.object.geometry.index);
         worst = Math.max(worst, hit ? Math.abs(hit.point.y - want) : 9);
         deep = Math.max(deep, Math.abs(stage.fineAt(i, x, z)));
       }

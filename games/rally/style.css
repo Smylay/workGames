@@ -263,6 +263,10 @@
   font-size: 0.82em;
 }
 
+.rl-result {
+  margin-bottom: 1.2rem;
+}
+
 .rl-about {
   margin: 0 0 1rem;
   color: #c6ccd1;

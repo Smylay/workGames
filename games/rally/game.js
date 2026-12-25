@@ -350,9 +350,9 @@ WorkGames.registerGame('rally', {
         },
       }, 'Copy these numbers');
       return h(
-        'div', {},
-        h('table', { class: 'rl-contact' }, h('caption', { class: 'rl-about' }, 'How long each tyre was on the ground. Small numbers: the change since your last run.'), h('thead', {}, h('tr', {}, h('th', {}, ''), heads.map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, rows)),
-        h('p', { class: 'rl-about' }, 'Load spread is how much the load jumps about. Up to 0.25 a tyre stays down, and from 0.3 it starts to leave the ground.'),
+        'div', { class: 'rl-result' },
+        h('table', { class: 'rl-contact' }, h('caption', { class: 'rl-about' }, 'Share of the time each tyre was on the ground. Small numbers: the change since your last run.'), h('thead', {}, h('tr', {}, h('th', {}, ''), heads.map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, rows)),
+        h('p', { class: 'rl-about' }, 'Load spread is how much the load on a tyre jumps about. From about 0.3 it starts to leave the ground.'),
         copy, text,
       );
     }

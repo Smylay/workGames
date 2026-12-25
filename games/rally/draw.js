@@ -61,6 +61,7 @@
     const world = new THREE.Group();
     scene.add(world);
     let stage = null;
+    let pieces = []; // { x, z, near, far }: the bumps, finely drawn close by and coarser further off
     let sheets = []; // { points, colours, mesh }: what paint() colours
     let woods = [];
 
@@ -108,6 +109,7 @@
       mesh.matrixAutoUpdate = false;
       world.add(mesh);
       sheets.push({ points: centre, colours: geo.attributes.color, mesh, shade });
+      return mesh;
     }
 
     function buildRoad() {
@@ -201,8 +203,36 @@
               }
             }
           }
-          sheet(points, uvs, index, at, normals, shade);
+          const near = sheet(points, uvs, index, at, normals, shade);
+          // The same points, but only some of them.
+          const lines = (count, by) => [...Array(count).keys()].filter((v) => v % by === 0 || v === count - 1);
+          const R = lines(r1 - r0 + 1, Math.max(1, Math.floor(0.25 / q.mesh[0])));
+          const C = lines(cols, Math.max(1, Math.floor(0.4 / q.mesh[1])));
+          const few = [];
+          for (let r = 1; r < R.length; r++) {
+            for (let c = 1; c < C.length; c++) {
+              const a = R[r - 1] * cols, b = R[r] * cols;
+              few.push(a + C[c - 1], a + C[c], b + C[c - 1], a + C[c], b + C[c], b + C[c - 1]);
+            }
+          }
+          const geo = new THREE.BufferGeometry();
+          for (const name of Object.keys(near.geometry.attributes)) geo.setAttribute(name, near.geometry.attributes[name]);
+          geo.setIndex(few);
+          geo.boundingSphere = near.geometry.boundingSphere;
+          const far = new THREE.Mesh(geo, ground);
+          far.matrixAutoUpdate = false;
+          world.add(far);
+          const { x, z } = geo.boundingSphere.center;
+          pieces.push({ x, z, near, far });
         }
+      }
+    }
+
+    /** Which pieces of the bumps are drawn finely, seen from here. */
+    function detail(x, z) {
+      for (const p of pieces) {
+        p.near.visible = Math.hypot(p.x - x, p.z - z) < 48;
+        p.far.visible = !p.near.visible;
       }
     }
 
@@ -376,6 +406,7 @@
         if (child.isInstancedMesh) child.dispose();
       }
       sheets = [];
+      pieces = [];
       buildRoad();
       buildRough();
       buildLand();
@@ -643,7 +674,7 @@
 
     // ---------------------------------------------------------------- cameras
     const me = {
-      camera: 'chase', scene, eye, renderer, show, paint, frame, resize, calm: false, cut: true, shake: 0, scale: 1,
+      camera: 'chase', scene, eye, renderer, show, paint, frame, resize, detail, calm: false, cut: true, shake: 0, scale: 1,
       get stage() {
         return stage;
       },
@@ -738,6 +769,7 @@
       film(dt, car, x, y, z);
       me.cut = false;
       for (const w of woods) w.mesh.visible = Math.hypot(w.x - eye.position.x, w.z - eye.position.z) < FAR + 60;
+      detail(eye.position.x, eye.position.z);
       renderer.render(scene, eye);
     }
 
