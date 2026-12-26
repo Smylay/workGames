@@ -1,0 +1,57 @@
+html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#bar { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 10px; background: rgba(15, 17, 20, 0.82); }
+#bar button { font: 14px/1 system-ui, 'Segoe UI', Arial, sans-serif; color: #e8e8e8; background: transparent; border: 0; border-radius: 6px; padding: 9px 12px; cursor: pointer; white-space: nowrap; }
+#bar button:hover { background: rgba(255, 255, 255, 0.12); }
+#bar button.on { background: #e8e8e8; color: #111; }
+#bar span { font: 13px/1 system-ui, 'Segoe UI', Arial, sans-serif; color: #a9adb3; align-self: center; min-width: 48px; text-align: center; }
+@media (max-width: 1100px) { #bar { top: auto; bottom: 10px; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 20px); } #bar button { padding: 12px 10px; } #view { height: calc(100vh - 116px) !important; } #hud { bottom: 116px !important; } }
+.still #bar { display: none; }
+.hud { position: fixed; inset: 0; pointer-events: none; font-size: calc(100vw / 1600 * 16); }
+.hud i, .hud em { font-style: normal; }
+.hud[hidden] { display: none; }
+.hud > div { position: absolute; }
+.hud__note { left: 2.4vw; top: 2.2vw; } .hud__time { right: 2.4vw; top: 2.2vw; } .hud__speed { right: 2.4vw; bottom: 2vw; }
+.hud--blockout { color: #fff; font-family: Arial, sans-serif; font-weight: 700; text-shadow: 0 1px 3px #0008; }
+.hud--blockout b { font-size: 2.6em; } .hud--blockout i { margin-left: 0.6em; } .hud--blockout em { margin-left: 0.8em; font-size: 1.6em; } .hud--blockout .hud__time { font-size: 1.8em; }
+
+/* Lettering: all SIL Open Font License, from Fontsource. */
+@font-face { font-family: 'Survey Sans'; src: url('fonts/cabin-condensed-latin-700-normal.woff2'); }
+@font-face { font-family: 'Inlay'; src: url('fonts/federo-latin-400-normal.woff2'); }
+@font-face { font-family: 'Brush'; src: url('fonts/caveat-brush-latin-400-normal.woff2'); }
+@font-face { font-family: 'Scratch'; src: url('fonts/londrina-solid-latin-400-normal.woff2'); }
+@font-face { font-family: 'Heat Mono'; src: url('fonts/b612-mono-latin-700-normal.woff2'); }
+
+/* Survey: the legend in the margin of the map. The scale bar is the rev counter. */
+.hud--survey { font-family: 'Survey Sans', Arial, sans-serif; color: #1f2326; }
+.hud--survey > div { background: #fbf6e8; border: 0.14em solid #1f2326; outline: 0.1em solid #1f2326; outline-offset: 0.18em; padding: 0.45em 0.95em 0.5em; }
+.hud--survey .hud__note { border-left: 0.75em solid #dc332b; }
+.hud--survey .hud__note b { font-size: 2.5em; line-height: 1; display: block; } .hud--survey .hud__note i { font-size: 1.15em; color: #a5602c; }
+.hud--survey .hud__time { font-size: 1.7em; }
+.hud--survey .hud__speed b { font-size: 3.6em; line-height: 1; } .hud--survey .hud__speed i { font-size: 1.1em; margin-left: 0.3em; } .hud--survey .hud__speed em { float: right; font-size: 1.7em; margin: 0.55em 0 0 0.7em; color: #dc332b; }
+.hud--survey .hud__speed::after { content: ''; display: block; height: 0.5em; margin-top: 0.35em; border: 0.1em solid #1f2326; background: linear-gradient(90deg, #dc332b calc(var(--rev) * 100%), transparent 0), repeating-linear-gradient(90deg, #1f2326 0 12.5%, #fbf6e8 12.5% 25%); }
+
+.hud--marquetry { font-family: 'Inlay', Georgia, serif; color: #f1dcaa; }
+.hud--marquetry > div { background: #21140e; border: 0.16em solid #e6c98a; box-shadow: 0 0 0 0.3em #21140e, 0 0 0 0.42em #a5552a, 0 0.5em 1em 0.3em #0007; padding: 0.4em 1.1em 0.5em; }
+.hud--marquetry .hud__note b { font-size: 2.6em; line-height: 1.1; font-weight: 400; display: block; } .hud--marquetry .hud__note i { font-size: 1.25em; color: #d9a765; }
+.hud--marquetry .hud__time { font-size: 1.8em; }
+.hud--marquetry .hud__speed b { font-size: 3.8em; line-height: 1; font-weight: 400; } .hud--marquetry .hud__speed i { font-size: 1.15em; margin-left: 0.3em; color: #d9a765; } .hud--marquetry .hud__speed em { float: right; font-size: 2em; margin: 0.4em 0 0 0.8em; }
+.hud--marquetry .hud__speed::after { content: ''; display: block; height: 0.42em; margin-top: 0.3em; background: linear-gradient(90deg, #e6c98a calc(var(--rev) * 100%), #5d3a24 0); }
+
+.hud--paint { font-family: 'Brush', cursive; color: #fff6e2; text-shadow: 0.05em 0.07em 0 #1d2a4a, 0 0 0.5em #1d2a4a99; }
+.hud--paint .hud__note { transform: rotate(-3deg); } .hud--paint .hud__note b { font-size: 4.4em; line-height: 0.9; font-weight: 400; display: block; } .hud--paint .hud__note i { font-size: 1.9em; color: #ffc65a; }
+.hud--paint .hud__time { font-size: 2.6em; }
+.hud--paint .hud__speed { transform: rotate(-2deg); } .hud--paint .hud__speed b { font-size: 6em; line-height: 0.8; font-weight: 400; } .hud--paint .hud__speed i { font-size: 1.7em; margin-left: 0.3em; } .hud--paint .hud__speed em { font-size: 3em; margin-left: 0.5em; color: #ffc65a; }
+
+.hud--scratch { font-family: 'Scratch', Impact, sans-serif; color: #f6eedb; letter-spacing: 0.02em; }
+.hud--scratch .hud__note b { font-size: 4em; line-height: 0.95; font-weight: 400; display: block; } .hud--scratch .hud__note i { font-size: 1.7em; color: #ff3a20; }
+.hud--scratch .hud__time { font-size: 2.3em; }
+.hud--scratch .hud__speed b { font-size: 5.4em; line-height: 0.9; font-weight: 400; } .hud--scratch .hud__speed i { font-size: 1.5em; margin-left: 0.3em; } .hud--scratch .hud__speed em { font-size: 2.8em; margin-left: 0.5em; color: #ff3a20; }
+.hud--scratch .hud__speed::after { content: ''; display: block; height: 0.55em; margin-top: 0.3em; background: repeating-linear-gradient(105deg, #f6eedb 0 0.14em, transparent 0.14em 0.42em); clip-path: inset(0 calc(100% - var(--rev) * 100%) 0 0); }
+.hud--scratch > div { background: #0a090a; padding: 0.35em 0.8em 0.45em; }
+
+.hud--heat { font-family: 'Heat Mono', monospace; color: #fff; }
+.hud--heat .hud__note { border-left: 0.3em solid #fff; padding-left: 0.8em; } .hud--heat .hud__note b { font-size: 2em; line-height: 1.1; display: block; } .hud--heat .hud__note i { font-size: 1.1em; }
+.hud--heat .hud__time { font-size: 1.5em; }
+.hud--heat .hud__speed { padding-right: 2.6em; text-align: right; } .hud--heat .hud__speed b { font-size: 3.2em; line-height: 1; } .hud--heat .hud__speed i { font-size: 1em; margin-left: 0.4em; } .hud--heat .hud__speed em { font-size: 1.6em; margin-left: 0.6em; }
+.hud--heat .hud__speed::after { content: ''; position: absolute; right: 0; bottom: 0; width: 1.1em; height: 22em; border: 0.12em solid #fff; background: linear-gradient(0deg, #05030f, #1f0d5c, #781285, #db3854, #fc851f, #ffd440, #fffbe6); }

@@ -579,7 +579,7 @@ Id `rally`, in the library as In Progress Rally Game. The owner asked for the dr
 - [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
 - [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
 - [ ] The sound by ear. Only its level and pitch were measured
-- [ ] An art direction, which replaces `draw.js`
+- [ ] An art direction, which replaces `draw.js`. Five mockups to pick from: `dev/mockups/rally-looks.html` (Survey, Marquetry, Wet Paint, Scratchboard, Heat), all replaying the same drive. `dev/mockups/rally-looks/record.cjs` records that drive again
 - [ ] A name
 - [ ] The rest of a game: more stages, rivals' times or a championship, a co-driver's voice, damage
 
