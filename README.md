@@ -228,6 +228,17 @@ Press T while driving to open the workshop, which changes the main numbers live.
 
 The rough road shows how well the car keeps its wheels down. The workshop draws the load on each tyre as you drive, with red marks where it's in the air, and the finish has a table of every section and tyre with the change since your last run.
 
+### Record a drive
+
+To show somebody what the car does wrong, record it. Choose **Drive and record** on the start screen, or press V while driving. Press X each time the car does something wrong, and V again to stop. The game asks what was wrong and saves one zip, up to about 25 MB for the two minutes that fit.
+
+The zip has 20 pictures a second (one second to a sheet, with the keys, the slide and the front wheels drawn under each), a line of numbers for every frame, and everything needed to drive it again. To read one:
+
+```
+node dev/tests/rally-tape.cjs rally-2026-12-26-140002.zip                        # what happened, and the seconds before each X
+node dev/tests/rally-tape.cjs rally-2026-12-26-140002.zip what-if steering=full  # the same keys with another setting
+```
+
 ## Third-party code
 
 `games/_shared/vendor/three.min.js` is [three.js](https://threejs.org) r149 (MIT licence, see `three.LICENSE.txt`), used by the 3D games. It is the last release with a plain-script build, so it loads from `file://`. It's only loaded when a 3D game starts.
