@@ -28,11 +28,9 @@ WorkGames.registerGame('rally', {
     // ================================================================ choices
     const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const prefs = {
-      road: 'loop', surface: 'hardpack', weather: 'clear', paint: 'works', picture: null, steering: 'some', feet: 'full', brakes: 'strong', grip: 'more', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
+      road: 'loop', surface: 'hardpack', weather: 'clear', paint: 'works', picture: null, steering: 'full', feet: 'full', brakes: 'strong', grip: 'more', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
       ...storage.get('prefs', {}),
     };
-    // Full was the default until the car was made to go on turning, and every save has it, chosen or not. Once is enough.
-    if (prefs.hands !== 2) Object.assign(prefs, { hands: 2, steering: prefs.steering === 'full' ? 'some' : prefs.steering });
     if (!STAGES[prefs.road]) prefs.road = 'loop';
     if (!BRAKES[prefs.brakes]) prefs.brakes = 'strong';
     if (!GRIPS[prefs.grip]) prefs.grip = 'more';
@@ -365,7 +363,7 @@ WorkGames.registerGame('rally', {
       const help = [['full', 'Full'], ['some', 'Some'], ['off', 'Off']];
       overlay.show({
         title: 'Settings',
-        text: 'With steering help on Some the car goes on turning when you let go, and you catch it with the other key. Full straightens every slide for you.',
+        text: 'Steering help on Full straightens every slide for you. On Some the car goes on turning when you let go, and you catch it with the other key. Off is meant for a gamepad: on the keys the car will spin.',
         options: [
           pick('steering', 'Steering help', help, (v) => (driver.steering = v)),
           pick('feet', 'Pedal help', help, (v) => (driver.feet = v)),
@@ -702,6 +700,7 @@ WorkGames.registerGame('rally', {
     }
     const called = (n) => (n.type === 'rough' ? n.name : n.type === 'crest' ? (n.jump ? 'Jump' : 'Crest') : n.hairpin ? 'Hairpin' : `${n.dir > 0 ? 'Left' : 'Right'} ${n.grade}${n.long ? ' long' : ''}`);
     let noted = '';
+    const warning = Rally.makeWarning();
     function notes(fresh) {
       const reach = 60 + car.speed * 5;
       const list = [];
@@ -712,13 +711,17 @@ WorkGames.registerGame('rally', {
           if (n.end + round - run.s > (n.type === 'corner' ? 12 : 0) && far < reach && list.length < 3) list.push([n, far]);
         }
       }
+      // The corner to brake for turns red, and is always one of the three.
+      const brake = mode === 'drive' ? warning.look(stage, car, run.s) : null;
+      if (brake && !list.some(([n]) => n === brake)) list.splice(2, 1, [brake, (brake.s - run.s + (stage.closed ? length : 0)) % length]);
       const sign = list.map(([n]) => n.s).join();
       if (fresh || sign !== noted) {
         noted = sign;
         notesEl.replaceChildren(...list.map(([n]) => h('div', { class: `rl-note-card grade-${n.type === 'corner' ? n.grade : 'crest'}` }, arrow(n), h('strong', {}, called(n)), h('span', {}, ''))));
       }
-      list.forEach(([, far], i) => {
-        const text = far > 4 ? `${Math.max(10, Math.round(far / 10) * 10)} m` : 'now';
+      list.forEach(([n, far], i) => {
+        const text = n === brake ? 'Brake' : far > 4 ? `${Math.max(10, Math.round(far / 10) * 10)} m` : 'now';
+        notesEl.children[i].classList.toggle('is-brake', n === brake);
         const el = notesEl.children[i].lastChild;
         if (el.textContent !== text) el.textContent = text;
       });

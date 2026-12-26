@@ -15,7 +15,8 @@
 //             not become a spin.
 //             Off: they never help.
 //   Feet      With help on, the right foot eases off when the wheels spin far past their best, and the left foot when
-//             they lock. Full keeps both near their best, Some lets them go a long way past it, Off is off.
+//             they lock. Full keeps both near their best, Some lets them go a long way past it, Off is off. On loose
+//             ground locked wheels stop the car sooner, so there the left foot lets them lock as long as it goes straight.
 //   Gears     Automatic, or Q and E.
 (() => {
   const Rally = (globalThis.Rally = globalThis.Rally || {});
@@ -50,16 +51,19 @@
     follow: 0.12, // help on Some: how much the wheels turn into a slide by themselves. 0 never, 1 is the same as Full
     through: 0.9, // seconds that they go on catching a slide after the key against it is let go
     edge: [1.9, 3.4], // a slide this many times the best slip angle is wide: from here to here they start to hold it
+    dig: 3, // braking straight on loose ground, a wheel may go this many times past its best slip: nearly locked, at 4 to 6
+    true: [0.05, 0.1], // straight on: less than this sideways (radians), and turning slower than this (radians a second)
+    wait: 0.3, // seconds of that before the foot lets them lock
     foresee: 0.2, // seconds ahead: the wheel is unwound before the tail has come back, or it swings past
   };
 
   function makeDriver(car, options = {}) {
-    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0 };
+    const me = { steering: 'full', feet: 'full', gears: 'auto', ...options, hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0, straight: 0 };
     const out = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
     const W = car.wheels;
 
     function reset() {
-      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0 });
+      Object.assign(me, { hand: 0, wheel: 0, travel: 0, gas: 0, stop: 0, easeGas: 0, easeStop: 0, wait: 0, reverse: false, still: 0, calm: 1, catching: 0, straight: 0 });
     }
 
     function step(raw, dt = DT) {
@@ -162,7 +166,13 @@
         // A car that is already sideways needs its front tyres to come back, and sliding slows it down anyway.
         const sideways = help.sense * smooth(0.2, 0.6, Math.abs(car.slide)) * smooth(2, 5, pace);
         const { brakes } = car;
-        const spare = feet.lock * Math.sqrt(1 - brakes.turn * me.hand * me.hand) * (1 - brakes.slide * sideways);
+        // On loose ground a locked wheel pushes up a wedge and stops the car sooner than one that rolls. So there the foot
+        // stays down, but only once the car has gone straight on for a moment: locked wheels neither steer nor bring back
+        // the tail, and they need time to turn again. Any steering, or a corner, and they roll.
+        const bend = Math.max(Math.abs(me.hand) / 0.15, Math.abs(car.slide) / HANDS.true[0], Math.abs(car.turning) / HANDS.true[1]);
+        me.straight = bend > 1 ? 0 : Math.min(1, me.straight + dt / HANDS.wait);
+        const digs = me.straight < 1 ? 0 : smooth(0.07, 0.09, W[0].g.surface.plough);
+        const spare = lerp(feet.lock, Math.max(feet.lock, HANDS.dig), digs) * Math.sqrt(1 - brakes.turn * me.hand * me.hand) * (1 - brakes.slide * sideways);
         const tooSlow = brakes.locks ? 0 : clamp((lockUp - spare) / (spare * 0.7)) * smooth(1.5, 4, pace);
         me.easeGas += (tooFast - me.easeGas) * Math.min(1, dt * (tooFast > me.easeGas ? 16 : 7));
         me.easeStop += (tooSlow - me.easeStop) * Math.min(1, dt * (tooSlow > me.easeStop ? 26 : 12));
