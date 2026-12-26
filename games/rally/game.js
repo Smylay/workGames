@@ -1,11 +1,12 @@
-// Rally (working title). A test bed for how a rally car drives. The looks are blockout until an art style is chosen.
+// Rally (working title). A test bed for how a rally car drives, in five kinds of weather.
 //
 //   surfaces.js  what each kind of ground does to a tyre        no page code, also runs in Node
 //   car.js       the car: engine, wheels, springs, body         the same
 //   contact.js   how well each tyre stays on the ground         the same
 //   stage.js     roads, land, trees, pace notes                 the same
 //   driver.js    keys or a gamepad → wheel, pedals, gears       the same
-//   draw.js      the blockout picture: this is what an art style replaces
+//   draw.js      the picture: land, road and cameras, and the plain look
+//   real/        the real look, put over it: weather, light, trees, the car. Only loaded when it is wanted
 //   sound.js     engine, tyres, stones
 //   panel.js     the workshop: tyre picture and sliders
 //   tape.js      a recording of a drive (V): pictures, keys and every number, in one file
@@ -15,19 +16,19 @@ WorkGames.registerGame('rally', {
     const kit = WorkGames.kit;
     const { h } = WorkGames;
     const HERE = 'games/rally/';
-    await Promise.all([kit.css(`${HERE}style.css`), kit.script('games/_shared/vendor/three.min.js')]);
+    await Promise.all([kit.css(`${HERE}font.css`), kit.css(`${HERE}style.css`), kit.script('games/_shared/vendor/three.min.js')]);
     for (const name of ['surfaces', 'car', 'contact', 'stage', 'driver', 'draw', 'sound', 'panel', 'tape']) await kit.script(`${HERE}${name}.js`);
     if (signal.aborted) return undefined;
     const THREE = window.THREE;
     const { Rally } = globalThis;
-    const { SURFACES, PICK, STAGES, BRAKES, GRIPS, DT } = Rally;
+    const { SURFACES, IN_RAIN, PICK, STAGES, WEATHER, BRAKES, GRIPS, DT } = Rally;
     const DEBUG = /[?&]debug\b/.test(location.search);
     const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 
     // ================================================================ choices
     const calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const prefs = {
-      road: 'loop', surface: 'hardpack', steering: 'some', feet: 'full', brakes: 'strong', grip: 'more', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
+      road: 'loop', surface: 'hardpack', weather: 'clear', paint: 'works', picture: null, steering: 'some', feet: 'full', brakes: 'strong', grip: 'more', gears: 'auto', camera: 'chase', units: 'km/h', sound: 'off', panel: false,
       ...storage.get('prefs', {}),
     };
     // Full was the default until the car was made to go on turning, and every save has it, chosen or not. Once is enough.
@@ -35,6 +36,7 @@ WorkGames.registerGame('rally', {
     if (!STAGES[prefs.road]) prefs.road = 'loop';
     if (!BRAKES[prefs.brakes]) prefs.brakes = 'strong';
     if (!GRIPS[prefs.grip]) prefs.grip = 'more';
+    if (!WEATHER[prefs.weather]) prefs.weather = 'clear';
     if (prefs.surface !== 'built' && !PICK.includes(prefs.surface)) prefs.surface = 'hardpack';
     const keep = () => storage.set('prefs', prefs);
 
@@ -51,7 +53,8 @@ WorkGames.registerGame('rally', {
     const hintEl = h('div', { class: 'rl-hint', role: 'status', hidden: true });
     const tellEl = h('div', { class: 'rl-tell', role: 'status', hidden: true });
     const tapeEl = h('div', { class: 'rl-tape', hidden: true });
-    const container = h('div', { class: 'rl' }, canvas, cluster, notesEl, countEl, hintEl, tellEl, tapeEl);
+    const waitEl = h('div', { class: 'rl-wait', role: 'status', hidden: true });
+    const container = h('div', { class: 'rl' }, canvas, cluster, notesEl, countEl, hintEl, tellEl, tapeEl, waitEl);
     root.append(container);
     const hud = kit.hud(root, [
       { id: 'time', label: 'Lap', value: '0:00.0' },
@@ -83,7 +86,66 @@ WorkGames.registerGame('rally', {
     }
     view.calm = calm;
     view.camera = prefs.camera;
+    view.weather = prefs.weather;
     const sound = Rally.makeSound();
+
+    // ================================================================ the picture: full, light or plain
+    const gpu = (() => {
+      const gl = view.renderer.getContext();
+      const more = gl.getExtension('WEBGL_debug_renderer_info');
+      return String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    })();
+    // Without a graphics chip the real picture takes seconds. ?fancy asks for it all the same.
+    const chip = !/swiftshader|llvmpipe|softpipe|basic render|software/i.test(gpu) || /[?&]fancy\b/.test(location.search);
+    const PICTURES = { full: 'Full', light: 'Lighter', plain: 'Plain' };
+    const wanted = () => (PICTURES[prefs.picture] ? prefs.picture : chip ? 'full' : 'plain');
+    let picture = 'plain';
+    let skin = null;
+    async function loadSkin() {
+      const files = ['shaders', 'looks', 'livery', 'wood', 'spray', 'real', 'art-car', 'art-ground', 'art-plants'];
+      await Promise.all([...files.map((name) => kit.script(`${HERE}real/${name}.js`)), document.fonts.load('700 40px "Archivo Narrow"')]);
+      if (signal.aborted) return;
+      const next = Rally.makeReal(THREE, view);
+      await next.ready;
+      if (signal.aborted) next.close();
+      else skin = next;
+    }
+    async function setPicture(id) {
+      if (id !== 'plain' && !skin) {
+        waitEl.textContent = 'Planting trees';
+        waitEl.hidden = false;
+        try {
+          await loadSkin();
+        } catch (error) {
+          console.info('[rally] the real picture', error);
+          id = 'plain';
+          tell(REFUSED, 5000);
+        }
+        waitEl.hidden = true;
+        if (signal.aborted) return;
+      }
+      picture = id;
+      if (id === 'plain') view.wear(null);
+      else {
+        skin.level = id;
+        skin.livery(prefs.paint);
+        view.wear(skin);
+        view.resize();
+      }
+    }
+    let turned = false; // the next picture is the first one in this weather
+    const REFUSED = 'This PC cannot show the real picture, so this is the plain one';
+    /** Draw once while nothing moves, or for the first time in another weather. A shader that this PC refuses only shows then. */
+    function still(dt = 0, spare = 0) {
+      turned = false;
+      view.frame(dt, car, spare);
+      if (!view.skin || !skin.broken) return;
+      console.info('[rally] this PC refused a shader, so this is the plain picture');
+      picture = 'plain';
+      view.wear(null);
+      view.frame(0, car);
+      tell(REFUSED, 5000);
+    }
 
     // ================================================================ the car on its road
     const roads = {};
@@ -101,12 +163,8 @@ WorkGames.registerGame('rally', {
 
     const tape = Rally.makeTape({
       canvas, car, driver,
-      about: () => ({ road: stage.id, override: stage.override, brakes: prefs.brakes, grip: prefs.grip, steering: driver.steering, feet: driver.feet, gears: driver.gears, camera: view.camera, scale: view.scale, tune: JSON.parse(JSON.stringify(panel.tune)) }),
-      gpu() {
-        const gl = view.renderer.getContext();
-        const more = gl.getExtension('WEBGL_debug_renderer_info');
-        return String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-      },
+      about: () => ({ road: stage.id, override: stage.override, weather: stage.weather, picture, brakes: prefs.brakes, grip: prefs.grip, steering: driver.steering, feet: driver.feet, gears: driver.gears, camera: view.camera, scale: view.scale, tune: JSON.parse(JSON.stringify(panel.tune)) }),
+      gpu: () => gpu,
     });
 
     let mode = 'menu'; // menu | count | drive | paused | done
@@ -117,7 +175,9 @@ WorkGames.registerGame('rally', {
 
     const clock = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (Math.floor((t % 60) * 10) / 10).toFixed(1)}`;
     // Each kind of brakes and grip has best times of its own. Those from before there was a choice belong to the real ones.
-    const bestKey = () => ['best', stage.id, stage.override || 'built', ...[prefs.brakes, prefs.grip].filter((id) => id !== 'real')].join(':');
+    // Rain too: it takes grip away. The other kinds of weather only look different.
+    const wet = () => !!WEATHER[stage.weather].wet;
+    const bestKey = () => ['best', stage.id, stage.override || 'built', ...[prefs.brakes, prefs.grip].filter((id) => id !== 'real'), ...(wet() ? ['rain'] : [])].join(':');
     function showBest() {
       const best = storage.get(bestKey(), null);
       hud.set('best', best == null ? '–' : clock(best));
@@ -128,6 +188,7 @@ WorkGames.registerGame('rally', {
       if (!stage || stage.id !== prefs.road) {
         stage = roads[prefs.road] ||= Rally.makeStage(STAGES[prefs.road]);
         stage.override = null;
+        stage.weather = prefs.weather;
         lay(prefs.surface, false);
         view.show(stage);
         run.last = null;
@@ -146,6 +207,20 @@ WorkGames.registerGame('rally', {
       run.last = null;
       run.counts = false;
       if (paint) view.paint();
+      showBest();
+    }
+
+    /** Another kind of weather, at once. A lap that was partly in the rain is not kept. */
+    function turn(id) {
+      if (id === stage.weather) return;
+      const before = wet();
+      prefs.weather = stage.weather = id;
+      keep();
+      view.weather = id;
+      turned = true;
+      if (wet() === before) return;
+      run.last = null;
+      if (run.time > 0) run.counts = false;
       showBest();
     }
 
@@ -214,7 +289,7 @@ WorkGames.registerGame('rally', {
     // ================================================================ menus
     const KEYS = [
       ['Arrows or W A S D', 'Drive. Hold Down at a standstill to reverse'], ['Space', 'Handbrake'], ['1 to 8', `The road becomes ${PICK.map((id) => SURFACES[id].name.toLowerCase()).join(', ')}`], ['0', 'The road as it was built'],
-      ['B', `Brakes: ${Object.values(BRAKES).map((b) => b.name.toLowerCase()).join(', ')}`], ['H', `Grip in corners: ${Object.values(GRIPS).map((g) => g.name.toLowerCase()).join(', ')}`], ['F and G', 'Mark a spot, and come back to it at the same speed'], ['V', 'Record the drive, and stop to save it as a file'], ['X', 'While recording: the car just did something wrong'], ['T', 'Workshop: tyres and sliders'], ['C', 'Camera'], ['R', 'Back on the road'], ['Backspace', 'Start again'], ['Q and E', 'Gears, when manual'], ['M', 'Sound'], ['P or Esc', 'Pause'],
+      ['B', `Brakes: ${Object.values(BRAKES).map((b) => b.name.toLowerCase()).join(', ')}`], ['H', `Grip in corners: ${Object.values(GRIPS).map((g) => g.name.toLowerCase()).join(', ')}`], ['N', `Weather: ${Object.values(WEATHER).map((w) => w.name.toLowerCase()).join(', ')}`], ['F and G', 'Mark a spot, and come back to it at the same speed'], ['V', 'Record the drive, and stop to save it as a file'], ['X', 'While recording: the car just did something wrong'], ['T', 'Workshop: tyres and sliders'], ['C', 'Camera'], ['R', 'Back on the road'], ['Backspace', 'Start again'], ['Q and E', 'Gears, when manual'], ['M', 'Sound'], ['P or Esc', 'Pause'],
     ];
     const keyTable = () => h('dl', { class: 'rl-keys' }, KEYS.map(([k, what]) => h('div', {}, h('dt', {}, k), h('dd', {}, what))));
 
@@ -226,12 +301,12 @@ WorkGames.registerGame('rally', {
       openRoad();
       toStart();
       view.resize();
-      view.frame(0, car);
+      still();
       readouts();
       overlay.show({
         kicker: 'Early build',
         title: 'In Progress Rally Game',
-        text: 'One car, eight kinds of ground. Arrows or WASD to drive, Space for the handbrake, B for other brakes, H for more or less grip, and 1 to 8 change the road while you drive. P shows all the keys.',
+        text: 'One car, eight kinds of ground. Arrows or WASD to drive, Space for the handbrake, B for other brakes, H for more or less grip, N for the weather, and 1 to 8 change the road while you drive. P shows all the keys.',
         options: [
           {
             id: 'road', label: 'Road', value: prefs.road,
@@ -241,6 +316,14 @@ WorkGames.registerGame('rally', {
               prefs.surface = v !== 'loop' ? 'built' : prefs.surface === 'built' ? 'hardpack' : prefs.surface;
               keep();
               menu();
+            },
+          },
+          {
+            id: 'weather', label: 'Weather (N)', value: prefs.weather,
+            choices: Object.entries(WEATHER).map(([id, w]) => ({ value: id, label: w.name })),
+            onChange(v) {
+              turn(v);
+              still();
             },
           },
           {
@@ -282,7 +365,7 @@ WorkGames.registerGame('rally', {
       const help = [['full', 'Full'], ['some', 'Some'], ['off', 'Off']];
       overlay.show({
         title: 'Settings',
-        text: 'The car is the same whatever you choose. Help only changes how the driver’s hands and feet use the keys. With steering help on Some the car goes on turning when you let go, and you catch it with the other key. Full straightens every slide for you.',
+        text: 'With steering help on Some the car goes on turning when you let go, and you catch it with the other key. Full straightens every slide for you.',
         options: [
           pick('steering', 'Steering help', help, (v) => (driver.steering = v)),
           pick('feet', 'Pedal help', help, (v) => (driver.feet = v)),
@@ -292,6 +375,20 @@ WorkGames.registerGame('rally', {
             view.cut = true;
             view.frame(0, car);
           }),
+          {
+            id: 'picture', label: 'Picture', value: picture, choices: Object.entries(PICTURES).map(([value, label]) => ({ value, label })),
+            async onChange(v) {
+              prefs.picture = v;
+              keep();
+              view.scale = 1;
+              await setPicture(v);
+              if (!signal.aborted) still();
+            },
+          },
+          ...(picture === 'plain' ? [] : [pick('paint', 'Paint', Object.entries(Rally.PAINTS).map(([id, q]) => [id, q.name]), (v) => {
+            skin.livery(v);
+            view.frame(0, car);
+          })]),
           pick('units', 'Speed', ['km/h', 'mph'], (v) => (unitEl.textContent = v)),
           pick('sound', 'Sound (M)', [['off', 'Off'], ['on', 'On']], hear),
         ],
@@ -433,7 +530,7 @@ WorkGames.registerGame('rally', {
 
     /** How each tyre stayed on the ground, section by section, against the last time. */
     function contactTable() {
-      const key = `contact:${stage.id}:${stage.override || 'built'}`;
+      const key = `contact:${stage.id}:${stage.override || 'built'}${wet() ? ':rain' : ''}`;
       const before = storage.get(key, {});
       const now = {};
       const percent = (v) => Math.round(v * 100);
@@ -463,7 +560,7 @@ WorkGames.registerGame('rally', {
       const copy = h('button', {
         class: 'rl-btn', type: 'button',
         async onclick() {
-          text.value = [`Rally, ${stage.name}, ${stage.override || 'as built'}`, ...lines, `brakes: ${prefs.brakes}`, `grip: ${prefs.grip}`, `settings: ${panel.settings}`].join('\n');
+          text.value = [`Rally, ${stage.name}, ${stage.override || 'as built'}, ${stage.weather}`, ...lines, `brakes: ${prefs.brakes}`, `grip: ${prefs.grip}`, `settings: ${panel.settings}`].join('\n');
           try {
             await navigator.clipboard.writeText(text.value);
             copy.textContent = 'Copied';
@@ -498,6 +595,7 @@ WorkGames.registerGame('rally', {
       if (c === 'KeyC') nextCamera();
       else if (c === 'KeyB') next('brakes');
       else if (c === 'KeyH') next('grip');
+      else if (c === 'KeyN') nextWeather();
       else if (c === 'KeyM') {
         prefs.sound = prefs.sound === 'on' ? 'off' : 'on';
         keep();
@@ -528,6 +626,12 @@ WorkGames.registerGame('rally', {
       view.camera = prefs.camera = all[(all.indexOf(view.camera) + 1) % 3];
       view.cut = true;
       keep();
+    }
+    function nextWeather() {
+      const all = Object.keys(WEATHER);
+      turn(all[(all.indexOf(stage.weather) + 1) % all.length]);
+      const { name, about } = WEATHER[stage.weather];
+      tell(`${name}: ${about[0].toLowerCase()}${about.slice(1)}`, 2600);
     }
     function gear(by) {
       if (prefs.gears === 'manual') car.shift(car.gearTo + by);
@@ -662,6 +766,7 @@ WorkGames.registerGame('rally', {
 
     let shownAt = 0;
     let slow = 0;
+    let late = 0;
     let frames = 0;
     function frame(dt) {
       const began = performance.now();
@@ -698,9 +803,10 @@ WorkGames.registerGame('rally', {
         if (e.type === 'land' || e.type === 'hit') view.shake = Math.max(view.shake, Math.min(1.4, e.force * (e.type === 'hit' ? 1.6 : 0.7)));
         if (e.type !== 'shift' && e.type !== 'limiter') tape.note(e.type, Math.round(e.force * 100) / 100);
       }
-      sound.frame(car, dt);
+      sound.frame(car, dt, wet());
       car.events.length = 0;
-      view.frame(dt, car, spare);
+      if (turned) still(dt, spare);
+      else view.frame(dt, car, spare);
       const here = stage.locate(car.x, car.z);
       tape.after({ s: here.s, d: here.i < 0 ? 99 : here.d, time: run.time, work: performance.now() - began });
 
@@ -714,16 +820,33 @@ WorkGames.registerGame('rally', {
         shownAt = 0;
         readouts();
       }
-      // A PC without a graphics chip: fewer pixels rather than fewer pictures. Driving needs the pictures.
       if (!DEBUG) {
         slow += dt;
         if (++frames === 50) {
-          if (slow / frames > 1 / 42 && view.scale > 0.45) {
-            view.scale *= 0.8;
-            view.resize();
+          // Twice in a row, because another program can be busy for a second. Not when it is hardly moving.
+          late = slow / frames > 1 / 42 ? late + 1 : 0;
+          if (late > 1 || slow / frames > 1 / 28) {
+            late = 0;
+            ease();
           }
           slow = frames = 0;
         }
+      }
+    }
+    /** A slow PC: a lighter picture, then fewer pixels, rather than fewer pictures a second. Driving needs the pictures. */
+    let eased = false;
+    function ease() {
+      if (picture === 'full' && !prefs.picture) {
+        // The player did not choose Full, so it starts with the lighter one next time as well.
+        prefs.picture = picture = skin.level = 'light';
+        keep();
+        view.resize();
+      } else if (view.scale > 0.45) {
+        view.scale *= 0.8;
+        view.resize();
+      } else if (picture !== 'plain' && !eased) {
+        eased = true;
+        tell(`This PC is too slow for this picture. Pause, Settings, Picture: ${picture === 'full' ? 'Lighter or Plain' : 'Plain'}`, 6000);
       }
     }
     let was2 = '';
@@ -742,13 +865,21 @@ WorkGames.registerGame('rally', {
         was2 = text;
         underEl.textContent = text;
         underEl.style.setProperty('--rl-tone', name ? Rally.COLOURS[name.id][0] : '#ffffff');
-        if (name && !stage.override && PICK.includes(name.id)) panel.surface = name.id;
       }
+      const laid = stage.override && wet() ? IN_RAIN[stage.override] || stage.override : stage.override;
+      if (laid) panel.surface = laid;
+      else if (name && (PICK.includes(name.id) || Object.values(IN_RAIN).includes(name.id))) panel.surface = name.id;
       notes();
       showTape();
       panel.frame(driver);
     }
 
+    await setPicture(wanted());
+    if (signal.aborted) {
+      sound.close();
+      view.close();
+      return undefined;
+    }
     const loop = kit.loop(signal, frame);
     const observer = new ResizeObserver(() => {
       view.resize();
@@ -759,13 +890,16 @@ WorkGames.registerGame('rally', {
 
     if (DEBUG) {
       window.__rally = {
-        car, driver, view, panel, record, run, raw, sound, prefs, tape, start, menu, frame, lay, put, readouts, loop,
+        car, driver, view, panel, record, run, raw, sound, prefs, tape, start, menu, frame, lay, turn, setPicture, put, readouts, loop,
         pilot: null, // () => ({ steer, throttle, brake, handbrake }): tests drive with this
         get stage() {
           return stage;
         },
         get mode() {
           return mode;
+        },
+        get picture() {
+          return picture;
         },
       };
     }
@@ -777,6 +911,7 @@ WorkGames.registerGame('rally', {
       if (tape.full) handOver('').catch(() => {}); // left in the middle of a recording: it is not lost
       sound.close();
       view.close();
+      if (skin) skin.close();
     };
   },
 });

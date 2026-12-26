@@ -1,6 +1,17 @@
-// The paint on the car, drawn on one sheet: right side, left side, top, nose and tail (the shader in engine.js picks the place).
-// Every name on it is made up.  livery(g, { base, a, b, ink, number, plan }) with plan one of the PLANS below.
+// Rally: the paint on the car. All of it is drawn on one sheet: right side, left side, top, nose and tail, and the shader
+// of the car (CAR_F in shaders.js) picks the place. Every name on it is made up.
+//
+//   Rally.livery(g, Rally.PAINTS.works)     g: a 2D canvas context, 2048 by 3072
 (() => {
+  const Rally = (globalThis.Rally = globalThis.Rally || {});
+  // plan: one of the PLANS below. base, a, b: its colours. ink: the lettering (2 low, 3 on the roof, 4 on the tail). rim: the wheels
+  const PAINTS = {
+    works: { name: 'Works', plan: 'works', base: '#f1eee4', a: '#c3160f', b: '#e9a90c', ink: '#f6f2e6', ink2: '#f6f2e6', ink3: '#b3130d', ink4: '#f6f2e6', number: '7', rim: [0.74, 0.74, 0.72] },
+    harbour: { name: 'Harbour', plan: 'sweep', base: '#e9e7e1', a: '#0f3d63', b: '#e2571c', ink: '#0d1b28', ink2: '#f2efe6', ink3: '#0d1b28', ink4: '#f2efe6', number: '14', rim: [0.62, 0.63, 0.65] },
+    signal: { name: 'Signal', plan: 'plain', base: '#f3b50a', a: '#17191c', b: '#f4f4f0', ink: '#f3b50a', ink2: '#17191c', ink3: '#17191c', ink4: '#17191c', number: '31', rim: [0.045, 0.045, 0.05] },
+    ember: { name: 'Ember', plan: 'steps', base: '#ee6a22', a: '#f1e6cf', b: '#15264d', ink: '#f1e6cf', ink3: '#f1e6cf', number: '22', rim: [0.7, 0.52, 0.18] },
+    pine: { name: 'Pine', plan: 'sweep', base: '#0f4b3a', a: '#efe6cf', b: '#d9803a', ink: '#efe6cf', ink2: '#0f3b2e', ink3: '#efe6cf', ink4: '#0f3b2e', number: '9', rim: [0.7, 0.7, 0.68] },
+  };
   const S = 480;
   const PLANS = {
     // broad bands that sweep up to the tail
@@ -36,7 +47,7 @@
   };
   function band(g, colour, points) { g.fillStyle = colour; g.beginPath(); points.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0], p[1])); g.closePath(); g.fill(); }
   /** Words with their middle at x, y (metres), h high; the sheet is drawn with y up, so letters are turned back. */
-  function words(g, t, x, y, h, colour, { mirror = 1, font = 'Archivo Narrow Real', lean = 0 } = {}) {
+  function words(g, t, x, y, h, colour, { mirror = 1, font = 'Archivo Narrow', lean = 0 } = {}) {
     g.save(); g.translate(x, y); g.transform(mirror, 0, 0, -1, 0, 0); g.transform(1, 0, -lean, 1, 0, 0); g.scale(h / 100, h / 100);
     g.font = `700 138px "${font}", "Arial Narrow", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(t, 0, 6); g.restore();
   }
@@ -44,7 +55,9 @@
     g.fillStyle = '#f3f1ea'; g.fillRect(x - r * 1.12, y - r, r * 2.24, r * 2); g.fillStyle = '#111'; g.fillRect(x - r * 1.12, y - r, r * 2.24, r * 0.34);
     words(g, 'STAGE RALLY', x, y - r * 0.83, r * 0.17, '#f3f1ea', { mirror }); words(g, number, x, y + r * 0.18, r * 1.22, '#111', { mirror });
   }
-  window.livery = (g, q) => {
+  Rally.PAINTS = PAINTS;
+  Rally.livery = (g, q) => {
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = q.base; g.fillRect(0, 0, 2048, 3072);
     const plan = PLANS[q.plan];
     const seams = (list) => { g.strokeStyle = 'rgba(0,0,0,0.80)'; g.lineWidth = 0.009; g.lineJoin = 'round'; for (const l of list) { g.beginPath(); l.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p[0], p[1])); g.stroke(); } };

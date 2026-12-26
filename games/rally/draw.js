@@ -1,11 +1,15 @@
-// Rally: the blockout. Boxes, cones and flat colours, so that nothing hides how the car moves.
-// This is the file an art style will replace. It only reads the car and the stage, and changes neither.
+// Rally: the picture. It only reads the car and the stage, and changes neither.
+//
+// Alone this file draws the plain one, for PCs without a graphics chip: boxes, cones and flat colours. The real one
+// (real/real.js) is put over it with view.wear(skin): the land, the road, the posts and the cameras are then still from
+// here, and the skin gives them materials, light, weather, another car, trees and dust.
 //
 //   const view = Rally.makeView(THREE, canvas);
 //   view.show(stage);               // build the land, the road and the trees
 //   view.paint();                   // colour the ground again, after stage.override has changed
 //   view.frame(dt, car, ahead);     // ahead: seconds the picture is further than the last physics step
 //   view.camera = 'chase' | 'far' | 'bonnet';
+//   view.weather = 'rain';          // one of Rally.WEATHER; call paint() when the ground has to change with it
 //
 // The ground is drawn from stage.shapeAt and stage.surfaceAt, the same functions the wheels ask.
 (() => {
@@ -19,20 +23,35 @@
   const COLOURS = {
     tarmac: ['#565b61', 0.05], wet: ['#343c46', 0.05], hardpack: ['#a8957a', 0.08], gravel: ['#c9a468', 0.14], mud: ['#6a4e38', 0.16],
     snow: ['#dfe7ee', 0.04], ice: ['#93c4dc', 0.07], grass: ['#7f9464', 0.12], drift: ['#f4f8fb', 0.03],
+    slick: ['#7a6b57', 0.08], sodden: ['#94774a', 0.14], soaked: ['#5f7350', 0.12],
   };
-  const SKY = '#c3ced6';
+  // The weather in the plain picture: the sky, metres to where the air begins to hide things and to where it hides all, and
+  // how much light comes from everywhere and from the sun.
+  const AIR = { clear: ['#c3ced6', 90, 430, 0.72, 0.42], evening: ['#e3c6a4', 90, 430, 0.62, 0.5], rain: ['#9aa5ae', 40, 330, 0.66, 0.16], night: ['#26304a', 30, 260, 0.34, 0.14], fog: ['#d6d6d2', 8, 125, 0.74, 0.2] };
   const FAR = 430;
 
   function makeView(THREE, canvas) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(SKY);
-    scene.fog = new THREE.Fog(SKY, 90, FAR);
+    const sky = new THREE.Color();
+    scene.fog = new THREE.Fog(sky, 90, FAR);
     const eye = new THREE.PerspectiveCamera(62, 1, 0.12, FAR + 60);
-    scene.add(new THREE.HemisphereLight('#ffffff', '#8b8577', 0.72));
+    const soft = new THREE.HemisphereLight('#ffffff', '#8b8577', 0.72);
+    scene.add(soft);
     const sun = new THREE.DirectionalLight('#fff4e0', 0.42);
     sun.position.set(-0.5, 1, 0.35);
     scene.add(sun);
+    let skin = null;
+    let weather = 'clear';
+    function air() {
+      const [colour, from, to, all, one] = AIR[weather];
+      sky.set(colour);
+      scene.background = skin ? null : sky;
+      Object.assign(scene.fog, { color: sky, near: from, far: to });
+      soft.intensity = all;
+      sun.intensity = one;
+      if (skin) skin.dress(weather);
+    }
     const tones = Object.fromEntries(Object.entries(COLOURS).map(([id, [hex, vary]]) => [id, { c: new THREE.Color(hex), vary }]));
 
     // Grain, so that speed can be seen on an empty road.
@@ -105,9 +124,10 @@
       else for (let v = 0; v < n * 3; v += 3) normals.set(slopeAt(centre[v + 1], centre[v + 2]), v);
       geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
       geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, ground);
+      const mesh = new THREE.Mesh(geo, skin ? skin.ground : ground);
       mesh.matrixAutoUpdate = false;
       world.add(mesh);
+      if (skin) skin.survey({ points: centre, mesh });
       sheets.push({ points: centre, colours: geo.attributes.color, mesh, shade });
       return mesh;
     }
@@ -219,7 +239,7 @@
           for (const name of Object.keys(near.geometry.attributes)) geo.setAttribute(name, near.geometry.attributes[name]);
           geo.setIndex(few);
           geo.boundingSphere = near.geometry.boundingSphere;
-          const far = new THREE.Mesh(geo, ground);
+          const far = new THREE.Mesh(geo, near.material);
           far.matrixAutoUpdate = false;
           world.add(far);
           const { x, z } = geo.boundingSphere.center;
@@ -294,7 +314,9 @@
       woods = [];
       const groups = new Map();
       for (const t of stage.trees) {
-        const key = `${Math.floor(t.x / 120)},${Math.floor(t.z / 120)}`;
+        // Those at the back stand so thick that only the nearest are drawn.
+        const wide = t.back ? 60 : 120;
+        const key = `${!!t.back},${Math.floor(t.x / wide)},${Math.floor(t.z / wide)}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(t);
       }
@@ -317,7 +339,7 @@
           const mesh = new THREE.InstancedMesh(geo, mat, list.length);
           list.forEach((t, j) => mesh.setMatrixAt(j, put(t)));
           world.add(mesh);
-          woods.push({ mesh, x: ball.center.x, z: ball.center.z });
+          woods.push({ mesh, x: ball.center.x, z: ball.center.z, reach: list[0].back ? 170 : FAR + 60 });
         }
       }
     }
@@ -331,7 +353,8 @@
       const p = stage.at(s);
       const g = new THREE.Group();
       const w = p.half + 1.1;
-      g.add(block(0.4, 5.6, 0.4, plain('#e9e9e6'), 0, 2.6, -w), block(0.4, 5.6, 0.4, plain('#e9e9e6'), 0, 2.6, w), block(0.5, 0.9, w * 2 + 0.4, plain(color), 0, 5.2, 0));
+      const [leg, beam] = skin ? [skin.post(3), skin.post(s > 20 ? 5 : 4)] : [plain('#e9e9e6'), plain(color)];
+      g.add(block(0.4, 5.6, 0.4, leg, 0, 2.6, -w), block(0.4, 5.6, 0.4, leg, 0, 2.6, w), block(0.5, 0.9, w * 2 + 0.4, beam, 0, 5.2, 0));
       g.position.set(p.x, p.y, p.z);
       g.rotation.y = p.heading;
       world.add(g);
@@ -363,7 +386,7 @@
       const mats = ['#f4f4f0', '#e8743b', '#e8743b'].map(plain);
       kinds.forEach((list, kind) => {
         if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(kind === 2 ? coneShape.clone() : postShape.clone(), mats[kind], list.length);
+        const mesh = new THREE.InstancedMesh(kind === 2 ? coneShape.clone() : postShape.clone(), skin ? skin.post(kind) : mats[kind], list.length);
         mesh.frustumCulled = false;
         list.forEach((t, j) => {
           mesh.setMatrixAt(j, m.makeTranslation(t.x, t.y - 0.05, t.z));
@@ -402,24 +425,33 @@
       stage = next;
       for (const child of [...world.children]) {
         world.remove(child);
-        child.traverse((o) => o.geometry && o.geometry.dispose());
-        if (child.isInstancedMesh) child.dispose();
+        child.traverse((o) => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.isInstancedMesh) o.dispose();
+        });
       }
       sheets = [];
       pieces = [];
       buildRoad();
       buildRough();
       buildLand();
-      buildTrees();
+      woods = [];
+      if (!skin) buildTrees();
       buildPosts();
       gate(stage.closed ? 0 : 20, '#e8743b');
       if (!stage.closed) gate(stage.length - 12, '#3f7fb0');
+      if (skin) {
+        const solid = [];
+        world.traverse((o) => (o.isInstancedMesh || o.parent.parent === world) && o.isMesh && solid.push(o));
+        skin.show(stage, solid);
+      }
       paint();
       dust.clear();
       me.cut = true;
     }
     function paint() {
       marks.clear();
+      if (skin) return skin.paint(sheets);
       for (const { points, colours, mesh, shade } of sheets) {
         const a = colours.array;
         for (let i = 0, o = 0; i < points.length; i += 3, o += 3) {
@@ -429,19 +461,36 @@
         colours.needsUpdate = true;
         mesh.updateMatrix();
       }
+      return undefined;
+    }
+    /** Put the real picture over this one, or take it off again (null). */
+    function wear(next) {
+      if (next === skin) return;
+      if (skin) skin.wear(false);
+      skin = next;
+      if (skin) skin.wear(true);
+      for (const o of blocks) o.visible = !skin;
+      shadow.visible = marks.mesh.visible = dust.mesh.visible = !skin;
+      air();
+      if (stage) show(stage);
+      resize();
     }
 
     // ---------------------------------------------------------------- the car: a few boxes
     const shell = new THREE.Group();
     const wheels = [];
     const lamps = [];
+    const blocks = []; // what is only seen in the plain picture
     {
       const body = plain('#f2f1ec');
       const accent = plain('#e8743b');
       const dark = plain('#2b3036');
       const glass = plain('#3d4a56');
       const y = -Rally.SPEC.cg; // the group sits at the centre of mass; y = 0 below is the ground
-      const add = (...o) => shell.add(...o);
+      const add = (...o) => {
+        shell.add(...o);
+        blocks.push(...o);
+      };
       add(block(3.9, 0.44, 1.76, body, 0, y + 0.56, 0)); // lower body
       add(block(1.15, 0.2, 1.64, body, 1.3, y + 0.86, 0)); // bonnet
       add(block(0.42, 0.24, 1.8, accent, 1.86, y + 0.42, 0)); // nose
@@ -467,6 +516,7 @@
         const spin = new THREE.Group();
         const t = new THREE.Mesh(new THREE.CylinderGeometry(Rally.SPEC.wheel, Rally.SPEC.wheel, 0.21, 18).rotateX(Math.PI / 2), tyre);
         spin.add(t, block(0.4, 0.09, 0.225, rim), block(0.09, 0.4, 0.225, rim));
+        blocks.push(...spin.children);
         hub.add(spin);
         wheels.push({ hub, spin });
         shell.add(hub);
@@ -475,6 +525,7 @@
     }
 
     // Shadow: a dark patch laid on the ground under the car. It shows how high a jump is.
+    const shadow = new THREE.Mesh();
     const shade = (() => {
       const NX = 7, NZ = 5;
       const geo = new THREE.PlaneGeometry(1, 1, NX - 1, NZ - 1);
@@ -490,7 +541,7 @@
         }
         g.putImageData(a, 0, 0);
       });
-      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      const mesh = Object.assign(shadow, { geometry: geo, material: new THREE.MeshBasicMaterial({ color: '#000000', map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }) });
       mesh.frustumCulled = false;
       scene.add(mesh);
       return (car, x, y, z) => {
@@ -530,8 +581,9 @@
       const last = [null, null, null, null];
       const next = [0, 0, 0, 0];
       // how dark a rolling and a sliding wheel mark each surface, and with what colour
-      const INK = { tarmac: [0, 0.6, 0.02], wet: [0.05, 0.25, 0.02], hardpack: [0.1, 0.4, 0.13], gravel: [0.28, 0.6, 0.16], mud: [0.5, 0.75, 0.05], snow: [0.3, 0.6, 0.42], ice: [0.06, 0.3, 0.75], grass: [0.14, 0.5, 0.09], drift: [0.5, 0.75, 0.5] };
+      const INK = { tarmac: [0, 0.6, 0.02], wet: [0.05, 0.25, 0.02], hardpack: [0.1, 0.4, 0.13], gravel: [0.28, 0.6, 0.16], mud: [0.5, 0.75, 0.05], snow: [0.3, 0.6, 0.42], ice: [0.06, 0.3, 0.75], grass: [0.14, 0.5, 0.09], drift: [0.5, 0.75, 0.5], slick: [0.2, 0.5, 0.09], sodden: [0.35, 0.65, 0.1], soaked: [0.25, 0.6, 0.06] };
       return {
+        mesh,
         clear() {
           pos.fill(0);
           col.fill(0);
@@ -614,6 +666,7 @@
       const white = new THREE.Color('#ffffff');
       const pale = new THREE.Color();
       return {
+        mesh: cloud,
         size: (tall) => (mat.uniforms.tall.value = tall),
         clear() {
           life.fill(0);
@@ -674,7 +727,18 @@
 
     // ---------------------------------------------------------------- cameras
     const me = {
-      camera: 'chase', scene, eye, renderer, show, paint, frame, resize, detail, calm: false, cut: true, shake: 0, scale: 1,
+      camera: 'chase', scene, eye, renderer, show, paint, frame, resize, detail, calm: false, cut: true, shake: 0, scale: 1, shell, wear, spins: wheels.map((w) => w.spin),
+      get weather() {
+        return weather;
+      },
+      set weather(id) {
+        weather = AIR[id] ? id : 'clear';
+        air();
+        if (stage && !skin) paint(); // wet ground has other colours; the skin does that with light
+      },
+      get skin() {
+        return skin;
+      },
       get stage() {
         return stage;
       },
@@ -737,7 +801,7 @@
     function resize() {
       const w = canvas.clientWidth || 1;
       const h = canvas.clientHeight || 1;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75) * me.scale);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, skin ? skin.ratio : 1.75) * me.scale);
       renderer.setSize(w, h, false);
       eye.aspect = w / h;
       eye.updateProjectionMatrix();
@@ -760,20 +824,28 @@
         spin.rotation.z = -w.angle;
       }
       for (const lamp of lamps) lamp.material.color.set(car.brake > 0.1 ? '#ff3b2f' : '#5a1512');
+      if (dt > 0) knock(car, x, y, z);
+      const { cut } = me;
+      film(dt, car, x, y, z);
+      me.cut = false;
+      detail(eye.position.x, eye.position.z);
+      if (skin) {
+        if (dt > 0) skin.move(dt, car);
+        skin.render(dt, car, x, y, z, cut);
+        return;
+      }
       shade(car, x, y, z);
       if (dt > 0) {
-        knock(car, x, y, z);
         marks.frame(car);
         dust.frame(dt, car);
       }
-      film(dt, car, x, y, z);
-      me.cut = false;
-      for (const w of woods) w.mesh.visible = Math.hypot(w.x - eye.position.x, w.z - eye.position.z) < FAR + 60;
-      detail(eye.position.x, eye.position.z);
+      for (const w of woods) w.mesh.visible = Math.hypot(w.x - eye.position.x, w.z - eye.position.z) < Math.min(w.reach, scene.fog.far + 60);
       renderer.render(scene, eye);
     }
 
+    air();
     me.close = () => {
+      if (skin) skin.wear(false);
       scene.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         if (o.material) o.material.dispose();

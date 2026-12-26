@@ -7,6 +7,7 @@
 //   stage.locate(x, z);           // { s, d, i }: metres along the road, metres right of its middle
 //   stage.at(s);                  // { x, y, z, heading, k, half } on the middle of the road
 //   stage.override = 'ice';       // the whole road made of one surface; null is as built
+//   stage.weather = 'rain';       // one of WEATHER. Only rain changes the grip
 //
 // A road is written as a list of pieces: go(80) is 80 m straight, left(90, 38) turns 90 degrees on a 38 m radius. Any
 // piece can climb ({ up: 4 }) or hold a crest ({ crest: 0.9 }), and on('gravel', { half: 2.8 }) changes what follows.
@@ -15,12 +16,21 @@
 // functions for the wheels and for the drawing, so what you see is what you drive on.
 (() => {
   const Rally = (globalThis.Rally = globalThis.Rally || {});
-  const { SURFACES, blend } = Rally;
+  const { SURFACES, IN_RAIN } = Rally;
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, x) => {
     const t = clamp((x - a) / (b - a));
     return t * t * (3 - 2 * t);
+  };
+
+  // Five kinds of day. All look different (real/looks.js), and rain also turns every dry surface into its wet one.
+  const WEATHER = {
+    clear: { name: 'Clear', about: 'Bright sun, high clouds' },
+    evening: { name: 'Evening', about: 'The last hour of sun, low and in your eyes' },
+    rain: { name: 'Rain', about: 'Wet road, less grip everywhere but on snow and ice', wet: true },
+    night: { name: 'Night', about: 'Dusk, with only the lamps of the car' },
+    fog: { name: 'Fog', about: 'You see about 100 metres of road' },
   };
 
   // ---------------------------------------------------------------- noise
@@ -165,6 +175,7 @@
       closed: true,
       seed: 4,
       hills: 5,
+      forest: { from: 55, thick: 0.8 }, // open country round the test road
       pads: [{ s: 150, d: 78, r: 52 }], // a round pad beside the start straight
       road: [
         on('hardpack', { half: 3.8, edge: 'flat' }),
@@ -270,6 +281,7 @@
       name: 'Rough road',
       seed: 23,
       hills: 7,
+      forest: { from: 30 },
       road: [
         on('hardpack', { half: 3.6, edge: 'flat', trees: 0.12 }),
         go(75),
@@ -679,13 +691,41 @@
       minX, minZ, maxX, maxZ, gw, gh, grid: GRID, land, away, owner,
       sections, within,
       override: null,
+      weather: 'clear',
       trees: [], notes: [],
     };
+    /** Two surfaces blended, as the weather has left them. */
+    function blend(out, a, b, t) {
+      if (WEATHER[stage.weather].wet) {
+        a = SURFACES[IN_RAIN[a.id]] || a;
+        b = SURFACES[IN_RAIN[b.id]] || b;
+      }
+      return Rally.blend(out, a, b, t);
+    }
     const laid = (p) => (stage.override ? SURFACES[stage.override] : SURFACES[p]);
     function beside(i) {
       const o = stage.override;
       if (o) return SURFACES[BESIDE[o] || 'grass'];
       return SURFACES[i < 0 ? 'grass' : styles[i].verge];
+    }
+    /** What the road itself is made of at a point: two surfaces and how much of the second (0 to 1), as they were laid. */
+    const made = { a: null, b: null, t: 0 };
+    function madeOf(i, x, z) {
+      made.t = 0;
+      if (i < 0) i = owner[clamp(Math.round((z - minZ) / GRID), 0, gh - 1) * gw + clamp(Math.round((x - minX) / GRID), 0, gw - 1)];
+      if (stage.override) made.a = made.b = SURFACES[stage.override];
+      else if (pads.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 25)) made.a = made.b = SURFACES.hardpack;
+      else {
+        made.a = made.b = from[i];
+        if (mix[i] > 0) {
+          made.b = to[i];
+          made.t = smooth(0.2, 0.8, mix[i] + noise(x / 2.3, z / 2.3) * 0.3);
+        } else if (patchy[i] > 0.02 && styles[i].patch) {
+          made.b = SURFACES[styles[i].patch];
+          made.t = smooth(0.05, 0.3, noise(x / 6.5 + 40, z / 6.5) * 0.8 + patchy[i] - 0.42);
+        }
+      }
+      return made;
     }
     /** Fill `out` with the surface at a point: a blend of two. */
     function surfaceAt(i, x, z, out) {
@@ -706,14 +746,9 @@
       let main = from[i];
       if (o) main = SURFACES[o];
       else if (verge <= 0) {
-        if (mix[i] > 0) {
-          const t = smooth(0.2, 0.8, mix[i] + noise(x / 2.3, z / 2.3) * 0.3);
-          if (t > 0 && t < 1) return blend(out, from[i], to[i], t);
-          if (t >= 1) main = to[i];
-        } else if (patchy[i] > 0.02 && styles[i].patch) {
-          const t = smooth(0.05, 0.3, noise(x / 6.5 + 40, z / 6.5) * 0.8 + patchy[i] - 0.42);
-          if (t > 0) return blend(out, main, SURFACES[styles[i].patch], t);
-        }
+        const { a, b, t } = madeOf(i, x, z);
+        if (t > 0 && t < 1) return blend(out, a, b, t);
+        if (t >= 1) main = b;
       } else if (mix[i] > 0.5) main = to[i];
       return dress(main, d, hw, x, z, out, verge, beside(i));
     }
@@ -790,6 +825,27 @@
         }
       }
     }
+    // The forest behind them, from where a road ends to the hills. It has its own dice, so the trees above stay where they
+    // are. All of it is solid: a car that leaves the road far enough finds it.
+    {
+      const rnd = dice(def.seed + 500);
+      const { from, thick } = { from: 13, thick: 1, ...def.forest };
+      for (let r = 2; r < gh - 2; r++) {
+        for (let c = 2; c < gw - 2; c++) {
+          const d = away[r * gw + c];
+          const [roll, a, b, size] = [rnd(), rnd(), rnd(), rnd()];
+          if (d < from || d > 190) continue;
+          const x = minX + (c + a - 0.5) * GRID;
+          const z = minZ + (r + b - 0.5) * GRID;
+          const cold = styles[owner[r * gw + c]].verge === 'drift' ? 0.12 : 0;
+          if (roll > thick * 0.62 * (noise(x / 46, z / 46) * 0.5 + 0.5 + (d - 20) / 60 - cold)) continue;
+          if (pads.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 25)) continue;
+          const i = nearest(x, z);
+          if (i >= 0 && Math.abs(project(i, x, z, spot).d) < half[i] + 7) continue;
+          stage.trees.push({ x, z, y: shapeAt(i, x, z), r: 0.2 + size * 0.16, h: 8 + size * 7.5, back: true });
+        }
+      }
+    }
     const wood = new Map();
     const key = (c, r) => r * 4096 + c;
     for (const t of stage.trees) {
@@ -807,7 +863,7 @@
     }
 
     stage.notes = notes(stage, crest);
-    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, fineAt, surfaceAt, landAt, crest });
+    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, fineAt, surfaceAt, madeOf, landAt, crest });
   }
 
   // ---------------------------------------------------------------- pace notes
@@ -846,5 +902,5 @@
     return closed ? list : list.filter((q) => q.s < n - 20);
   }
 
-  Object.assign(Rally, { STAGES, ROUGH, makeStage, noise, dice, bumps, longBumps: long, shortBumps: short });
+  Object.assign(Rally, { STAGES, ROUGH, WEATHER, makeStage, noise, dice, bumps, longBumps: long, shortBumps: short });
 })();

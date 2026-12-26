@@ -1,12 +1,12 @@
 // A scripted driver for Rally. It only has keys (down or up, never half) and reacts late, like a person.
-//   node dev/tests/rally-driver.cjs [loop|mixed] [surface|built] [skill 0-1] [help full|some|off] [pedal help, if not the same] [brakes] [grip]
+//   node dev/tests/rally-driver.cjs [loop|mixed] [surface|built] [skill 0-1] [help full|some|off] [pedal help, if not the same] [brakes] [grip] [weather]
 // The game starts with steering help on some, pedal help on full, strong brakes and more grip. Here brakes and grip are the
 // real ones unless you name others; the driver knows them, and brakes later and corners faster with more of either.
 // Without arguments: one flying lap of the test loop on every surface, then the mixed stage at three skills.
 const { execFile } = require('child_process');
 const os = require('os');
 const { Rally, KMH, DEG } = require('./rally-bench.cjs');
-const { SURFACES, PICK, DT } = Rally;
+const { SURFACES, IN_RAIN, PICK, DT } = Rally;
 const stages = {};
 const stageFor = (id) => (stages[id] ||= Rally.makeStage(Rally.STAGES[id]));
 
@@ -15,9 +15,9 @@ function plan(stage, push, bite = 1, hold = 1) {
   const { n, k, closed, styles, crest } = stage;
   const v = new Float64Array(n);
   const grip = (i) => {
-    const id = stage.override || styles[i].surface;
-    const s = SURFACES[id];
-    const patch = !stage.override && styles[i].patch ? SURFACES[styles[i].patch] : s;
+    const now = (id) => SURFACES[(Rally.WEATHER[stage.weather].wet && IN_RAIN[id]) || id];
+    const s = now(stage.override || styles[i].surface);
+    const patch = !stage.override && styles[i].patch ? now(styles[i].patch) : s;
     return Math.min(s.mu, (s.mu + patch.mu) / 2) * 9.81;
   };
   for (let i = 0; i < n; i++) {
@@ -157,12 +157,13 @@ function drive(stage, { skill = 0.7, help = 'full', feet = help, laps = 1, limit
 
 const report = (name, r) => console.log(name.padEnd(22), r.finished ? `${r.time.toFixed(1)} s`.padStart(8) : ' DNF    ', `top ${r.top.toFixed(0).padStart(3)}  off road ${r.off.toFixed(1).padStart(5)} s  worst ${r.worst.toFixed(1).padStart(5)} m  sideways ${r.sideways.toFixed(1).padStart(5)} s  most ${r.slide.toFixed(0).padStart(3)}°  hits ${r.hits}  resets ${r.resets}  air ${r.air.toFixed(2)} s  left at ${r.exits.slice(0, 9).join(' ') || '-'}`);
 if (require.main === module) {
-  const [id, surface, skill, help, feet, brakes, grip] = process.argv.slice(2);
+  const [id, surface, skill, help, feet, brakes, grip, weather] = process.argv.slice(2);
   if (id) {
     const quiet = skill && help;
     const stage = stageFor(id);
     stage.override = surface && surface !== 'built' ? surface : null;
-    report(`${id} ${surface || ''} ${skill || ''}`, drive(stage, { skill: +(skill ?? 0.7), laps: quiet ? 2 : 1, help: help || 'full', feet: feet || help || 'full', brakes, grip, trace: quiet ? null : (t, c, w, k, aim) => (Math.round(t * 10) % 5 ? 0 : console.log(t.toFixed(1), 's', w.s.toFixed(0), 'd', w.d.toFixed(1), 'kmh', (c.speed * KMH).toFixed(0), 'aim', (aim * KMH).toFixed(0), 'slide', (c.slide * DEG).toFixed(0), 'keys', k.steer, k.throttle - k.brake, 'g', c.gear, c.rpm.toFixed(0), c.wheels[0].g.surface.a.id)) }));
+    stage.weather = weather || 'clear';
+    report(`${id} ${surface || ''} ${skill || ''} ${weather || ''}`, drive(stage, { skill: +(skill ?? 0.7), laps: quiet ? 2 : 1, help: help || 'full', feet: feet || help || 'full', brakes, grip, trace: quiet ? null : (t, c, w, k, aim) => (Math.round(t * 10) % 5 ? 0 : console.log(t.toFixed(1), 's', w.s.toFixed(0), 'd', w.d.toFixed(1), 'kmh', (c.speed * KMH).toFixed(0), 'aim', (aim * KMH).toFixed(0), 'slide', (c.slide * DEG).toFixed(0), 'keys', k.steer, k.throttle - k.brake, 'g', c.gear, c.rpm.toFixed(0), c.wheels[0].g.surface.a.id)) }));
   } else {
     // Every drive is on its own, so let each processor take some.
     const jobs = [...PICK.map((s) => ['loop', s, '0.7', 'full']), ...['0.3', '0.6', '0.9'].map((k) => ['mixed', 'built', k, 'full'])];

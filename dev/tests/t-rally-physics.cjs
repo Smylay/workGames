@@ -56,9 +56,14 @@ const REAL = {
   snow: [[7, 11], [75, 110], [0.33, 0.48]],
   ice: [[11, 18], [160, 230], [0.16, 0.26]],
   grass: [[6.5, 10], [65, 95], [0.38, 0.55]],
+  // in the rain
+  slick: [[5.6, 7.6], [60, 82], [0.44, 0.58]],
+  sodden: [[6.2, 9], [64, 88], [0.38, 0.54]],
+  soaked: [[8, 13], [90, 130], [0.26, 0.4]],
 };
+const { IN_RAIN } = Rally;
 const seen = {};
-for (const id of PICK) {
+for (const id of [...PICK, ...Object.values(IN_RAIN).filter((id) => !PICK.includes(id))]) {
   const go = B.sprint(id, 100);
   const helped = B.stop(id);
   const locked = B.stop(id, 100, { feet: 'off' });
@@ -77,6 +82,8 @@ for (const id of ['tarmac', 'wet']) assert(seen[id].locked > seen[id].helped * 1
 // Loose ground is quickest sideways, hard ground is not.
 for (const id of ['gravel', 'mud', 'snow']) for (const hard of ['tarmac', 'wet', 'ice']) assert(seen[id].slide > seen[hard].slide + 3, `${id} should want more slide than ${hard}`);
 say('locked wheels win on gravel, mud and snow, and lose on tarmac; loose ground wants the car sideways');
+// Rain takes something from all of it.
+for (const [dry, wet] of Object.entries(IN_RAIN)) assert(seen[wet].go > seen[dry].go && seen[wet].helped > seen[dry].helped * 1.05 && seen[wet].g < seen[dry].g * 0.95, `${dry} in the rain: ${JSON.stringify([seen[dry], seen[wet]])}`);
 
 // ---------------------------------------------------------------- what the driver can do with it
 /** The biggest slide and yaw to the left, and where it ends. */
@@ -457,6 +464,15 @@ for (const def of Object.values(Rally.STAGES)) {
       assert([got.a.id, got.b.id].includes(id), `${def.id}: laid with ${id}, but ${s} m is ${got.a.id}`);
     }
     stage.override = null;
+    // Only rain changes the ground, and it changes nothing but the surface.
+    const { a, h, nx } = { ...stage.ground(p.x, p.z, out), ...out.surface };
+    for (const [weather, { wet }] of Object.entries(Rally.WEATHER)) {
+      stage.weather = weather;
+      stage.ground(p.x, p.z, out);
+      assert(out.h === h && out.nx === nx, `${def.id}: the ${weather} moves the ground`);
+      assert.strictEqual(out.surface.a.id, (wet && IN_RAIN[a.id]) || a.id, `${def.id}: ${a.id} at ${s} m in the ${weather}`);
+    }
+    stage.weather = 'clear';
   }
   assert(stage.notes.length > 5, `${def.id}: pace notes`);
   say(`${def.name}: ${(stage.length / 1000).toFixed(2)} km, ${stage.notes.length} notes, no steps in the ground`);
@@ -476,6 +492,8 @@ jobs.push(...[['loop', 'hardpack', '0.5', 'strong'], ['loop', 'gravel', '0.7', '
 // This is what it starts with: strong brakes and more grip, which has to be easier than the real thing.
 jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.65'], ['loop', 'gravel', '0.5'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full', 'strong', 'more'], off: 90, resets: 8 })));
 jobs.push({ args: ['loop', 'hardpack', '0.6', 'some', 'full', 'strong', 'lots'], off: 90, resets: 8 });
+// In the rain, too.
+jobs.push(...[['loop', 'hardpack', '0.5'], ['loop', 'gravel', '0.7'], ['mixed', 'built', '0.6']].map((a) => ({ args: [...a, 'some', 'full', 'strong', 'more', 'rain'], off: 110, resets: 8 })));
 const wild = { off: 0, laps: 0 };
 const start = { off: 0, laps: 0 };
 const loose = { off: 0, spins: 0, laps: 0 };
@@ -486,8 +504,8 @@ function work() {
   const job = jobs[next++];
   if (!job) return;
   execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
-    const [, , , , , brakes, grip] = job.args;
-    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : []), ...(grip ? [grip] : [])].join(' ');
+    const [, , , , , brakes, grip, weather] = job.args;
+    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : []), ...(grip ? [grip] : []), ...(weather ? [weather] : [])].join(' ');
     const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*most\s+(\d+)°.*resets (\d+)/.exec(stdout);
     if (error || !m) {
       console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
@@ -504,7 +522,7 @@ function work() {
         wild.off += +m[2];
         wild.laps += 2;
       }
-      if (job.args[0] === 'loop' && grip === 'more') {
+      if (job.args[0] === 'loop' && grip === 'more' && !weather) {
         start.off += +m[2];
         start.laps += 2;
       }

@@ -23,6 +23,9 @@
     ice: { roll: [900, 0.1], slide: [3100, 2.2, 0.16], stones: 0 },
     grass: { roll: [300, 0.42], slide: [560, 0.7, 0.36], stones: 0.08 },
     drift: { roll: [260, 0.6], slide: [520, 0.7, 0.42], stones: 0 },
+    slick: { roll: [700, 0.4], slide: [1300, 0.9, 0.3], stones: 0.2 },
+    sodden: { roll: [760, 0.56], slide: [1500, 0.7, 0.42], stones: 0.6 },
+    soaked: { roll: [420, 0.44], slide: [620, 0.7, 0.36], stones: 0.04 },
   };
   const LOOPS = [2200, 4000, 6200];
 
@@ -145,7 +148,9 @@
       loop(white.buffer, slideTone, white.end);
       const wind = gain(0);
       loop(brown.buffer, filter('lowpass', 480, 0.4, wind), brown.end);
-      parts = { engine, mouth, loops, gears, cog, cog2, whistle, whistleTone, roll, rollTone, slide, slideTone, wind, white };
+      const rain = gain(0);
+      loop(white.buffer, filter('highpass', 2600, 0.3, rain), white.end);
+      parts = { rain, engine, mouth, loops, gears, cog, cog2, whistle, whistleTone, roll, rollTone, slide, slideTone, wind, white };
     }
 
     /** One short burst of filtered noise: a pop, a stone, a thump. */
@@ -166,7 +171,7 @@
     }
 
     let pops = 0;
-    function frame(car, dt = 1 / 60) {
+    function frame(car, dt = 1 / 60, raining = false) {
       if (!on || !ctx || !parts) return;
       const now = ctx.currentTime;
       const set = (param, v, lag = 0.03) => param.setTargetAtTime(v, now, lag);
@@ -226,6 +231,7 @@
       set(p.slideTone.Q, voice.slide[1], 0.05);
       set(p.slide.gain, voice.slide[2] * rub * Math.sqrt(voice.slide[1]) * 1.4, 0.04);
       set(p.wind.gain, 0.5 * pace ** 2, 0.1);
+      set(p.rain.gain, raining ? 0.05 + 0.03 * pace : 0, 0.3);
       if (voice.stones && down && Math.random() < voice.stones * dt * (30 * pace + 40 * rub)) {
         burst(1800 + Math.random() * 3800, 7, 0.1 + Math.random() * 0.24, 0.035);
       }

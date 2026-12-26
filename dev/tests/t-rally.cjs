@@ -294,7 +294,7 @@ run('rally', async (page, { shot }) => {
   assert(line.kmh < 1, 'the car waits for the countdown');
   const off = await drive(page, { throttle: 1 }, 4);
   assert(off.kmh > 60 && off.mode === 'drive', 'and then goes');
-  assert.strictEqual(await text(page, '.rl-unit'), 'mph');
+  assert.strictEqual(await page.locator('.rl-unit').textContent(), 'mph');
   assert(Math.abs(+(await text(page, '.rl-speed')) - off.kmh / 1.609) < 2, 'speed in mph');
   assert(await page.locator('.rl-note-card').count(), 'pace notes');
   const S = await page.evaluate(() => window.__rally.stage.length);

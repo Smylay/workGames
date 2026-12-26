@@ -1,4 +1,4 @@
-/* Rally. Plain on purpose: no art style has been chosen yet. Everything is scoped under rl- classes. */
+/* Rally. Everything is scoped under rl- classes. */
 .rl {
   position: absolute;
   inset: 0;
@@ -16,96 +16,101 @@
   height: 100%;
 }
 
-/* ---------------------------------------------------------------- speed, gear, revs */
+/* ---------------------------------------------------------------- speed, gear, revs: the captions of an old sports broadcast */
+.rl {
+  --rl-cream: #fdf6de;
+  --rl-ink: #12110f;
+  --rl-red: #b8140e;
+  --rl-yellow: #ffd21f;
+  --rl-hard: 0.075em 0.075em 0 #10100e, 0 0 0.35em rgba(16, 16, 14, 0.55); /* keeps letters readable on snow and on a black wood */
+  font-family: 'Archivo Narrow', 'Arial Narrow', Arial, sans-serif;
+  font-weight: 700;
+}
+
 .rl-cluster {
   position: absolute;
   right: max(20px, 2.4vw);
   bottom: max(18px, 3vh);
-  width: 232px;
-  padding: 12px 16px 12px;
-  border-radius: 6px;
-  background: rgba(18, 22, 26, 0.78);
-  color: #fff;
+  width: 250px;
+  color: var(--rl-cream);
   font-variant-numeric: tabular-nums;
+  text-shadow: var(--rl-hard);
   pointer-events: none;
-}
-
-.rl-revs {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.rl-revs__fill {
-  display: block;
-  height: 100%;
-  background: #f2f1ec;
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-.is-high .rl-revs__fill {
-  background: #e8743b;
 }
 
 .rl-readout {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin-top: 6px;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 .rl-gear {
-  min-width: 1em;
-  color: #e8743b;
-  font-size: 2.6rem;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.rl-speed {
-  flex: 1;
-  font-size: 3.2rem;
-  font-weight: 800;
-  line-height: 1.05;
+  order: 3;
+  min-width: 0.7em;
+  color: var(--rl-yellow);
+  font-size: 4rem;
+  line-height: 1;
   text-align: right;
 }
 
+.rl-speed {
+  font-size: 4rem;
+  line-height: 1;
+}
+
 .rl-unit {
-  width: 2.6em;
-  color: #b9c0c6;
-  font-size: 0.95rem;
+  font-size: 1.5rem;
+  text-transform: uppercase;
+}
+
+.rl-revs {
+  height: 9px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  background: rgba(18, 17, 15, 0.85);
+}
+
+.rl-revs__fill {
+  display: block;
+  height: 100%;
+  background: var(--rl-cream);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.is-high .rl-revs__fill {
+  background: var(--rl-yellow);
 }
 
 .rl-under {
   --rl-tone: #fff;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-top: 6px;
-  font-size: 0.95rem;
-  font-weight: 600;
+  margin-top: 4px;
+  font-size: 1.15rem;
 }
 
 .rl-under::before {
   content: '';
   width: 26px;
   height: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  border-radius: 2px;
+  border: 1px solid #10100e;
   background: var(--rl-tone);
 }
 
 /* ---------------------------------------------------------------- pace notes */
 .rl-notes {
   position: absolute;
-  top: 72px;
+  top: 66px;
   left: 50%;
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  color: #fff;
+  gap: 22px;
+  color: var(--rl-cream);
+  text-shadow: var(--rl-hard);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -114,42 +119,36 @@
   display: grid;
   justify-items: center;
   min-width: 84px;
-  padding: 8px 12px 9px;
-  border-radius: 6px;
-  background: rgba(18, 22, 26, 0.78);
-  font-size: 0.95rem;
-  line-height: 1.25;
+  font-size: 1.45rem;
+  line-height: 1.12;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .rl-note-card:not(:first-child) {
-  opacity: 0.72;
-  transform: scale(0.84);
+  opacity: 0.85;
+  transform: scale(0.74);
   transform-origin: top;
 }
 
 .rl-note-card svg {
-  width: 46px;
-  height: 46px;
+  width: 62px;
+  height: 62px;
   fill: none;
-  stroke: #fff;
-  stroke-width: 5;
+  stroke: var(--rl-yellow);
+  stroke-width: 6;
   stroke-linecap: round;
   stroke-linejoin: round;
+  filter: drop-shadow(2px 2px 0 #10100e);
 }
 
 .rl-note-card.grade-1 svg,
 .rl-note-card.grade-2 svg {
-  stroke: #ff7a55;
-}
-
-.rl-note-card.grade-3 svg,
-.rl-note-card.grade-crest svg {
-  stroke: #ffc85a;
+  stroke: #ff6a45;
 }
 
 .rl-note-card span {
-  color: #c6ccd1;
+  font-size: 0.82em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -157,11 +156,10 @@
   position: absolute;
   top: 34%;
   left: 50%;
-  color: #fff;
-  font-size: 7rem;
-  font-weight: 800;
+  color: var(--rl-cream);
+  font-size: 8rem;
   line-height: 1;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+  text-shadow: var(--rl-hard);
   transform: translate(-50%, -50%);
 }
 
@@ -169,11 +167,10 @@
   position: absolute;
   bottom: 22%;
   left: 50%;
-  padding: 0.6em 1.1em;
-  border-radius: 6px;
-  background: rgba(18, 22, 26, 0.86);
-  color: #fff;
-  font-weight: 700;
+  padding: 0.35em 0.8em;
+  background: var(--rl-red);
+  color: var(--rl-cream);
+  font-size: 1.4rem;
   transform: translateX(-50%);
 }
 
@@ -181,36 +178,106 @@
   position: absolute;
   bottom: max(18px, 3vh);
   left: 50%;
-  padding: 0.55em 1em;
-  border-radius: 6px;
-  background: #f2f1ec;
-  color: #15191d;
-  font-weight: 700;
+  max-width: 46vw;
+  padding: 0.35em 0.8em;
+  background: #f3eedd;
+  color: var(--rl-ink);
+  font-size: 1.2rem;
+  text-align: center;
   transform: translateX(-50%);
 }
 
-/* The clock needs a ground of its own: the sky behind it can be white. */
+/* The clock: three strips, the name on red and the time on black. */
 .rl ~ .kit-hud {
-  gap: 1.4rem;
-  padding: 7px 14px 8px;
-  border-radius: 6px;
-  background: rgba(18, 22, 26, 0.78);
+  gap: 6px;
+  font-family: 'Archivo Narrow', 'Arial Narrow', Arial, sans-serif;
+  font-weight: 700;
   text-shadow: none;
 }
 
+.rl ~ .kit-hud .kit-hud__item {
+  display: flex;
+  align-items: stretch;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
 .rl ~ .kit-hud .kit-hud__label {
-  color: #b9c0c6;
+  padding: 0.35em 0.5em;
+  background: #b8140e;
+  color: #fdf6de;
+  font-size: 1em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.rl ~ .kit-hud .kit-hud__value {
+  min-width: 3.6em;
+  padding: 0.35em 0.5em;
+  background: rgba(18, 17, 15, 0.88);
+  color: #ffd21f;
+  font-size: 1em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .rl-count[hidden],
 .rl-tell[hidden],
-.rl-hint[hidden] {
+.rl-hint[hidden],
+.rl-wait[hidden] {
   display: none;
+}
+
+.rl-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #14130f;
+  color: #fdf6de;
+  font-size: 1.6rem;
 }
 
 /* ---------------------------------------------------------------- the keys, on the pause screen */
 .rl ~ .kit-overlay .kit-panel {
-  width: min(560px, 100%);
+  width: min(660px, 100%);
+  padding: 1.5rem 1.75rem 1.4rem;
+}
+
+/* The name beside its choices, so that five of them and the buttons fit on a small laptop. */
+.rl ~ .kit-overlay .kit-option {
+  grid-template-columns: 7.6em 1fr;
+  align-items: baseline;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.rl ~ .kit-overlay .kit-options {
+  gap: 0.6rem;
+  margin-bottom: 1.2rem;
+}
+
+.rl ~ .kit-overlay .kit-seg {
+  justify-content: flex-start;
+}
+
+@media (max-height: 640px) {
+  .rl ~ .kit-overlay .kit-panel {
+    padding-block: 1rem;
+  }
+
+  .rl ~ .kit-overlay .kit-options {
+    gap: 0.4rem;
+    margin-bottom: 0.8rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .rl ~ .kit-overlay .kit-option {
+    grid-template-columns: 1fr;
+    gap: 0.3rem;
+  }
 }
 
 .rl ~ .kit-overlay .kit-panel:has(.rl-keys) {
@@ -318,7 +385,7 @@
   border-radius: 6px;
   background: rgba(18, 22, 26, 0.88);
   color: #fff;
-  font-size: 13px;
+  font: 400 13px/1.35 system-ui, 'Segoe UI', Arial, sans-serif;
 }
 
 .rl-panel[hidden] {
@@ -433,26 +500,22 @@
 
 @media (max-width: 900px), (max-height: 620px) {
   .rl-cluster {
-    width: 190px;
-    padding: 9px 12px;
+    width: 200px;
   }
 
-  .rl-gear {
-    font-size: 2rem;
-  }
-
+  .rl-gear,
   .rl-speed {
-    font-size: 2.4rem;
+    font-size: 2.8rem;
   }
 
   .rl-note-card {
-    min-width: 70px;
-    padding: 5px 9px 6px;
+    min-width: 64px;
+    font-size: 1.1rem;
   }
 
   .rl-note-card svg {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
 }
 
@@ -464,13 +527,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px 8px;
-  border-radius: 6px;
-  background: rgba(18, 22, 26, 0.86);
-  color: #fff;
-  font-size: 0.95rem;
+  padding: 6px 12px;
+  background: rgba(18, 17, 15, 0.88);
+  color: #fdf6de;
+  font-size: 1.1rem;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
   pointer-events: none;
 }
 
