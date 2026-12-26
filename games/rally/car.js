@@ -192,6 +192,7 @@
       lift: 1, // the push up on the body this very moment, in g
       air: 0, // seconds since a wheel last touched
       time: 0,
+      ticks: 0, // steps taken: not everything is looked at in every one
       events: [], // { type: 'shift' | 'land' | 'hit' | 'scrape' | 'limiter', force }, for whoever makes the noise
       obstacles: null, // (x, z) => [{ x, z, r }] close by
     };
@@ -497,7 +498,6 @@
     }
 
     let near = [];
-    let ticks = 0;
     function step(input) {
       const dt = DT;
       const { f, u, r } = car;
@@ -643,7 +643,7 @@
 
       air(E);
       bodywork(E, touching);
-      if (ticks++ % 20 === 0) near = car.obstacles ? car.obstacles(car.x, car.z) : [];
+      if (car.ticks++ % 20 === 0) near = car.obstacles ? car.obstacles(car.x, car.z) : [];
 
       // The body. Along the struts only the sprung mass is moved, across them the whole car.
       const m = 1 / S.mass;
@@ -745,7 +745,7 @@
       const { f, u, r } = car;
       if (scraped > 0) scraped--;
       // On its wheels with room underneath: nothing can touch.
-      if (touching === 4 && u[1] > 0.96 && W[0].s < 0.19 && W[1].s < 0.19 && W[2].s < 0.19 && W[3].s < 0.19 && ticks % 4) return;
+      if (touching === 4 && u[1] > 0.96 && W[0].s < 0.19 && W[1].s < 0.19 && W[2].s < 0.19 && W[3].s < 0.19 && car.ticks % 4) return;
       for (let i = 0; i < HULL.length; i++) {
         const [bx, by, bz] = HULL[i];
         const rx = f[0] * bx + u[0] * by + r[0] * bz;
@@ -834,10 +834,11 @@
     const TURNING = ['s', 'sv', 'spin', 'ux', 'uy', 'load', 'down'];
     const pick = (o, names) => Object.fromEntries(names.map((k) => [k, o[k]]));
     const save = () => ({ ...pick(car, MOVING), wheels: W.map((w) => pick(w, TURNING)) });
-    function load({ wheels, ...rest }) {
+    function load({ wheels = [], ...rest }) {
       Object.assign(car, rest);
       wheels.forEach((w, i) => Object.assign(W[i], w));
       car.events.length = 0;
+      near = car.obstacles ? car.obstacles(car.x, car.z) : [];
       basis();
     }
 

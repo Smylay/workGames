@@ -310,6 +310,10 @@
       get tuned() {
         return tuned();
       },
+      /** What was changed with the sliders. */
+      get tune() {
+        return tune;
+      },
       get settings() {
         return tuned() ? JSON.stringify(tune) : 'normal';
       },

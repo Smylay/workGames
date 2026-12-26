@@ -8,6 +8,7 @@
 //   draw.js      the blockout picture: this is what an art style replaces
 //   sound.js     engine, tyres, stones
 //   panel.js     the workshop: tyre picture and sliders
+//   tape.js      a recording of a drive (V): pictures, keys and every number, in one file
 //   game.js      this file: menus, keys, clock, saves
 WorkGames.registerGame('rally', {
   async mount(root, { signal, storage, exit }) {
@@ -15,7 +16,7 @@ WorkGames.registerGame('rally', {
     const { h } = WorkGames;
     const HERE = 'games/rally/';
     await Promise.all([kit.css(`${HERE}style.css`), kit.script('games/_shared/vendor/three.min.js')]);
-    for (const name of ['surfaces', 'car', 'contact', 'stage', 'driver', 'draw', 'sound', 'panel']) await kit.script(`${HERE}${name}.js`);
+    for (const name of ['surfaces', 'car', 'contact', 'stage', 'driver', 'draw', 'sound', 'panel', 'tape']) await kit.script(`${HERE}${name}.js`);
     if (signal.aborted) return undefined;
     const THREE = window.THREE;
     const { Rally } = globalThis;
@@ -49,7 +50,8 @@ WorkGames.registerGame('rally', {
     const countEl = h('div', { class: 'rl-count', hidden: true });
     const hintEl = h('div', { class: 'rl-hint', role: 'status', hidden: true });
     const tellEl = h('div', { class: 'rl-tell', role: 'status', hidden: true });
-    const container = h('div', { class: 'rl' }, canvas, cluster, notesEl, countEl, hintEl, tellEl);
+    const tapeEl = h('div', { class: 'rl-tape', hidden: true });
+    const container = h('div', { class: 'rl' }, canvas, cluster, notesEl, countEl, hintEl, tellEl, tapeEl);
     root.append(container);
     const hud = kit.hud(root, [
       { id: 'time', label: 'Lap', value: '0:00.0' },
@@ -96,6 +98,16 @@ WorkGames.registerGame('rally', {
     const driver = Rally.makeDriver(car, { steering: prefs.steering, feet: prefs.feet, gears: prefs.gears });
     const record = Rally.makeRecorder(car, (i) => (i >= 0 && stage.within[i] >= 0 ? stage.sections[stage.within[i]].id : null));
     const panel = Rally.makePanel(container, { car, record, signal, storage, onChange: () => (run.counts = false) });
+
+    const tape = Rally.makeTape({
+      canvas, car, driver,
+      about: () => ({ road: stage.id, override: stage.override, brakes: prefs.brakes, grip: prefs.grip, steering: driver.steering, feet: driver.feet, gears: driver.gears, camera: view.camera, scale: view.scale, tune: JSON.parse(JSON.stringify(panel.tune)) }),
+      gpu() {
+        const gl = view.renderer.getContext();
+        const more = gl.getExtension('WEBGL_debug_renderer_info');
+        return String(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      },
+    });
 
     let mode = 'menu'; // menu | count | drive | paused | done
     const run = { time: 0, last: null, s: 0, gone: 0, counts: true, started: false, count: 0 };
@@ -202,11 +214,12 @@ WorkGames.registerGame('rally', {
     // ================================================================ menus
     const KEYS = [
       ['Arrows or W A S D', 'Drive. Hold Down at a standstill to reverse'], ['Space', 'Handbrake'], ['1 to 8', `The road becomes ${PICK.map((id) => SURFACES[id].name.toLowerCase()).join(', ')}`], ['0', 'The road as it was built'],
-      ['B', `Brakes: ${Object.values(BRAKES).map((b) => b.name.toLowerCase()).join(', ')}`], ['H', `Grip in corners: ${Object.values(GRIPS).map((g) => g.name.toLowerCase()).join(', ')}`], ['F and G', 'Mark a spot, and come back to it at the same speed'], ['T', 'Workshop: tyres and sliders'], ['C', 'Camera'], ['R', 'Back on the road'], ['Backspace', 'Start again'], ['Q and E', 'Gears, when manual'], ['M', 'Sound'], ['P or Esc', 'Pause'],
+      ['B', `Brakes: ${Object.values(BRAKES).map((b) => b.name.toLowerCase()).join(', ')}`], ['H', `Grip in corners: ${Object.values(GRIPS).map((g) => g.name.toLowerCase()).join(', ')}`], ['F and G', 'Mark a spot, and come back to it at the same speed'], ['V', 'Record the drive, and stop to save it as a file'], ['X', 'While recording: the car just did something wrong'], ['T', 'Workshop: tyres and sliders'], ['C', 'Camera'], ['R', 'Back on the road'], ['Backspace', 'Start again'], ['Q and E', 'Gears, when manual'], ['M', 'Sound'], ['P or Esc', 'Pause'],
     ];
     const keyTable = () => h('dl', { class: 'rl-keys' }, KEYS.map(([k, what]) => h('div', {}, h('dt', {}, k), h('dd', {}, what))));
 
     function menu() {
+      if (tape.on || tape.full) return saveTape(menu);
       mode = 'menu';
       loop.stop();
       sound.hush();
@@ -251,6 +264,7 @@ WorkGames.registerGame('rally', {
         ],
         buttons: [
           { label: 'Drive', primary: true, onClick: () => start() },
+          { label: 'Drive and record', onClick: () => start(true) },
           { label: 'Settings', onClick: () => settings(menu) },
           { label: 'Menu', onClick: exit },
         ],
@@ -299,10 +313,14 @@ WorkGames.registerGame('rally', {
         buttons: [
           { label: 'Go on', primary: true, onClick: resume },
           { label: 'Start again', onClick: () => start() },
-          { label: 'Settings', onClick: () => settings(() => { mode = 'drive'; pause(); }) },
+          { label: 'Settings', onClick: () => settings(paused) },
           { label: 'Change road', onClick: menu },
         ],
       });
+    }
+    function paused() {
+      mode = 'drive';
+      pause();
     }
     function resume() {
       overlay.hide();
@@ -310,8 +328,9 @@ WorkGames.registerGame('rally', {
       sound.wake();
       loop.start();
     }
-    function start() {
+    function start(record = false) {
       overlay.hide();
+      if (record) tape.start();
       tellEl.hidden = true;
       toStart();
       panel.open = prefs.panel;
@@ -322,12 +341,82 @@ WorkGames.registerGame('rally', {
       mode = run.count > 0 ? 'count' : 'drive';
       view.resize();
       loop.start();
-      if (stage.sections.length && !panel.open) tell('Press T to see what each tyre is doing', 3200);
+      if (record) tell(TAPING, 4000);
+      else if (stage.sections.length && !panel.open) tell('Press T to see what each tyre is doing', 3200);
     }
+    // ================================================================ the recording
+    const TAPING = 'Recording. Press X every time the car does something wrong, and V to stop';
+    function tapeKey() {
+      if (tape.on || tape.full) return saveTape(paused);
+      tape.start();
+      tell(TAPING, 4000);
+      showTape();
+    }
+    function flag() {
+      if (tape.on) tell(`Marked as wrong: ${tape.flag()}`, 1200);
+    }
+    let taped = '';
+    function showTape() {
+      const text = mode === 'paused' ? '' : tape.on ? `Recording ${clock(tape.seconds).slice(0, -2)}${tape.flags ? `, ${tape.flags} marked` : ''}. X: that was wrong. V: stop` : tape.full ? 'The recording is full. V: save it' : '';
+      if (text === taped) return;
+      taped = text;
+      tapeEl.textContent = text;
+      tapeEl.hidden = !text;
+      tapeEl.classList.toggle('is-on', tape.on);
+    }
+    /** Stop, ask what was wrong with the car, and hand over the file. back: where to go afterwards. */
+    function saveTape(back) {
+      tape.stop();
+      mode = 'paused';
+      loop.stop();
+      sound.hush();
+      showTape();
+      const { name } = tape;
+      const words = h('textarea', { class: 'rl-text rl-words', rows: '4', 'aria-label': 'What was wrong with the car' });
+      const said = h('p', { class: 'rl-about', role: 'status' });
+      const done = () => {
+        tape.clear();
+        showTape();
+        back();
+      };
+      const ask = () => overlay.show({
+        title: 'Save the recording',
+        text: 'What did the car do, and what did you want it to do? A few words are enough. They go into the file.',
+        content: h('div', { class: 'rl-result' }, words, said),
+        stats: [['Length', clock(tape.seconds)], ['Pictures', String(tape.pictures)], ['Marked', String(tape.flags)]],
+        buttons: [{ label: 'Save file', primary: true, onClick: save }, { label: 'Throw it away', onClick: done }],
+      });
+      async function save() {
+        said.textContent = 'Writing the file…';
+        try {
+          const size = await handOver(words.value.trim());
+          overlay.show({
+            title: 'Recording saved',
+            text: `${name} (${size}) is in your Downloads folder, or wherever this browser saves files. Send that file as it is.`,
+            buttons: [{ label: 'Go on', primary: true, onClick: done }, { label: 'Save it again', onClick: ask }],
+          });
+        } catch (error) {
+          console.warn('[rally] recording', error);
+          said.textContent = `The file could not be written: ${error.message}`;
+        }
+      }
+      ask();
+      words.focus();
+    }
+    async function handOver(words) {
+      const { name } = tape;
+      const blob = await tape.file(words);
+      const url = URL.createObjectURL(blob);
+      h('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return blob.size > 1e6 ? `${(blob.size / 1e6).toFixed(1)} MB` : `${Math.ceil(blob.size / 1000)} KB`;
+    }
+
     function finish() {
       mode = 'done';
       loop.stop();
       sound.hush();
+      tape.stop();
       const counts = run.counts && !panel.tuned;
       const { best, isNew } = counts ? kit.best(storage, bestKey(), run.time, { lowerIsBetter: true }) : { best: storage.get(bestKey(), null), isNew: false };
       run.last = run.time;
@@ -338,7 +427,7 @@ WorkGames.registerGame('rally', {
         text: counts ? null : panel.tuned ? 'The workshop settings are not the normal ones, so this time is not kept.' : 'This run is not kept: it left out part of the road, or the surface, the brakes or the grip changed on the way.',
         content: stage.sections.length ? contactTable() : null,
         stats: best == null ? [] : [['Best', clock(best)]],
-        buttons: [{ label: 'Again', primary: true, onClick: () => start() }, { label: 'Change road', onClick: menu }],
+        buttons: tape.full ? [{ label: 'Save the recording', primary: true, onClick: () => saveTape(menu) }] : [{ label: 'Again', primary: true, onClick: () => start() }, { label: 'Change road', onClick: menu }],
       });
     }
 
@@ -399,6 +488,12 @@ WorkGames.registerGame('rally', {
       if (event.repeat) return;
       if (mode === 'paused' && overlay.el.querySelector('.kit-title')?.textContent === 'Paused' && (c === 'Escape' || c === 'KeyP')) return resume();
       if (mode !== 'drive' && mode !== 'count') return;
+      if (c === 'KeyX') return flag();
+      if (c === 'KeyV') {
+        event.preventDefault(); // or it is typed into the box that opens
+        return tapeKey();
+      }
+      if (/^Key[A-Z]$|^Digit|^Backspace$|^Escape$/.test(c) && !/^Key[WASD]$/.test(c)) tape.note('key', c); // the rest is in every frame
       if (c === 'Escape' || c === 'KeyP') return pause();
       if (c === 'KeyC') nextCamera();
       else if (c === 'KeyB') next('brakes');
@@ -462,6 +557,8 @@ WorkGames.registerGame('rally', {
         raw.brake = Math.max(raw.brake, stop);
         raw.handbrake = Math.max(raw.handbrake, down[0] ? 1 : 0);
       }
+      // Three decimals, so that a recording has exactly what the car was given.
+      if (raw.analog) for (const k of ['steer', 'throttle', 'brake']) raw[k] = Math.round(raw[k] * 1000) / 1000;
       if (hit(5)) gear(1);
       if (hit(4)) gear(-1);
       if (hit(3)) nextCamera();
@@ -567,6 +664,7 @@ WorkGames.registerGame('rally', {
     let slow = 0;
     let frames = 0;
     function frame(dt) {
+      const began = performance.now();
       if (DEBUG && window.__rally.pilot) Object.assign(raw, window.__rally.pilot());
       else hands();
       if (mode !== 'drive' && mode !== 'count') return;
@@ -586,6 +684,7 @@ WorkGames.registerGame('rally', {
       spare += dt;
       let steps = Math.floor(spare / DT);
       spare -= steps * DT;
+      tape.before(raw, dt, steps);
       while (steps-- > 0) {
         car.step(driver.step(raw));
         if (mode === 'drive') record.step();
@@ -595,13 +694,18 @@ WorkGames.registerGame('rally', {
         follow();
         if (mode !== 'drive') return;
       }
-      for (const e of car.events) if (e.type === 'land' || e.type === 'hit') view.shake = Math.max(view.shake, Math.min(1.4, e.force * (e.type === 'hit' ? 1.6 : 0.7)));
+      for (const e of car.events) {
+        if (e.type === 'land' || e.type === 'hit') view.shake = Math.max(view.shake, Math.min(1.4, e.force * (e.type === 'hit' ? 1.6 : 0.7)));
+        if (e.type !== 'shift' && e.type !== 'limiter') tape.note(e.type, Math.round(e.force * 100) / 100);
+      }
       sound.frame(car, dt);
       car.events.length = 0;
       view.frame(dt, car, spare);
+      const here = stage.locate(car.x, car.z);
+      tape.after({ s: here.s, d: here.i < 0 ? 99 : here.d, time: run.time, work: performance.now() - began });
 
       // upside down, lost, or going nowhere with the foot down
-      const lost = run.s < 0 || stage.locate(car.x, car.z).i < 0;
+      const lost = run.s < 0 || here.i < 0;
       away = car.onRoof || lost || (car.speed < 0.8 && raw.throttle > 0.5 && mode === 'drive') ? away + dt : 0;
       say(away > 1.6 ? 'Press R to get back on the road' : null);
 
@@ -641,6 +745,7 @@ WorkGames.registerGame('rally', {
         if (name && !stage.override && PICK.includes(name.id)) panel.surface = name.id;
       }
       notes();
+      showTape();
       panel.frame(driver);
     }
 
@@ -654,7 +759,7 @@ WorkGames.registerGame('rally', {
 
     if (DEBUG) {
       window.__rally = {
-        car, driver, view, panel, record, run, raw, sound, prefs, start, menu, frame, lay, put, readouts, loop,
+        car, driver, view, panel, record, run, raw, sound, prefs, tape, start, menu, frame, lay, put, readouts, loop,
         pilot: null, // () => ({ steer, throttle, brake, handbrake }): tests drive with this
         get stage() {
           return stage;
@@ -668,6 +773,8 @@ WorkGames.registerGame('rally', {
       clearTimeout(telling);
       loop.stop();
       observer.disconnect();
+      tape.stop();
+      if (tape.full) handOver('').catch(() => {}); // left in the middle of a recording: it is not lost
       sound.close();
       view.close();
     };
