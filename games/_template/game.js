@@ -17,6 +17,10 @@
 // WorkGames.kit (games/_shared/kit.js) has the shared pieces: overlay panels, HUD, canvas
 // viewport, game loop, keyboard and swipe input, best-score storage.
 //
+// Art: the asset library (games/_shared/library/INDEX.md) has palettes, textures, 3D props, 2D
+// shapes, particles and fonts. Use them with your game's own colours instead of drawing from
+// nothing, and add anything another game could use to the library rather than to your game.
+//
 // Rules:
 //   - Keep all state inside mount(); the file is loaded once but mount runs on every play.
 //   - Everything must work offline: no CDN scripts, web fonts or remote images. Put any
