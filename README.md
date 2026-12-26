@@ -37,6 +37,7 @@ games/
   registry.js              THE GAME LIST: titles, descriptions, genres, rows
   _template/game.js        a small working game to copy
   _shared/kit.js           the toolkit every game uses (see below)
+  _shared/library/         the asset library: palettes, textures, 3D props, 2D shapes, particles, fonts (see below)
   _shared/ink.js …         the comic-book look of the two racers (see below)
   _shared/coming-soon.js   placeholder screen for games not built yet
   <id>/game.js             one folder per game
@@ -61,8 +62,9 @@ games/
    },
    ```
    This registry entry is plain data: the menu reads it to show your game. Optional flags are `isNew`, `featured` (the big billboard), `trending` (the Trending Now row) and `rank: 1–5` (the Top 5 row).
-4. Add `games/my-game/cover.svg` (or `.png`/`.jpg`/`.webp`, set via `cover: 'games/my-game/cover.png'`). Use 16:9 art with the subject in the centre, because the Top 5 row crops it to portrait. Scripts that generate rendered covers live in `dev/covers/`.
-5. Refresh the page. If something is wrong with the entry, the browser console (F12) says what.
+4. Draw it with the asset library (see below): its palettes, textures, props, particles and fonts take your game's colours, so you don't start from nothing.
+5. Add `games/my-game/cover.svg` (or `.png`/`.jpg`/`.webp`, set via `cover: 'games/my-game/cover.png'`). Use 16:9 art with the subject in the centre, because the Top 5 row crops it to portrait. Scripts that generate rendered covers live in `dev/covers/`.
+6. Refresh the page. If something is wrong with the entry, the browser console (F12) says what.
 
 The sample games already in the menu are placeholders. To build one, replace its `game.js` (e.g. `games/snake/game.js`) with a real implementation based on the template.
 
@@ -110,6 +112,35 @@ The rules exist because the page runs straight from disk:
 - **No network.** Don't use CDN scripts, web fonts or remote images. Put assets in the game's folder and reference them as `games/my-game/sprite.png`.
 - **No `fetch()` of local files.** It is blocked on `file://`. Put data in JS instead, e.g. `const LEVELS = [...]`.
 - Keep game state inside `mount()`. The script loads once, but `mount` runs on every play.
+
+## The asset library
+
+`games/_shared/library/` holds the building blocks that game art is made from, shared by every game so that nobody draws a tree, a brick wall or a burst of sparks twice. Nothing in it has a style of its own: a game passes its own colours, sizes and counts, and keeps its own look. Double-click `dev/viewer/library.html` to see all of it drawn, with the line of code that makes each piece.
+
+| File | What it has |
+| --- | --- |
+| `INDEX.md` | Every call in the library, one line each. Start here. |
+| `core.js` | Seeded dice, noise that tiles, colour maths, and `L.load` / `L.font` to load the rest |
+| `palettes.js` | 16 palettes with the same roles (background, ink, accent, a ramp of six…), so a game can wear any of them |
+| `shapes.js` | 3D meshes without an engine: boxes, cylinders, lathes, extrusions, tubes, lofts, rocks, terrain |
+| `props.js` | 30 low-poly props: trees, rocks, buildings, a car, a boat, a person, an animal, and more. Some have moving parts |
+| `three.js` | Puts shapes and props into three.js: one material, parts in pivots, thousands of copies in one draw call |
+| `textures.js` | 23 textures painted in code (wood, brick, stone, metal, water, lava, stars…) that tile without a seam, and normal maps |
+| `canvas.js` | 2D paths (stars, gears, hearts, clouds…), gradients from a palette, text that fits, sprite sheets |
+| `particles.js` | Seeded sparks, smoke, dust, confetti, rain, snow and more for a 2D canvas |
+| `fonts/` | 11 fonts packed into stylesheets: sans, condensed, display, serif, monospace, handwriting, fantasy, pixel, Roman, script, rounded |
+
+```js
+await kit.script('games/_shared/library/core.js');
+const L = WorkGames.library;
+await L.load('props', 'three');                       // loads what they need, once
+const tree = L.props.pine({ seed: 3, colours: { leaf: '#2f5e3a' } });
+scene.add(L.three.object(THREE, tree, L.three.material(THREE)));
+```
+
+Everything except `canvas.js` also runs in Node, so rules and tests can use it. Anything random takes a seed, so the same seed gives the same picture everywhere.
+
+When a game needs a building block that another game could use, add it to the library instead of the game, add its line to `INDEX.md`, and run `node dev/tests/t-library.cjs`. That test checks the library and fails if `INDEX.md` and the code disagree. Never change what an existing call gives for the same arguments, because games already rely on it: add an option or a new name instead. The fonts are listed in `FONTS` in `core.js` and packed by `node dev/art/library-fonts.cjs`.
 
 ## The comic-book look
 
@@ -262,6 +293,8 @@ The lettering in `games/_shared/ink.css` is [Kanit](https://fonts.google.com/spe
 The lettering in Boomtown (`games/ace-high/font.css`) is [Saira](https://fonts.google.com/specimen/Saira+Extra+Condensed), in its Extra Condensed and Semi Condensed widths (SIL Open Font License, see `SAIRA-LICENSE.txt` beside it), embedded the same way.
 
 The lettering in Hock and Hoof (`games/hock-and-hoof/font.css`) is [Caprasimo](https://fonts.google.com/specimen/Caprasimo) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) (SIL Open Font License, see `FONTS-LICENSE.txt` beside it), embedded the same way.
+
+The asset library's fonts (`games/_shared/library/fonts/`) are embedded the same way, each with its licence beside it (all SIL Open Font License): [Inter](https://fonts.google.com/specimen/Inter), [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed), [Bebas Neue](https://fonts.google.com/specimen/Bebas+Neue), [Lora](https://fonts.google.com/specimen/Lora), [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono), [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand), [Metamorphous](https://fonts.google.com/specimen/Metamorphous), [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P), [Cinzel](https://fonts.google.com/specimen/Cinzel), [Pacifico](https://fonts.google.com/specimen/Pacifico) and [Fredoka](https://fonts.google.com/specimen/Fredoka).
 
 The new looks of the simple games embed their lettering the same way (all SIL Open Font License, with the licence beside the stylesheet): [Caesar Dressing](https://fonts.google.com/specimen/Caesar+Dressing) and [Cinzel](https://fonts.google.com/specimen/Cinzel) in Snake, [Shrikhand](https://fonts.google.com/specimen/Shrikhand) in Paddle Ball, [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) in Word Guess, [Pirata One](https://fonts.google.com/specimen/Pirata+One) in Brick Breaker, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) in Number Merge, [B612 Mono](https://fonts.google.com/specimen/B612+Mono) in Mine Field, [Limelight](https://fonts.google.com/specimen/Limelight) in Memory Match, [IM Fell English SC](https://fonts.google.com/specimen/IM+Fell+English+SC) in Sliding Puzzle, [Ma Shan Zheng](https://fonts.google.com/specimen/Ma+Shan+Zheng) in Sudoku, [Bungee](https://fonts.google.com/specimen/Bungee) in Four in a Row, [Baloo 2](https://fonts.google.com/specimen/Baloo+2) in Tic-Tac-Toe, [Lobster](https://fonts.google.com/specimen/Lobster) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Word Scramble, [Bowlby One](https://fonts.google.com/specimen/Bowlby+One) in Space Rocks, [Grandstander](https://fonts.google.com/specimen/Grandstander) and [Delius Swash Caps](https://fonts.google.com/specimen/Delius+Swash+Caps) in Pip Roll, [Fredericka the Great](https://fonts.google.com/specimen/Fredericka+the+Great) and [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) in Daily Grind, [Metamorphous](https://fonts.google.com/specimen/Metamorphous) and [Almendra](https://fonts.google.com/specimen/Almendra) in Chess. `dev/art/font.py` packs a font into a stylesheet.
 

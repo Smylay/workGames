@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Asset library</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --bg: #14161b; --tile: #1e222a; --line: #2e3440; --ink: #eef1f6; --soft: #a3acbb; --hot: #ffc46b; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 18px 60px; }
+  header { position: sticky; top: 0; z-index: 2; background: #101216ee; backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1440px; margin: 0 auto; padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .bar p { margin: 0; color: var(--soft); flex: 1 1 320px; }
+  label { display: inline-flex; gap: 8px; align-items: center; color: var(--soft); }
+  select, input { min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #181b21; color: var(--ink); font: inherit; }
+  input { width: 200px; }
+  select:focus-visible, input:focus-visible, code:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  nav a { color: var(--soft); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  h2 { margin: 34px 0 4px; font-size: 19px; scroll-margin-top: 120px; }
+  h2 + p { margin: 0 0 14px; color: var(--soft); }
+  h2 + p code { color: var(--ink); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .grid.wide { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  figure { margin: 0; background: var(--tile); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  figure[hidden] { display: none; }
+  figure canvas { display: block; width: 100%; height: auto; background: #0e1014; }
+  figcaption { padding: 8px 10px 10px; display: grid; gap: 4px; }
+  figcaption b { font-size: 14px; }
+  figcaption span { color: var(--soft); font-size: 13px; }
+  code { font: 12px/1.4 ui-monospace, Consolas, monospace; color: #cfe3ff; background: #12151a; border-radius: 4px; padding: 5px 6px; white-space: pre-wrap; word-break: break-word; cursor: copy; }
+  .swatches { display: grid; grid-template-columns: repeat(11, 1fr); height: 64px; }
+  .ramp { display: grid; grid-template-columns: repeat(6, 1fr); height: 22px; }
+  .sample { padding: 14px 12px 6px; min-height: 120px; display: grid; gap: 6px; align-content: start; }
+  .sample .big { font-size: 34px; line-height: 1.1; }
+  .sample .small { font-size: 16px; color: var(--soft); }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--hot); color: #1a1408; padding: 8px 16px; border-radius: 6px; font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.on { opacity: 1; }
+  #note { color: var(--hot); }
+</style>
+<script src="../../games/_shared/vendor/three.min.js"></script>
+<script src="../../games/_shared/library/core.js"></script>
+<script src="../../games/_shared/library/palettes.js"></script>
+<script src="../../games/_shared/library/shapes.js"></script>
+<script src="../../games/_shared/library/props.js"></script>
+<script src="../../games/_shared/library/three.js"></script>
+<script src="../../games/_shared/library/textures.js"></script>
+<script src="../../games/_shared/library/canvas.js"></script>
+<script src="../../games/_shared/library/particles.js"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Asset library</h1>
+    <p>Everything in <code>games/_shared/library/</code>, drawn. Click a line of code to copy it. <span id="note"></span></p>
+    <label>Palette <select id="palette"></select></label>
+    <label>Find <input id="find" type="search" placeholder="name or call"></label>
+    <span id="count"></span>
+  </div>
+  <div class="bar"><nav id="nav"></nav></div>
+</header>
+<main class="wrap" id="main"></main>
+<div id="toast" role="status"></div>
+<script src="library.js"></script>
+</body>
+</html>

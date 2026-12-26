@@ -671,6 +671,15 @@ The rest, after the owner liked those:
 - [x] **Chess**, a new game, **Frost & Ember**: an ice army against an ember army on a 3D board, with a flat Classic board that slow PCs fall back to. Full rules, a computer opponent at six levels, two players on one PC, undo, a saved game, clocks (3, 5 and 10 minutes), hints, a review of the finished game with the mistakes marked, and 115 checkmate puzzles (mate in 1, 2 and 3), each checked by the engine. Level against level over 80 to 1,000 games: Easy beats Beginner 9 times in 10, and each level up to Expert beats the one before it 8 to 9 times in 10
 - [ ] Try the new looks on a slow office PC, Chess first: it is the only one in 3D. Without a graphics card it draws fewer dots, then stops the snow and sparks, then hands over to Classic.
 
+## Asset library
+
+The owner's brief: one central library of assets for all the games to draw from, so that art isn't generated again for each game, while each game keeps its own style. Agreed: building blocks only (no finished art in one look), for new games only, with an index and a gallery.
+
+- [x] `games/_shared/library/`: seeded dice and noise that tiles, colours, 16 palettes, a 3D mesh builder with 12 shapes, 30 props, a three.js adapter, 23 textures, 2D paths and sprite sheets, 13 particle presets and 11 fonts. `INDEX.md` lists every call, `dev/viewer/library.html` draws them, and `t-library.cjs` checks both against the code. CLAUDE.md and the README point new games at it.
+- [ ] Sound. Left out of the first version on purpose. Eight games each make their own sounds with Web Audio (`createOscillator`); a shared set of effects (click, hit, boom, coin, whoosh, engine) and a small sequencer would be the next part.
+- [ ] The games made before the library still have their own copies: 16 files roll their own seeded dice, 9 make their own noise and 8 their own sounds. By the owner's choice they stay. Move one only when its game is being reworked anyway, and expect its seeded tests to need new seeds.
+- [ ] Grow it as games need it, not ahead of them. Likely next: more vehicles (a lorry, a train, an aeroplane), furniture, more animals, a simpler horse for herds (see Hock and Hoof), and a few more textures (carpet, concrete, ice, leaves).
+
 ## Housekeeping
 
 - [x] **Regression tests in the repo.** `dev/tests/` holds the Playwright tests and the 25 reference solutions for The Shipyards. They need Node for development only; see its README.
