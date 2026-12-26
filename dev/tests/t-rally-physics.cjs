@@ -62,22 +62,42 @@ const REAL = {
   soaked: [[8, 13], [90, 130], [0.26, 0.4]],
 };
 const { IN_RAIN } = Rally;
+/** The way to a stop with every wheel kept turning, near its best slip: what brakes that never lock would do. */
+const rolling = (id) => {
+  const rig = B.setUp(id, { kmh: 100, feet: 'off' });
+  let foot = 0;
+  let most = 0;
+  B.run(rig, 0.4, () => ({}));
+  rig.car.vx = 100 / 3.6;
+  const { x } = rig.car;
+  B.run(rig, 40, () => {
+    foot = Math.min(1, Math.max(0, foot + (Math.max(...rig.car.wheels.map((w) => -w.rhoX)) > 1 ? -0.02 : 0.006)));
+    return { brake: foot, analog: true };
+  }, (_, c) => {
+    if (c.speed > 6) most = Math.max(most, ...c.wheels.map((w) => -w.rhoX * w.g.surface.kx));
+    return c.speed < 0.3;
+  });
+  assert(most < 0.8, `${id}: these wheels should not lock, but they slip ${(most * 100).toFixed(0)}%`);
+  return rig.car.x - x;
+};
 const seen = {};
 for (const id of [...PICK, ...Object.values(IN_RAIN).filter((id) => !PICK.includes(id))]) {
   const go = B.sprint(id, 100);
   const helped = B.stop(id);
   const locked = B.stop(id, 100, { feet: 'off' });
   const turn = B.corner(id, id === 'ice' ? 45 : 60);
-  seen[id] = { go: go.t, helped: helped.d, locked: locked.d, g: turn.g, slide: turn.slide };
+  seen[id] = { rolling: rolling(id), go: go.t, helped: helped.d, locked: locked.d, g: turn.g, slide: turn.slide };
   const [a, b, c] = REAL[id];
   between(go.t, ...a, `${id}: 0-100 km/h`);
   between(helped.d, ...b, `${id}: 100-0 km/h`);
   between(turn.g, ...c, `${id}: cornering`);
   between(Math.abs(helped.yaw), 0, 8, `${id}: stops straight`);
-  say(`${SURFACES[id].name.padEnd(13)} 0-100 ${go.t.toFixed(1).padStart(4)} s   100-0 ${helped.d.toFixed(0).padStart(3)} m, wheels locked ${locked.d.toFixed(0).padStart(3)} m   corners at ${turn.g.toFixed(2)} g, ${Math.max(0, turn.slide).toFixed(0)}° sideways`);
+  say(`${SURFACES[id].name.padEnd(13)} 0-100 ${go.t.toFixed(1).padStart(4)} s   100-0 ${helped.d.toFixed(0).padStart(3)} m, wheels locked ${locked.d.toFixed(0).padStart(3)} m, kept turning ${seen[id].rolling.toFixed(0).padStart(3)} m   corners at ${turn.g.toFixed(2)} g, ${Math.max(0, turn.slide).toFixed(0)}° sideways`);
 }
 // On loose ground a locked wheel builds a wedge in front of itself and stops sooner. On hard ground it just slides.
-for (const id of ['gravel', 'mud', 'snow']) assert(seen[id].locked < seen[id].helped, `${id}: locked wheels should win`);
+for (const id of ['gravel', 'mud', 'snow']) assert(seen[id].locked < seen[id].rolling * 0.96, `${id}: locked wheels should win: ${seen[id].locked.toFixed(0)} m, ${seen[id].rolling.toFixed(0)} m kept turning`);
+// Pedal help knows: it may not stop the car later than no help at all, whatever the ground.
+for (const [id, q] of Object.entries(seen)) assert(q.helped < q.locked * 1.04, `${id}: pedal help makes the way to a stop longer: ${q.helped.toFixed(0)} m, ${q.locked.toFixed(0)} m without`);
 for (const id of ['tarmac', 'wet']) assert(seen[id].locked > seen[id].helped * 1.08, `${id}: locked wheels should lose`);
 // Loose ground is quickest sideways, hard ground is not.
 for (const id of ['gravel', 'mud', 'snow']) for (const hard of ['tarmac', 'wet', 'ice']) assert(seen[id].slide > seen[hard].slide + 3, `${id} should want more slide than ${hard}`);
@@ -369,7 +389,8 @@ say('a held key makes the smallest circle the tyres allow, more grip a smaller o
     }
     // Locked wheels do not steer. They dig in on loose ground and slide on hard ground.
     assert(Math.abs(at.locking[1].turn) < 0.5, `${id}: locked wheels steer ${at.locking[1].turn.toFixed(1)}° in 10 m`);
-    if (['gravel', 'snow'].includes(id)) assert(at.locking[0].d < at.strong[0].d, `${id}: locking should stop sooner than strong`);
+    // On loose ground the pedal help lets the wheels lock when the car goes straight, so there the two are the same.
+    if (['gravel', 'snow'].includes(id)) between(at.locking[0].d / at.strong[0].d, 0.95, 1.03, `${id}: locking against strong`);
     if (['tarmac', 'wet'].includes(id)) assert(at.locking[0].d > at.strong[0].d * 1.05, `${id}: locking should stop later than strong`);
     say(`${SURFACES[id].name.padEnd(13)} braking ${Object.entries(at).map(([b, [s, c]]) => `${b} ${s.g.toFixed(2)} g, ${c.g.toFixed(2)} in a corner`).join('   ')}`);
   }
@@ -478,6 +499,40 @@ for (const def of Object.values(Rally.STAGES)) {
   say(`${def.name}: ${(stage.length / 1000).toFixed(2)} km, ${stage.notes.length} notes, no steps in the ground`);
 }
 
+// ---------------------------------------------------------------- when a pace note turns red
+{
+  const { BRAKES, GRIPS } = Rally;
+  const stage = Rally.makeStage(Rally.STAGES.rough);
+  const car = B.setUp('hardpack').car;
+  const note = stage.notes.find((q) => q.type === 'corner' && q.grade <= 2);
+  /** Metres before the corner where a car at this speed is told to brake. */
+  const from = (kmh, brakes = 'real', grip = 'real', weather = 'clear') => {
+    stage.weather = weather;
+    car.brakes = BRAKES[brakes];
+    car.grip = GRIPS[grip];
+    car.speed = kmh / 3.6;
+    for (let far = 250; far > 0; far--) {
+      const p = stage.at(note.s - far);
+      car.vx = Math.cos(p.heading) * car.speed;
+      car.vz = -Math.sin(p.heading) * car.speed;
+      if (Rally.makeWarning().look(stage, car, p.s) === note) return far;
+    }
+    return 0;
+  };
+  const dry = from(110);
+  // 110 to 44 km/h at 0.6 g is 67 m, and half a second to do it is 15 m more.
+  between(dry, 65, 110, 'metres before a tight corner that the note turns red at 110 km/h');
+  assert(from(110, 'fierce') < dry - 15, `with fierce brakes later: ${from(110, 'fierce')} m, ${dry} m with real ones`);
+  assert(from(110, 'real', 'more') < dry, 'with more grip later');
+  assert(from(110, 'real', 'real', 'rain') > dry + 5, `in the rain sooner: ${from(110, 'real', 'real', 'rain')} m, ${dry} m in the dry`);
+  assert(from(80) < dry - 20 && from(30) === 0, 'slower is later, and slow enough is never');
+  const back = stage.at(note.end + 20);
+  Object.assign(car, { speed: 25, vx: -Math.cos(back.heading) * 25, vz: Math.sin(back.heading) * 25 });
+  assert.strictEqual(Rally.makeWarning().look(stage, car, back.s), null, 'nothing for a car that goes the wrong way');
+  stage.weather = 'clear';
+  say(`a corner that holds 44 km/h turns red for a car at 110 km/h: real brakes ${dry} m before it, strong ${from(110, 'strong')} m, fierce ${from(110, 'fierce')} m, real in the rain ${from(110, 'real', 'real', 'rain')} m`);
+}
+
 // ---------------------------------------------------------------- a driver on keys gets round
 const jobs = [
   ...PICK.map((s) => ({ args: ['loop', s, '0.7', 'full'], off: 16 })),
@@ -485,15 +540,20 @@ const jobs = [
   // One lap can be luck. Loose gravel is where the car would weave down a straight and spin, so several drivers try it.
   ...['0.4', '0.5', '0.6', '0.8', '0.9'].map((k) => ({ args: ['loop', 'gravel', k, 'full'], off: 25 })),
 ];
-// Steering help as the game starts, with real grip: the car does not catch its own slides, so it is slower and wilder.
-// But it has to get round.
+// Steering help on some, with real grip: the car does not catch its own slides, so it is slower and wilder. But it has to
+// get round.
 jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.8'], ['loop', 'gravel', '0.4'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full'], off: 100, resets: 9 })));
 jobs.push(...[['loop', 'hardpack', '0.5', 'strong'], ['loop', 'gravel', '0.7', 'strong'], ['mixed', 'built', '0.7', 'strong'], ['loop', 'tarmac', '0.6', 'fierce'], ['loop', 'hardpack', '0.6', 'swing']].map(([a, b, c, brakes]) => ({ args: [a, b, c, 'some', 'full', brakes], off: 140, resets: 12 })));
-// This is what it starts with: strong brakes and more grip, which has to be easier than the real thing.
+// This is what the game starts with: full help, strong brakes and more grip.
+jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.65'], ['loop', 'gravel', '0.8'], ['rough', 'built', '0.4'], ['rough', 'built', '0.8'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'full', 'full', 'strong', 'more'], off: a[0] === 'mixed' ? 45 : 16 })));
+// With help on some it has to be easier than the real thing.
 jobs.push(...[['loop', 'hardpack', '0.4'], ['loop', 'hardpack', '0.65'], ['loop', 'gravel', '0.5'], ['loop', 'gravel', '0.8'], ['loop', 'snow', '0.6'], ['loop', 'tarmac', '0.6'], ['mixed', 'built', '0.7']].map((a) => ({ args: [...a, 'some', 'full', 'strong', 'more'], off: 90, resets: 8 })));
 jobs.push({ args: ['loop', 'hardpack', '0.6', 'some', 'full', 'strong', 'lots'], off: 90, resets: 8 });
 // In the rain, too.
 jobs.push(...[['loop', 'hardpack', '0.5'], ['loop', 'gravel', '0.7'], ['mixed', 'built', '0.6']].map((a) => ({ args: [...a, 'some', 'full', 'strong', 'more', 'rain'], off: 110, resets: 8 })));
+// Somebody who brakes only when the pace note says so gets round, with weak brakes and strong ones, in the dry and the wet.
+jobs.push(...[['loop', 'hardpack', '0.6', 'real', 'real', 'clear'], ['loop', 'tarmac', '0.6', 'strong', 'more', 'clear'], ['rough', 'built', '0.6', 'real', 'real', 'clear'], ['rough', 'built', '0.6', 'strong', 'more', 'clear'], ['loop', 'gravel', '0.6', 'fierce', 'more', 'rain']].map(([a, b, c, ...rest]) => ({ args: [a, b, c, 'full', 'full', ...rest, 'heed'], off: 32, resets: 2 })));
+const heeded = { off: 0, laps: 0 };
 const wild = { off: 0, laps: 0 };
 const start = { off: 0, laps: 0 };
 const loose = { off: 0, spins: 0, laps: 0 };
@@ -504,8 +564,8 @@ function work() {
   const job = jobs[next++];
   if (!job) return;
   execFile(process.execPath, [require.resolve('./rally-driver.cjs'), ...job.args], (error, stdout, stderr) => {
-    const [, , , , , brakes, grip, weather] = job.args;
-    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : []), ...(grip ? [grip] : []), ...(weather ? [weather] : [])].join(' ');
+    const [, , , , , brakes, grip, weather, heed] = job.args;
+    const name = [...job.args.slice(0, job.args[3] === 'full' ? 3 : 4), ...(brakes ? [brakes] : []), ...(grip ? [grip] : []), ...(weather ? [weather] : []), ...(heed ? [heed] : [])].join(' ');
     const m = /([\d.]+) s\s+top.*off road\s+([\d.]+) s.*most\s+(\d+)°.*resets (\d+)/.exec(stdout);
     if (error || !m) {
       console.log(`[rally-physics] FAILED: ${name} did not finish: ${stdout || stderr}`);
@@ -513,7 +573,10 @@ function work() {
     } else {
       times[name] = +m[1];
       say(stdout.trim() + (job.args[3] === 'full' ? '' : `   (steering help: some${brakes ? `, ${brakes} brakes` : ''}${grip ? `, ${grip} grip` : ''})`));
-      if (job.args[1] === 'gravel' && job.args[3] === 'full') {
+      if (heed) {
+        heeded.off += +m[2];
+        heeded.laps += job.args[0] === 'loop' ? 2 : 1;
+      } else if (job.args[1] === 'gravel' && job.args[3] === 'full' && !brakes) {
         loose.off += +m[2];
         loose.spins += +m[3] > 55;
         loose.laps += 2;
@@ -522,7 +585,7 @@ function work() {
         wild.off += +m[2];
         wild.laps += 2;
       }
-      if (job.args[0] === 'loop' && grip === 'more' && !weather) {
+      if (job.args[0] === 'loop' && job.args[3] === 'full' && grip === 'more' && !weather) {
         start.off += +m[2];
         start.laps += 2;
       }
@@ -546,7 +609,9 @@ function done() {
   say(`${wild.laps} laps with steering help on some: off the road ${(wild.off / wild.laps).toFixed(1)} s a lap`);
   assert(wild.off / wild.laps < 20, 'the car is too hard to keep on the road with real grip');
   say(`${start.laps} laps the way the game starts, with more grip: off the road ${(start.off / start.laps).toFixed(1)} s a lap`);
-  assert(start.off / start.laps < 16, 'the car is too hard to keep on the road the way the game starts');
+  assert(start.off / start.laps < 4, 'the car is too hard to keep on the road the way the game starts');
+  say(`${heeded.laps} laps braking only when the pace note is red: off the road ${(heeded.off / heeded.laps).toFixed(1)} s a lap`);
+  assert(heeded.off / heeded.laps < 6, 'the pace notes turn red too late');
   say(`all of it driven on keys, ${jobs.length} runs`);
 }
 for (let i = 0; i < Math.max(2, os.cpus().length - 1); i++) work();

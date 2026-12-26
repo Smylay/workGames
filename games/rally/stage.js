@@ -826,10 +826,11 @@
       }
     }
     // The forest behind them, from where a road ends to the hills. It has its own dice, so the trees above stay where they
-    // are. All of it is solid: a car that leaves the road far enough finds it.
+    // are. All of it is solid: a car that leaves the road far enough finds it. So it starts further away than a car that
+    // runs wide usually gets (20 m from the middle).
     {
       const rnd = dice(def.seed + 500);
-      const { from, thick } = { from: 13, thick: 1, ...def.forest };
+      const { from, thick } = { from: 23, thick: 1, ...def.forest };
       for (let r = 2; r < gh - 2; r++) {
         for (let c = 2; c < gw - 2; c++) {
           const d = away[r * gw + c];
@@ -841,7 +842,7 @@
           if (roll > thick * 0.62 * (noise(x / 46, z / 46) * 0.5 + 0.5 + (d - 20) / 60 - cold)) continue;
           if (pads.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 25)) continue;
           const i = nearest(x, z);
-          if (i >= 0 && Math.abs(project(i, x, z, spot).d) < half[i] + 7) continue;
+          if (i >= 0 && Math.abs(project(i, x, z, spot).d) < 20) continue;
           stage.trees.push({ x, z, y: shapeAt(i, x, z), r: 0.2 + size * 0.16, h: 8 + size * 7.5, back: true });
         }
       }
@@ -863,7 +864,41 @@
     }
 
     stage.notes = notes(stage, crest);
-    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, fineAt, surfaceAt, madeOf, landAt, crest });
+    const cornerAt = new Int16Array(n).fill(-1); // the note of the corner that each metre belongs to
+    stage.notes.forEach((q, j) => {
+      if (q.type === 'corner') for (let i = q.s; i <= Math.min(q.end, n - 1); i++) cornerAt[i] = j;
+    });
+
+    /**
+     * How fast the car may go at metre s and still slow down for every corner ahead, with its own brakes and grip, on this
+     * ground. Returns { speed, note }: metres a second (Infinity when nothing is near), and the corner that decides it.
+     */
+    const pace = { speed: Infinity, note: null };
+    function paceAt(car, s) {
+      Object.assign(pace, { speed: Infinity, note: null });
+      const start = Math.floor(s);
+      const late = car.speed * WARN.late;
+      let room = 0; // speed² that the brakes take away between here and there
+      for (let far = 0; far < WARN.sight; far++) {
+        const i = closed ? wrap(start + far) : start + far;
+        if (i >= n) break;
+        const { a, b, t } = madeOf(i, px[i], pz[i]);
+        const mu = Math.min(laidMu(a), t > 0 ? laidMu(b) : Infinity);
+        if (cornerAt[i] >= 0) {
+          const side = mu * Math.min(car.holds(mu, 0), car.holds(mu, 1)) * (far < late ? WARN.inside : WARN.corner) * 9.81;
+          const most = side / Math.max(Math.abs(K[i]), 1e-4) + room;
+          if (most < pace.speed) {
+            pace.speed = most;
+            pace.note = stage.notes[cornerAt[i]];
+          }
+        }
+        if (far >= late) room += 2 * 9.81 * Math.max(0.02, mu * car.brakes.bite * WARN.brake + (py[wrap(i + 1)] - py[i]) * (closed || i < n - 1));
+      }
+      pace.speed = Math.sqrt(pace.speed);
+      return pace;
+    }
+    const laidMu = (q) => (WEATHER[stage.weather].wet && SURFACES[IN_RAIN[q.id]] ? SURFACES[IN_RAIN[q.id]] : q).mu;
+    return Object.assign(stage, { ground, locate, at, obstacles, nearest, shapeAt, fineAt, surfaceAt, madeOf, landAt, crest, paceAt });
   }
 
   // ---------------------------------------------------------------- pace notes
@@ -902,5 +937,30 @@
     return closed ? list : list.filter((q) => q.s < n - 20);
   }
 
-  Object.assign(Rally, { STAGES, ROUGH, WEATHER, makeStage, noise, dice, bumps, longBumps: long, shortBumps: short });
+  // ---------------------------------------------------------------- the co-driver's warning
+  // When the note of a corner turns red: brake now, or you will not make it.
+  const WARN = {
+    sight: 260, // metres ahead that count
+    late: 0.5, // seconds between seeing it and having the brakes on
+    brake: 0.85, // share of the grip that a driver gets out of the brakes on a real road
+    corner: 0.85, // share of the grip that a corner ahead may ask for
+    inside: 1.05, // the same once the car is as good as in it. Braking late is no help then, so only when it is really needed
+    off: 0.97, // it stays red until the car goes this share of the speed that would be just right
+  };
+  /** look(stage, car, s) returns the note to brake for, or null. It remembers, so that it does not flicker. */
+  function makeWarning() {
+    let on = null;
+    return {
+      look(stage, car, s) {
+        const i = Math.max(0, Math.floor(s));
+        const forward = s >= 0 && car.vx * stage.tx[i] + car.vz * stage.tz[i] > 3;
+        const { speed, note } = forward ? stage.paceAt(car, s) : { speed: Infinity, note: null };
+        if (car.speed > speed) on = note;
+        else if (on && (note !== on || car.speed < speed * WARN.off)) on = null;
+        return on;
+      },
+    };
+  }
+
+  Object.assign(Rally, { STAGES, ROUGH, WEATHER, WARN, makeWarning, makeStage, noise, dice, bumps, longBumps: long, shortBumps: short });
 })();

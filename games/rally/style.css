@@ -152,6 +152,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Too fast for this corner: a red plate and the word, because the arrows of tight corners are red already. */
+.rl-note-card.is-brake {
+  background: #c8141c;
+  box-shadow: 0 0 0 7px #c8141c, 0 0 0 9px #10100e;
+  color: #fff;
+  opacity: 1;
+  text-shadow: none;
+}
+
+.rl-note-card.is-brake svg {
+  stroke: #fff;
+  filter: none;
+}
+
 .rl-count {
   position: absolute;
   top: 34%;

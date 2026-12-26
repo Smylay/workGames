@@ -51,7 +51,7 @@ run('rally', async (page, { shot }) => {
   await open(page);
   await sleep(400);
   await shot('menu');
-  assert.strictEqual(await page.evaluate(() => window.__rally.driver.steering), 'some', 'the car goes on turning unless you ask for full help');
+  assert.strictEqual(await page.evaluate(() => window.__rally.driver.steering), 'full', 'the car catches its slides unless you ask for less help');
 
   // Every button of the start screen and the settings is in view on a small laptop.
   const inView = (label) => page.locator('.kit-panel .btn, .kit-panel button').filter({ hasText: new RegExp(`^${label}$`) }).last().evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight);
@@ -258,27 +258,23 @@ run('rally', async (page, { shot }) => {
   assert(!(await page.evaluate(() => window.__rally.panel.tuned)));
   await page.keyboard.press('KeyT');
 
-  // ---- a save from when Full was the default gets the new one, once. Whoever then picks Full keeps it.
+  // ---- whoever chose another steering help keeps it
   const home = async () => {
     await page.evaluate(() => (location.hash = '#/'));
     await page.waitForSelector('.hero');
   };
   const hands = () => page.evaluate(() => window.__rally.driver.steering);
   await home();
-  await page.evaluate(() => {
-    const [k, v] = Object.entries(localStorage).find(([k]) => k.includes('rally') && k.includes('prefs'));
-    const { hands, ...old } = JSON.parse(v);
-    localStorage.setItem(k, JSON.stringify({ ...old, steering: 'full' }));
-  });
   await open(page);
-  assert.strictEqual(await hands(), 'some', 'an old save moves to the new default');
-  await page.click('.kit-panel >> text=Settings');
-  await page.locator('.kit-seg__btn:text-is("Full")').first().click();
-  await page.click('text=Done');
-  assert.strictEqual(await hands(), 'full');
-  await home();
-  await open(page);
-  assert.strictEqual(await hands(), 'full', 'Full stays when it was chosen');
+  for (const [label, id] of [['Off', 'off'], ['Some', 'some'], ['Full', 'full']]) {
+    await page.click('.kit-panel >> text=Settings');
+await page.click(`.kit-seg[aria-label="Steering help"] .kit-seg__btn:text-is("${label}")`);
+    await page.click('text=Done');
+    assert.strictEqual(await hands(), id);
+    await home();
+    await open(page);
+    assert.strictEqual(await hands(), id, `${label} stays when it was chosen`);
+  }
 
   // ---- the stage: a countdown, notes, and a finish
   await page.evaluate(() => window.__rally.menu());
@@ -297,6 +293,26 @@ run('rally', async (page, { shot }) => {
   assert.strictEqual(await page.locator('.rl-unit').textContent(), 'mph');
   assert(Math.abs(+(await text(page, '.rl-speed')) - off.kmh / 1.609) < 2, 'speed in mph');
   assert(await page.locator('.rl-note-card').count(), 'pace notes');
+  // Too fast for the corner ahead: its note turns red and says so, and goes back when the car is slow enough.
+  const before = (metres, kmh) => page.evaluate(([metres, kmh]) => {
+    const r = window.__rally;
+    const { car, stage } = r;
+    const p = stage.at(stage.notes.find((q) => q.type === 'corner' && q.grade <= 2 && q.s > 150).s - metres);
+    r.put(p);
+    const v = kmh / 3.6;
+    Object.assign(car, { vx: Math.cos(p.heading) * v, vz: -Math.sin(p.heading) * v, gear: 3, gearTo: 3 });
+    for (const w of car.wheels) w.spin = v / car.spec.wheel;
+  }, [metres, kmh]);
+  const red = () => page.locator('.rl-note-card.is-brake').allInnerTexts();
+  await before(25, 105);
+  await drive(page, {}, 0.1);
+  assert.strictEqual((await red()).length, 1, 'one note is red');
+  assert(/brake/i.test((await red())[0]) && !/\d m/i.test((await red())[0]), `the red note says what to do: ${await red()}`);
+  await shot('brake');
+  await before(25, 40);
+  await drive(page, {}, 0.1);
+  assert.deepStrictEqual(await red(), [], 'slow enough: no red note');
+  assert(/\d m/i.test(await text(page, '.rl-notes')), 'and the metres are back');
   const S = await page.evaluate(() => window.__rally.stage.length);
   for (const [name, s] of [['stage-forest', 780], ['stage-hairpin', 1520], ['stage-snow', 2560]]) {
     await page.evaluate((s) => window.__rally.put(window.__rally.stage.at(s)), s);
