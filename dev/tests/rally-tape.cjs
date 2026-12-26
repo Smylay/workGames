@@ -2,7 +2,7 @@
 //   node dev/tests/rally-tape.cjs <file.zip or unpacked folder>            speed of the PC, does it replay, every big slide, every marked moment
 //   node dev/tests/rally-tape.cjs <file> from 12 to 15                     a line for every tenth of a second in between
 //   node dev/tests/rally-tape.cjs <file> what-if steering=full grip=lots   the same keys with other settings, slide by slide
-//        steering, feet, gears, brakes, grip, override (a surface), or a number: hands.follow=0.3 spec.centre=600 surfaces.gravel.mu=0.6
+//        steering, feet, gears, brakes, grip, override (a surface), weather, or a number: hands.follow=0.3 spec.centre=600 surfaces.gravel.mu=0.6
 //   node dev/tests/rally-tape.cjs <file> pictures <folder>                 only unpack the pictures
 // A what-if starts each piece where the recording has a new start, and the driver does not react to what now goes otherwise:
 // it says how the car answers the same keys, not how the lap would have gone.
@@ -71,6 +71,7 @@ function replay({ drive, frames }, { change = {}, seen } = {}) {
       const a = { ...start.about, ...change };
       stage = stages[a.road] ||= Rally.makeStage(Rally.STAGES[a.road]);
       stage.override = a.override === 'built' ? null : a.override;
+      stage.weather = a.weather || 'clear'; // recordings from before there was weather don't say
       Rally.setNumbers(car, numbers);
       for (const [where, v] of deep) {
         const keys = where.split('.');

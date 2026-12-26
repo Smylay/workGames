@@ -565,7 +565,7 @@ To do:
 
 ## Rally (working title)
 
-Id `rally`, in the library as In Progress Rally Game. The owner asked for the driving first: realistic, with road surfaces that feel different, and only blockout art until an art direction is chosen.
+Id `rally`, in the library as In Progress Rally Game. The owner asked for the driving first: realistic, with road surfaces that feel different.
 
 - [x] The car: four sprung wheels, tyres that share their grip between turning and pulling, a turbo, a clutch, differentials and a handbrake
 - [x] Eight surfaces: tarmac, wet tarmac, hard gravel, loose gravel, mud, snow, ice and grass
@@ -581,7 +581,9 @@ Id `rally`, in the library as In Progress Rally Game. The owner asked for the dr
 - [ ] The owner's verdict on the feel, surface by surface. The numbers are checked by tests and a scripted driver on the keys; nobody has judged them by hand yet
 - [ ] A real gamepad and a wheel. Only a simulated gamepad has been tried
 - [ ] The sound by ear. Only its level and pitch were measured
-- [ ] An art direction, which replaces `draw.js`. Five mockups to pick from: `dev/mockups/rally-looks.html` (Survey, Marquetry, Wet Paint, Scratchboard, Heat), all replaying the same drive. `dev/mockups/rally-looks/record.cjs` records that drive again. The owner found those too stylised and wants it closer to a real sim, with some style, so there is a second round: `dev/mockups/rally-real.html` (Slide Film, Low Sun, Slate, Blue Hour, Morning Mist), where the world is realistic and the style is in the light, the lens and the display. Its art is made by the scripts in `dev/mockups/rally-real/make/` (Blender's Python module) and packed with `pack.py`. The owner likes all five and wants them all in, as weather settings: Slide Film is the clear day, Slate the rain, Low Sun the evening, Blue Hour the night, Morning Mist the fog. Rain has to change the grip as well as the picture. Still needed first: the fps on the office PC
+- [x] An art direction. The first round of mockups was too stylised for the owner (`dev/mockups/rally-looks.html`); of the second, closer to a real sim, the owner liked all five. They are in as weather: clear, evening, rain, night and fog (N, or the start screen). Rain is wet ground with less grip and its own best times. One display for all of them, and five paints for the car
+- [ ] How fast the real picture is on the office PC. It has only run without a graphics chip, where speed says nothing. If it is slow the game goes to Lighter, then to fewer pixels, and says when to pick Plain
+- [ ] Rain and night by hand: is the grip in the rain right, and can you see enough at night on an office screen?
 - [ ] A name
 - [ ] The rest of a game: more stages, rivals' times or a championship, a co-driver's voice, damage
 

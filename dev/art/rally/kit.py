@@ -1,4 +1,4 @@
-# Shared by the scripts that make the pictures and the car for rally-real.html. Development only.
+# Shared by the scripts that make the pictures and the car in games/rally/real/. Development only.
 #   python3 -m venv /tmp/blender && /tmp/blender/bin/pip install bpy pillow numpy scipy
 #   /tmp/blender/bin/python plants.py OUT      ground.py OUT      car.py OUT      then: pack.py OUT
 # Nothing is lit here: colour, slope and shade are kept apart, so that the page can light them for any hour of the day.

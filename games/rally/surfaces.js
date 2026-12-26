@@ -36,6 +36,13 @@
     // Beside the road only: a heap of soft snow. Leaning on it slows the car more than it hurts it.
     drift: { name: 'Snowbank', mu: 0.34, angle: 16, slip: 0.25, slide: 0.95, build: 1.7, plough: 0.4, roll: 0.24, lag: 0.45, load: 0.03, rough: 1500, spray: 'snow' },
   };
+  // What rain makes of them. Not to be laid by hand: they come with the weather. Snow, ice and mud stay what they are.
+  Object.assign(SURFACES, {
+    slick: { name: 'Wet hard gravel', mu: 0.56, angle: 10, slip: 0.14, slide: 0.83, build: 2.15, plough: 0.03, roll: 0.03, lag: 0.36, load: 0.07, rough: 420, spray: 'water' },
+    sodden: { name: 'Wet loose gravel', mu: 0.48, angle: 16, slip: 0.23, slide: 0.94, build: 1.8, plough: 0.13, roll: 0.05, lag: 0.43, load: 0.04, rough: 1300, spray: 'water' },
+    soaked: { name: 'Wet grass', mu: 0.36, angle: 9, slip: 0.13, slide: 0.78, build: 2, plough: 0.06, roll: 0.07, lag: 0.4, load: 0.05, rough: 1900, spray: 'mud' },
+  });
+  const IN_RAIN = { tarmac: 'wet', hardpack: 'slick', gravel: 'sodden', grass: 'soaked' };
   // the ones a player can lay on the whole test road, in the order of the number keys
   const PICK = ['tarmac', 'wet', 'hardpack', 'gravel', 'mud', 'snow', 'ice', 'grass'];
   const FIELDS = ['mu', 'kx', 'ky', 'B', 'C', 'E', 'slide', 'plough', 'roll', 'lag', 'load', 'rough'];
@@ -73,5 +80,5 @@
     return out;
   }
 
-  Object.assign(Rally, { SURFACES, PICK, shape, curve, blend, blankSurface: blank });
+  Object.assign(Rally, { SURFACES, IN_RAIN, PICK, shape, curve, blend, blankSurface: blank });
 })();

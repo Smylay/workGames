@@ -211,7 +211,17 @@ This makes a ridden bay horse and canters it past an empty sky. Call `frame` fro
 
 ## The rally car
 
-`games/rally/` is a car, eight kinds of ground and three roads, with a picture made of boxes until an art style is chosen. The driving doesn't depend on the picture: `surfaces.js`, `car.js`, `contact.js`, `stage.js` and `driver.js` have no page code.
+`games/rally/` is a car, eight kinds of ground, three roads and five kinds of weather. The driving doesn't depend on the picture: `surfaces.js`, `car.js`, `contact.js`, `stage.js` and `driver.js` have no page code.
+
+Press N while driving for the next weather: clear, evening, rain, night or fog. Only rain changes how the car drives, so times in the rain are kept apart.
+
+There are three pictures, under Settings:
+
+| Picture | What it is |
+| --- | --- |
+| Full | Real light, shadows, weather, trees and dust. It needs a graphics chip. |
+| Lighter | The same with fewer pixels, smaller shadows, fewer plants and no beams of light. The game goes here by itself when Full is too slow. |
+| Plain | Boxes, cones and flat colours. The game starts with this on a PC without a graphics chip. |
 
 | To change | Edit |
 | --- | --- |
@@ -222,7 +232,11 @@ This makes a ridden bay horse and canters it past an empty sky. Call `frame` fro
 | How the keys turn into steering and pedals, and how much help there is | `HANDS` in `driver.js` |
 | A road | `STAGES` in `stage.js` |
 | A kind of bumps (washboard, potholes, ruts) | `ROUGH` in `stage.js`. A road uses one with `go(70, { rough: 'potholes' })`. |
-| The look | `draw.js`. Its parts are listed at its top; a new look has to offer the same ones. |
+| A kind of weather | `WEATHER` in `stage.js` (its name, and whether the ground gets wet), `LOOKS` in `real/looks.js` (sun, sky, air, film) and `AIR` in `draw.js` (the plain picture) |
+| What rain does to a surface | `IN_RAIN` in `surfaces.js`, which names the wet surface for each dry one |
+| The car's paint | `PAINTS` in `real/livery.js` |
+| The plain picture, the land and the cameras | `draw.js` |
+| The real picture | `real/real.js`, whose top lists the steps. `real/wood.js` has the trees and grass, `real/spray.js` the tracks and dust, `real/shaders.js` the shaders. |
 
 Press T while driving to open the workshop, which changes the main numbers live. **Copy settings** puts them on the clipboard, so they can be made permanent in the files above.
 
